@@ -14,6 +14,7 @@ import com.vaadin.testbench.TestBenchElement;
 import org.junit.Assert;
 import org.junit.Test;
 import org.openqa.selenium.By;
+import org.openqa.selenium.StaleElementReferenceException;
 
 import net.jcip.annotations.NotThreadSafe;
 
@@ -33,7 +34,7 @@ public class SessionValueIT extends ChromeBrowserTest {
                 .replace("The custom value in the session is: ", "");
 
         // trigger reload
-        findElement(By.id(WebpackDevServerPortView.TRIGGER_RELOAD_ID)).click();
+        reloadAndWait();
 
         waitForElementPresent(By.id("customAttribute"));
         div = $("div").id("customAttribute");
@@ -42,7 +43,7 @@ public class SessionValueIT extends ChromeBrowserTest {
         Assert.assertEquals(customAttribute, customAttributeAfterReload);
 
         // trigger reload
-        findElement(By.id(WebpackDevServerPortView.TRIGGER_RELOAD_ID)).click();
+        reloadAndWait();
 
         waitForElementPresent(By.id("customAttribute"));
         div = $("div").id("customAttribute");
@@ -50,5 +51,21 @@ public class SessionValueIT extends ChromeBrowserTest {
                 .replace("The custom value in the session is: ", "");
         Assert.assertEquals(customAttribute, customAttributeAfterSecondReload);
 
+    }
+
+    private void reloadAndWait() {
+        String viewId = getViewId();
+        $("*").id(WebpackDevServerPortView.TRIGGER_RELOAD_ID).click();
+        waitUntil(driver -> {
+            try {
+                return !getViewId().equals(viewId);
+            } catch (StaleElementReferenceException e) {
+                return false;
+            }
+        });
+    }
+
+    private String getViewId() {
+        return $("*").id("viewId").getText();
     }
 }
