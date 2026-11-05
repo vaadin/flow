@@ -24,20 +24,31 @@ env:
 
 jobs:
   sonar-analysis:
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    # Only in vaadin/flow: a copy of this repository that has the organization
+    # secrets would otherwise upload its analysis to the flow SonarCloud
+    # project.
+    if: ${{ github.repository == 'vaadin/flow' && !github.event.pull_request.head.repo.fork }}
     name: Sonar Analysis
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
     steps:
 
+      - name: Skip Sonar analysis without a token
+        if: ${{ env.SONAR_TOKEN == '' }}
+        run: |
+          echo "⏭️ **SONAR_TOKEN** is not available to this run, skipping Sonar analysis" \
+            | tee -a $GITHUB_STEP_SUMMARY
+
       - name: Checkout code
+        if: ${{ env.SONAR_TOKEN != '' }}
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           ref: ${{ env._HEAD_SHA }}
           fetch-depth: 0  # Full history required for SonarCloud PR analysis
 
       - name: Set up JDK
+        if: ${{ env.SONAR_TOKEN != '' }}
         uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
           java-version: "${{ env.JAVA_VERSION }}"
@@ -45,6 +56,7 @@ jobs:
           cache: 'maven'
 
       - name: Run Sonar analysis
+        if: ${{ env.SONAR_TOKEN != '' }}
         run: |
           mvn clean install sonar:sonar \
             -ntp -B -e -V \
