@@ -227,13 +227,21 @@ public class JacksonCodec {
      * value ({@link ObjectNode#putRawValue} or a property annotated with
      * {@code @JsonRawValue}), or is a node reference written because of
      * {@link #NODE_REFERENCES}.
+     * <p>
+     * A snippet declared by a {@code JsDefinition} is written as a function
+     * marker, so that a configuration built as a JSON tree can carry functions
+     * at nested paths. This is safe because only server code can put a POJO
+     * into a JSON tree, and parsing JSON text never creates one. Only declared
+     * snippets qualify: they name a function of the bundle, so a function body
+     * never reaches the client this way.
      *
      * @param node
      *            the POJO node
      * @return the JSON to send instead of the POJO
      * @throws IllegalArgumentException
-     *             if a raw value is not valid JSON, or the POJO can not be
-     *             turned into JSON
+     *             if a raw value is not valid JSON, the POJO is a snippet that
+     *             is not declared by a {@code JsDefinition}, or the POJO can
+     *             not be turned into JSON
      */
     private static JsonNode prefixPojoKeys(POJONode node) {
         Object pojo = node.getPojo();
@@ -244,6 +252,15 @@ public class JacksonCodec {
             ObjectNode obj = mapper.createObjectNode();
             obj.put("@v-node", reference.nodeId());
             return obj;
+        } else if (pojo instanceof JsSnippet snippet) {
+            JsCall declaredCall = findDeclaredCallOf(snippet);
+            if (declaredCall == null) {
+                throw new IllegalArgumentException(
+                        "Only a snippet declared by a JsDefinition can be put "
+                                + "into a JSON parameter, got "
+                                + pojo.getClass().getName());
+            }
+            return encodeDeclaredSnippet(declaredCall);
         } else if (pojo instanceof RawValue raw) {
             JsonNode parsed;
             try {
@@ -274,6 +291,13 @@ public class JacksonCodec {
         // A JacksonSerializable, which only has its JSON once written
         default -> mapper.writeValueAsString(raw);
         };
+    }
+
+    private static JsCall findDeclaredCallOf(JsSnippet snippet) {
+        if (snippet instanceof JsFunction function) {
+            return function.getDeclaredCall();
+        }
+        return JsDefinitionProxy.findDeclaredCall(snippet);
     }
 
     private static JsonNode encodeReturnChannel(
