@@ -342,7 +342,10 @@ because GitHub gives those no secrets. A review can also be asked for at any
 time by commenting `/code-review` on the pull request, which works for forks
 too, or by requesting a review from `vaadin-review-bot`. Only users with write,
 maintain, or admin permission on the repository can trigger it, the same rule
-the other comment-triggered bots here use.
+the other comment-triggered bots here use. The one exception is the
+`totally-not-ai[bot]` app, which can request a review from `vaadin-review-bot`:
+an app is not a repository collaborator, so the permission check would always
+reject it.
 
 Configuration:
 
