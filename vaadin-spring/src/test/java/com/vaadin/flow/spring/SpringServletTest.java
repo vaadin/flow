@@ -88,6 +88,32 @@ class SpringServletTest {
     }
 
     @Test
+    void forwardWithFailingOutputStream_doesNotFallBackToWriter()
+            throws IOException {
+        when(response.getOutputStream())
+                .thenThrow(new IOException("client went away"));
+
+        SpringServlet.closeResponseAfterForward(
+                request(DispatcherType.FORWARD, false), response);
+
+        verify(response, never()).getWriter();
+    }
+
+    @Test
+    void forwardWithNeitherStreamNorWriterAvailable_doesNotThrow()
+            throws IOException {
+        when(response.getOutputStream())
+                .thenThrow(new IllegalStateException("writer in use"));
+        when(response.getWriter())
+                .thenThrow(new IOException("client went away"));
+
+        SpringServlet.closeResponseAfterForward(
+                request(DispatcherType.FORWARD, false), response);
+
+        verify(response).getWriter();
+    }
+
+    @Test
     void asyncForward_leavesResponseOpen() {
         SpringServlet.closeResponseAfterForward(
                 request(DispatcherType.FORWARD, true), response);
