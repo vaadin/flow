@@ -20,6 +20,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
@@ -137,17 +138,25 @@ public class SpringServlet extends VaadinServlet {
                 || request.isAsyncStarted()) {
             return;
         }
+        Closeable output;
         try {
-            response.getOutputStream().close();
+            output = response.getOutputStream();
         } catch (IllegalStateException e) {
             getLogger().trace(
                     "The forwarded response was written through the writer", e);
             try {
-                response.getWriter().close();
-            } catch (IOException | IllegalStateException closeException) {
-                logIgnoredCloseFailure(closeException);
+                output = response.getWriter();
+            } catch (IOException | IllegalStateException writerException) {
+                logIgnoredCloseFailure(writerException);
+                return;
             }
         } catch (IOException e) {
+            logIgnoredCloseFailure(e);
+            return;
+        }
+        try {
+            output.close();
+        } catch (IOException | IllegalStateException e) {
             logIgnoredCloseFailure(e);
         }
     }

@@ -75,6 +75,19 @@ class SpringServletTest {
     }
 
     @Test
+    void forwardWithOutputStreamFailingToClose_doesNotFallBackToWriter()
+            throws IOException {
+        when(response.getOutputStream()).thenReturn(outputStream);
+        doThrow(new IllegalStateException("already closed")).when(outputStream)
+                .close();
+
+        SpringServlet.closeResponseAfterForward(
+                request(DispatcherType.FORWARD, false), response);
+
+        verify(response, never()).getWriter();
+    }
+
+    @Test
     void asyncForward_leavesResponseOpen() {
         SpringServlet.closeResponseAfterForward(
                 request(DispatcherType.FORWARD, true), response);
