@@ -162,12 +162,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final String IMPORT_UNREGISTERED_MODULE = "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) { const warned = (window.Vaadin.Flow.jsDefinitionModuleWarnings = window.Vaadin.Flow.jsDefinitionModuleWarnings || {}); if (!Object.hasOwn(warned, key)) { warned[key] = true; console.warn(`Loading ${key} for a call, %s. That call runs after the calls that follow it.`); } return load().then((module) => ("
             + MODULE_REGISTRY + "[key] = module)); };";
 
-    // Why a module is not registered. Development registers every module
-    // when the application loads, so only a class changed while it runs,
-    // which the imports are not generated again for, leaves one out.
+    // Why a module is not registered. Development registers every module it
+    // finds when the application starts, so one is missing after a class
+    // changed while it runs, which a restart picks up, or when the build can
+    // not find the file, such as one reached through an alias.
     private static final String UNREGISTERED_IN_PRODUCTION = "since no view shown so far loaded it";
 
-    private static final String UNREGISTERED_IN_DEVELOPMENT = "since the application was started without it, such as after a hotswap. A restart registers it";
+    private static final String UNREGISTERED_IN_DEVELOPMENT = "since it was not registered when the application started. A restart registers it after a hotswap; otherwise the build did not find the file";
 
     private static final List<String> HEADER = List.of("// @ts-nocheck",
             "window.Vaadin = window.Vaadin || {};",
