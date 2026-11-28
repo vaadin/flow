@@ -575,9 +575,9 @@ public class Page implements Serializable {
      *         JavaScript through, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsSnippets}, has a
-     *             method that can not be answered, or has a method that is not
-     *             annotated with {@link JsExpression}
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             has a method that can not be answered, or has a method that
+     *             is not annotated with {@link JsExpression}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
