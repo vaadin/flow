@@ -37,6 +37,9 @@ import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.StringUtil;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.internal.DependencyTrigger;
 import com.vaadin.flow.server.LoadDependenciesOnStartup;
@@ -413,6 +416,59 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     @JavaScript("./lazy-component-javascript.js")
     public static class CloneView extends Component {
 
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./connector.js")
+    @JsDefinitionImport(from = "./missing-helper.js", exports = "helper")
+    public interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(String id);
+    }
+
+    @Route("connector")
+    public static class ConnectorView extends Component {
+        ConnectorJs connector;
+    }
+
+    @Test
+    void moduleDefinition_modulesRegisteredByTheChunkOfTheRouteReachingIt()
+            throws Exception {
+        createExpectedLazyImports();
+        createExpectedImport(frontendDirectory, nodeModulesPath,
+                "./connector.js");
+
+        Class<?>[] testClasses = { ConnectorJs.class, ConnectorView.class,
+                OtherView.class, UI.class };
+        updater = new UpdateImports(createOptions(getClassFinder(testClasses)));
+        updater.run();
+
+        Map<File, List<String>> output = updater.getOutput();
+        List<String> connectorChunk = output.entrySet().stream()
+                .filter(entry -> entry.getKey().getName().contains("chunk-"))
+                .map(Map.Entry::getValue)
+                .filter(lines -> lines.stream()
+                        .anyMatch(line -> line.contains("connector.js")))
+                .findAny().orElseThrow();
+        assertOnce(
+                "import * as $jsDefinitionModule_0 from 'Frontend/connector.js';",
+                connectorChunk);
+        assertOnce(
+                "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector.js'] = $jsDefinitionModule_0;",
+                connectorChunk);
+        output.forEach((file, lines) -> {
+            // Importing a missing file would fail the build
+            assertFalse(
+                    lines.stream().anyMatch(
+                            line -> line.contains("missing-helper.js")),
+                    file.getName());
+            // Neither the main imports nor the chunk of the other route
+            if (lines != connectorChunk) {
+                assertFalse(
+                        lines.stream().anyMatch(
+                                line -> line.contains("connector.js")),
+                        file.getName());
+            }
+        });
     }
 
     @Test

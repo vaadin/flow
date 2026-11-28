@@ -54,11 +54,32 @@ import com.vaadin.flow.dom.Element;
  * {@link Element#executeJs(Class)} does not compile. An interface can not
  * extend both, nor this one and {@link JsSnippets}.
  * <p>
- * The modules are loaded the first time a method of the interface is called, as
- * for {@link JsDefinitionImport}, so the JavaScript of a call runs after that
- * of the calls that follow it in the same round trip. A {@link JsModule} on the
- * interface only loads a module for its side effects, when the application
- * starts, and gives the calls nothing.
+ * The modules that the interface imports are loaded with the views that use it,
+ * like a {@link JsModule} of a component: the build puts them into the chunk of
+ * every route that reaches the interface, or into what the application loads
+ * when it starts, for a route that is loaded eagerly and in development mode.
+ * So a call does not wait for its modules, and its JavaScript runs in the order
+ * of the calls, before that of the calls that follow it in the same round trip.
+ * That is what connector code needs, which sets up an element that the calls
+ * after it use.
+ * <p>
+ * A call that is made while no view that reaches the interface has been shown,
+ * such as from code that no route leads to, loads the modules first, as for
+ * {@link JsDefinitionImport}, and logs a warning in the browser the first time
+ * it does for a module: its JavaScript then runs after that of the calls that
+ * follow it. Which chunks get the modules follows what the build reaches from
+ * each route, so a definition that is reached only from one route, but called
+ * while another one is shown, such as from a listener that the first route
+ * added to the UI, is called that way too. A module that the build can not find
+ * is left out of the chunks and loaded by the call.
+ * <p>
+ * The browser holds back the calls of a response until the chunks it needs are
+ * loaded, for as long as it holds back a message for a {@link JsModule}: a
+ * chunk that takes longer than the <code>maxMessageSuspendTimeout</code>
+ * setting lets the calls run without it.
+ * <p>
+ * A {@link JsModule} on the interface only loads a module for its side effects,
+ * when the application starts, and gives the calls nothing.
  *
  * @see JsDefinition
  * @see JsDefinitionImport

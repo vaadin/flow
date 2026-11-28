@@ -52,8 +52,11 @@ import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.internal.UrlUtil;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.scanner.ChunkInfo;
+import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 import com.vaadin.flow.server.frontend.scanner.CssData;
 import com.vaadin.flow.server.frontend.scanner.EntryPointType;
 import com.vaadin.flow.server.frontend.scanner.FrontendDependenciesScanner;
@@ -162,8 +165,10 @@ abstract class AbstractUpdateImports implements Runnable {
         Map<ChunkInfo, List<CssData>> css = options
                 .getFrontendDependenciesScanner().getCss();
         Map<ChunkInfo, List<String>> javascript = getMergedJavascript();
+        Map<ChunkInfo, List<String>> definitionModules = collectJsDefinitionModules();
 
-        Map<File, List<String>> output = process(css, javascript);
+        Map<File, List<String>> output = process(css, javascript,
+                definitionModules);
         writeOutput(output);
         writeWebComponentImports(filterWebComponentImports(
                 mergeWebComponentOutputLines(output)));
@@ -209,6 +214,75 @@ abstract class AbstractUpdateImports implements Runnable {
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
 
         return javascript;
+    }
+
+    /**
+     * Collects, by chunk, the modules that the {@link JsModuleInvokers}
+     * definitions each chunk reaches import, as the generated files import
+     * them, so that the chunk registers them when it loads and a call finds
+     * them without waiting. A module that can not be found is left out, since
+     * importing it would fail the build: a call that needs it loads it then.
+     */
+    private Map<ChunkInfo, List<String>> collectJsDefinitionModules() {
+        ClassFinder classFinder = options.getClassFinder();
+        if (classFinder == null) {
+            return Map.of();
+        }
+        Map<String, List<String>> importsByDefinition = TaskGenerateJsDefinitions
+                .collectModuleImports(
+                        classFinder.getAnnotatedClasses(JsDefinition.class));
+        Map<ChunkInfo, List<String>> modules = new LinkedHashMap<>();
+        options.getFrontendDependenciesScanner()
+                .groupByChunk(importsByDefinition.keySet())
+                .forEach((chunk, definitions) -> {
+                    Set<String> paths = new LinkedHashSet<>();
+                    for (String definition : definitions) {
+                        for (String from : importsByDefinition
+                                .get(definition)) {
+                            if (importedFileExists(
+                                    FrontendModuleResolver.stripQuery(from))) {
+                                paths.add(getModuleResolver()
+                                        .resolveImport(from));
+                            } else {
+                                getLogger().debug(
+                                        "Not loading {} with the views that"
+                                                + " call it, since it can not"
+                                                + " be found",
+                                        from);
+                            }
+                        }
+                    }
+                    if (!paths.isEmpty()) {
+                        modules.put(chunk, List.copyOf(paths));
+                    }
+                });
+        return modules;
+    }
+
+    /**
+     * Renders what registers the given modules of {@link JsModuleInvokers}
+     * definitions when the file that holds the lines loads: an import of each
+     * module and its assignment to the registry the generated functions look it
+     * up in.
+     */
+    private static List<String> renderJsDefinitionModuleLines(
+            List<String> paths) {
+        List<String> lines = new ArrayList<>();
+        if (paths.isEmpty()) {
+            return lines;
+        }
+        String registry = TaskGenerateJsDefinitions.MODULE_REGISTRY;
+        lines.add("window.Vaadin = window.Vaadin || {};");
+        lines.add("window.Vaadin.Flow = window.Vaadin.Flow || {};");
+        lines.add(registry + " = " + registry + " || {};");
+        for (int i = 0; i < paths.size(); i++) {
+            String variable = "$jsDefinitionModule_" + i;
+            lines.add(String.format("import * as %s from '%s';", variable,
+                    paths.get(i)));
+            lines.add(String.format("%s['%s'] = %s;", registry, paths.get(i),
+                    variable));
+        }
+        return lines;
     }
 
     protected void writeOutput(Map<File, List<String>> outputFiles) {
@@ -365,10 +439,14 @@ abstract class AbstractUpdateImports implements Runnable {
      *            the css data found by the scanner
      * @param javascript
      *            the javascript imports found by the scanner
+     * @param definitionModules
+     *            the modules of the {@link JsModuleInvokers} definitions that
+     *            each chunk registers
      * @return a map from file nane to the lines for that file
      */
     private Map<File, List<String>> process(Map<ChunkInfo, List<CssData>> css,
-            Map<ChunkInfo, List<String>> javascript) {
+            Map<ChunkInfo, List<String>> javascript,
+            Map<ChunkInfo, List<String>> definitionModules) {
         getLogger().debug("Start sorting imports to lazy and eager.");
         int cssLineOffset = 0;
         long start = System.nanoTime();
@@ -388,6 +466,15 @@ abstract class AbstractUpdateImports implements Runnable {
                 eagerJavascript.addAll(entry.getValue());
             }
         }
+        Map<ChunkInfo, List<String>> lazyDefinitionModules = new LinkedHashMap<>();
+        Set<String> eagerDefinitionModules = new LinkedHashSet<>();
+        definitionModules.forEach((chunk, paths) -> {
+            if (isLazyRoute(chunk)) {
+                lazyDefinitionModules.put(chunk, paths);
+            } else {
+                eagerDefinitionModules.addAll(paths);
+            }
+        });
 
         for (Entry<ChunkInfo, List<CssData>> entry : css.entrySet()) {
             boolean hasThemeFor = entry.getValue().stream()
@@ -415,7 +502,8 @@ abstract class AbstractUpdateImports implements Runnable {
 
         List<String> chunkLoader = new ArrayList<>();
 
-        if (!lazyJavascript.isEmpty() || !lazyCss.isEmpty()) {
+        if (!lazyJavascript.isEmpty() || !lazyCss.isEmpty()
+                || !lazyDefinitionModules.isEmpty()) {
             getLogger().debug("Start generating lazy loaded chunks.");
             start = System.nanoTime();
 
@@ -424,6 +512,7 @@ abstract class AbstractUpdateImports implements Runnable {
                     + "  const pending = [];");
             Set<ChunkInfo> mergedChunkKeys = merge(lazyJavascript.keySet(),
                     lazyCss.keySet());
+            mergedChunkKeys.addAll(lazyDefinitionModules.keySet());
             Set<String> processedChunkHashes = new HashSet<>(
                     mergedChunkKeys.size());
 
@@ -439,6 +528,9 @@ abstract class AbstractUpdateImports implements Runnable {
                     chunkLines.add(THEMABLE_MIXIN_IMPORT);
                     chunkLines.addAll(lazyCss.get(chunkInfo));
                 }
+                chunkLines.addAll(
+                        renderJsDefinitionModuleLines(lazyDefinitionModules
+                                .getOrDefault(chunkInfo, List.of())));
 
                 if (chunkLines.isEmpty()) {
                     continue;
@@ -511,6 +603,8 @@ abstract class AbstractUpdateImports implements Runnable {
             mainLines.addAll(mainCssLines);
         }
         mainLines.addAll(getModuleLines(eagerJavascript));
+        mainLines.addAll(renderJsDefinitionModuleLines(
+                List.copyOf(eagerDefinitionModules)));
 
         if (!webComponentCssData.isEmpty()) {
             files.put(generatedFlowWebComponentImports,

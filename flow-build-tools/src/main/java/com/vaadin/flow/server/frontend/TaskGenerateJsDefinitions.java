@@ -91,7 +91,10 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * {@link JsDefinitionImport imports} loads their modules the first time it is
  * called, and its JavaScript gets what they export as parameters, or, for the
  * module an interface that extends {@link JsModuleInvokers} calls, as
- * <code>this</code>. A definition that does not pass
+ * <code>this</code>. The modules of such an interface are registered by the
+ * chunks of the views that reach it, see {@link AbstractUpdateImports}, so its
+ * functions take them from that registry and only load one that is not there. A
+ * definition that does not pass
  * {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an error
  * in the log.
  * <p>
@@ -143,11 +146,27 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     // nothing in a message can ask for the context to be given to a function
     private static final String WITH_EXECUTION_CONTEXT = "window.Vaadin.Flow.jsDefinitionsWithExecutionContext = window.Vaadin.Flow.jsDefinitionsWithExecutionContext || {};";
 
+    /**
+     * The registry that the chunk of a view, or the imports of the application
+     * when it loads, fills with the modules that the definitions extending
+     * {@link JsModuleInvokers} import, by the path the generated files import
+     * each by, so that a call finds its modules without waiting for them.
+     */
+    static final String MODULE_REGISTRY = "window.Vaadin.Flow.jsDefinitionModules";
+
+    // Loads a module that no chunk that was loaded registered, which makes
+    // the call run after those that follow it, so it says that once per
+    // module. It names the module rather than what declared the call, which
+    // a production browser is not told.
+    private static final String IMPORT_UNREGISTERED_MODULE = "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) { const warned = (window.Vaadin.Flow.jsDefinitionModuleWarnings = window.Vaadin.Flow.jsDefinitionModuleWarnings || {}); if (!Object.hasOwn(warned, key)) { warned[key] = true; console.warn(`Loading ${key} on the first call that needs it, since no view shown so far loaded it. The call runs after the calls that follow it.`); } return load(); };";
+
     private static final List<String> HEADER = List.of("// @ts-nocheck",
             "window.Vaadin = window.Vaadin || {};",
             "window.Vaadin.Flow = window.Vaadin.Flow || {};",
             "window.Vaadin.Flow.jsDefinitions = window.Vaadin.Flow.jsDefinitions || {};",
-            SNIPPETS, WITH_EXECUTION_CONTEXT);
+            SNIPPETS, WITH_EXECUTION_CONTEXT,
+            MODULE_REGISTRY + " = " + MODULE_REGISTRY + " || {};",
+            IMPORT_UNREGISTERED_MODULE);
 
     // What a message about a call names it by, which is of no use to a browser
     // running the application and is left out of a production bundle
@@ -435,6 +454,43 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                                 + " to an interface whose methods a definition"
                                 + " extending JsInvokers declares",
                         type.getName()));
+    }
+
+    /**
+     * Collects the modules that the given JavaScript definitions extending
+     * {@link JsModuleInvokers} import, as declared, from every interface that
+     * declares a method of the definition, so that the chunks reaching a
+     * definition can register them. A definition that extends another marker,
+     * or that does not pass {@link JsDefinitionProxy#checkDefinition(Class)},
+     * is left out: {@link #render()} reports the latter.
+     *
+     * @param definitions
+     *            the JavaScript definitions, not <code>null</code>
+     * @return the modules of each definition that calls a module, in the order
+     *         of its imports, by the binary name of the definition
+     */
+    static Map<String, List<String>> collectModuleImports(
+            Collection<Class<?>> definitions) {
+        Map<String, List<String>> modules = new TreeMap<>();
+        for (Class<?> definition : definitions) {
+            try {
+                if (JsDefinitionProxy
+                        .checkDefinition(definition) != Kind.MODULE_CALLS) {
+                    continue;
+                }
+            } catch (IllegalArgumentException e) {
+                continue;
+            }
+            Set<String> from = new LinkedHashSet<>();
+            ReflectTools.getCurrentPublicMethods(definition).stream()
+                    .filter(method -> JsCall.declaredExpression(method) != null)
+                    .map(Method::getDeclaringClass).distinct()
+                    .flatMap(declaring -> JsDefinitionImports.collect(declaring)
+                            .stream())
+                    .map(ModuleImport::from).forEach(from::add);
+            modules.put(definition.getName(), List.copyOf(from));
+        }
+        return modules;
     }
 
     /**
@@ -1031,10 +1087,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      */
     private static List<RenderedFunction> renderFunctions(Class<?> definition,
             boolean withNames, UnaryOperator<String> importResolver) {
-        boolean snippets;
+        Kind kind;
         try {
-            snippets = JsDefinitionProxy
-                    .checkDefinition(definition) == Kind.SNIPPETS;
+            kind = JsDefinitionProxy.checkDefinition(definition);
         } catch (IllegalArgumentException e) {
             // Left out rather than failing the build, which would break every
             // application that has the definition on its class path, an
@@ -1045,6 +1100,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     definition.getName(), e.getMessage());
             return List.of();
         }
+        boolean snippets = kind == Kind.SNIPPETS;
         List<Method> methods = new ArrayList<>();
         // Not getMethods(), whose inherited methods keep the annotations they
         // had before the interface declaring them was hotswapped
@@ -1116,7 +1172,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     importPaths = imports.stream().map(ModuleImport::from)
                             .map(importResolver).toList();
                     function.addAll(renderImportingBody(expression, importPaths,
-                            imports));
+                            imports, kind == Kind.MODULE_CALLS));
                 } else {
                     function.add(expression);
                 }
@@ -1143,16 +1199,29 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * definition calling a module imports as <code>this</code>. The arguments
      * of the call and the execution context are seen from the outer function,
      * since no name can be one of theirs.
+     * <p>
+     * The function of a definition calling a module takes each module from the
+     * {@link #MODULE_REGISTRY registry} without waiting, so that its JavaScript
+     * runs before that of the calls that follow it, as connector code expects,
+     * and only loads a module that is not registered.
      */
     private static List<String> renderImportingBody(String expression,
-            List<String> importPaths, List<ModuleImport> imports) {
+            List<String> importPaths, List<ModuleImport> imports,
+            boolean registered) {
         List<String> modules = new ArrayList<>();
         List<String> names = new ArrayList<>();
         List<String> values = new ArrayList<>();
         String self = "this";
         for (int index = 0; index < imports.size(); index++) {
             ModuleImport module = imports.get(index);
-            modules.add("import(" + quote(importPaths.get(index)) + ")");
+            String path = quote(importPaths.get(index));
+            // Nothing is awaited for a registered module, so the JavaScript
+            // runs synchronously, in the order of the calls
+            modules.add(registered
+                    ? (MODULE_REGISTRY + "[" + path + "] ?? await "
+                            + "window.Vaadin.Flow.importJsDefinitionModule("
+                            + path + ", () => import(" + path + "))")
+                    : ("import(" + path + ")"));
             for (JsDefinitionImports.Binding binding : module.bindings()) {
                 if (JsDefinitionImports.THIS.equals(binding.name())) {
                     self = "$modules[" + index + "]";
@@ -1167,9 +1236,11 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         String call = "  }).call(" + self
                 + (values.isEmpty() ? "" : (", " + String.join(", ", values)))
                 + ");";
-        return List.of(
-                "  const $modules = await Promise.all(["
-                        + String.join(", ", modules) + "]);",
+        String loading = registered
+                ? ("  const $modules = [" + String.join(", ", modules) + "];")
+                : ("  const $modules = await Promise.all(["
+                        + String.join(", ", modules) + "]);");
+        return List.of(loading,
                 "  return (async function (" + String.join(", ", names) + ") {",
                 // In a block of its own, so that a let, const or class of the
                 // expression may hide an imported name rather than clash with

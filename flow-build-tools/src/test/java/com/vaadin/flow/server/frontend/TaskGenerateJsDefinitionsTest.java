@@ -1517,7 +1517,7 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
-    void moduleDefinition_callsTheExportWithTheModuleAsThis()
+    void moduleDefinition_callsTheExportWithTheRegisteredModuleAsThis()
             throws NoSuchMethodException {
         String content = TaskGenerateJsDefinitions
                 .renderFileContent(List.of(ConnectorJs.class), false);
@@ -1527,7 +1527,10 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(ConnectorJs.class
                                 .getMethod("initLazy", String.class))
                         + "\"] = async function ($0) {",
-                "  const $modules = await Promise.all([import(\"./connector.js\"), import(\"./project.js\")]);",
+                // Awaits nothing for a registered module, so the export runs
+                // before the calls that follow
+                "  const $modules = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"] ?? await window.Vaadin.Flow.importJsDefinitionModule(\"./connector.js\", () => import(\"./connector.js\")), "
+                        + "window.Vaadin.Flow.jsDefinitionModules[\"./project.js\"] ?? await window.Vaadin.Flow.importJsDefinitionModule(\"./project.js\", () => import(\"./project.js\"))];",
                 "  return (async function (project) {", "{",
                 "return this.initLazy($0);", "}",
                 "  }).call($modules[0], $modules[1]);", "};");
