@@ -50,9 +50,11 @@ import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.internal.UrlUtil;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
@@ -594,6 +596,52 @@ public class Page implements Serializable {
                     + " Element.executeJs(Class)");
         }
         return invokers;
+    }
+
+    /**
+     * Asynchronously calls what a JavaScript module exports in the browser,
+     * through an implementation of the given interface that this method answers
+     * with: calling a method of the implementation runs the JavaScript that the
+     * method declares, with the module as <code>this</code> and the arguments
+     * of the call as its parameters.
+     * <p>
+     * The interface is annotated with {@link JsDefinition}, extends
+     * {@link JsModuleInvokers}, and names the module with a
+     * {@link JsDefinitionImport} that imports no names. A method without
+     * {@link JsExpression} calls the export of the same name:
+     *
+     * <pre>
+     * &#64;JsDefinition
+     * &#64;JsDefinitionImport(from = "./grid-connector.js")
+     * public interface GridConnectorJs extends JsModuleInvokers {
+     *     void initLazy(Element grid); // runs return this.initLazy($0)
+     * }
+     *
+     * page.executeModuleJs(GridConnectorJs.class).initLazy(grid.getElement());
+     * </pre>
+     *
+     * Apart from what <code>this</code> is, a call runs and returns its result
+     * the way one through {@link #executeJs(Class)} does. See
+     * {@link JsModuleInvokers} for when the module is loaded.
+     *
+     * @param <T>
+     *            the JavaScript definition type
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @return an implementation of the interface, to call the module through,
+     *         not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if the type is not an interface, is not annotated with
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             has a method that can not be answered, or does not import
+     *             exactly one module without names
+     */
+    public <T extends JsModuleInvokers> T executeModuleJs(
+            Class<T> definitionType) {
+        // Queued the way an expression given to the page is, so that the
+        // calls reach the client in the order they were made
+        return JsDefinitionProxy.createModuleInvokers(definitionType,
+                ui.getInternals()::addJavaScriptInvocation);
     }
 
     private static List<String> collectShorthandMethods(

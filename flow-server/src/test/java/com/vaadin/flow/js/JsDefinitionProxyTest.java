@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
@@ -307,6 +308,12 @@ class JsDefinitionProxyTest {
         void log(String message);
     }
 
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js")
+    interface ModuleAndElementJs extends JsModuleInvokers, JsInvokers {
+        void refresh();
+    }
+
     // Not found by the build, so its JavaScript would not be in the bundle
     interface UnannotatedJs extends JsInvokers {
         @JsExpression("console.log($0);")
@@ -458,6 +465,37 @@ class JsDefinitionProxyTest {
     interface ImportingSnippetsParentJs {
         @JsExpression("grid.refresh()")
         JsFunction refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js")
+    @JsDefinitionImport(from = "./grid-connector.js", exports = "refresh")
+    @JsDefinitionImport(from = "@vaadin/tooltip", exports = "Tooltip")
+    interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(Element grid);
+
+        @JsExpression("refresh(this, Tooltip)")
+        void refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js", exports = "refresh")
+    @JsDefinitionImport(from = "@vaadin/tooltip", exports = "Tooltip")
+    interface ElementConnectorJs extends JsInvokers {
+        void initLazy(Element grid);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js", exports = "refresh")
+    interface ModuleWithoutThisJs extends JsModuleInvokers {
+        void initLazy(Element grid);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js")
+    @JsDefinitionImport(from = "./list-connector.js")
+    interface ModuleWithTwoThisJs extends JsModuleInvokers {
+        void initLazy(Element grid);
     }
 
     @JsDefinition
@@ -680,9 +718,11 @@ class JsDefinitionProxyTest {
                 IllegalArgumentException.class, () -> proxy(Serializable.class),
                 "an interface the build does not collect should be refused");
 
-        assertTrue(exception.getMessage().contains("neither"),
+        assertTrue(exception.getMessage().contains("none of"),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("JsInvokers"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains("JsModuleInvokers"),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("JsSnippets"),
                 exception.getMessage());
@@ -725,15 +765,17 @@ class JsDefinitionProxyTest {
         assertFalse(JsDefinitionProxy.isDefinition(Serializable.class));
     }
 
-    @Test
-    void checkDefinition_interfaceExtendingBothMarkers_throws() {
+    @ParameterizedTest
+    @ValueSource(classes = { BothKindsJs.class, ModuleAndElementJs.class })
+    void checkDefinition_interfaceExtendingTwoMarkers_throws(
+            Class<?> definition) {
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> JsDefinitionProxy.checkDefinition(BothKindsJs.class));
+                () -> JsDefinitionProxy.checkDefinition(definition));
 
-        assertTrue(exception.getMessage().contains("BothKindsJs"),
+        assertTrue(exception.getMessage().contains(definition.getName()),
                 exception.getMessage());
-        assertTrue(exception.getMessage().contains("both"),
+        assertTrue(exception.getMessage().contains("more than one marker"),
                 exception.getMessage());
     }
 
@@ -1139,7 +1181,10 @@ class JsDefinitionProxyTest {
                 Arguments.of(ImportingSnippetsJs.class, "JsInvokers"),
                 Arguments.of(InheritingImportSnippetsJs.class,
                         ImportingSnippetsParentJs.class.getName()),
-                Arguments.of(ImportingFallbacks.class, "@JsStringFallback"));
+                Arguments.of(ImportingFallbacks.class, "@JsStringFallback"),
+                Arguments.of(ModuleWithoutThisJs.class, "imports no module"),
+                Arguments.of(ModuleWithTwoThisJs.class,
+                        "\"./grid-connector.js\", \"./list-connector.js\""));
     }
 
     @ParameterizedTest
@@ -1168,6 +1213,41 @@ class JsDefinitionProxyTest {
         assertNotEquals(JsCall.functionId(
                 ElementMethodJs.class.getMethod("refresh", String.class)),
                 JsCall.functionId(importing));
+    }
+
+    @Test
+    void createModuleInvokers_callOfAnExport_runsItAsACallOnTheModule()
+            throws NoSuchMethodException {
+        Element grid = new Element("vaadin-grid");
+        ConnectorJs connector = JsDefinitionProxy
+                .createModuleInvokers(ConnectorJs.class, call -> {
+                    calls.add(call);
+                    return result;
+                });
+
+        connector.initLazy(grid);
+
+        assertEquals(List
+                .of(new JsCall(ConnectorJs.class, "initLazy", List.of(grid))),
+                calls);
+        Method initLazy = ConnectorJs.class.getMethod("initLazy",
+                Element.class);
+        assertEquals("return this.initLazy($0);",
+                JsCall.declaredExpression(initLazy));
+        // The same JavaScript with the same names, run on an element, is
+        // another function
+        assertNotEquals(JsCall.functionId(
+                ElementConnectorJs.class.getMethod("initLazy", Element.class)),
+                JsCall.functionId(initLazy));
+    }
+
+    @Test
+    void create_moduleDefinition_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> proxy(ConnectorJs.class));
+
+        assertTrue(exception.getMessage().contains("JsInvokers"),
+                exception.getMessage());
     }
 
     @Test

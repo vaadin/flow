@@ -252,10 +252,11 @@ public record JsCall(Class<?> definitionType, String methodName,
      * <p>
      * That is the value of {@link JsExpression} on the method. A method without
      * the annotation that is declared in an interface extending
-     * {@link JsInvokers}, and that is neither a default nor a static method,
-     * declares a call of the method of the same name on <code>this</code>, with
-     * the arguments of the call, the last one spread for a variadic method, and
-     * the value of that call as its result. The arguments are referenced as
+     * {@link JsInvokers} or {@link JsModuleInvokers}, and that is neither a
+     * default nor a static method, declares a call of the method of the same
+     * name on <code>this</code>, which is the element or the module, with the
+     * arguments of the call, the last one spread for a variadic method, and the
+     * value of that call as its result. The arguments are referenced as
      * <code>$0</code>, <code>$1</code> and so on, in the order of the
      * parameters:
      *
@@ -283,8 +284,8 @@ public record JsCall(Class<?> definitionType, String methodName,
      * <p>
      * Which interface declares the method is what counts, not the definition it
      * is called through: a method that a definition inherits from an interface
-     * that does not extend {@link JsInvokers} declares nothing without the
-     * annotation.
+     * that extends neither {@link JsInvokers} nor {@link JsModuleInvokers}
+     * declares nothing without the annotation.
      *
      * @param method
      *            a method of a JavaScript definition, not <code>null</code>
@@ -298,7 +299,9 @@ public record JsCall(Class<?> definitionType, String methodName,
         }
         Class<?> declaringClass = method.getDeclaringClass();
         if (!declaringClass.isInterface()
-                || !JsInvokers.class.isAssignableFrom(declaringClass)
+                || !(JsInvokers.class.isAssignableFrom(declaringClass)
+                        || JsModuleInvokers.class
+                                .isAssignableFrom(declaringClass))
                 || method.isDefault()
                 || Modifier.isStatic(method.getModifiers())) {
             return null;

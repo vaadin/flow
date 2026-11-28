@@ -1,0 +1,68 @@
+/*
+ * Copyright 2000-2026 Vaadin Ltd.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy of
+ * the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations under
+ * the License.
+ */
+package com.vaadin.flow.js;
+
+import java.io.Serializable;
+
+import com.vaadin.flow.component.dependency.JsModule;
+import com.vaadin.flow.component.page.Page;
+import com.vaadin.flow.dom.Element;
+
+/**
+ * Marks an interface whose methods call what one JavaScript module exports,
+ * with the module as <code>this</code>. An implementation is obtained from
+ * {@link Page#executeModuleJs(Class)}, and calling a method of it schedules the
+ * call to run on the client.
+ * <p>
+ * The module is the one that the interface imports with a
+ * {@link JsDefinitionImport} that names nothing: exactly one such import binds
+ * <code>this</code>. A method without {@link JsExpression} calls the export of
+ * the same name, so <code>void initLazy(Element grid);</code> runs
+ * <code>return this.initLazy($0);</code>. A method with {@link JsExpression}
+ * runs its JavaScript with the module as <code>this</code>. More modules can be
+ * imported with names, as for a {@link JsInvokers} interface.
+ *
+ * <pre>
+ * &#64;JsDefinition
+ * &#64;JsDefinitionImport(from = "./grid-connector.js")
+ * public interface GridConnectorJs extends JsModuleInvokers {
+ *
+ *     // Runs this.initLazy($0), where this is the module
+ *     void initLazy(Element grid);
+ * }
+ *
+ * page.executeModuleJs(GridConnectorJs.class).initLazy(grid.getElement());
+ * </pre>
+ *
+ * A call runs on no element, so the interface declares no JavaScript for one:
+ * an element is passed as an argument instead, and JavaScript that runs on an
+ * element goes into a separate interface that extends {@link JsInvokers}. This
+ * interface does not extend {@link JsInvokers}, so passing it to
+ * {@link Element#executeJs(Class)} does not compile. An interface can not
+ * extend both, nor this one and {@link JsSnippets}.
+ * <p>
+ * The modules are loaded the first time a method of the interface is called, as
+ * for {@link JsDefinitionImport}, so the JavaScript of a call runs after that
+ * of the calls that follow it in the same round trip. A {@link JsModule} on the
+ * interface only loads a module for its side effects, when the application
+ * starts, and gives the calls nothing.
+ *
+ * @see JsDefinition
+ * @see JsDefinitionImport
+ * @see Page#executeModuleJs(Class)
+ */
+public interface JsModuleInvokers extends Serializable {
+}

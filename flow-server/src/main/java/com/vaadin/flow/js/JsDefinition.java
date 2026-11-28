@@ -41,11 +41,12 @@ import com.vaadin.flow.dom.JsFunction;
  * What the interface declares is up to the marker interface it extends: an
  * interface that extends {@link JsInvokers} declares, with
  * {@link JsExpression}, JavaScript that runs when a method is called through
- * {@link Element#executeJs(Class)}, and one that extends {@link JsSnippets}
- * declares {@link JsSnippet snippets}, obtained through
- * {@link JsSnippets#of(Class)}. An interface that is used through either of
- * them without this annotation is refused, since its JavaScript would be
- * missing from the bundle.
+ * {@link Element#executeJs(Class)}, one that extends {@link JsModuleInvokers}
+ * calls what a module exports, through {@link Page#executeModuleJs(Class)}, and
+ * one that extends {@link JsSnippets} declares {@link JsSnippet snippets},
+ * obtained through {@link JsSnippets#of(Class)}. An interface that is used
+ * through any of them without this annotation is refused, since its JavaScript
+ * would be missing from the bundle.
  * <p>
  * A production build that optimizes the bundle, which is the default, collects
  * only the definitions it can reach from the entry points of the application,
@@ -88,6 +89,15 @@ import com.vaadin.flow.dom.JsFunction;
  * <code>return this.showPopover();</code>. See {@link JsExpression} for where
  * that applies.
  * <p>
+ * Extend {@link JsModuleInvokers} to call what a JavaScript module exports,
+ * such as the connector of a component. The interface names the module with a
+ * {@link JsDefinitionImport} that imports no names, and its JavaScript runs
+ * with that module as <code>this</code>, so a method without
+ * {@link JsExpression} calls the export of the same name. The methods return
+ * what those of a {@link JsInvokers} interface return, and an implementation is
+ * obtained from {@link Page#executeModuleJs(Class)}. Such an interface declares
+ * no JavaScript for an element: an element is passed to it as an argument.
+ * <p>
  * Extend {@link JsSnippets} when you need a function to pass on: as an argument
  * of an invoker method, as a {@link DomEventFilter} or {@link DomEventData} of
  * a listener, or as a snippet type that a component accepts. Its methods return
@@ -96,9 +106,10 @@ import com.vaadin.flow.dom.JsFunction;
  * nothing when called, and <code>this</code> is whatever calls the function.
  * Implementations are obtained from {@link JsSnippets#of(Class)}.
  * <p>
- * One interface can not do both. Declare the two kinds in two interfaces, as in
- * the example of {@link JsSnippets}. {@link JsFunctionParameterNames} applies
- * only to the methods of a {@link JsSnippets} interface.
+ * One interface can not extend more than one of them. Declare each kind in an
+ * interface of its own, as in the example of {@link JsSnippets}.
+ * {@link JsFunctionParameterNames} applies only to the methods of a
+ * {@link JsSnippets} interface.
  *
  * <h2>Inheritance</h2>
  *
@@ -107,10 +118,11 @@ import com.vaadin.flow.dom.JsFunction;
  * called through its implementation, as if the definition declared them itself.
  * <p>
  * Annotations on interfaces are not inherited, so every interface that is
- * passed to {@link Element#executeJs(Class)}, {@link Page#executeJs(Class)} or
- * {@link JsSnippets#of(Class)} needs its own {@code @JsDefinition}, even when
- * an interface it extends has one. An interface that is only extended, and
- * never passed to any of them itself, does not need the annotation:
+ * passed to {@link Element#executeJs(Class)}, {@link Page#executeJs(Class)},
+ * {@link Page#executeModuleJs(Class)} or {@link JsSnippets#of(Class)} needs its
+ * own {@code @JsDefinition}, even when an interface it extends has one. An
+ * interface that is only extended, and never passed to any of them itself, does
+ * not need the annotation:
  *
  * <pre>
  * // Only extended, so not annotated
@@ -136,11 +148,13 @@ import com.vaadin.flow.dom.JsFunction;
  * runs through the interface that declares it.
  *
  * @see JsInvokers
+ * @see JsModuleInvokers
  * @see JsSnippets
  * @see JsExpression
  * @see JsDefinitionImport
  * @see Element#executeJs(Class)
  * @see Page#executeJs(Class)
+ * @see Page#executeModuleJs(Class)
  * @see JsSnippets#of(Class)
  * @since 25.4
  */

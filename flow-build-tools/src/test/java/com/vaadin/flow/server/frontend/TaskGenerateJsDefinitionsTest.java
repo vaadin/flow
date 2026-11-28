@@ -59,6 +59,7 @@ import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
@@ -309,6 +310,13 @@ class TaskGenerateJsDefinitionsTest {
     @JsDefinitionImport(from = "./project.js", namespace = "project")
     public interface ImportingElementMethodJs extends JsInvokers {
         void refresh(String value);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./connector.js")
+    @JsDefinitionImport(from = "./project.js", namespace = "project")
+    public interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(String id);
     }
 
     @JsDefinition
@@ -1505,6 +1513,24 @@ class TaskGenerateJsDefinitionsTest {
                 "  return (async function (project) {", "{",
                 "return this.refresh($0);", "}",
                 "  }).call(this, $modules[0]);", "};");
+        assertTrue(content.contains(function), content);
+    }
+
+    @Test
+    void moduleDefinition_callsTheExportWithTheModuleAsThis()
+            throws NoSuchMethodException {
+        String content = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(ConnectorJs.class), false);
+
+        String function = String.join(System.lineSeparator(),
+                "window.Vaadin.Flow.jsDefinitions[\""
+                        + JsCall.functionId(ConnectorJs.class
+                                .getMethod("initLazy", String.class))
+                        + "\"] = async function ($0) {",
+                "  const $modules = await Promise.all([import(\"./connector.js\"), import(\"./project.js\")]);",
+                "  return (async function (project) {", "{",
+                "return this.initLazy($0);", "}",
+                "  }).call($modules[0], $modules[1]);", "};");
         assertTrue(content.contains(function), content);
     }
 
