@@ -31,9 +31,12 @@ jobs:
     # repository. The pre-filter allows CONTRIBUTOR because on pull_request
     # events the author_association of a private org member is reported as
     # CONTRIBUTOR; the permission API call in the job is what actually
-    # confirms access. The whole job only runs in vaadin/flow, so a copy of
-    # this repository that has the organization secrets does not start reviews
-    # of its own.
+    # confirms access. The totally-not-ai app (agent-created PRs) is allowed
+    # explicitly: an app is not a repository collaborator, so the permission
+    # API call reports no access for it and, for example, its review requests
+    # for vaadin-review-bot would be skipped. The whole job only runs in
+    # vaadin/flow, so a copy of this repository that has the organization
+    # secrets does not start reviews of its own.
     if: |
       github.repository == 'vaadin/flow' &&
       ((github.event_name == 'issue_comment' &&
@@ -64,6 +67,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REQUESTER: ${{ github.event.sender.login }}
         run: |
+          if [ "$REQUESTER" = "totally-not-ai[bot]" ]; then
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # .permission rather than .role_name: maintain and custom roles
           # based on write or maintain are reported as "write" there
           role=$(gh api "repos/${{ github.repository }}/collaborators/$REQUESTER/permission" \
