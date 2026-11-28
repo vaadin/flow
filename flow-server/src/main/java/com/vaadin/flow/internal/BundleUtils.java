@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -79,6 +80,18 @@ public final class BundleUtils {
     private static final Set<String> checkedJsFunctionDeclarers = ConcurrentHashMap
             .newKeySet();
 
+    /**
+     * The functions the production bundle leaves out, with the stats they were
+     * read from, which can not change at runtime.
+     */
+    private static final AtomicReference<BundleUnresolvedImports> cachedBundleUnresolvedImports = new AtomicReference<>();
+
+    /**
+     * The functions the development build leaves out, as read from the file
+     * that lists them, with what tells whether the file was written since.
+     */
+    private static final AtomicReference<UnresolvedImportsFile> cachedUnresolvedImportsFile = new AtomicReference<>();
+
     private BundleUtils() {
         // Util methods only
     }
@@ -90,26 +103,6 @@ public final class BundleUtils {
      * indefinitely.
      */
     private static volatile ObjectNode cachedStatsJson = null;
-
-    /**
-     * The functions the production bundle leaves out, with the stats they were
-     * read from, which can not change at runtime.
-     */
-    private record BundleUnresolvedImports(JsonNode stats,
-            Map<String, String> unresolvedImports) {
-    }
-
-    private static volatile BundleUnresolvedImports cachedBundleUnresolvedImports = null;
-
-    /**
-     * The functions the development build leaves out, as read from the file
-     * that lists them, with what tells whether the file was written since.
-     */
-    private record UnresolvedImportsFile(File file, FileTime modified,
-            long size, Map<String, String> unresolvedImports) {
-    }
-
-    private static volatile UnresolvedImportsFile cachedUnresolvedImportsFile = null;
 
     /**
      * Loads stats.json from the classpath (from the production bundle) and
@@ -327,19 +320,19 @@ public final class BundleUtils {
 
     private static Map<String, String> getBundleUnresolvedImports() {
         JsonNode stats = loadStatsJson();
-        BundleUnresolvedImports cached = cachedBundleUnresolvedImports;
+        BundleUnresolvedImports cached = cachedBundleUnresolvedImports.get();
         if (cached == null || cached.stats() != stats) {
             // A bundle built before the stats listed them has none to tell
             cached = new BundleUnresolvedImports(stats,
                     parseUnresolvedJsImports(stats
                             .get(JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY)));
-            cachedBundleUnresolvedImports = cached;
+            cachedBundleUnresolvedImports.set(cached);
         }
         return cached.unresolvedImports();
     }
 
     private static Map<String, String> readUnresolvedImports(File file) {
-        UnresolvedImportsFile cached = cachedUnresolvedImportsFile;
+        UnresolvedImportsFile cached = cachedUnresolvedImportsFile.get();
         try {
             if (!file.isFile()) {
                 return Map.of();
@@ -356,8 +349,8 @@ public final class BundleUtils {
                             .readTree(Files.readString(file.toPath(),
                                     StandardCharsets.UTF_8))
                             .get(JS_DEFINITION_UNRESOLVED_IMPORTS_KEY));
-            cachedUnresolvedImportsFile = new UnresolvedImportsFile(file,
-                    modified, size, unresolvedImports);
+            cachedUnresolvedImportsFile.set(new UnresolvedImportsFile(file,
+                    modified, size, unresolvedImports));
             return unresolvedImports;
         } catch (IOException | RuntimeException e) {
             // Being written while it is read, or written by another version:
@@ -392,6 +385,22 @@ public final class BundleUtils {
 
     private static Logger getLogger() {
         return LoggerFactory.getLogger(BundleUtils.class);
+    }
+
+    /**
+     * The functions the production bundle leaves out, with the stats they were
+     * read from.
+     */
+    private record BundleUnresolvedImports(JsonNode stats,
+            Map<String, String> unresolvedImports) {
+    }
+
+    /**
+     * The functions the development build leaves out, as read from the file
+     * that lists them, with what tells whether the file was written since.
+     */
+    private record UnresolvedImportsFile(File file, FileTime modified,
+            long size, Map<String, String> unresolvedImports) {
     }
 
 }
