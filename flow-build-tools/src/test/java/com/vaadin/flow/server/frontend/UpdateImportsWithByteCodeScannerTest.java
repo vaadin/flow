@@ -423,8 +423,10 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     @JsDefinition
     @JsDefinitionImport(from = "./connector.js")
     @JsDefinitionImport(from = "./missing-helper.js", exports = "helper")
-    // Found the way the bundler finds it, as connector-helper.ts
+    // Found the way the bundler finds them, as connector-helper.ts and as
+    // connector-folder/index.ts
     @JsDefinitionImport(from = "./connector-helper", exports = "format")
+    @JsDefinitionImport(from = "./connector-folder", exports = "folder")
     public interface ConnectorJs extends JsModuleInvokers {
         void initLazy(String id);
     }
@@ -459,7 +461,8 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
             throws Exception {
         createExpectedLazyImports();
         for (String module : List.of("./connector.js", "./connector-helper.ts",
-                "./project.js", "./root-connector.js")) {
+                "./connector-folder/index.ts", "./project.js",
+                "./root-connector.js")) {
             createExpectedImport(frontendDirectory, nodeModulesPath, module);
         }
 
@@ -478,16 +481,22 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 .findAny().orElseThrow();
         // The imports of the definition, ordered by module
         assertOnce(
-                "import * as $jsDefinitionModule_0 from 'Frontend/connector-helper';",
+                "import * as $jsDefinitionModule_0 from 'Frontend/connector-folder';",
                 connectorChunk);
         assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector-helper'] = $jsDefinitionModule_0;",
+                "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector-folder'] = $jsDefinitionModule_0;",
                 connectorChunk);
         assertOnce(
-                "import * as $jsDefinitionModule_1 from 'Frontend/connector.js';",
+                "import * as $jsDefinitionModule_1 from 'Frontend/connector-helper';",
                 connectorChunk);
         assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector.js'] = $jsDefinitionModule_1;",
+                "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector-helper'] = $jsDefinitionModule_1;",
+                connectorChunk);
+        assertOnce(
+                "import * as $jsDefinitionModule_2 from 'Frontend/connector.js';",
+                connectorChunk);
+        assertOnce(
+                "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector.js'] = $jsDefinitionModule_2;",
                 connectorChunk);
         List<String> mainLines = output
                 .get(FrontendUtils.getFlowGeneratedImports(frontendDirectory));

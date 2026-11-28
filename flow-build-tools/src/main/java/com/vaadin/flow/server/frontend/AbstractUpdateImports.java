@@ -264,13 +264,14 @@ abstract class AbstractUpdateImports implements Runnable {
     /**
      * Checks whether the build can find a module that a JavaScript definition
      * imports, the way the bundler resolves the same path in the generated
-     * function: as it is, or with one of the extensions the bundler tries for a
-     * path without one.
+     * function: as it is, with one of the extensions the bundler tries for a
+     * path without one, or as the index file of a folder.
      */
     private boolean jsDefinitionModuleExists(String from) {
         String path = FrontendModuleResolver.stripQuery(from);
         return importedFileExists(path) || BUNDLER_EXTENSIONS.stream()
-                .anyMatch(extension -> importedFileExists(path + extension));
+                .anyMatch(extension -> importedFileExists(path + extension)
+                        || importedFileExists(path + "/index" + extension));
     }
 
     /**
