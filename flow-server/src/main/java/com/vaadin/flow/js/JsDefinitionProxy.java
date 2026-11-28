@@ -150,8 +150,8 @@ public final class JsDefinitionProxy {
      * @return an implementation of the interface, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsSnippets}, or has
-     *             a method that can not be answered
+     *             {@link JsDefinition}, does not extend {@link JsInvokers}
+     *             alone, or has a method that can not be answered
      */
     public static <T extends JsInvokers> T create(Class<T> definitionType,
             SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
@@ -215,8 +215,8 @@ public final class JsDefinitionProxy {
      * @return an implementation of the interface, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsInvokers}, or has
-     *             a method that does not declare a snippet
+     *             {@link JsDefinition}, does not extend {@link JsSnippets}
+     *             alone, or has a method that does not declare a snippet
      */
     @SuppressWarnings("unchecked")
     public static <T extends JsSnippets> T createSnippets(

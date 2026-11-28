@@ -103,8 +103,8 @@ public interface JsSnippets extends Serializable {
      * @return an implementation of the interface, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsInvokers}, or has
-     *             a method that does not declare a snippet
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             or has a method that does not declare a snippet
      */
     static <T extends JsSnippets> T of(Class<T> definitionType) {
         Objects.requireNonNull(definitionType,

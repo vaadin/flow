@@ -2166,8 +2166,8 @@ public class Element extends Node<Element> {
      *         JavaScript through, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsSnippets}, has a
-     *             method that can not be answered, or has a method that
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             has a method that can not be answered, or has a method that
      *             declares no JavaScript
      * @since 25.4
      */

@@ -1246,7 +1246,10 @@ class JsDefinitionProxyTest {
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class, () -> proxy(ConnectorJs.class));
 
-        assertTrue(exception.getMessage().contains("JsInvokers"),
+        assertTrue(
+                exception.getMessage()
+                        .contains(ConnectorJs.class.getName()
+                                + " does not extend JsInvokers"),
                 exception.getMessage());
     }
 
