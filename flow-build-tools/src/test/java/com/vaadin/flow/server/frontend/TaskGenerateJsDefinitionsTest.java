@@ -1545,10 +1545,17 @@ class TaskGenerateJsDefinitionsTest {
         assertTrue(content.contains(
                 "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) {"),
                 content);
-        assertTrue(content.contains("since no view shown so far loaded it"),
-                content);
-        // Development loads every module when the application starts, so
-        // only a class changed while it runs leaves one out
+    }
+
+    @Test
+    void importUnregisteredModule_warningSaysWhyForTheMode() {
+        String production = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(ConnectorJs.class), false);
+        assertTrue(production.contains("no view shown so far"), production);
+        assertFalse(production.contains("A restart registers it"), production);
+
+        // Development registers every module it finds when the application
+        // starts, so no view is missing it
         String development = TaskGenerateJsDefinitions
                 .renderFileContent(List.of(ConnectorJs.class), true);
         assertTrue(development.contains("A restart registers it"), development);
