@@ -273,8 +273,8 @@ public final class JsDefinitionProxy {
         if (markers.size() != 1) {
             throw new IllegalArgumentException(definitionType.getName()
                     + (markers.isEmpty()
-                            ? " extends none of JsInvokers, JsModuleInvokers"
-                                    + " and JsSnippets"
+                            ? (" extends none of JsInvokers, JsModuleInvokers"
+                                    + " and JsSnippets")
                             : (" extends more than one marker interface: "
                                     + String.join(", ", markers)))
                     + ". Extend JsInvokers for JavaScript that runs on an"
