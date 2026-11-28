@@ -159,16 +159,22 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     // module, and registers the module for the calls after it. It names the
     // module rather than what declared the call, which a production browser
     // is not told.
-    private static final String IMPORT_UNREGISTERED_MODULE = "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) { const warned = (window.Vaadin.Flow.jsDefinitionModuleWarnings = window.Vaadin.Flow.jsDefinitionModuleWarnings || {}); if (!Object.hasOwn(warned, key)) { warned[key] = true; console.warn(`Loading ${key} for a call, since no view shown so far loaded it. That call runs after the calls that follow it.`); } return load().then((module) => ("
+    private static final String IMPORT_UNREGISTERED_MODULE = "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) { const warned = (window.Vaadin.Flow.jsDefinitionModuleWarnings = window.Vaadin.Flow.jsDefinitionModuleWarnings || {}); if (!Object.hasOwn(warned, key)) { warned[key] = true; console.warn(`Loading ${key} for a call, %s. That call runs after the calls that follow it.`); } return load().then((module) => ("
             + MODULE_REGISTRY + "[key] = module)); };";
+
+    // Why a module is not registered. Development registers every module
+    // when the application loads, so only a class changed while it runs,
+    // which the imports are not generated again for, leaves one out.
+    private static final String UNREGISTERED_IN_PRODUCTION = "since no view shown so far loaded it";
+
+    private static final String UNREGISTERED_IN_DEVELOPMENT = "since the application was started without it, such as after a hotswap. A restart registers it";
 
     private static final List<String> HEADER = List.of("// @ts-nocheck",
             "window.Vaadin = window.Vaadin || {};",
             "window.Vaadin.Flow = window.Vaadin.Flow || {};",
             "window.Vaadin.Flow.jsDefinitions = window.Vaadin.Flow.jsDefinitions || {};",
             SNIPPETS, WITH_EXECUTION_CONTEXT,
-            MODULE_REGISTRY + " = " + MODULE_REGISTRY + " || {};",
-            IMPORT_UNREGISTERED_MODULE);
+            MODULE_REGISTRY + " = " + MODULE_REGISTRY + " || {};");
 
     // What a message about a call names it by, which is of no use to a browser
     // running the application and is left out of a production bundle
@@ -1024,11 +1030,16 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
     /**
      * What a generated file opens with: the registry a function is assigned
-     * into, and the one a name is assigned into when names are rendered. Both
-     * assign only what is not there, so a file can carry them more than once.
+     * into, what loads a module that no chunk registered, with a warning that
+     * says why for the mode the file is for, and the registry a name is
+     * assigned into when names are rendered. All of them assign only what is
+     * not there, so a file can carry them more than once.
      */
     private static List<String> renderHeader(boolean withNames) {
         List<String> header = new ArrayList<>(HEADER);
+        header.add(String.format(IMPORT_UNREGISTERED_MODULE,
+                withNames ? UNREGISTERED_IN_DEVELOPMENT
+                        : UNREGISTERED_IN_PRODUCTION));
         if (withNames) {
             header.add(NAMES);
         }

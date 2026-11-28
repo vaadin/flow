@@ -1545,6 +1545,14 @@ class TaskGenerateJsDefinitionsTest {
         assertTrue(content.contains(
                 "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) {"),
                 content);
+        assertTrue(content.contains("since no view shown so far loaded it"),
+                content);
+        // Development loads every module when the application starts, so
+        // only a class changed while it runs leaves one out
+        String development = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(ConnectorJs.class), true);
+        assertTrue(development.contains("A restart registers it"), development);
+        assertFalse(development.contains("no view shown so far"), development);
     }
 
     @Test
