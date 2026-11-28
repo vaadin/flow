@@ -107,6 +107,9 @@ abstract class AbstractUpdateImports implements Runnable {
             + " while(ae&&ae.shadowRoot) ae = ae.shadowRoot.activeElement;\n"
             + " return !ae || ae.blur() || ae.focus() || true;\n" + "}";
     private static final String IMPORT_TEMPLATE = "import '%s';";
+    // What Vite tries, by default, for an import path without an extension
+    private static final List<String> BUNDLER_EXTENSIONS = List.of(".mjs",
+            ".js", ".mts", ".ts", ".jsx", ".tsx", ".json");
     private static final Pattern VAADIN_LUMO_GLOBAL_IMPORT = Pattern
             .compile(".*@vaadin/vaadin-lumo-styles/.*-global.js.*");
     final Options options;
@@ -239,8 +242,7 @@ abstract class AbstractUpdateImports implements Runnable {
                     for (String definition : definitions) {
                         for (String from : importsByDefinition
                                 .get(definition)) {
-                            if (importedFileExists(
-                                    FrontendModuleResolver.stripQuery(from))) {
+                            if (jsDefinitionModuleExists(from)) {
                                 paths.add(getModuleResolver()
                                         .resolveImport(from));
                             } else {
@@ -257,6 +259,18 @@ abstract class AbstractUpdateImports implements Runnable {
                     }
                 });
         return modules;
+    }
+
+    /**
+     * Checks whether the build can find a module that a JavaScript definition
+     * imports, the way the bundler resolves the same path in the generated
+     * function: as it is, or with one of the extensions the bundler tries for a
+     * path without one.
+     */
+    private boolean jsDefinitionModuleExists(String from) {
+        String path = FrontendModuleResolver.stripQuery(from);
+        return importedFileExists(path) || BUNDLER_EXTENSIONS.stream()
+                .anyMatch(extension -> importedFileExists(path + extension));
     }
 
     /**

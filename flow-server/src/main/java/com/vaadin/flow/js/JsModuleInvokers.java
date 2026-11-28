@@ -58,10 +58,16 @@ import com.vaadin.flow.dom.Element;
  * like a {@link JsModule} of a component: the build puts them into the chunk of
  * every route that reaches the interface, or into what the application loads
  * when it starts, for a route that is loaded eagerly and in development mode.
- * So a call does not wait for its modules, and its JavaScript runs in the order
- * of the calls, before that of the calls that follow it in the same round trip.
- * That is what connector code needs, which sets up an element that the calls
- * after it use.
+ * So a call does not wait for its modules, and its JavaScript runs before that
+ * of the calls made after it in the same round trip. That is what connector
+ * code needs, which sets up an element that the calls after it use.
+ * <p>
+ * A call made through {@link Element#executeJs(Class)} before it in the same
+ * round trip still runs after it: the calls of an element are queued when the
+ * response is written, while a call through the page is queued when it is made,
+ * as for {@link Page#executeJs(Class)}. So code that resets an element and then
+ * sets it up through this interface makes the reset in an earlier round trip,
+ * or through the page.
  * <p>
  * A call that is made while no view that reaches the interface has been shown,
  * such as from code that no route leads to, loads the modules first, as for
