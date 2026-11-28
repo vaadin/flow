@@ -39,6 +39,8 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.internal.DependencyTrigger;
@@ -425,20 +427,43 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         void initLazy(String id);
     }
 
+    @JsDefinition
+    @JsDefinitionImport(from = "./project.js", namespace = "project")
+    public interface ProjectJs extends JsInvokers {
+        @JsExpression("project.run(this)")
+        void run();
+    }
+
     @Route("connector")
     public static class ConnectorView extends Component {
         ConnectorJs connector;
+        ProjectJs project;
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./root-connector.js")
+    public interface RootConnectorJs extends JsModuleInvokers {
+        void initLazy(String id);
+    }
+
+    // Eager, as the root route is by default
+    @Route("")
+    public static class RootConnectorView extends Component {
+        RootConnectorJs connector;
     }
 
     @Test
     void moduleDefinition_modulesRegisteredByTheChunkOfTheRouteReachingIt()
             throws Exception {
         createExpectedLazyImports();
-        createExpectedImport(frontendDirectory, nodeModulesPath,
-                "./connector.js");
+        for (String module : List.of("./connector.js", "./project.js",
+                "./root-connector.js")) {
+            createExpectedImport(frontendDirectory, nodeModulesPath, module);
+        }
 
-        Class<?>[] testClasses = { ConnectorJs.class, ConnectorView.class,
-                OtherView.class, UI.class };
+        Class<?>[] testClasses = { ConnectorJs.class, ProjectJs.class,
+                ConnectorView.class, RootConnectorJs.class,
+                RootConnectorView.class, OtherView.class, UI.class };
         updater = new UpdateImports(createOptions(getClassFinder(testClasses)));
         updater.run();
 
@@ -446,8 +471,8 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         List<String> connectorChunk = output.entrySet().stream()
                 .filter(entry -> entry.getKey().getName().contains("chunk-"))
                 .map(Map.Entry::getValue)
-                .filter(lines -> lines.stream()
-                        .anyMatch(line -> line.contains("connector.js")))
+                .filter(lines -> lines.stream().anyMatch(
+                        line -> line.contains("'Frontend/connector.js'")))
                 .findAny().orElseThrow();
         assertOnce(
                 "import * as $jsDefinitionModule_0 from 'Frontend/connector.js';",
@@ -455,17 +480,39 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         assertOnce(
                 "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector.js'] = $jsDefinitionModule_0;",
                 connectorChunk);
+        List<String> mainLines = output
+                .get(FrontendUtils.getFlowGeneratedImports(frontendDirectory));
+        assertOnce(
+                "import * as $jsDefinitionModule_0 from 'Frontend/root-connector.js';",
+                mainLines);
+        assertOnce(
+                "window.Vaadin.Flow.jsDefinitionModules['Frontend/root-connector.js'] = $jsDefinitionModule_0;",
+                mainLines);
         output.forEach((file, lines) -> {
             // Importing a missing file would fail the build
             assertFalse(
                     lines.stream().anyMatch(
                             line -> line.contains("missing-helper.js")),
                     file.getName());
+            // The imports of a definition that runs on an element still load
+            // on its first call
+            assertFalse(
+                    lines.stream()
+                            .anyMatch(line -> line.contains("project.js")),
+                    file.getName());
             // Neither the main imports nor the chunk of the other route
             if (lines != connectorChunk) {
                 assertFalse(
+                        lines.stream()
+                                .anyMatch(line -> line
+                                        .contains("'Frontend/connector.js'")),
+                        file.getName());
+            }
+            // Not in a chunk, since the root route is loaded eagerly
+            if (lines != mainLines) {
+                assertFalse(
                         lines.stream().anyMatch(
-                                line -> line.contains("connector.js")),
+                                line -> line.contains("root-connector.js")),
                         file.getName());
             }
         });

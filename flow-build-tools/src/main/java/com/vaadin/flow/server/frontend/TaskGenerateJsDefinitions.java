@@ -155,10 +155,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     static final String MODULE_REGISTRY = "window.Vaadin.Flow.jsDefinitionModules";
 
     // Loads a module that no chunk that was loaded registered, which makes
-    // the call run after those that follow it, so it says that once per
-    // module. It names the module rather than what declared the call, which
-    // a production browser is not told.
-    private static final String IMPORT_UNREGISTERED_MODULE = "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) { const warned = (window.Vaadin.Flow.jsDefinitionModuleWarnings = window.Vaadin.Flow.jsDefinitionModuleWarnings || {}); if (!Object.hasOwn(warned, key)) { warned[key] = true; console.warn(`Loading ${key} on the first call that needs it, since no view shown so far loaded it. The call runs after the calls that follow it.`); } return load(); };";
+    // the call run after those that follow it, so it says so, once per
+    // module, and registers the module for the calls after it. It names the
+    // module rather than what declared the call, which a production browser
+    // is not told.
+    private static final String IMPORT_UNREGISTERED_MODULE = "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) { const warned = (window.Vaadin.Flow.jsDefinitionModuleWarnings = window.Vaadin.Flow.jsDefinitionModuleWarnings || {}); if (!Object.hasOwn(warned, key)) { warned[key] = true; console.warn(`Loading ${key} for a call, since no view shown so far loaded it. That call runs after the calls that follow it.`); } return load().then((module) => ("
+            + MODULE_REGISTRY + "[key] = module)); };";
 
     private static final List<String> HEADER = List.of("// @ts-nocheck",
             "window.Vaadin = window.Vaadin || {};",
@@ -1209,19 +1211,21 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             List<String> importPaths, List<ModuleImport> imports,
             boolean registered) {
         List<String> modules = new ArrayList<>();
+        List<String> lookups = new ArrayList<>();
         List<String> names = new ArrayList<>();
         List<String> values = new ArrayList<>();
         String self = "this";
         for (int index = 0; index < imports.size(); index++) {
             ModuleImport module = imports.get(index);
             String path = quote(importPaths.get(index));
-            // Nothing is awaited for a registered module, so the JavaScript
-            // runs synchronously, in the order of the calls
-            modules.add(registered
-                    ? (MODULE_REGISTRY + "[" + path + "] ?? await "
-                            + "window.Vaadin.Flow.importJsDefinitionModule("
-                            + path + ", () => import(" + path + "))")
-                    : ("import(" + path + ")"));
+            if (registered) {
+                lookups.add(MODULE_REGISTRY + "[" + path + "]");
+                modules.add("$registered[" + index + "] ?? "
+                        + "window.Vaadin.Flow.importJsDefinitionModule(" + path
+                        + ", () => import(" + path + "))");
+            } else {
+                modules.add("import(" + path + ")");
+            }
             for (JsDefinitionImports.Binding binding : module.bindings()) {
                 if (JsDefinitionImports.THIS.equals(binding.name())) {
                     self = "$modules[" + index + "]";
@@ -1236,10 +1240,17 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         String call = "  }).call(" + self
                 + (values.isEmpty() ? "" : (", " + String.join(", ", values)))
                 + ");";
-        String loading = registered
-                ? ("  const $modules = [" + String.join(", ", modules) + "];")
-                : ("  const $modules = await Promise.all(["
-                        + String.join(", ", modules) + "]);");
+        String loading = "  const $modules = await Promise.all(["
+                + String.join(", ", modules) + "]);";
+        if (registered) {
+            // Nothing is awaited when every module is registered, so the
+            // JavaScript runs synchronously, in the order of the calls
+            loading = "  const $registered = [" + String.join(", ", lookups)
+                    + "];" + System.lineSeparator()
+                    + "  const $modules = $registered.every((module) => module)"
+                    + " ? $registered : await Promise.all(["
+                    + String.join(", ", modules) + "]);";
+        }
         return List.of(loading,
                 "  return (async function (" + String.join(", ", names) + ") {",
                 // In a block of its own, so that a let, const or class of the

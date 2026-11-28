@@ -1527,14 +1527,24 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(ConnectorJs.class
                                 .getMethod("initLazy", String.class))
                         + "\"] = async function ($0) {",
-                // Awaits nothing for a registered module, so the export runs
-                // before the calls that follow
-                "  const $modules = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"] ?? await window.Vaadin.Flow.importJsDefinitionModule(\"./connector.js\", () => import(\"./connector.js\")), "
-                        + "window.Vaadin.Flow.jsDefinitionModules[\"./project.js\"] ?? await window.Vaadin.Flow.importJsDefinitionModule(\"./project.js\", () => import(\"./project.js\"))];",
+                // Awaits nothing when the modules are registered, so the
+                // export runs before the calls that follow
+                "  const $registered = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"], window.Vaadin.Flow.jsDefinitionModules[\"./project.js\"]];",
+                "  const $modules = $registered.every((module) => module) ? $registered : await Promise.all(["
+                        + "$registered[0] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./connector.js\", () => import(\"./connector.js\")), "
+                        + "$registered[1] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./project.js\", () => import(\"./project.js\"))]);",
                 "  return (async function (project) {", "{",
                 "return this.initLazy($0);", "}",
                 "  }).call($modules[0], $modules[1]);", "};");
         assertTrue(content.contains(function), content);
+        // What the function looks up and loads with has to be there, or every
+        // call fails
+        assertTrue(content.contains(
+                "window.Vaadin.Flow.jsDefinitionModules = window.Vaadin.Flow.jsDefinitionModules || {};"),
+                content);
+        assertTrue(content.contains(
+                "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) {"),
+                content);
     }
 
     @Test

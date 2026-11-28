@@ -32,7 +32,8 @@ import com.vaadin.flow.router.Route;
  * chunk registers the module, and later. The elements are already in the page
  * when the calls run, so the client runs the calls one after the other, and the
  * second one only finds the connector if the first one did not wait for its
- * module.
+ * module. Also calls a definition that only another view reaches, whose module
+ * no chunk shown so far registered.
  */
 @Route("declared-js-module")
 public class DeclaredJsModuleView extends Div {
@@ -58,7 +59,30 @@ public class DeclaredJsModuleView extends Div {
         NativeButton connect = new NativeButton("Connect",
                 event -> connect(later.getElement(), "connected later"));
         connect.setId("connect");
-        add(connect, later);
+        Span unregistered = new Span("waiting");
+        unregistered.setId("unregistered");
+        NativeButton connectUnregistered = new NativeButton(
+                "Connect unregistered",
+                event -> connectUnregistered(unregistered.getElement()));
+        connectUnregistered.setId("connect-unregistered");
+        add(connect, later, connectUnregistered, unregistered);
+    }
+
+    // Through reflection, so that the build does not reach the definition
+    // from this view and its chunk does not register the module
+    private void connectUnregistered(Element element) {
+        try {
+            Class<?> definition = Class.forName(DeclaredJsModuleView.class
+                    .getPackageName()
+                    + ".DeclaredJsModuleOtherView$UnregisteredConnectorJs");
+            Object connector = getUI().orElseThrow().getPage().executeModuleJs(
+                    definition.asSubclass(JsModuleInvokers.class));
+            definition.getMethod("initLazy", Element.class).invoke(connector,
+                    element);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        element.executeJs(ConnectedJs.class).setStatus("connected");
     }
 
     private void connect(Element element, String status) {

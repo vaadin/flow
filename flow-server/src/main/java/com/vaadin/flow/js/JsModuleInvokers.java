@@ -67,11 +67,12 @@ import com.vaadin.flow.dom.Element;
  * such as from code that no route leads to, loads the modules first, as for
  * {@link JsDefinitionImport}, and logs a warning in the browser the first time
  * it does for a module: its JavaScript then runs after that of the calls that
- * follow it. Which chunks get the modules follows what the build reaches from
- * each route, so a definition that is reached only from one route, but called
- * while another one is shown, such as from a listener that the first route
- * added to the UI, is called that way too. A module that the build can not find
- * is left out of the chunks and loaded by the call.
+ * follow it. The calls after it use the module it loaded, without waiting.
+ * Which chunks get the modules follows what the build reaches from each route,
+ * so a definition that is reached only from one route, but called while another
+ * one is shown, such as from a listener that the first route added to the UI,
+ * is called that way too. A module that the build can not find is left out of
+ * the chunks and loaded by the call.
  * <p>
  * The browser holds back the calls of a response until the chunks it needs are
  * loaded, for as long as it holds back a message for a {@link JsModule}: a
