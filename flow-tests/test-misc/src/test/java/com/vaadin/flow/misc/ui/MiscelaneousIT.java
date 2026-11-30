@@ -48,17 +48,17 @@ public class MiscelaneousIT extends ChromeBrowserTest {
     }
 
     /**
-     * Checks that a missing or incorrect icon is handled properly with an error
-     * log and does not halt the whole application startup.
+     * Checks that a missing icon falls back to the default icon and does not
+     * halt the whole application startup.
      */
     @Test
-    public void handlesIncorrectIconProperly() {
+    public void handlesMissingIconProperly() {
         open();
 
         checkLogsForErrors();
 
         Assert.assertTrue(
-                "Missing/invalid icons at startup should be handled with error log.",
+                "A missing icon at startup should fall back to the default icon.",
                 isElementPresent(By.id(MiscelaneousView.TEST_VIEW_ID)));
     }
 }
