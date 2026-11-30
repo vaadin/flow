@@ -753,6 +753,7 @@ describe('Flow', () => {
       expect(window.location.pathname).to.equal(activeUrl);
 
       // The browser returns to the postponed entry later
+      urlSeenByRouter = undefined;
       window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
       expect(urlSeenByRouter).to.equal(targetUrl);
     });
