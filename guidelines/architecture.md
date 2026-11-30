@@ -106,12 +106,12 @@ The rules are in the Session Lock and Current Instances section of
 
 `UI.getCurrent()` is a promise to the code that reads it: the UI is safe to
 touch from this thread right now. Application code relies on that promise
-without checking it, and so does the framework — a signal effect, for example,
-treats a signal change made on a thread where its UI is current as a change
-made inside that UI's locked work, and handles it without going through
-`UI.access`. A current UI without the lock breaks that promise silently: the
-code mutates the state tree concurrently with the thread that does hold the
-lock, and nothing fails until the data is corrupted.
+without checking it. A current UI without the lock breaks that promise
+silently: the code mutates the state tree concurrently with the thread that
+does hold the lock, and nothing fails until the data is corrupted. Signal
+effects are the exception: they run inline only when their UI is current and
+its session is locked by this thread, and otherwise go through `UI.access`, so
+they stay correct even when the promise is broken.
 
 `UI.accessSynchronously` and `VaadinSession.accessSynchronously` show the shape
 to copy: lock the session, set the current instances with
