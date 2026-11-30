@@ -22,25 +22,19 @@ import com.vaadin.flow.component.page.Page;
 import com.vaadin.flow.dom.Element;
 
 /**
- * Marks an interface whose methods call what one JavaScript module exports,
- * with the module as <code>this</code>. An implementation is obtained from
- * {@link Page#executeModuleJs(Class)}, and calling a method of it schedules the
- * call to run on the client.
+ * Marks an interface whose methods run JavaScript with a module as
+ * <code>this</code>. Get an instance of the interface with
+ * {@link Page#executeModuleJs(Class)}. Calling a method of the instance queues
+ * the call, and the browser runs it.
  * <p>
  * The module is the one that the interface imports with a
- * {@link JsDefinitionImport} that names nothing: exactly one such import binds
- * <code>this</code>. A method without {@link JsExpression} calls the export of
- * the same name, so <code>void initLazy(Element grid);</code> runs
+ * {@link JsDefinitionImport} that sets only <code>from</code>. The interface
+ * must have exactly one such import. A method without {@link JsExpression}
+ * calls the function of the module with the same name, so
+ * <code>void initLazy(Element grid);</code> runs
  * <code>return this.initLazy($0);</code>. A method with {@link JsExpression}
- * runs its JavaScript with the module as <code>this</code>. More modules can be
- * imported with names, as for a {@link JsInvokers} interface.
- * <p>
- * <code>this</code> is the namespace object of the module, as with
- * <code>import * as module</code>: it has the named exports, a default export
- * is <code>this.default</code>, so a module that only exports an object as
- * default is called with
- * <code>&#64;JsExpression("this.default.initLazy($0)")</code>, and it can not
- * be changed, so setting a property on it throws a <code>TypeError</code>.
+ * runs that JavaScript, with the module as <code>this</code>. Other modules can
+ * be imported with names, as for a {@link JsInvokers} interface.
  *
  * <pre>
  * &#64;JsDefinition
@@ -54,6 +48,16 @@ import com.vaadin.flow.dom.Element;
  * page.executeModuleJs(GridConnectorJs.class).initLazy(grid.getElement());
  * </pre>
  *
+ * <code>this</code> is the namespace object of the module, as with
+ * <code>import * as module</code>:
+ * <ul>
+ * <li>It has the named exports of the module.</li>
+ * <li>A default export is <code>this.default</code>. For a module that only
+ * exports an object as default, use
+ * <code>&#64;JsExpression("this.default.initLazy($0)")</code>.</li>
+ * <li>It can not be changed. Setting a property on it throws a
+ * <code>TypeError</code>.</li>
+ * </ul>
  * Imports are not inherited. Each interface that declares methods of the
  * definition, the definition itself or one it extends, needs its own
  * {@link JsDefinitionImport} without names, and its methods run with that
@@ -61,55 +65,51 @@ import com.vaadin.flow.dom.Element;
  * definition that only inherits them, must not have any
  * {@link JsDefinitionImport}.
  * <p>
+ * A call does not run on an element. To use an element, pass it as an argument.
+ * JavaScript that runs on an element goes into a separate interface that
+ * extends {@link JsInvokers}. An interface can not extend both
+ * {@link JsModuleInvokers} and {@link JsInvokers}, or {@link JsModuleInvokers}
+ * and {@link JsSnippets}.
+ * <p>
  * An {@link Element} argument is <code>null</code> in the browser when the
- * element is not attached at the time the call is sent. A method that has to
- * guard against that declares its JavaScript with {@link JsExpression}, such as
+ * element is not attached when the call is sent. If a method has to check for
+ * that, declare its JavaScript with {@link JsExpression}, such as
  * <code>&#64;JsExpression("if ($0) this.initLazy($0)")</code>.
  * <p>
- * A call runs on no element, so the interface declares no JavaScript for one:
- * an element is passed as an argument instead, and JavaScript that runs on an
- * element goes into a separate interface that extends {@link JsInvokers}. This
- * interface does not extend {@link JsInvokers}, so passing it to
- * {@link Element#executeJs(Class)} does not compile. An interface can not
- * extend both, nor this one and {@link JsSnippets}.
+ * The modules that the interface imports are loaded with the views that use the
+ * interface, like a {@link JsModule} of a component. In production mode, the
+ * build puts them into the chunk of each route that reaches the interface. For
+ * a route that is loaded when the application starts, and in development mode,
+ * they are loaded when the application starts. So a call does not wait for its
+ * modules, and it runs before the calls made after it in the same round trip.
+ * Connector code needs this: it sets up an element that the calls after it use.
  * <p>
- * The modules that the interface imports are loaded with the views that use it,
- * like a {@link JsModule} of a component: the build puts them into the chunk of
- * every route that reaches the interface, or into what the application loads
- * when it starts, for a route that is loaded eagerly and in development mode.
- * So a call does not wait for its modules, and its JavaScript runs before that
- * of the calls made after it in the same round trip. That is what connector
- * code needs, which sets up an element that the calls after it use.
- * <p>
- * A call made through {@link Element#executeJs(Class)} before it in the same
- * round trip still runs after it: the calls of an element are queued when the
- * response is written, while a call through the page is queued when it is made,
- * as for {@link Page#executeJs(Class)}. So code that resets an element and then
- * sets it up through this interface makes the reset in an earlier round trip,
- * or through the page.
- * <p>
- * A call that is made while no view that reaches the interface has been shown,
- * such as from code that no route leads to, loads the modules first, as for
- * {@link JsDefinitionImport}, and logs a warning in the browser the first time
- * it does for a module: its JavaScript then runs after that of the calls that
- * follow it. The calls after it use the module it loaded, without waiting.
- * Which chunks get the modules follows what the build reaches from each route,
- * so a definition that is reached only from one route, but called while another
- * one is shown, such as from a listener that the first route added to the UI,
- * is called that way too.
- * <p>
- * The browser holds back the calls of a response until the chunks it needs are
- * loaded, for as long as it holds back a message for a {@link JsModule}: a
- * chunk that takes longer than the <code>maxMessageSuspendTimeout</code>
- * setting lets the calls run without it.
- * <p>
+ * Some cases are different:
+ * <ul>
+ * <li>A call made with {@link Element#executeJs(Class)} before the module call,
+ * in the same round trip, still runs after it. The calls of an element are
+ * queued when the response is written, but a call through the page is queued
+ * when it is made, as for {@link Page#executeJs(Class)}. So to reset an element
+ * and then set it up with this interface, do the reset in an earlier round
+ * trip, or through the page.</li>
+ * <li>A call made before any view that reaches the interface has been shown
+ * loads the modules first. Its JavaScript then runs after the calls that follow
+ * it, and the browser logs a warning the first time for each module. The calls
+ * after it use the loaded module without waiting. This also happens when a
+ * definition is reached only from one route, but is called while another route
+ * is shown, for example from a listener that the first route added to the
+ * UI.</li>
+ * <li>When the build can not find the file of the module that is
+ * <code>this</code>, every method that the interface declares is left out of
+ * the bundle and of the chunks. Each call of such a method throws an
+ * {@link IllegalStateException}; see {@link Page#executeModuleJs(Class)}.</li>
+ * <li>The browser waits for the chunks it needs before it runs the calls of a
+ * response, for as long as it waits for a {@link JsModule}. If a chunk takes
+ * longer than the <code>maxMessageSuspendTimeout</code> setting, the calls run
+ * without it.</li>
+ * </ul>
  * A {@link JsModule} on the interface only loads a module for its side effects,
- * when the application starts, and gives the calls nothing.
- * <p>
- * When the build can not find the file of the module that is <code>this</code>,
- * every method that the interface declares is left out of the bundle and of the
- * chunks, and each call of one throws an {@link IllegalStateException}; see
- * {@link Page#executeModuleJs(Class)}.
+ * when the application starts. The calls do not get anything from it.
  *
  * @see JsDefinition
  * @see JsDefinitionImport
