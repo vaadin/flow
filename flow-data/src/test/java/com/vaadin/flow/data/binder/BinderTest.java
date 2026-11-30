@@ -594,8 +594,8 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
 
         Binder<Person> binder = new Binder<>();
         binder.setChangeDetectionEnabled(true);
-        binder.forField(nameField).bind(Person::getFirstName,
-                Person::setFirstName);
+        Binding<Person, String> binding = binder.forField(nameField)
+                .bind(Person::getFirstName, Person::setFirstName);
         binder.withValidator(p -> !"Invalid".equals(p.getFirstName()),
                 "Invalid name");
 
@@ -613,6 +613,15 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
         // A failed write keeps the previous baseline
         nameField.setValue("Invalid");
         assertThrows(ValidationException.class, () -> binder.writeBean(person));
+        nameField.setValue("Bar");
+        assertFalse(binder.hasChanges());
+
+        // A read-only binding writes nothing, so it keeps the bean's value as
+        // its baseline
+        nameField.setValue("Baz");
+        binding.setReadOnly(true);
+        binder.writeBean(person);
+        assertEquals("Bar", person.getFirstName());
         nameField.setValue("Bar");
         assertFalse(binder.hasChanges());
     }
