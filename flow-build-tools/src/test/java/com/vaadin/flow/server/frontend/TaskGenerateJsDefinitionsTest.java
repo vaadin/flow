@@ -1802,6 +1802,38 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
+    void hotswapOfDefinitionThatCanNotWork_isLoggedOnce()
+            throws ExecutionFailedException {
+        task.execute();
+        String error = "Leaving the JavaScript of "
+                + InvalidNameJs.class.getName() + " out of the bundle: ";
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
+                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(TaskGenerateJsDefinitions.class))
+                    .thenReturn(logger);
+
+            // As a hotswap with the dev server does
+            TaskGenerateJsDefinitions.updateUnresolvedImports(options,
+                    List.of(InvalidNameJs.class));
+            TaskGenerateJsDefinitions.updateJsDefinitions(options,
+                    List.of(InvalidNameJs.class));
+            verify(logger).error(
+                    argThat((String message) -> message.startsWith(error)));
+            verify(logger, times(1)).error(anyString());
+
+            // As a hotswap without it does
+            TaskGenerateJsDefinitions.findMissingFromGeneratedFile(options,
+                    List.of(InvalidNameJs.class));
+            verify(logger, times(2)).error(
+                    argThat((String message) -> message.startsWith(error)));
+            verify(logger, times(2)).error(anyString());
+        }
+    }
+
+    @Test
     void updateUnresolvedImports_followsTheDefinitionsThatChanged()
             throws Exception {
         Files.writeString(new File(frontendFolder, "mixin.js").toPath(), "");
