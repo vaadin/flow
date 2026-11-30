@@ -62,8 +62,6 @@ class JsonWithSnippetsTest {
                 "a value that is not a snippet stays in the JSON");
         assertInstanceOf(POJONode.class, options.get("eventClassNames"),
                 "the given JSON is not changed");
-        assertInstanceOf(POJONode.class, options.get("eventClassNames"),
-                "the given JSON is not changed");
     }
 
     @Test
