@@ -223,6 +223,9 @@ public final class JsonWithSnippets implements Serializable {
      * before it was split with {@link #extract(JsonNode)}.
      * <p>
      * The answer is a new copy each time, so it can be changed and split again.
+     * It relies on the paths still leading to the places of the snippets, so
+     * changing the objects and arrays along those paths in {@link #getJson()}
+     * breaks it.
      *
      * @return a copy of the JSON with the snippets in it, not <code>null</code>
      */
@@ -253,7 +256,8 @@ public final class JsonWithSnippets implements Serializable {
      * <p>
      * The node is not copied, since it can be large: changing it changes what
      * this value holds. It is a copy of the JSON that was split, so changing it
-     * does not change that JSON.
+     * does not change that JSON. Changing the objects and arrays that lead to a
+     * snippet breaks the paths and {@link #restore()}.
      *
      * @return the JSON without the snippets, not <code>null</code>
      */

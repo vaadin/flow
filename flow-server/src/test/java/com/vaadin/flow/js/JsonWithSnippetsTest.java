@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JsonWithSnippetsTest {
 
@@ -95,5 +96,7 @@ class JsonWithSnippetsTest {
                 .roundtrip(JsonWithSnippets.extract(options));
 
         assertEquals(options, copy.restore());
+        assertTrue(copy.getJson().get("format").isNull(),
+                "the split JSON keeps its placeholders");
     }
 }
