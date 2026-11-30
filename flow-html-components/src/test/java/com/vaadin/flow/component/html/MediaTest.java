@@ -254,6 +254,70 @@ abstract class MediaTest extends ComponentTest {
     }
 
     @Test
+    void onClickPlay_boundBeforeAttach_buttonAttachedFirst_startsThePlayerOnceItIsAttached() {
+        Media media = createMedia();
+        NativeButton button = new NativeButton();
+        Media.onClick(button).play(media);
+
+        ui.add(button);
+        assertEquals(List.of(), installedHandlers(clickHandlerCalls(button)),
+                "Nothing should be wired before the player is attached");
+        ui.add(media);
+        assertStartsPlayer(media, clickHandlerCalls(button));
+
+        ui.remove(media);
+        ui.add(media);
+        assertStartsPlayer(media, clickHandlerCalls(button));
+    }
+
+    @Test
+    void onClickPlay_boundBeforeAttach_playerAttachedFirst_startsThePlayer() {
+        Media media = createMedia();
+        NativeButton button = new NativeButton();
+        Media.onClick(button).play(media);
+
+        ui.add(media);
+        ui.add(button);
+        assertStartsPlayer(media, clickHandlerCalls(button));
+    }
+
+    @Test
+    void onClickPlay_buttonAttachedAgainWhilePlayerIsAway_startsThePlayerOnceItIsBack() {
+        Media media = createMedia();
+        NativeButton button = new NativeButton();
+        ui.add(button, media);
+        Media.onClick(button).play(media);
+        ui.dumpPendingJsInvocations();
+
+        ui.remove(button);
+        ui.remove(media);
+        ui.add(button);
+        assertEquals(List.of(), installedHandlers(clickHandlerCalls(button)));
+
+        ui.add(media);
+        assertStartsPlayer(media, clickHandlerCalls(button));
+    }
+
+    @Test
+    void onClickPlay_boundToDetachedPlayer_buttonRemoved_playerDoesNotKeepTheButton()
+            throws InterruptedException {
+        Media media = createMedia();
+        NativeButton button = new NativeButton();
+        ui.add(button);
+        Media.onClick(button).play(media);
+        ui.dumpPendingJsInvocations();
+
+        ui.remove(button);
+        ui.dumpPendingJsInvocations();
+        ui.getInternals().getStateTree().collectChanges(change -> {
+        });
+        WeakReference<NativeButton> removedButton = new WeakReference<>(button);
+        button = null;
+
+        assertTrue(TestUtil.isGarbageCollected(removedButton));
+    }
+
+    @Test
     void onClickWithoutPlay_isReported() {
         NativeButton button = new NativeButton();
         ui.add(button);
@@ -423,6 +487,11 @@ abstract class MediaTest extends ComponentTest {
         assertEquals(1, installs.size(), "Expected one click handler");
         JsFunction install = (JsFunction) installs.get(0).arguments().get(1);
         return (JsFunction) install.getCaptures().get(0);
+    }
+
+    private static List<JsCall> installedHandlers(List<JsCall> calls) {
+        return calls.stream().filter(call -> call.methodName().equals("init"))
+                .toList();
     }
 
     private static void assertStartsPlayer(Media media, List<JsCall> calls) {

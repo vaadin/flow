@@ -101,12 +101,15 @@ public final class MediaBinding implements Serializable {
 
     private void bind(Media media, PlayAction action) {
         Trigger trigger = takeTrigger();
-        // Arms the trigger now, so that the check for a trigger without an
-        // action passes, and installs the handler once the player is attached
-        trigger.triggers(media, () -> action);
+        // Arms the trigger, so that the check for a trigger without an action
+        // passes. The handler this installs on the clicked component is
+        // replaced right away by rewire(), which runs after it because attach
+        // listeners run in the order they are added. Waiting for the clicked
+        // component rather than the player leaves no listener on the player.
+        trigger.triggers(component, () -> action);
         Wiring wiring = new Wiring(trigger, media, action);
         if (component.isAttached()) {
-            wiring.listenToPlayer();
+            wiring.rewire();
         }
         // The player only refers to the clicked component while that is on
         // the page, so a player that outlives its play buttons does not keep
