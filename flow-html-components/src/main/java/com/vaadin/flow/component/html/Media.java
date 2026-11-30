@@ -23,14 +23,12 @@ import java.util.stream.Stream;
 
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.HasAriaLabel;
 import com.vaadin.flow.component.HasComponents;
 import com.vaadin.flow.component.HtmlComponent;
-import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.dom.DisabledUpdateMode;
 import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.Element;
@@ -101,12 +99,19 @@ public abstract class Media extends HtmlComponent
             .of(PlaybackStateJs.class).readPlaybackState();
 
     /*
+     * Fired on the player to make it report its state, see readPlaybackState().
+     * An event rather than a return value, so that the answer gets through also
+     * while the player is disabled.
+     */
+    private static final String REPORT_PLAYBACK_STATE_EVENT = "vaadin-report-playback-state";
+
+    /*
      * The events after which paused or ended may have changed: a source change
      * fires emptied, and seeking away from the end clears ended without a play
      * or pause event.
      */
     private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
-            "pause", "ended", "emptied", "seeked");
+            "pause", "ended", "emptied", "seeked", REPORT_PLAYBACK_STATE_EVENT);
 
     private @Nullable Signal<PlaybackState> playbackState;
 
@@ -582,10 +587,10 @@ public abstract class Media extends HtmlComponent
                     .allowInert()
                     .setDisabledUpdateMode(DisabledUpdateMode.ALWAYS);
         }
-        addAttachListener(event -> readPlaybackState(state));
+        addAttachListener(event -> readPlaybackState());
         addDetachListener(event -> state.set(PlaybackState.UNKNOWN));
         if (isAttached()) {
-            readPlaybackState(state);
+            readPlaybackState();
         }
     }
 
@@ -594,15 +599,9 @@ public abstract class Media extends HtmlComponent
      * because a reattached component gets a new player and a component moved
      * within the page keeps playing without firing any event.
      */
-    private void readPlaybackState(ValueSignal<PlaybackState> state) {
-        getElement().executeJs(PlaybackJs.class).readPlaybackState()
-                .then(PlaybackState.class, reported -> {
-                    // A detached component has no player to report on
-                    if (reported != null && isAttached()) {
-                        state.set(reported);
-                    }
-                }, error -> LoggerFactory.getLogger(Media.class)
-                        .debug("Reading the playback state failed: {}", error));
+    private void readPlaybackState() {
+        getElement().executeJs(PlaybackJs.class)
+                .reportPlaybackState(REPORT_PLAYBACK_STATE_EVENT);
     }
 
     /**
@@ -628,13 +627,14 @@ public abstract class Media extends HtmlComponent
         void seek(double seconds);
 
         /**
-         * Reads whether the player is playing.
+         * Makes the player report its state, by firing an event on it that the
+         * component listens to.
          *
-         * @return the pending result, which answers with the name of a
-         *         {@link PlaybackState} constant
+         * @param eventType
+         *            the type of the event to fire
          */
-        @JsExpression("return this.ended ? 'ENDED' : this.paused ? 'PAUSED' : 'PLAYING';")
-        PendingJavaScriptResult readPlaybackState();
+        @JsExpression("this.dispatchEvent(new Event($0))")
+        void reportPlaybackState(String eventType);
     }
 
     /**

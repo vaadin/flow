@@ -58,8 +58,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 abstract class MediaTest extends ComponentTest {
 
+    private static final String REPORT_PLAYBACK_STATE_EVENT = "vaadin-report-playback-state";
+
     private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
-            "pause", "ended", "emptied", "seeked");
+            "pause", "ended", "emptied", "seeked", REPORT_PLAYBACK_STATE_EVENT);
 
     private MockUI ui;
 
@@ -320,6 +322,25 @@ abstract class MediaTest extends ComponentTest {
     }
 
     @Test
+    void onClickPlay_playerAndButtonDetachedThenAttachedTogether_installsOneHandler() {
+        Media media = createMedia();
+        NativeButton button = new NativeButton();
+        ui.add(button, media);
+        Media.onClick(button).play(media);
+        ui.dumpPendingJsInvocations();
+
+        // attach listeners run in tree order, so try both orders
+        for (boolean buttonFirst : List.of(true, false)) {
+            media.removeFromParent();
+            button.removeFromParent();
+            ui.dumpPendingJsInvocations();
+            ui.add(buttonFirst ? new Div(button, media)
+                    : new Div(media, button));
+            assertStartsPlayer(media, clickHandlerCalls(button));
+        }
+    }
+
+    @Test
     void onClickWithoutPlay_isReported() {
         NativeButton button = new NativeButton();
         ui.add(button);
@@ -430,8 +451,7 @@ abstract class MediaTest extends ComponentTest {
         // a player that appears is asked for its state, since it may already
         // be playing
         ui.add(media);
-        ui.dumpPendingJsInvocations().get(0)
-                .complete(JacksonUtils.createNode("PLAYING"));
+        assertReportRequested(media, "PLAYING");
         assertEquals(Media.PlaybackState.PLAYING, state.peek());
 
         String reported = "ENDED";
@@ -464,22 +484,24 @@ abstract class MediaTest extends ComponentTest {
     }
 
     @Test
-    void playbackStateSignal_askedForWhileAttached_readsTheState_ignoresAnAnswerAfterDetach() {
+    void playbackStateSignal_askedForWhileAttachedAndDisabled_readsTheState() {
         Media media = createMedia();
         ui.add(media);
+        media.getElement().setEnabled(false);
         ui.dumpPendingJsInvocations();
 
+        // a disabled player still plays, for example with autoplay
         Signal<Media.PlaybackState> state = media.playbackStateSignal();
-        ui.dumpPendingJsInvocations().get(0)
-                .complete(JacksonUtils.createNode("PAUSED"));
-        assertEquals(Media.PlaybackState.PAUSED, state.peek());
+        assertReportRequested(media, "PLAYING");
+        assertEquals(Media.PlaybackState.PLAYING, state.peek());
+    }
 
-        ui.remove(media);
-        ui.add(media);
-        PendingJavaScriptInvocation read = ui.dumpPendingJsInvocations().get(0);
-        ui.remove(media);
-        read.complete(JacksonUtils.createNode("PLAYING"));
-        assertEquals(Media.PlaybackState.UNKNOWN, state.peek());
+    private void assertReportRequested(Media media, String reported) {
+        assertEquals(
+                new JsCall(Media.PlaybackJs.class, "reportPlaybackState",
+                        List.of(REPORT_PLAYBACK_STATE_EVENT)),
+                ui.onlyScheduledJsCall());
+        fireWithPlaybackState(media, REPORT_PLAYBACK_STATE_EVENT, reported);
     }
 
     /*

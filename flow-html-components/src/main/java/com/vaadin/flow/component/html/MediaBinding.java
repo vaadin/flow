@@ -158,10 +158,11 @@ public final class MediaBinding implements Serializable {
         private void rewire() {
             unwire();
             listenToPlayer();
-            if (media.isAttached()) {
+            // Set either way, since it may still be true from a detach of the
+            // player that came before the detach of the clicked component
+            playerDetached = !media.isAttached();
+            if (!playerDetached) {
                 trigger.triggers(action);
-            } else {
-                playerDetached = true;
             }
         }
 
