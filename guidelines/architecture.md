@@ -78,6 +78,21 @@ In the browser, the router of the application (React Router by default) owns
 the URL, and server-side routes are its catch-all fallback. See
 [Client-side bootstrap and routing](../flow-client/ARCHITECTURE.md).
 
+The React Router bridge in `Flow.tsx` tracks in-flight navigation state with
+refs (`skipServer`, `commitPending`) and one module-level flag
+(`navigateInProgress`) shared by every mounted `Flow` instance. Each
+describes a single pending operation, and each operation has more than one
+way out: a blocked navigation that is later proceeded, one that is instead
+reset, one that completes without ever being blocked, and the component
+unmounting while one is still in flight. A flag cleared on only the first of
+those paths is still set — or, for `navigateInProgress`, still `true` for
+the *next* mounted instance — when the next navigation starts, and a
+self-rescheduling `setTimeout` loop that never checks whether its component
+is still mounted keeps running after it unmounts, since a cleanup function
+only stops future effect runs, not a callback already queued. See the rule
+in the Client-Side JavaScript section of
+[`CONVENTIONS.md`](../CONVENTIONS.md#client-side-javascript).
+
 ## Instantiation and lookup
 
 `Instantiator` creates the objects Flow needs (views, listeners, converters) so
