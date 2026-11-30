@@ -56,13 +56,24 @@ is how CI gets it into the local repository: the IT jobs build no test module at
 all, so anything they resolve has to have been installed by the workspace build,
 which runs with `-DskipTests`.
 
+## Where they run
+
+Pull request validation runs `test-devloop-jetty` only, the one fixture listed
+in this aggregator's `<modules>`. A restart on Jetty takes seconds, so its whole
+suite fits in one IT shard. The other fixtures restart through a server of their
+own - up to two minutes a time on JBoss EAP - so they are in the
+`devloop-nightly` profile and run in the nightly build on bender.vaadin.com, for
+`main` and each maintenance branch that has the dev loop.
+
 ## Running
 
 From the repository root, after one `mvn install -DskipTests`:
 
 ```bash
-# every fixture
-mvn -o -pl flow-tests/test-devloop/test-devloop-spring/devloop-app,flow-tests/test-devloop/test-devloop-jetty/devloop-app,flow-tests/test-devloop/test-devloop-cargo/devloop-app,flow-tests/test-devloop/test-devloop-tomee/devloop-app,flow-tests/test-devloop/test-devloop-jbosseap/devloop-app,flow-tests/test-devloop/test-devloop-liberty/devloop-app,flow-tests/test-devloop/test-devloop-payara/devloop-app,flow-tests/test-devloop/test-devloop-payara-micro/devloop-app verify
+# every fixture, as the nightly build runs them
+mvn -o install -Pdevloop-nightly -f flow-tests/test-devloop/pom.xml
+# one fixture
+mvn -o -Pdevloop-nightly -pl flow-tests/test-devloop/test-devloop-jbosseap/devloop-app verify
 ```
 
 Each fixture runs its ITs twice. The default failsafe execution runs every IT
