@@ -16,8 +16,13 @@
 package com.vaadin.flow.server.frontend;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 import com.vaadin.flow.internal.FrontendUtils;
@@ -39,11 +44,25 @@ class FrontendModuleResolver {
 
     private static final Pattern STARTING_DOT_SLASH = Pattern.compile("^\\./+");
 
+    // What Vite tries after the path as it is, by default
+    private static final List<String> VITE_EXTENSIONS = List.of(".mjs", ".js",
+            ".mts", ".ts", ".jsx", ".tsx", ".json");
+
+    // What vite.generated.ts maps to a folder rather than to a package
+    private static final List<String> VITE_ALIASES = List
+            .of(FRONTEND_FOLDER_ALIAS, "@vaadin/flow-frontend/");
+
     private final ClassFinder classFinder;
 
     private final File frontendDirectory;
 
     private final Logger logger;
+
+    private final Supplier<@Nullable Set<String>> declaredPackages;
+
+    private @Nullable Set<String> packages;
+
+    private boolean packagesFound;
 
     /**
      * Creates a resolver for the project the given options describe.
@@ -54,11 +73,18 @@ class FrontendModuleResolver {
      * @param logger
      *            where to warn about a path that is missing its {@code ./}
      *            prefix, not <code>null</code>
+     * @param declaredPackages
+     *            the names of the npm packages the project depends on, asked
+     *            for once and only when a module is checked that is an npm
+     *            package; answers <code>null</code> when they can not be told,
+     *            so that no package is reported as not declared
      */
-    FrontendModuleResolver(Options options, Logger logger) {
+    FrontendModuleResolver(Options options, Logger logger,
+            Supplier<@Nullable Set<String>> declaredPackages) {
         this.classFinder = options.getClassFinder();
         this.frontendDirectory = options.getFrontendDirectory();
         this.logger = logger;
+        this.declaredPackages = declaredPackages;
     }
 
     /**
@@ -141,6 +167,115 @@ class FrontendModuleResolver {
                     + query;
         }
         return toValidBrowserImport(resolved) + query;
+    }
+
+    /**
+     * Tells why the file that the given path names can not be found, before
+     * anything is copied, so that a build can leave out what imports it rather
+     * than fail in the frontend build, which does not say what declared the
+     * import.
+     * <p>
+     * Only a path starting with {@code ./} is checked. It names a frontend file
+     * of a jar, which the path has to name as it is, or a file of the frontend
+     * folder, which is looked for as Vite looks for it: as it is, with one of
+     * the extensions Vite tries, and as an index file of a folder of that name.
+     * A query, such as {@code ?inline}, is not part of the name of the file.
+     * Any other path is taken to resolve: an npm package may be installed as a
+     * dependency of another package or be a Vite alias, neither of which can be
+     * told before npm installs, see {@link #findUndeclaredPackage(String)}.
+     *
+     * @param modulePath
+     *            the path as it is declared, not <code>null</code>
+     * @return why the file can not be found, or <code>null</code> when it can
+     *         be found or the path does not name a file
+     */
+    @Nullable
+    String findUnresolvableReason(String modulePath) {
+        String path = stripQuery(modulePath);
+        if (!path.startsWith("./")) {
+            return null;
+        }
+        String resource = STARTING_DOT_SLASH.matcher(path).replaceFirst("");
+        // A frontend file of a jar is imported from where the build copies it
+        // only when the path names the file as it is, see resolveResource, so
+        // Vite tries nothing else for it
+        if (hasMetaInfResource(resource) || findCandidates(resource).stream()
+                .anyMatch(this::isFrontendFolderFile)) {
+            return null;
+        }
+        return "no file '" + resource + "' is in " + RESOURCES_FRONTEND_DEFAULT
+                + " or " + COMPATIBILITY_RESOURCES_FRONTEND_DEFAULT
+                + " of the class path, and neither it nor a file with one of the extensions "
+                + String.join(", ", VITE_EXTENSIONS)
+                + " or an index file of a folder of that name is in the frontend folder '"
+                + frontendDirectory + "'";
+    }
+
+    /**
+     * Gets the npm package that the given path names when the project does not
+     * declare it, which a build reports without leaving out what imports it:
+     * the package may still be installed as a dependency of another package, or
+     * the path may be a Vite alias that looks like a package name. If it is
+     * neither, the frontend build fails on it.
+     * <p>
+     * A path starting with {@code .} or {@code /}, a URL, a module with a
+     * scheme such as {@code virtual:}, a subpath import starting with
+     * {@code #}, an alias of the frontend folder and a file of the frontend
+     * folder or of a jar do not name a package.
+     *
+     * @param modulePath
+     *            the path as it is declared, not <code>null</code>
+     * @return the name of the package, or <code>null</code> when the path does
+     *         not name a package, the project declares it or the packages the
+     *         project declares can not be told
+     */
+    @Nullable
+    String findUndeclaredPackage(String modulePath) {
+        String path = stripQuery(modulePath);
+        if (path.startsWith(".") || path.startsWith("/") || path.startsWith("#")
+                || path.contains(":")
+                || VITE_ALIASES.stream().anyMatch(path::startsWith)
+                || isFrontendFolderFile(path) || hasMetaInfResource(path)) {
+            return null;
+        }
+        String packageName = getPackageName(path);
+        Set<String> declared = getDeclaredPackages();
+        if (declared == null || declared.contains(packageName)) {
+            return null;
+        }
+        return packageName;
+    }
+
+    private @Nullable Set<String> getDeclaredPackages() {
+        if (!packagesFound) {
+            packages = declaredPackages.get();
+            packagesFound = true;
+        }
+        return packages;
+    }
+
+    private static String getPackageName(String path) {
+        String[] segments = path.split("/", 3);
+        return path.startsWith("@") && segments.length > 1
+                ? segments[0] + "/" + segments[1]
+                : segments[0];
+    }
+
+    private static List<String> findCandidates(String resource) {
+        List<String> candidates = new ArrayList<>();
+        candidates.add(resource);
+        VITE_EXTENSIONS
+                .forEach(extension -> candidates.add(resource + extension));
+        String folder = resource.isEmpty() || resource.endsWith("/") ? resource
+                : resource + "/";
+        VITE_EXTENSIONS.forEach(
+                extension -> candidates.add(folder + "index" + extension));
+        return candidates;
+    }
+
+    private boolean isFrontendFolderFile(String resource) {
+        return !resource.isEmpty()
+                && new File(frontendDirectory, resource).isFile();
     }
 
     /**

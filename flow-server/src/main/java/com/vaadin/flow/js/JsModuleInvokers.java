@@ -73,6 +73,11 @@ import com.vaadin.flow.dom.Element;
  * of the calls that follow it in the same round trip. A {@link JsModule} on the
  * interface only loads a module for its side effects, when the application
  * starts, and gives the calls nothing.
+ * <p>
+ * When the build can not find the file of the module that is <code>this</code>,
+ * every method that the interface declares is left out of the bundle and each
+ * call of one throws an {@link IllegalStateException}; see
+ * {@link Page#executeModuleJs(Class)}.
  *
  * @see JsDefinition
  * @see JsDefinitionImport

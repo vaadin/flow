@@ -568,6 +568,12 @@ public class Page implements Serializable {
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
      * in Java is not sent to a production browser either.
      * <p>
+     * The interface is checked when the implementation is handed out. The
+     * exception is a method whose JavaScript the build left out because a
+     * module it imports with {@link JsDefinitionImport} can not be found: each
+     * call of it throws an {@link IllegalStateException} that names the module,
+     * while the other methods keep working.
+     * <p>
      * To call the functions of a JavaScript module, use
      * {@link #executeModuleJs(Class)}.
      *
@@ -674,6 +680,14 @@ public class Page implements Serializable {
      * <code>exports</code>, and the JavaScript of a method uses what it imports
      * by those names. See {@link JsModuleInvokers} for when the modules are
      * loaded.
+     * <p>
+     * When the build can not find the file of a module that the interface
+     * imports, it leaves the methods that the interface declares out of the
+     * bundle and logs an error. Each call of such a method then throws an
+     * {@link IllegalStateException} that names the module. When the missing
+     * file is the module that is <code>this</code>, this applies to every
+     * method that the interface declares. See {@link JsDefinitionImport} for
+     * which files the build checks.
      *
      * @param <T>
      *            the type of the interface
