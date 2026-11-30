@@ -49,9 +49,10 @@ import com.vaadin.flow.dom.Element;
  * extends another interface is declared.
  * <p>
  * An interface whose methods only answer with {@link JsSnippet snippets}
- * extends {@link JsSnippets} instead. An interface can not extend both. Both
- * are {@link Serializable}, so an implementation can be kept in a field of a
- * component.
+ * extends {@link JsSnippets} instead, and one whose methods call what a
+ * JavaScript module exports extends {@link JsModuleInvokers}. An interface can
+ * extend only one of them. All of them are {@link Serializable}, so an
+ * implementation can be kept in a field of a component.
  *
  * <pre>
  * &#64;JsDefinition
@@ -72,6 +73,8 @@ import com.vaadin.flow.dom.Element;
  * @see Element#executeJs(Class)
  * @see Page#executeJs(Class)
  * @see JsSnippets
+ * @see JsModuleInvokers
+ * @since 25.4
  */
 public interface JsInvokers extends Serializable {
 }

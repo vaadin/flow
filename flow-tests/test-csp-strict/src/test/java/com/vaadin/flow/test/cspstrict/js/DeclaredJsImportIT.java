@@ -47,4 +47,22 @@ public class DeclaredJsImportIT extends AbstractCspStrictIT {
                 executeScript("return window.jsDefinitionImportLoaded"));
         assertNoCspViolations();
     }
+
+    @BrowserTest
+    public void moduleDefinition_callsTheExportsWithTheModuleAsThis() {
+        open();
+
+        Assertions.assertNotEquals(Boolean.TRUE,
+                executeScript("return window.jsDefinitionModuleLoaded"),
+                "the module should not be loaded before a call needs it");
+
+        $(NativeButtonElement.class).id("run-module").click();
+        waitUntil(ExpectedConditions.textToBe(By.id("module-status"),
+                "initialized by export"));
+
+        $(NativeButtonElement.class).id("run-module-expression").click();
+        waitUntil(ExpectedConditions.textToBe(By.id("module-status"),
+                "initialized by expression from add-on"));
+        assertNoCspViolations();
+    }
 }
