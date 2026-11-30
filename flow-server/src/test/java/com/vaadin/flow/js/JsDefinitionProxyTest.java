@@ -506,6 +506,30 @@ class JsDefinitionProxyTest {
         void refresh();
     }
 
+    // Only extended, and without the import of the module it calls
+    interface ModuleParentWithoutThisJs extends JsModuleInvokers {
+        void initLazy(Element grid);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js")
+    interface ModuleChildOfParentWithoutThisJs
+            extends ModuleParentWithoutThisJs {
+        void refresh();
+    }
+
+    // Only extended, so only the import of the module it calls
+    @JsDefinitionImport(from = "./grid-connector.js")
+    interface ModuleParentJs extends JsModuleInvokers {
+        void initLazy(Element grid);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js")
+    interface ModuleChildJs extends ModuleParentJs {
+        void refresh();
+    }
+
     @JsDefinition
     @JsStringFallback
     @JsDefinitionImport(from = "./grid-connector.js")
@@ -1181,6 +1205,8 @@ class JsDefinitionProxyTest {
                 JsDefinitionProxy.checkDefinition(ImportingJs.class));
         assertEquals(JsDefinitionProxy.Kind.CALLS,
                 JsDefinitionProxy.checkDefinition(ImportingChildJs.class));
+        assertEquals(JsDefinitionProxy.Kind.MODULE_CALLS,
+                JsDefinitionProxy.checkDefinition(ModuleChildJs.class));
     }
 
     static Stream<Arguments> refusedImports() {
@@ -1205,6 +1231,11 @@ class JsDefinitionProxyTest {
                         ImportingSnippetsParentJs.class.getName()),
                 Arguments.of(ImportingFallbacks.class, "@JsStringFallback"),
                 Arguments.of(ModuleWithoutThisJs.class, "imports no module"),
+                // Imports are not inherited, so the inherited method would
+                // run with no module as this
+                Arguments.of(ModuleChildOfParentWithoutThisJs.class,
+                        ModuleParentWithoutThisJs.class.getName()
+                                + ", which imports no module"),
                 Arguments.of(ModuleWithTwoThisJs.class,
                         "\"./grid-connector.js\", \"./list-connector.js\""));
     }

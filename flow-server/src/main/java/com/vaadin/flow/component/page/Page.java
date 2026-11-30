@@ -663,7 +663,9 @@ public class Page implements Serializable {
      * {@link JsDefinitionImport}<code>(from = ...)</code>, without
      * <code>defaultExport</code>, <code>namespace</code> or
      * <code>exports</code>. This import is required, and only one import of the
-     * interface can be written this way,</li>
+     * interface can be written this way. An interface that it extends and that
+     * declares methods needs the same import, since imports are not
+     * inherited,</li>
      * <li>not be annotated with {@link JsStringFallback}.</li>
      * </ul>
      * The interface can import other modules too. Each of these imports must
