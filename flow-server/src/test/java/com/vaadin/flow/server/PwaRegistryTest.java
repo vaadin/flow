@@ -32,7 +32,8 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentMatcher;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 import org.mockito.invocation.InvocationOnMock;
 import org.slf4j.Logger;
@@ -41,6 +42,8 @@ import org.slf4j.LoggerFactory;
 import com.vaadin.experimental.FeatureFlags;
 import com.vaadin.flow.component.dependency.StyleSheet;
 import com.vaadin.flow.component.page.AppShellConfigurator;
+import com.vaadin.flow.di.Lookup;
+import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.internal.ResourceContentHash;
 import com.vaadin.flow.shared.ApplicationConstants;
 import com.vaadin.tests.util.MockDeploymentConfiguration;
@@ -146,8 +149,11 @@ class PwaRegistryTest {
         assertEquals(CUSTOM_ICON_MARKER, iconMarker(registry));
     }
 
-    @Test
-    void pwaIconOnlyInServletContext_defaultIconIsUsedAndWarningLogged()
+    @ParameterizedTest
+    @CsvSource({ "/icons/servlet-context-only.png, servlet context",
+            "/some/other/file.png, cannot be found" })
+    void pwaIconNotOnClasspath_defaultIconIsUsedAndWarningLogged(
+            String servletContextResource, String expectedWarning)
             throws IOException {
         Logger logger = mock(Logger.class);
         PwaRegistry registry;
@@ -157,18 +163,37 @@ class PwaRegistryTest {
                     .thenReturn(logger);
             registry = withPwaRegistry(
                     PwaWithServletContextIcon.class.getAnnotation(PWA.class),
-                    null, Set.of("/icons/servlet-context-only.png"), "./",
-                    false, (pwaRegistry, request) -> pwaRegistry);
+                    null, Set.of(servletContextResource), "./", false,
+                    (pwaRegistry, request) -> pwaRegistry);
         }
-        // The production build cannot see the servlet context, so the icon
+        // The production build cannot see the servlet context, so an icon
         // there must not be used in development mode either
         PwaRegistry withoutIcon = preparePwaRegistry(
                 PwaWithCustomIconPath.class.getAnnotation(PWA.class));
         assertEquals(iconMarker(withoutIcon), iconMarker(registry));
-        ArgumentMatcher<String> pointsToClasspath = message -> message
-                .contains("servlet context") && message.contains("classpath");
-        verify(logger).warn(argThat(pointsToClasspath),
-                eq("icons/servlet-context-only.png"), any(), any());
+        verify(logger).warn(
+                argThat(message -> message.contains(expectedWarning)),
+                eq((Object) "icons/servlet-context-only.png"),
+                eq((Object) List.of("icons/servlet-context-only.png",
+                        "META-INF/resources/icons/servlet-context-only.png")));
+    }
+
+    @Test
+    void pwaIconFromResourceProvider_iconIsGeneratedBasedOnIt()
+            throws IOException {
+        ResourceProvider resourceProvider = mock(ResourceProvider.class);
+        when(resourceProvider.getApplicationResource(
+                "META-INF/resources/icons/servlet-context-only.png"))
+                .thenReturn(PwaRegistryTest.class
+                        .getResource("/META-INF/resources/icons/icon.png"));
+        Lookup lookup = mock(Lookup.class);
+        when(lookup.lookup(ResourceProvider.class))
+                .thenReturn(resourceProvider);
+        PwaRegistry registry = withPwaRegistry(
+                PwaWithServletContextIcon.class.getAnnotation(PWA.class), null,
+                Set.of(), "./", false, lookup,
+                (pwaRegistry, request) -> pwaRegistry);
+        assertEquals(CUSTOM_ICON_MARKER, iconMarker(registry));
     }
 
     /**
@@ -245,6 +270,23 @@ class PwaRegistryTest {
             boolean productionMode,
             BiFunction<PwaRegistry, VaadinRequest, T> action)
             throws IOException {
+        return withPwaRegistry(pwa, appShell, resources,
+                contextRootRelativePath, productionMode, null, action);
+    }
+
+    /**
+     * Runs {@code action} against a registry built with mocked surroundings,
+     * like
+     * {@link #withPwaRegistry(PWA, Class, Set, String, boolean, BiFunction)},
+     * with {@code lookup} registered in the servlet context when it is not
+     * {@code null}.
+     */
+    private static <T> T withPwaRegistry(PWA pwa,
+            Class<? extends AppShellConfigurator> appShell,
+            Set<String> resources, String contextRootRelativePath,
+            boolean productionMode, Lookup lookup,
+            BiFunction<PwaRegistry, VaadinRequest, T> action)
+            throws IOException {
         try (MockedStatic<VaadinService> vaadinService = mockStatic(
                 VaadinService.class);
                 MockedStatic<FeatureFlags> featureFlags = mockStatic(
@@ -305,6 +347,9 @@ class PwaRegistryTest {
 
             final VaadinServletContext context = new VaadinServletContext(
                     servletContext);
+            if (lookup != null) {
+                context.setAttribute(Lookup.class, lookup);
+            }
 
             MockDeploymentConfiguration deploymentConfiguration = new MockDeploymentConfiguration();
             deploymentConfiguration.setProductionMode(productionMode);

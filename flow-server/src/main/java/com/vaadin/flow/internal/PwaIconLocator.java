@@ -19,6 +19,8 @@ import java.net.URL;
 import java.util.List;
 import java.util.function.Function;
 
+import com.vaadin.flow.server.Constants;
+
 /**
  * Finds the base image of the PWA icons on the classpath.
  * <p>
@@ -39,11 +41,14 @@ public final class PwaIconLocator {
      *
      * @param iconPath
      *            the icon path of the PWA configuration, e.g.
-     *            {@code icons/icon.png}
+     *            {@code icons/icon.png}, with or without a leading slash
      * @return the classpath resource names to look for
      */
     public static List<String> getLocations(String iconPath) {
-        return List.of(iconPath, "META-INF/resources/" + iconPath);
+        // Class loaders do not resolve names that start with a slash
+        String path = iconPath.startsWith("/") ? iconPath.substring(1)
+                : iconPath;
+        return List.of(path, Constants.RESOURCES_JAR_DEFAULT + path);
     }
 
     /**

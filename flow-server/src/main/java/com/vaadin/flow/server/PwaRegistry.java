@@ -218,9 +218,8 @@ public class PwaRegistry implements Serializable {
                 pwaConfiguration.relIconPath()) != null) {
             getLogger().warn(
                     "PWA icon '{}' is in the servlet context but not on the classpath, so the default icon is used instead. "
-                            + "PWA icons are read from the classpath only, at {}, "
-                            + "e.g. src/main/resources/META-INF/resources/{}.",
-                    iconPath, locations, iconPath);
+                            + "PWA icons are read from the classpath only, at {}: move the file to one of these under src/main/resources.",
+                    iconPath, locations);
         } else if (!PwaConfiguration.DEFAULT_ICON.equals(iconPath)) {
             getLogger().warn(
                     "PWA icon '{}' cannot be found on the classpath at {}, so the default icon is used instead.",

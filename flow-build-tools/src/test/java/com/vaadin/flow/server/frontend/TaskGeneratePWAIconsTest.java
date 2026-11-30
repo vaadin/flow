@@ -30,6 +30,8 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,11 +45,13 @@ import com.vaadin.flow.server.frontend.scanner.FrontendDependenciesScanner;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -117,9 +121,12 @@ class TaskGeneratePWAIconsTest {
         assertIconsGenerated();
     }
 
-    @Test
-    void execute_PWA_baseIconNotFound_generateIconsFromDefaultLogoAndWarn()
+    @ParameterizedTest
+    @CsvSource({ "custom/icons/logo.png, false", "icons/icon.png, true" })
+    void execute_PWA_baseIconNotFound_generateIconsFromDefaultLogoAndLogLocations(
+            String iconPath, boolean defaultIconPath)
             throws ExecutionFailedException, IOException {
+        pwaConfiguration.iconPath = iconPath;
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
                 LoggerFactory.class, CALLS_REAL_METHODS)) {
@@ -129,9 +136,16 @@ class TaskGeneratePWAIconsTest {
             task.execute();
         }
         assertIconsGenerated();
-        verify(logger).warn(anyString(), eq(pwaConfiguration.getIconPath()),
-                eq(List.of(pwaConfiguration.getIconPath(), "META-INF/resources/"
-                        + pwaConfiguration.getIconPath())));
+        List<String> locations = List.of(iconPath,
+                "META-INF/resources/" + iconPath);
+        // Most applications using the default icon path have no icon of
+        // their own, so only a missing custom icon is a warning
+        if (defaultIconPath) {
+            verify(logger).info(anyString(), eq(iconPath), eq(locations));
+            verify(logger, never()).warn(anyString(), any(), any());
+        } else {
+            verify(logger).warn(anyString(), eq(iconPath), eq(locations));
+        }
     }
 
     @Test
@@ -184,6 +198,7 @@ class TaskGeneratePWAIconsTest {
 
     private static class TestPwaConfiguration extends PwaConfiguration {
         private Boolean enabled;
+        private String iconPath;
 
         public TestPwaConfiguration() {
             super(true, DEFAULT_NAME, "Flow PWA", "", DEFAULT_BACKGROUND_COLOR,
@@ -195,6 +210,11 @@ class TaskGeneratePWAIconsTest {
         @Override
         public boolean isEnabled() {
             return enabled != null ? enabled : super.isEnabled();
+        }
+
+        @Override
+        public String getIconPath() {
+            return iconPath != null ? iconPath : super.getIconPath();
         }
 
     }
