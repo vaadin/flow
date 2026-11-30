@@ -1054,8 +1054,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     /**
      * The JavaScript definitions of the given ones whose JavaScript the
      * generated file does not carry, which is the JavaScript a browser can run
-     * of them. Logs why a definition is left out when what it declares is
-     * wrong.
+     * of them. A function left out because a module it imports can not be found
+     * counts as carried only when the file next to the generated one lists it
+     * as left out, as the server then fails a call of it with the reason. Logs
+     * why a definition, or a function of it, is left out.
      *
      * @param options
      *            where the file is, not <code>null</code>
@@ -1067,12 +1069,19 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             Collection<Class<?>> definitions) {
         String generated = readGeneratedFile(options);
         ImportResolver importResolver = createImportResolver(options, false);
+        Set<String> leftOut = readLeftOutFunctionIds(options);
         List<InvalidDefinition> invalid = new ArrayList<>();
-        List<Class<?>> missing = definitions.stream()
-                .filter(definition -> !isInGeneratedFile(definition, generated,
-                        importResolver, invalid::add))
-                .toList();
-        Issues.of(invalid, List.of(), List.of()).log();
+        List<RenderedFunction> rendered = new ArrayList<>();
+        List<Class<?>> missing = new ArrayList<>();
+        for (Class<?> definition : definitions) {
+            List<RenderedFunction> functions = renderFunctions(definition, true,
+                    importResolver, invalid::add);
+            rendered.addAll(functions);
+            if (!isInGeneratedFile(definition, generated, functions, leftOut)) {
+                missing.add(definition);
+            }
+        }
+        Issues.of(invalid, rendered, List.of()).log();
         return missing;
     }
 
@@ -1140,9 +1149,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             getLogger().debug("Could not write {}", task.getGeneratedFile(), e);
             // The file is as it was, so only what it was already missing is
             // missing now
+            Set<String> leftOut = readLeftOutFunctionIds(options);
             return definitions.stream()
                     .filter(definition -> !isInGeneratedFile(definition,
-                            generated, importResolver, IGNORE_ERRORS))
+                            generated, renderFunctions(definition, true,
+                                    importResolver, IGNORE_ERRORS),
+                            leftOut))
                     .toList();
         }
         // Everything asked for went into the content that was written
@@ -1205,6 +1217,25 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         }
     }
 
+    // What the file next to the generated one lists as left out, which is
+    // what the server fails a call of with the reason
+    private static Set<String> readLeftOutFunctionIds(Options options) {
+        File idsFile = new File(new TaskGenerateJsDefinitions(options)
+                .getGeneratedFile().getParentFile(), FUNCTION_IDS_FILE_NAME);
+        if (!idsFile.isFile()) {
+            return Set.of();
+        }
+        try {
+            return BundleUtils.parseUnresolvedJsImports(JacksonUtils
+                    .readTree(Files.readString(idsFile.toPath(),
+                            StandardCharsets.UTF_8))
+                    .get(UNRESOLVED_IMPORTS_KEY)).keySet();
+        } catch (IOException | RuntimeException e) {
+            getLogger().debug("Could not read {}", idsFile, e);
+            return Set.of();
+        }
+    }
+
     /**
      * Whether the given content carries what the definition declares, compared
      * as this class renders it for a development build - the one the caller of
@@ -1212,11 +1243,29 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * it takes and its name have to match. A method that was removed does not
      * show up as a difference: its function stays in the file with nothing
      * calling it.
+     * <p>
+     * A function left out because a module it imports can not be found is
+     * carried only when the given identifiers list it: then the server fails a
+     * call of it with the reason, and otherwise the call finds nothing in the
+     * browser.
+     *
+     * @param functions
+     *            what the definition contributes, as
+     *            {@link #renderFunctions(Class, boolean, ImportResolver, Consumer)}
+     *            renders it for a development build
+     * @param leftOut
+     *            the identifiers of the functions that the server knows are
+     *            left out
      */
     private static boolean isInGeneratedFile(Class<?> definition,
-            String generated, ImportResolver importResolver,
-            Consumer<InvalidDefinition> errors) {
+            String generated, List<RenderedFunction> functions,
+            Set<String> leftOut) {
         if (generated == null) {
+            return false;
+        }
+        if (functions.stream()
+                .anyMatch(function -> function.unresolved() != null
+                        && !leftOut.contains(function.id()))) {
             return false;
         }
         // The functions of the filters and event data are found on their
@@ -1225,8 +1274,11 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         boolean eventDataInFile = findFallbackEventData(definition).stream()
                 .allMatch(data -> generated.contains(renderEventDataFunction(
                         data.functionId(), data.expression())));
-        List<String> declared = renderDefinitionLines(definition, true,
-                importResolver, errors);
+        List<String> declared = functions.stream()
+                .filter(function -> function.unresolved() == null)
+                .flatMap(function -> Arrays
+                        .stream(function.text().split(System.lineSeparator())))
+                .toList();
         if (declared.isEmpty()) {
             // Declares no JavaScript of its own to carry
             return eventDataInFile;
@@ -1336,45 +1388,20 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * Renders what one JavaScript definition contributes to the generated file:
-     * one function per method that declares JavaScript, registered under the
-     * identifier of that function, which is what the server sends. The name of
-     * the interface and of the method are not in it, so a browser is not told
-     * what declared the JavaScript it runs. The exception is a method without
-     * {@code @JsExpression}, whose JavaScript is a call of the method of the
-     * same name on the element, so its name is in the function.
-     * <p>
-     * Package private: whether a file carries what an interface declares is
-     * answered by {@link #findMissingFromGeneratedFile(Options, Collection)},
-     * which compares against this.
-     *
-     * @param definition
-     *            the JavaScript definition to render, not <code>null</code>
-     * @param importResolver
-     *            turns the module of a {@link JsDefinitionImport} into the path
-     *            the file imports it by and tells why it can not be found, not
-     *            <code>null</code>
-     * @param errors
-     *            takes why the definition is left out when what it declares is
-     *            wrong, not <code>null</code>
-     * @return the lines this definition contributes, empty if it declares no
-     *         JavaScript or only JavaScript that imports a module that can not
-     *         be found
-     */
-    static List<String> renderDefinitionLines(Class<?> definition,
-            boolean withNames, ImportResolver importResolver,
-            Consumer<InvalidDefinition> errors) {
-        return renderFunctions(definition, withNames, importResolver, errors)
-                .stream().filter(function -> function.unresolved() == null)
-                .flatMap(function -> Arrays
-                        .stream(function.text().split(System.lineSeparator())))
-                .toList();
-    }
-
-    /**
      * What one JavaScript definition contributes, one registered function per
      * method that declares JavaScript, each as the lines it is written as, or
      * with why it is left out when a module it imports can not be found.
+     * <p>
+     * Each function is registered under its identifier, which is what the
+     * server sends. The name of the interface and of the method are not in it,
+     * so a browser is not told what declared the JavaScript it runs. The
+     * exception is a method without {@code @JsExpression}, whose JavaScript is
+     * a call of the method of the same name on the element, so its name is in
+     * the function.
+     *
+     * @param errors
+     *            takes why the definition is left out when what it declares is
+     *            wrong, not <code>null</code>
      */
     private static List<RenderedFunction> renderFunctions(Class<?> definition,
             boolean withNames, ImportResolver importResolver,

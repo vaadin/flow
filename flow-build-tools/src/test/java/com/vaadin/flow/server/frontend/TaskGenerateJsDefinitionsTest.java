@@ -1905,6 +1905,11 @@ class TaskGenerateJsDefinitionsTest {
                 """
                         {"functionIds": [], "unresolvedImports": {"f00d": "./elsewhere.js"}}
                         """);
+        // Without the dev server the list stays as the bundle was built, so
+        // a call would find nothing in the browser
+        assertEquals(List.of(MissingModuleJs.class),
+                TaskGenerateJsDefinitions.findMissingFromGeneratedFile(options,
+                        List.of(MissingModuleJs.class)));
 
         // As a hotswap of the definition does
         Logger logger = mock(Logger.class);
