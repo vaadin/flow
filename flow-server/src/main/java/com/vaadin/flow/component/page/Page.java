@@ -665,7 +665,7 @@ public class Page implements Serializable {
      * <ul>
      * <li>be annotated with {@link JsDefinition},</li>
      * <li>extend {@link JsModuleInvokers}, and no other marker interface,</li>
-     * <li>name its module with
+     * <li>when it declares methods, name its module with
      * {@link JsDefinitionImport}<code>(from = ...)</code>, without
      * <code>defaultExport</code>, <code>namespace</code> or
      * <code>exports</code>. This import is required, and only one import of the
