@@ -181,6 +181,10 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    public interface NeitherKindJs {
+    }
+
+    @JsDefinition
     public interface InvalidNameJs extends JsSnippets {
         @JsExpression(LOG_EXPRESSION)
         @JsFunctionParameterNames("class")
@@ -1795,16 +1799,16 @@ class TaskGenerateJsDefinitionsTest {
                         .map(issue -> issue.definition() + " " + issue.detail())
                         .collect(Collectors.toSet()));
         verify(logger).debug(argThat((String message) -> message.contains(
-                "for the method run of " + UndeclaredPackageJs.class.getName())
+                "for " + UndeclaredPackageJs.class.getName() + " (method run)")
                 && message.contains("'not-a-dependency'")));
         verify(logger, never()).error(anyString());
     }
 
     @Test
-    void issues_leftOutDefinitionsAndModules_loggedAsOneEntrySortedByName() {
+    void issues_loggedAsOneEntryForEachKindSortedByName() {
         TaskGenerateJsDefinitions.Issues issues = new TaskGenerateJsDefinitions.Issues(
                 List.of(new TaskGenerateJsDefinitions.InvalidDefinition(
-                        "b.WrongJs", "declares 'class' as a name")),
+                        "b.WrongJs", "b.WrongJs declares 'class' as a name")),
                 List.of(new TaskGenerateJsDefinitions.ImportIssue("c.MissingJs",
                         "start", "c.MissingJs", "./a.js", "no file a"),
                         new TaskGenerateJsDefinitions.ImportIssue("c.MissingJs",
@@ -1812,7 +1816,7 @@ class TaskGenerateJsDefinitionsTest {
                         new TaskGenerateJsDefinitions.ImportIssue(
                                 "a.ExtendingJs", "run", "a.Mixin", "./b.js",
                                 "no file b")),
-                List.of(), List.of());
+                List.of("d.ImportOnClass"), List.of());
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito
                 .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
@@ -1834,7 +1838,12 @@ class TaskGenerateJsDefinitionsTest {
                 " - c.MissingJs (methods init, start): the module './a.js'"
                         + " that it imports with @JsDefinitionImport can not"
                         + " be found, as no file a"));
-        verify(logger, times(1)).error(anyString());
+        verify(logger).error(String.join(System.lineSeparator(),
+                "Ignoring @JsDefinitionImport on this class, which only applies"
+                        + " to an interface whose methods a definition"
+                        + " extending JsInvokers declares:",
+                " - d.ImportOnClass"));
+        verify(logger, times(2)).error(anyString());
     }
 
     @Test
@@ -1861,11 +1870,15 @@ class TaskGenerateJsDefinitionsTest {
                     argThat((String message) -> message.startsWith(error)));
             verify(logger, times(1)).error(anyString());
 
-            // As a hotswap without it does
+            // As a hotswap without it does, one entry for all of them
             TaskGenerateJsDefinitions.findMissingFromGeneratedFile(options,
-                    List.of(InvalidNameJs.class));
-            verify(logger, times(2)).error(
-                    argThat((String message) -> message.startsWith(error)));
+                    List.of(InvalidNameJs.class, NeitherKindJs.class));
+            verify(logger).error(argThat((String message) -> message
+                    .startsWith("Leaving the JavaScript of these definitions")
+                    && message.contains(
+                            " - " + InvalidNameJs.class.getName() + ": ")
+                    && message.contains(" - " + NeitherKindJs.class.getName()
+                            + ": extends neither")));
             verify(logger, times(2)).error(anyString());
         }
     }

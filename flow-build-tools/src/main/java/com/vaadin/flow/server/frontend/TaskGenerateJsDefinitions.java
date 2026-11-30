@@ -342,15 +342,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             List<Map.Entry<String, String>> leftOut = new ArrayList<>();
             invalid.forEach(definition -> leftOut.add(Map.entry(
                     definition.definition(),
-                    definition.definition() + ": " + definition.reason())));
+                    definition.definition() + ": " + withoutName(definition))));
             groupByMethods(unresolved).forEach((issue, methods) -> leftOut
                     .add(Map.entry(issue.definition(), String.format(
                             "%s (%s): the module '%s' that %s imports with"
                                     + " @JsDefinitionImport can not be found,"
                                     + " as %s",
-                            issue.definition(),
-                            (methods.size() == 1 ? "method " : "methods ")
-                                    + String.join(", ", methods),
+                            issue.definition(), describeMethods(methods),
                             issue.module(),
                             issue.importedBy().equals(issue.definition()) ? "it"
                                     : issue.importedBy(),
@@ -375,7 +373,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 groupByMethods(undeclaredPackages).forEach((issue,
                         methods) -> logger.debug(String.format(
                                 "The module '%s' that %s imports with"
-                                        + " @JsDefinitionImport for %s of %s"
+                                        + " @JsDefinitionImport for %s (%s)"
                                         + " names the npm package '%s', which"
                                         + " is not a dependency of the project."
                                         + " Keeping the JavaScript, as the"
@@ -384,7 +382,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                                         + " Vite alias. If it is needed, add it"
                                         + " with @NpmPackage or to package.json",
                                 issue.module(), issue.importedBy(),
-                                describeMethods(methods), issue.definition(),
+                                issue.definition(), describeMethods(methods),
                                 issue.detail())));
             }
         }
@@ -413,8 +411,16 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         }
 
         private static String describeMethods(Set<String> methods) {
-            return (methods.size() == 1 ? "the method " : "the methods ")
+            return (methods.size() == 1 ? "method " : "methods ")
                     + String.join(", ", methods);
+        }
+
+        // The item names the definition, which the reason mostly starts with
+        private static String withoutName(InvalidDefinition definition) {
+            String name = definition.definition() + " ";
+            return definition.reason().startsWith(name)
+                    ? definition.reason().substring(name.length())
+                    : definition.reason();
         }
     }
 
