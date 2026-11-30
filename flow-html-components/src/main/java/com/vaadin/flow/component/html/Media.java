@@ -99,16 +99,16 @@ public abstract class Media extends HtmlComponent
             .of(PlaybackStateJs.class).readPlaybackState();
 
     /*
-     * Fired on the player to make it report its state, see readPlaybackState().
-     * An event rather than a return value, so that the answer gets through also
-     * while the player is disabled.
+     * Fired on the player by PlaybackJs.reportPlaybackState(), which declares
+     * the same name, to make it report its state. An event rather than a return
+     * value, so that the answer gets through also while the player is disabled.
      */
     private static final String REPORT_PLAYBACK_STATE_EVENT = "vaadin-report-playback-state";
 
     /*
      * The events after which paused or ended may have changed: a source change
      * fires emptied, and seeking away from the end clears ended without a play
-     * or pause event.
+     * or pause event. Also the event that asks the player for its state.
      */
     private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
             "pause", "ended", "emptied", "seeked", REPORT_PLAYBACK_STATE_EVENT);
@@ -600,8 +600,7 @@ public abstract class Media extends HtmlComponent
      * within the page keeps playing without firing any event.
      */
     private void readPlaybackState() {
-        getElement().executeJs(PlaybackJs.class)
-                .reportPlaybackState(REPORT_PLAYBACK_STATE_EVENT);
+        getElement().executeJs(PlaybackJs.class).reportPlaybackState();
     }
 
     /**
@@ -628,13 +627,11 @@ public abstract class Media extends HtmlComponent
 
         /**
          * Makes the player report its state, by firing an event on it that the
-         * component listens to.
-         *
-         * @param eventType
-         *            the type of the event to fire
+         * component listens to while its {@link Media#playbackStateSignal()} is
+         * in use.
          */
-        @JsExpression("this.dispatchEvent(new Event($0))")
-        void reportPlaybackState(String eventType);
+        @JsExpression("this.dispatchEvent(new Event('vaadin-report-playback-state'))")
+        void reportPlaybackState();
     }
 
     /**

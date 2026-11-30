@@ -497,10 +497,8 @@ abstract class MediaTest extends ComponentTest {
     }
 
     private void assertReportRequested(Media media, String reported) {
-        assertEquals(
-                new JsCall(Media.PlaybackJs.class, "reportPlaybackState",
-                        List.of(REPORT_PLAYBACK_STATE_EVENT)),
-                ui.onlyScheduledJsCall());
+        assertEquals(new JsCall(Media.PlaybackJs.class, "reportPlaybackState",
+                List.of()), ui.onlyScheduledJsCall());
         fireWithPlaybackState(media, REPORT_PLAYBACK_STATE_EVENT, reported);
     }
 
