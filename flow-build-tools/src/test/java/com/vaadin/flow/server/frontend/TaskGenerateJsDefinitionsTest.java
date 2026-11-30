@@ -62,6 +62,7 @@ import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
@@ -321,6 +322,19 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./connector.js")
+    @JsDefinitionImport(from = "./project.js", namespace = "project")
+    public interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(String id);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./connector.js")
+    public interface OnlyModuleConnectorJs extends JsModuleInvokers {
+        void initLazy(String id);
+    }
+
+    @JsDefinition
     @JsDefinitionImport(from = "./project.js", namespace = "project")
     public interface ImportingStopperJs extends JsInvokers {
         @JsExpression("project.stop($executionContext, $0);")
@@ -332,6 +346,12 @@ class TaskGenerateJsDefinitionsTest {
     public interface FoundImportMixin {
         @JsExpression("mixin.run(this)")
         void run();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./missing.js")
+    public interface MissingThisModuleJs extends JsModuleInvokers {
+        void initLazy();
     }
 
     @JsDefinition
@@ -1588,6 +1608,38 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
+    void moduleDefinition_callsTheExportWithTheModuleAsThis()
+            throws NoSuchMethodException {
+        String content = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(ConnectorJs.class), false);
+
+        String function = String.join(System.lineSeparator(),
+                "window.Vaadin.Flow.jsDefinitions[\""
+                        + JsCall.functionId(ConnectorJs.class
+                                .getMethod("initLazy", String.class))
+                        + "\"] = async function ($0) {",
+                "  const $modules = await Promise.all([import(\"./connector.js\"), import(\"./project.js\")]);",
+                "  return (async function (project) {", "{",
+                "return this.initLazy($0);", "}",
+                "  }).call($modules[0], $modules[1]);", "};");
+        assertTrue(content.contains(function), content);
+
+        // Importing only the module, as a connector typically does
+        content = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(OnlyModuleConnectorJs.class), false);
+        function = String.join(System.lineSeparator(),
+                "window.Vaadin.Flow.jsDefinitions[\""
+                        + JsCall.functionId(OnlyModuleConnectorJs.class
+                                .getMethod("initLazy", String.class))
+                        + "\"] = async function ($0) {",
+                "  const $modules = await Promise.all([import(\"./connector.js\")]);",
+                "  return (async function () {", "{",
+                "return this.initLazy($0);", "}", "  }).call($modules[0]);",
+                "};");
+        assertTrue(content.contains(function), content);
+    }
+
+    @Test
     void execute_listsTheModulesTheFunctionsImport()
             throws ExecutionFailedException, IOException {
         Options importingOptions = new Options(mock(Lookup.class),
@@ -1647,8 +1699,8 @@ class TaskGenerateJsDefinitionsTest {
                 "Ignoring @JsDefinitionImport on these classes"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
-                        + " definition that extends JsInvokers, or an"
-                        + " interface it extends.",
+                        + " definition that extends JsInvokers or"
+                        + " JsModuleInvokers, or an interface it extends.",
                 " - " + NotADefinition.class.getName(),
                 " - " + TwiceNotADefinition.class.getName()));
         verify(logger, times(1)).error(anyString());
@@ -1736,6 +1788,44 @@ class TaskGenerateJsDefinitionsTest {
                 && message.contains("'./missing.js'")
                 && message.contains(frontendFolder.getPath())));
         verify(logger, times(1)).error(anyString());
+    }
+
+    @Test
+    void moduleOfModuleDefinitionNotFound_leavesOutItsMethods()
+            throws Exception {
+        Options importingOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(Set.of(MissingThisModuleJs.class)), null)
+                .withFrontendDirectory(frontendFolder)
+                .withProductionMode(false);
+        // Runs this.initLazy(), with the module that is not found as this
+        String missingId = JsCall
+                .functionId(MissingThisModuleJs.class.getMethod("initLazy"));
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
+                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(TaskGenerateJsDefinitions.class))
+                    .thenReturn(logger);
+
+            new TaskGenerateJsDefinitions(importingOptions).execute();
+        }
+
+        File generatedFolder = new File(frontendFolder, GENERATED);
+        String content = Files.readString(
+                new File(generatedFolder, JS_DEFINITIONS_FILE_NAME).toPath());
+        assertFalse(content.contains(missingId), content);
+        assertFalse(content.contains("missing.js"), content);
+        JsonNode written = JacksonUtils.getMapper()
+                .readTree(new File(generatedFolder,
+                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME));
+        assertEquals(Map.of(missingId, "./missing.js"),
+                JacksonUtils.getMapper().convertValue(written
+                        .get(TaskGenerateJsDefinitions.UNRESOLVED_IMPORTS_KEY),
+                        Map.class));
+        verify(logger).error(argThat((String message) -> message
+                .contains(MissingThisModuleJs.class.getName())
+                && message.contains("'./missing.js'")));
     }
 
     @ParameterizedTest
@@ -1844,8 +1934,8 @@ class TaskGenerateJsDefinitionsTest {
                 "Ignoring @JsDefinitionImport on this class"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
-                        + " definition that extends JsInvokers, or an"
-                        + " interface it extends.",
+                        + " definition that extends JsInvokers or"
+                        + " JsModuleInvokers, or an interface it extends.",
                 " - d.ImportOnClass"));
         verify(logger, times(2)).error(anyString());
     }
@@ -1882,7 +1972,7 @@ class TaskGenerateJsDefinitionsTest {
                     && message.contains(
                             " - " + InvalidNameJs.class.getName() + ": ")
                     && message.contains(" - " + NeitherKindJs.class.getName()
-                            + ": extends neither")));
+                            + ": extends none of")));
             verify(logger, times(2)).error(anyString());
         }
     }
