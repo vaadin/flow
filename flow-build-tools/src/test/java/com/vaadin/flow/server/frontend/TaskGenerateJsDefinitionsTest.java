@@ -1908,7 +1908,7 @@ class TaskGenerateJsDefinitionsTest {
                     && message.contains(
                             " - " + InvalidNameJs.class.getName() + ": ")
                     && message.contains(" - " + NeitherKindJs.class.getName()
-                            + ": extends neither")));
+                            + ": extends none of")));
             verify(logger, times(2)).error(anyString());
         }
     }
