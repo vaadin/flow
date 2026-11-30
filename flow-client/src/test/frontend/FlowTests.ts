@@ -753,8 +753,10 @@ describe('Flow', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
 
+    // Starts Flow the way vaadin-router does, with its route context
     async function startFlow(flow: Flow): Promise<any> {
-      return flow.serverSideRoutes[0].action({ pathname: activeUrl, search: '' });
+      const context = { pathname: activeUrl, search: '', next: async () => undefined };
+      return flow.serverSideRoutes[0].action(context);
     }
 
     const commands = {
@@ -771,18 +773,26 @@ describe('Flow', () => {
       return { navigation };
     }
 
+    // Shows the view of the current entry, as a completed navigation does
+    async function enterView(container: any) {
+      const { navigation } = await navigateToCurrentUrl(container);
+      container.serverConnected(false);
+      await navigation;
+      navigations = [];
+    }
+
     // Creates the history first, second, active, or active, first, second
     // when the active view comes first, and moves the browser by delta
     async function navigateInHistory(delta: number, activeFirst = false, beforeEntries = async () => {}) {
       // Entries get their positions once Flow has started
-      const flow = new Flow();
+      const container = await startFlow(new Flow());
       await beforeEntries();
       const urls = activeFirst ? [activeUrl, firstUrl, secondUrl] : [firstUrl, secondUrl, activeUrl];
       urls.forEach((url) => window.history.pushState(ownState, '', url));
       if (activeFirst) {
         await go(-2);
       }
-      const container = await startFlow(flow);
+      await enterView(container);
       const historyLength = window.history.length;
 
       routerPopstates = [];
@@ -851,15 +861,61 @@ describe('Flow', () => {
     it('should apply history changes made during the move to the target entry', async () => {
       const { container, navigation } = await navigateInHistory(-1);
       await postpone(container);
+      let navigatedUrl: string | undefined;
+      window.addEventListener('vaadin-navigated', () => (navigatedUrl = window.location.pathname));
 
       container.serverConnected(false);
       // The server forwards to another URL in the same round trip
       window.history.replaceState(null, '', '/postponed-forwarded');
+      window.dispatchEvent(new CustomEvent('vaadin-navigated'));
+      expect(navigatedUrl).to.be.undefined;
       expect(await navigation).to.equal(container);
       expect(window.location.pathname).to.equal('/postponed-forwarded');
+      expect(navigatedUrl).to.equal('/postponed-forwarded');
 
       await go(1);
       expect(window.location.pathname).to.equal(activeUrl);
+    });
+
+    it('should return to the active entry after two quick back navigations', async () => {
+      const container = await startFlow(new Flow());
+      [firstUrl, secondUrl, activeUrl, '/postponed-ahead', '/postponed-further'].forEach((url) =>
+        window.history.pushState(ownState, '', url)
+      );
+      await go(-2);
+      await enterView(container);
+      routerPopstates = [];
+
+      await go(-1);
+      await navigateToCurrentUrl(container);
+      // The second back comes before the server answers the first one
+      await go(-1);
+      const { navigation } = await navigateToCurrentUrl(container);
+
+      // The server answers both navigations
+      container.serverPaused();
+      container.serverPaused();
+      await waitForUrl(activeUrl);
+      await settle();
+      expect(window.location.pathname).to.equal(activeUrl);
+
+      container.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(window.location.pathname).to.equal(activeUrl);
+      expect(routerPopstates).to.deep.equal([secondUrl, firstUrl]);
+    });
+
+    it('should stop holding history calls when the browser does not arrive', async () => {
+      const { container, navigation } = await navigateInHistory(-1);
+      // A move that never produces a popstate event
+      sinon.stub(window.history, 'go');
+
+      container.serverPaused();
+      window.history.replaceState(ownState, '', '/postponed-held');
+      expect(window.location.pathname).to.equal(secondUrl);
+      container.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(window.location.pathname).to.equal('/postponed-held');
     });
 
     it('should redirect from the target entry after a postponed navigation proceeds', async () => {
@@ -908,12 +964,12 @@ describe('Flow', () => {
     });
 
     it('should stay on the target while postponed when the target entry has no position', async () => {
-      const flow = new Flow();
+      const container = await startFlow(new Flow());
       window.history.pushState(null, '', firstUrl);
       // A state that cannot carry a position
       window.history.replaceState('application state', '', firstUrl);
       window.history.pushState(null, '', activeUrl);
-      const container = await startFlow(flow);
+      await enterView(container);
       const historyLength = window.history.length;
       await go(-1);
       const { navigation } = await navigateToCurrentUrl(container);
@@ -929,9 +985,8 @@ describe('Flow', () => {
       expect(routerPopstates).to.deep.equal([firstUrl]);
     });
 
-    it('should leave history to the router when it returned to the active entry already', async () => {
+    it('should not move the browser when it has left the target entry already', async () => {
       const { container, navigation } = await navigateInHistory(-1);
-      // React Router moves the browser back itself while it blocks the navigation
       await go(1);
 
       container.serverPaused();
@@ -944,10 +999,9 @@ describe('Flow', () => {
     });
 
     it('should send the history state without the position to the server', async () => {
-      const flow = new Flow();
+      const container = await startFlow(new Flow());
       window.history.pushState(null, '', activeUrl);
       expect(window.history.state.vaadinHistoryPosition).to.be.an('object');
-      const container = await startFlow(flow);
       await navigateToCurrentUrl(container);
 
       // A copy of the current state carries the position along

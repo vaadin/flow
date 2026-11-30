@@ -243,4 +243,28 @@ public class PostponeUpdateIT extends ChromeBrowserTest {
         waitUntil(driver -> driver.getCurrentUrl().equals(postponingUrl), 5);
     }
 
+    @Test
+    public void postpone_twoQuickBacks_keepsActiveUrl() {
+        open();
+
+        findElement(By.id("link")).click();
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().endsWith("/1"));
+
+        findElement(By.id("link")).click();
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().endsWith("/2"));
+        String activeUrl = getDriver().getCurrentUrl();
+
+        // The second back happens before the server answers the first one
+        executeScript("history.back(); setTimeout(() => history.back(), 20)");
+        waitUntil(driver -> isElementPresent(By.id("cancelButton")));
+        waitUntil(driver -> driver.getCurrentUrl().equals(activeUrl), 5);
+
+        $(NativeButtonElement.class).id("cancelButton").click();
+        waitUntil(driver -> !isElementPresent(By.id("cancelButton")));
+        Assert.assertEquals("Cancelling should keep the URL of the view",
+                activeUrl, getDriver().getCurrentUrl());
+    }
+
 }

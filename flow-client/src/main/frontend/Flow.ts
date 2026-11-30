@@ -54,10 +54,9 @@ interface HistoryPosition {
   index: number;
 }
 
-// A back/forward navigation, from and to the positions of the entries
+// A back/forward navigation: the URL and position of the entry it went to
 interface HistoryTraversal {
   url: string;
-  from?: HistoryPosition;
   to?: HistoryPosition;
 }
 
@@ -104,9 +103,21 @@ function withHistoryPosition(state: unknown, position: HistoryPosition): unknown
 // Position of the current history entry, undefined if it has none
 let historyPosition: HistoryPosition | undefined;
 
-// History API calls made while Flow moves the browser itself, run once the
-// browser has arrived, so that they apply to the entry Flow moved to
+// Position of the entry of the active view, which the browser returns to
+// while a navigation away from it is postponed
+let activePosition: HistoryPosition | undefined;
+
+// History API calls, and the 'vaadin-navigated' events that follow them,
+// made while Flow moves the browser itself. They run once the browser has
+// arrived, so that they apply to the entry Flow moved to.
 let queuedHistoryCalls: Array<() => void> | undefined;
+
+// How long Flow waits for the browser to arrive before it stops holding the
+// history calls, in case a move never produces a popstate event
+const HISTORY_MOVE_TIMEOUT = 1000;
+
+// Whether Flow tracks history positions, which it does only for vaadin-router
+let historyTracked = false;
 
 const nativePushState = window.history.pushState.bind(window.history);
 const nativeReplaceState = window.history.replaceState.bind(window.history);
@@ -122,8 +133,6 @@ function ensureHistoryPosition(): HistoryPosition | undefined {
   return historyPosition;
 }
 
-// Give every entry created through the history API its position. The router
-// creates the entries, so Flow stamps them as they are created.
 function holdHistoryCalls() {
   queuedHistoryCalls ??= [];
 }
@@ -134,7 +143,15 @@ function releaseHistoryCalls() {
   calls.forEach((call) => call());
 }
 
+// Gives every entry created through the history API its position. The router
+// creates the entries, so Flow stamps them as they are created. React Router
+// returns the browser to the active entry itself, so this is only done for
+// vaadin-router.
 function trackHistoryPosition() {
+  if (historyTracked) {
+    return;
+  }
+  historyTracked = true;
   window.history.pushState = (data: unknown, unused: string, url?: string | URL | null) => {
     if (queuedHistoryCalls) {
       queuedHistoryCalls.push(() => window.history.pushState(data, unused, url));
@@ -144,6 +161,7 @@ function trackHistoryPosition() {
     const position = current ? { segment: current.segment, index: current.index + 1 } : newHistoryPosition();
     nativePushState(withHistoryPosition(data, position), unused, url);
     historyPosition = getHistoryPosition(window.history.state);
+    activePosition = historyPosition;
   };
   window.history.replaceState = (data: unknown, unused: string, url?: string | URL | null) => {
     if (queuedHistoryCalls) {
@@ -153,7 +171,10 @@ function trackHistoryPosition() {
     const position = getHistoryPosition(window.history.state) ?? newHistoryPosition();
     nativeReplaceState(withHistoryPosition(data, position), unused, url);
     historyPosition = getHistoryPosition(window.history.state);
+    activePosition = historyPosition;
   };
+  // After a reload, the current entry has its position already
+  activePosition = ensureHistoryPosition();
 }
 
 export interface NavigationParameters {
@@ -227,7 +248,7 @@ export class Flow {
   private ownTraversal?: { to: HistoryPosition; done: () => void };
 
   // popstate handler of the Flow instance created last
-  private static popstateHandler?: (event: PopStateEvent, from: HistoryPosition | undefined) => void;
+  private static popstateHandler?: (event: PopStateEvent) => void;
 
   // Flow has to see a popstate event before the router does, to keep the
   // moves it makes itself from the router. The event is dispatched at window,
@@ -235,13 +256,22 @@ export class Flow {
   // flag, so the listener is added when this module loads, before an entry
   // point can create the router.
   static {
-    trackHistoryPosition();
     window.addEventListener('popstate', (event) => {
-      const from = historyPosition;
+      if (!historyTracked) {
+        return;
+      }
       if (event.state !== 'vaadin-router-ignore') {
         ensureHistoryPosition();
       }
-      Flow.popstateHandler?.(event, from);
+      Flow.popstateHandler?.(event);
+    });
+    // The server fires this right after its history call, which may be held
+    window.addEventListener('vaadin-navigated', (event) => {
+      if (queuedHistoryCalls) {
+        event.stopImmediatePropagation();
+        const { detail } = event as CustomEvent;
+        queuedHistoryCalls.push(() => window.dispatchEvent(new CustomEvent('vaadin-navigated', { detail })));
+      }
     });
   }
 
@@ -275,9 +305,7 @@ export class Flow {
     );
     this.appShellTitle = document.title;
 
-    // After a reload, the current entry has its position already
-    ensureHistoryPosition();
-    Flow.popstateHandler = (event, from) => this.onPopstate(event, from);
+    Flow.popstateHandler = (event) => this.onPopstate(event);
 
     // Put a vaadin-connection-indicator in the dom
     this.addConnectionIndicator();
@@ -343,6 +371,11 @@ export class Flow {
     return async (params: NavigationParameters) => {
       // Store last action pathname so as we can check it in events
       this.pathname = params.pathname;
+      // vaadin-router passes its route context, which has next(), while
+      // React mode passes the location only
+      if (typeof (params as { next?: unknown }).next === 'function') {
+        trackHistoryPosition();
+      }
 
       if ($wnd.Vaadin.connectionState.online) {
         try {
@@ -391,6 +424,9 @@ export class Flow {
       this.loadingStarted();
       // The callback to run from server side to cancel navigation
       this.container.serverConnected = (cancel) => {
+        if (!cancel) {
+          activePosition = historyPosition;
+        }
         resolve(cmd && cancel ? cmd.prevent() : cmd?.continue?.());
         this.loadingFinished();
       };
@@ -409,7 +445,6 @@ export class Flow {
       this.traversal = undefined;
       // Resolves when the browser is back on the entry of the active view
       let returned: Promise<void> | undefined;
-      let stepsBack = 0;
       let connected = false;
       return new Promise((resolve) => {
         this.loadingStarted();
@@ -422,7 +457,7 @@ export class Flow {
             // that the server makes in the same round trip wait until the
             // browser is there.
             holdHistoryCalls();
-            const moved = cancel ? returned : returned.then(() => this.traverse(-stepsBack));
+            const moved = cancel ? returned : returned.then(() => this.traverseTo(traversal?.to));
             moved.then(() => {
               releaseHistoryCalls();
               this.completeNavigation(resolve, cancel, cmd, redirectContext);
@@ -434,7 +469,9 @@ export class Flow {
 
         // The callback to run from server side when the navigation is postponed
         this.container.serverPaused = () => {
-          stepsBack = traversal ? this.stepsBack(traversal, targetUrl) : 0;
+          // Once per navigation, also when the server has postponed the
+          // navigation that this one replaced and answers for both
+          const stepsBack = !returned && traversal ? this.stepsBack(traversal, targetUrl) : 0;
           if (stepsBack !== 0) {
             returned = this.traverse(stepsBack).then(() => {
               if (!connected) {
@@ -474,6 +511,7 @@ export class Flow {
     } else if (cmd && cmd.redirect && redirectContext) {
       resolve(cmd.redirect(redirectContext.pathname));
     } else {
+      activePosition = historyPosition;
       cmd?.continue?.();
       this.container.style.display = '';
       resolve(this.container);
@@ -481,7 +519,7 @@ export class Flow {
     this.loadingFinished();
   }
 
-  private onPopstate(event: PopStateEvent, from: HistoryPosition | undefined) {
+  private onPopstate(event: PopStateEvent) {
     if (event.state === 'vaadin-router-ignore') {
       return;
     }
@@ -498,11 +536,7 @@ export class Flow {
         return;
       }
     }
-    this.traversal = {
-      url: window.location.pathname + window.location.search,
-      from,
-      to: historyPosition
-    };
+    this.traversal = { url: window.location.pathname + window.location.search, to: historyPosition };
   }
 
   // The browser changes the URL on back/forward navigation before Flow can
@@ -510,9 +544,11 @@ export class Flow {
   // postponed, the browser goes back to the entry of the active view, unless
   // the router did that already, as React Router does, or the positions of
   // the entries are not known. Returns how many steps the browser has to
-  // move for that, or 0 if it stays.
-  private stepsBack({ from, to }: HistoryTraversal, targetUrl: string): number {
-    const delta = historyDelta(to, from);
+  // move for that, or 0 if it stays. The entry of the active view is used
+  // rather than the one the navigation started from, which may be the target
+  // of a postponed navigation that this one replaced.
+  private stepsBack({ to }: HistoryTraversal, targetUrl: string): number {
+    const delta = historyDelta(to, activePosition);
     if (
       delta === undefined ||
       historyDelta(to, historyPosition) !== 0 ||
@@ -523,8 +559,16 @@ export class Flow {
     return delta;
   }
 
+  private async traverseTo(position?: HistoryPosition): Promise<void> {
+    const delta = historyDelta(historyPosition, position);
+    if (delta) {
+      await this.traverse(delta);
+    }
+  }
+
   // Moves the browser by delta steps. History API calls made meanwhile are
-  // held until the caller releases them.
+  // held until the caller releases them. If the browser does not report its
+  // arrival in time, Flow carries on as if it had arrived.
   private async traverse(delta: number): Promise<void> {
     const current = historyPosition;
     if (!current) {
@@ -532,8 +576,15 @@ export class Flow {
     }
     holdHistoryCalls();
     return new Promise((resolve) => {
-      this.ownTraversal = { to: { segment: current.segment, index: current.index + delta }, done: resolve };
+      const own = { to: { segment: current.segment, index: current.index + delta }, done: resolve };
+      this.ownTraversal = own;
       window.history.go(delta);
+      setTimeout(() => {
+        if (this.ownTraversal === own) {
+          this.ownTraversal = undefined;
+          resolve();
+        }
+      }, HISTORY_MOVE_TIMEOUT);
     });
   }
 
