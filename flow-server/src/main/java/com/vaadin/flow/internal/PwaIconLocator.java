@@ -41,14 +41,11 @@ public final class PwaIconLocator {
      *
      * @param iconPath
      *            the icon path of the PWA configuration, e.g.
-     *            {@code icons/icon.png}, with or without a leading slash
+     *            {@code icons/icon.png}
      * @return the classpath resource names to look for
      */
     public static List<String> getLocations(String iconPath) {
-        // Class loaders do not resolve names that start with a slash
-        String path = iconPath.startsWith("/") ? iconPath.substring(1)
-                : iconPath;
-        return List.of(path, Constants.RESOURCES_JAR_DEFAULT + path);
+        return List.of(iconPath, Constants.RESOURCES_JAR_DEFAULT + iconPath);
     }
 
     /**
