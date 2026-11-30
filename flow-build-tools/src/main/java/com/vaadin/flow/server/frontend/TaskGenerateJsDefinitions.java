@@ -176,12 +176,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     // Why a module is not registered. Development registers every module it
     // finds when the application starts, so one is missing after a class
     // changed while it runs, which a restart picks up, or when the build can
-    // not check the path the way it checks a ./ file, such as one reached
-    // through an alias. A ./ file that the build does not find never gets
+    // not find or check the path, such as a package that was not installed
+    // yet or a path reached through an alias. A ./ file that the build does not
+    // find never gets
     // here: its methods are left out and their calls fail on the server.
     private static final String UNREGISTERED_IN_PRODUCTION = "since no view shown so far loaded it";
 
-    private static final String UNREGISTERED_IN_DEVELOPMENT = "since it was not registered when the application started. A restart registers it after a hotswap; otherwise the build could not check the path, for example one reached through an alias";
+    private static final String UNREGISTERED_IN_DEVELOPMENT = "since it was not registered when the application started. A restart registers it after a hotswap; otherwise the build could not find or check the path, for example one reached through an alias";
 
     private static final List<String> HEADER = List.of("// @ts-nocheck",
             "window.Vaadin = window.Vaadin || {};",
