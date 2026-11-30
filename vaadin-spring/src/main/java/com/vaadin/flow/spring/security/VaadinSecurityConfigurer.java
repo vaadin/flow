@@ -30,6 +30,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.SecurityConfigurer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -39,6 +40,7 @@ import org.springframework.security.config.annotation.web.configurers.AuthorizeH
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
 import org.springframework.security.config.annotation.web.configurers.ExceptionHandlingConfigurer;
 import org.springframework.security.config.annotation.web.configurers.FormLoginConfigurer;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.annotation.web.configurers.LogoutConfigurer;
 import org.springframework.security.config.annotation.web.configurers.RequestCacheConfigurer;
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
@@ -192,6 +194,10 @@ public final class VaadinSecurityConfigurer
     private Consumer<AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizedUrl> anyRequestAuthorizeRule = AuthorizedUrl::denyAll;
 
     private boolean enableNavigationAccessControl = true;
+
+    private Consumer<ContentSecurityPolicy> contentSecurityPolicyCustomizer;
+
+    private Customizer<HeadersConfigurer<HttpSecurity>.ContentSecurityPolicyConfig> contentSecurityPolicyConfigCustomizer;
 
     private boolean alreadyInitializedOnce = false;
 
@@ -663,6 +669,98 @@ public final class VaadinSecurityConfigurer
     }
 
     /**
+     * Configures Spring Security to send the Content Security Policy that a
+     * Vaadin page needs when the application runs with
+     * {@code vaadin.contentSecurityPolicy=strict}.
+     * <p>
+     * The policy is the one Vaadin sends in the strict mode when Spring
+     * Security has none. Its {@code script-src} directive allows scripts by the
+     * nonce that Spring Security creates for each request, which Vaadin puts on
+     * the scripts of its pages. Spring Security sends the policy with every
+     * response of the filter chain, also in development mode.
+     * <p>
+     * This replaces a Content Security Policy configured with
+     * {@code HttpSecurity.headers()} for the same filter chain. Only use it
+     * when the strict mode is enabled: otherwise the scripts of a Vaadin page
+     * have no nonce and the policy blocks them.
+     *
+     * @return this configurer, for chaining
+     * @see #contentSecurityPolicy(Consumer)
+     * @see #contentSecurityPolicy(Consumer, Customizer)
+     */
+    public VaadinSecurityConfigurer contentSecurityPolicy() {
+        return contentSecurityPolicy(policy -> {
+        });
+    }
+
+    /**
+     * Configures Spring Security to send the Content Security Policy that a
+     * Vaadin page needs when the application runs with
+     * {@code vaadin.contentSecurityPolicy=strict}, with the changes of the
+     * given customizer.
+     * <p>
+     * The customizer gets the policy described in
+     * {@link #contentSecurityPolicy()} and adds what the application needs:
+     *
+     * <pre>
+     * http.with(vaadin(),
+     *         vaadin -&gt; vaadin.contentSecurityPolicy(policy -&gt; policy
+     *                 .addSources("img-src", "https://cdn.example.com")
+     *                 .setDirective("form-action", "'self'")));
+     * </pre>
+     *
+     * The {@code script-src} directive of the policy has the
+     * {@code 'nonce-{nonce}'} source, where Spring Security puts the nonce of
+     * the request. No script of a Vaadin page runs without it.
+     *
+     * @param policyCustomizer
+     *            changes the policy before it is given to Spring Security, not
+     *            null
+     * @return this configurer, for chaining
+     */
+    public VaadinSecurityConfigurer contentSecurityPolicy(
+            Consumer<ContentSecurityPolicy> policyCustomizer) {
+        return contentSecurityPolicy(policyCustomizer, config -> {
+        });
+    }
+
+    /**
+     * Configures Spring Security to send the Content Security Policy that a
+     * Vaadin page needs when the application runs with
+     * {@code vaadin.contentSecurityPolicy=strict}, with the changes of the
+     * given customizers.
+     * <p>
+     * The second customizer sets the other options of the Content Security
+     * Policy of Spring Security, such as the requests the policy is sent for:
+     *
+     * <pre>
+     * http.with(vaadin(), vaadin -&gt; vaadin.contentSecurityPolicy(policy -&gt; {
+     * }, config -&gt; config.requestMatchers("/app/**")));
+     * </pre>
+     *
+     * It runs after the policy directives are set, so directives it sets
+     * replace the policy.
+     *
+     * @param policyCustomizer
+     *            changes the policy described in
+     *            {@link #contentSecurityPolicy()} before it is given to Spring
+     *            Security, not null
+     * @param configCustomizer
+     *            sets other options of the Content Security Policy
+     *            configuration of Spring Security, not null
+     * @return this configurer, for chaining
+     */
+    public VaadinSecurityConfigurer contentSecurityPolicy(
+            Consumer<ContentSecurityPolicy> policyCustomizer,
+            Customizer<HeadersConfigurer<HttpSecurity>.ContentSecurityPolicyConfig> configCustomizer) {
+        this.contentSecurityPolicyCustomizer = Objects.requireNonNull(
+                policyCustomizer, "policyCustomizer must not be null");
+        this.contentSecurityPolicyConfigCustomizer = Objects.requireNonNull(
+                configCustomizer, "configCustomizer must not be null");
+        return this;
+    }
+
+    /**
      * Creates and returns a composite {@link RequestMatcher} for identifying
      * requests that should be permitted without authentication within a Vaadin
      * application.
@@ -735,6 +833,16 @@ public final class VaadinSecurityConfigurer
                             + "is configured, so it has no effect. Configure "
                             + "one with VaadinSecurityConfigurer.oauth2LoginPage().");
         }
+        if (contentSecurityPolicyCustomizer != null
+                && !alreadyInitializedOnce) {
+            ContentSecurityPolicy policy = StrictContentSecurityPolicy
+                    .create("{nonce}");
+            contentSecurityPolicyCustomizer.accept(policy);
+            http.headers(headers -> headers.contentSecurityPolicy(config -> {
+                config.policyDirectives(policy.toHeaderValue());
+                contentSecurityPolicyConfigCustomizer.customize(config);
+            }));
+        }
         if (enableCsrfConfiguration) {
             http.csrf(this::customizeCsrf);
         }
@@ -797,37 +905,6 @@ public final class VaadinSecurityConfigurer
                 anyRequestAuthorizeRule.accept(registry.anyRequest());
             });
         }
-    }
-
-    /**
-     * Gets the Content Security Policy that a Vaadin page needs when the
-     * application runs with {@code vaadin.contentSecurityPolicy=strict}, to
-     * configure it in Spring Security.
-     * <p>
-     * It is the policy Vaadin sends in the strict mode when Spring Security has
-     * none. Its {@code script-src} directive has the {@code 'nonce-{nonce}'}
-     * source, where Spring Security puts the nonce it creates for each request.
-     * Vaadin puts that nonce on the scripts of its pages, and no script of a
-     * Vaadin page runs without it.
-     * <p>
-     * The returned policy can be changed before it is given to Spring Security:
-     *
-     * <pre>
-     * http.headers(headers -&gt; headers.contentSecurityPolicy(
-     *         policy -&gt; policy.policyDirectives(VaadinSecurityConfigurer
-     *                 .getDefaultContentSecurityPolicy()
-     *                 .addSources("img-src", "https://cdn.example.com")
-     *                 .setDirective("form-action", "'self'").toHeaderValue())));
-     * </pre>
-     *
-     * Only use this when the strict mode is enabled: otherwise the scripts of a
-     * Vaadin page have no nonce and the policy blocks them.
-     *
-     * @return a new policy with the {@code {nonce}} placeholder of Spring
-     *         Security
-     */
-    public static ContentSecurityPolicy getDefaultContentSecurityPolicy() {
-        return StrictContentSecurityPolicy.create("{nonce}");
     }
 
     /**

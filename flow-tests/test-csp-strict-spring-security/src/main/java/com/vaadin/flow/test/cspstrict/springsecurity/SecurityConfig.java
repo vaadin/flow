@@ -23,8 +23,6 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 
-import com.vaadin.flow.spring.security.VaadinSecurityConfigurer;
-
 import static com.vaadin.flow.spring.security.VaadinSecurityConfigurer.vaadin;
 
 /**
@@ -39,9 +37,9 @@ public class SecurityConfig {
 
     /**
      * The policy Spring Security sends. It is the policy Vaadin sends in the
-     * {@code strict} mode, which {@code VaadinSecurityConfigurer} provides with
-     * the {@code {nonce}} placeholder that Spring Security replaces with the
-     * nonce of the request, and {@code form-action}, which this application
+     * {@code strict} mode, which {@code VaadinSecurityConfigurer} configures
+     * with the {@code {nonce}} placeholder that Spring Security replaces with
+     * the nonce of the request, and {@code form-action}, which this application
      * adds.
      */
     public static final String SPRING_SECURITY_POLICY = "default-src 'self'; "
@@ -60,15 +58,11 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain vaadinSecurityFilterChain(HttpSecurity http) {
-        http.headers(headers -> headers.contentSecurityPolicy(csp -> csp
-                .policyDirectives(VaadinSecurityConfigurer
-                        .getDefaultContentSecurityPolicy()
-                        .setDirective("form-action", "'self'").toHeaderValue())
-                .requestMatcher(new NegatedRequestMatcher(
+        http.with(vaadin(), cfg -> cfg.contentSecurityPolicy(
+                policy -> policy.setDirective("form-action", "'self'"),
+                config -> config.requestMatcher(new NegatedRequestMatcher(
                         PathPatternRequestMatcher.withDefaults().matcher(
                                 "/" + PATH_WITHOUT_SPRING_SECURITY_POLICY)))));
-        http.with(vaadin(), cfg -> {
-        });
         return http.build();
     }
 }
