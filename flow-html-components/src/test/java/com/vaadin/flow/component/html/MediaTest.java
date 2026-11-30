@@ -18,6 +18,7 @@ package com.vaadin.flow.component.html;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +52,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * through the concrete subclasses of this class.
  */
 abstract class MediaTest extends ComponentTest {
+
+    private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
+            "pause", "ended", "emptied", "seeked");
 
     private MockUI ui;
 
@@ -281,6 +285,26 @@ abstract class MediaTest extends ComponentTest {
     }
 
     @Test
+    void playbackStateSignal_notAskedFor_playerSendsNothing() {
+        Media media = createMedia();
+        ui.add(media);
+        assertEquals(List.of(), ui.dumpPendingJsInvocations(),
+                "An attached player should not be asked for its state");
+        ElementListenerMap listeners = media.getElement().getNode()
+                .getFeature(ElementListenerMap.class);
+        for (String eventType : PLAYBACK_STATE_EVENTS) {
+            assertEquals(Set.of(), listeners.getSnippetEntries(eventType),
+                    eventType + " should not be sent to the server");
+        }
+
+        media.playbackStateSignal();
+        for (String eventType : PLAYBACK_STATE_EVENTS) {
+            assertEquals(1, listeners.getSnippetEntries(eventType).size(),
+                    eventType + " should be sent with the playback state");
+        }
+    }
+
+    @Test
     void playbackStateSignal_followsThePlayerWhileAttached() {
         Media media = createMedia();
         Signal<Media.PlaybackState> state = media.playbackStateSignal();
@@ -295,8 +319,7 @@ abstract class MediaTest extends ComponentTest {
         assertEquals(Media.PlaybackState.PLAYING, state.peek());
 
         String reported = "ENDED";
-        for (String eventType : List.of("play", "pause", "ended", "emptied",
-                "seeked")) {
+        for (String eventType : PLAYBACK_STATE_EVENTS) {
             reported = reported.equals("ENDED") ? "PAUSED" : "ENDED";
             fireWithPlaybackState(media, eventType, reported);
             assertEquals(Media.PlaybackState.valueOf(reported), state.peek(),
