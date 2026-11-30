@@ -17,8 +17,12 @@ package com.vaadin.flow.server;
 
 import jakarta.servlet.ServletContext;
 
+import javax.imageio.ImageIO;
+
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -48,6 +52,7 @@ import com.vaadin.flow.internal.ResourceContentHash;
 import com.vaadin.flow.shared.ApplicationConstants;
 import com.vaadin.tests.util.MockDeploymentConfiguration;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -59,6 +64,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -179,6 +185,34 @@ class PwaRegistryTest {
     }
 
     @Test
+    void defaultPwaIconMissing_defaultIconIsUsedWithoutWarning()
+            throws IOException {
+        // The resource provider finds nothing, so the default icon path is
+        // missing, as in most applications that have no icon of their own
+        Lookup lookup = mock(Lookup.class);
+        when(lookup.lookup(ResourceProvider.class))
+                .thenReturn(mock(ResourceProvider.class));
+        Logger logger = mock(Logger.class);
+        PwaRegistry registry;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(() -> LoggerFactory.getLogger(PwaRegistry.class))
+                    .thenReturn(logger);
+            registry = withPwaRegistry(
+                    PwaRegistryTest.class.getAnnotation(PWA.class), null,
+                    Set.of(), "./", false, lookup,
+                    (pwaRegistry, request) -> pwaRegistry);
+        }
+        BufferedImage defaultLogo;
+        try (InputStream stream = BootstrapHandler.class
+                .getResourceAsStream("default-logo.png")) {
+            defaultLogo = ImageIO.read(stream);
+        }
+        assertArrayEquals(pixels(defaultLogo), pixels(registry.getBaseImage()));
+        verify(logger, never()).warn(anyString(), any(), any());
+    }
+
+    @Test
     void pwaIconFromResourceProvider_iconIsGeneratedBasedOnIt()
             throws IOException {
         ResourceProvider resourceProvider = mock(ResourceProvider.class);
@@ -227,6 +261,11 @@ class PwaRegistryTest {
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
         pwaIcon.write(stream);
         return stream.toByteArray()[36];
+    }
+
+    private static int[] pixels(BufferedImage image) {
+        return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0,
+                image.getWidth());
     }
 
     private static PwaRegistry preparePwaRegistry(PWA pwa) throws IOException {

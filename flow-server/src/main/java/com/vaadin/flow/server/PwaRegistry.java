@@ -205,11 +205,12 @@ public class PwaRegistry implements Serializable {
             Optional<ResourceProvider> resourceProvider)
             throws MalformedURLException {
         String iconPath = pwaConfiguration.getIconPath();
+        // The class loader is only for when there is no resource provider, not
+        // a fallback for what the provider does not find
         URL icon = PwaIconLocator.find(iconPath,
-                path -> resourceProvider
-                        .map(provider -> provider.getApplicationResource(path))
-                        .orElseGet(() -> PwaRegistry.class.getClassLoader()
-                                .getResource(path)));
+                path -> resourceProvider.isPresent()
+                        ? resourceProvider.get().getApplicationResource(path)
+                        : PwaRegistry.class.getClassLoader().getResource(path));
         if (icon != null) {
             return icon;
         }
