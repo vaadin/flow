@@ -107,11 +107,7 @@ public final class MediaBinding implements Serializable {
     private void bind(Media media, PlayAction action) {
         Trigger trigger = takeTrigger();
         boolean[] detached = { false };
-        if (media.isAttached()) {
-            trigger.triggers(action);
-        } else {
-            trigger.triggers(media, () -> action);
-        }
+        trigger.triggers(media, () -> action);
         media.getElement().addDetachListener(event -> {
             trigger.remove();
             detached[0] = true;

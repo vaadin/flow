@@ -211,8 +211,35 @@ abstract class MediaTest extends ComponentTest {
 
         Media.onClick(button);
 
-        assertThrows(IllegalStateException.class,
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
                 () -> ui.dumpPendingJsInvocations());
+        assertTrue(
+                exception.getMessage().contains(
+                        "ClickTrigger was created but no action was assigned"),
+                exception.getMessage());
+    }
+
+    @Test
+    void onClickPlay_twoPlayers_eachKeepsItsOwnClickHandler() {
+        Media first = createMedia();
+        Media second = createMedia();
+        NativeButton button = new NativeButton();
+        ui.add(button, first, second);
+
+        MediaBinding binding = Media.onClick(button);
+        binding.play(first);
+        binding.play(second);
+        assertEquals(2, clickHandlerCalls(button).size());
+
+        ui.remove(first);
+        assertEquals(List.of("dispose"),
+                clickHandlerCalls(button).stream().map(JsCall::methodName)
+                        .toList(),
+                "Only the handler of the detached player should be removed");
+
+        ui.add(first);
+        assertStartsPlayer(first, clickHandlerCalls(button));
     }
 
     @Test
