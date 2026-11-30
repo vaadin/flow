@@ -19,12 +19,17 @@ import java.io.Serializable;
 import java.util.Objects;
 
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.trigger.internal.Action;
+import com.vaadin.flow.component.trigger.internal.ClickTrigger;
 import com.vaadin.flow.component.trigger.internal.PromiseAction;
 import com.vaadin.flow.component.trigger.internal.Trigger;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.function.SerializableConsumer;
+import com.vaadin.flow.function.SerializableSupplier;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsSnippets;
@@ -44,10 +49,10 @@ import com.vaadin.flow.js.JsSnippets;
 @NullMarked
 public final class MediaBinding implements Serializable {
 
-    private final Trigger trigger;
+    private final Component component;
 
-    MediaBinding(Trigger trigger) {
-        this.trigger = Objects.requireNonNull(trigger);
+    MediaBinding(Component component) {
+        this.component = Objects.requireNonNull(component);
     }
 
     /**
@@ -56,22 +61,24 @@ public final class MediaBinding implements Serializable {
      * starts over from the beginning.
      * <p>
      * Safe to call before {@code media} is attached: the click starts it once
-     * it is. Use {@link #play(Media, SerializableConsumer)} to be told when the
-     * browser refuses to start the playback.
+     * it is. While the player is detached, a click does nothing. Use
+     * {@link #play(Media, SerializableConsumer)} to be told when the browser
+     * refuses to start the playback.
      *
      * @param media
      *            the player to start, not <code>null</code>
      */
     public void play(Media media) {
         Objects.requireNonNull(media, "media must not be null");
-        trigger.triggers(media, () -> new PlayAction(media));
+        bind(media, () -> new PlayAction(media));
     }
 
     /**
-     * Like {@link #play(Media)}, but reports to the given callback when the
-     * browser refuses to start the playback. A play request that
-     * {@link Media#pause()} or a change of sources interrupts is not an error,
-     * and the callback does not run for it.
+     * Starts the playback of the given player, or resumes it where it was
+     * paused, when the component is clicked, and reports to the given callback
+     * when the browser refuses to. A play request that {@link Media#pause()} or
+     * a change of sources interrupts is not an error, and the callback does not
+     * run for it.
      *
      * @param media
      *            the player to start, not <code>null</code>
@@ -83,7 +90,49 @@ public final class MediaBinding implements Serializable {
             SerializableConsumer<Media.PlaybackError> onError) {
         Objects.requireNonNull(media, "media must not be null");
         Objects.requireNonNull(onError, "onError must not be null");
-        trigger.triggers(media, () -> new PlayAction(media, onError));
+        bind(media, () -> new PlayAction(media, onError));
+    }
+
+    private void bind(Media media, SerializableSupplier<Action> action) {
+        Wiring wiring = new Wiring(component, action);
+        media.getElement().addAttachListener(event -> wiring.install());
+        media.getElement().addDetachListener(event -> wiring.remove());
+        if (media.isAttached()) {
+            wiring.install();
+        }
+    }
+
+    /*
+     * The click handler holds the DOM node of the player, and a player that is
+     * attached again gets a new one, so the handler is installed anew on each
+     * attach and removed on detach rather than left pointing at a node that is
+     * no longer on the page.
+     */
+    private static final class Wiring implements Serializable {
+
+        private final Component component;
+        private final SerializableSupplier<Action> action;
+        private @Nullable Trigger trigger;
+
+        private Wiring(Component component,
+                SerializableSupplier<Action> action) {
+            this.component = component;
+            this.action = action;
+        }
+
+        private void install() {
+            remove();
+            Trigger click = new ClickTrigger(component);
+            click.triggers(action.get());
+            trigger = click;
+        }
+
+        private void remove() {
+            if (trigger != null) {
+                trigger.remove();
+                trigger = null;
+            }
+        }
     }
 
     private static Media.PlaybackError toPlaybackError(

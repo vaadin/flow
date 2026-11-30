@@ -31,7 +31,6 @@ import com.vaadin.flow.component.HasAriaLabel;
 import com.vaadin.flow.component.HasComponents;
 import com.vaadin.flow.component.HtmlComponent;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
-import com.vaadin.flow.component.trigger.internal.ClickTrigger;
 import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.function.SerializableConsumer;
@@ -332,10 +331,10 @@ public abstract class Media extends HtmlComponent
     /**
      * Sets whether the browser shows its own playback controls — a play button,
      * a timeline, a volume slider. The controls are shown by default. Without
-     * them, nothing on the page starts the playback, so hide them only when the
-     * application drives the player itself through {@link #onClick(Component)}
-     * and {@link #pause()}, such as for a background video or a sound the
-     * application plays on its own.
+     * them, the visitor cannot start the playback through the player itself, so
+     * hide them only when something else starts it: a button bound with
+     * {@link #onClick(Component)}, or {@link #setAutoplay(boolean) autoplay},
+     * such as for a muted background video.
      * <p>
      * The controls are the browser's, so they do not look the same everywhere
      * and cannot be styled through the application theme.
@@ -490,7 +489,7 @@ public abstract class Media extends HtmlComponent
      */
     public static MediaBinding onClick(Component component) {
         Objects.requireNonNull(component, "component must not be null");
-        return new MediaBinding(new ClickTrigger(component));
+        return new MediaBinding(component);
     }
 
     /**

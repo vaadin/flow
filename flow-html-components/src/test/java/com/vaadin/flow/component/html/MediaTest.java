@@ -28,6 +28,7 @@ import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.trigger.internal.TriggerTestUtil;
 import com.vaadin.flow.dom.DomEvent;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration.InitializerJs;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
@@ -180,20 +181,25 @@ abstract class MediaTest extends ComponentTest {
     }
 
     @Test
-    void onClickPlay_startsThePlayerInTheClickHandler_onceItIsAttached() {
+    void onClickPlay_startsThePlayerInTheClickHandler_whileItIsAttached() {
         Media media = createMedia();
         NativeButton button = new NativeButton();
         ui.add(button);
 
         Media.onClick(button).play(media);
-        assertEquals(List.of(), ui.dumpPendingJsInvocations(),
+        assertEquals(List.of(), installedClickActions(button),
                 "Nothing should be wired before the player is attached");
 
         ui.add(media);
-        JsFunction action = clickAction();
-        assertEquals("play",
-                TriggerTestUtil.snippetOf(MediaBinding.PlayJs.class, action));
-        assertSame(media.getElement(), action.getCaptures().get(0));
+        assertStartsPlayer(media, installedClickActions(button));
+
+        // a reattached player has a new DOM node, which the click has to start
+        ui.remove(media);
+        ui.add(media);
+        assertStartsPlayer(media, installedClickActions(button));
+
+        ui.remove(media);
+        assertEquals(List.of(), installedClickActions(button));
     }
 
     @Test
@@ -204,7 +210,8 @@ abstract class MediaTest extends ComponentTest {
         List<Media.PlaybackError> errors = new ArrayList<>();
 
         Media.onClick(button).play(media, errors::add);
-        ReturnChannelRegistration channel = clickAction().getCaptures().stream()
+        ReturnChannelRegistration channel = installedClickActions(button).get(0)
+                .getCaptures().stream()
                 .filter(ReturnChannelRegistration.class::isInstance)
                 .map(ReturnChannelRegistration.class::cast).findFirst()
                 .orElseThrow();
@@ -277,13 +284,33 @@ abstract class MediaTest extends ComponentTest {
         assertEquals(Media.PlaybackState.UNKNOWN, state.peek());
     }
 
-    private JsFunction clickAction() {
-        List<PendingJavaScriptInvocation> invocations = ui
-                .dumpPendingJsInvocations();
-        assertEquals(1, invocations.size(), "Expected one click handler");
-        JsFunction install = TriggerTestUtil
-                .installFn(invocations.get(0).getInvocation());
-        return (JsFunction) install.getCaptures().get(0);
+    /*
+     * The actions installed as click handlers on the button since the last
+     * call, ignoring the removal of earlier ones.
+     */
+    private List<JsFunction> installedClickActions(NativeButton button) {
+        List<JsFunction> actions = new ArrayList<>();
+        for (PendingJavaScriptInvocation invocation : ui
+                .dumpPendingJsInvocations()) {
+            JsCall call = invocation.getInvocation().getJsCall();
+            if (call != null && call.definitionType() == InitializerJs.class
+                    && call.methodName().equals("init")) {
+                assertSame(button.getElement().getNode(), invocation.getOwner(),
+                        "The click handler should be on the button");
+                JsFunction install = TriggerTestUtil
+                        .installFn(invocation.getInvocation());
+                actions.add((JsFunction) install.getCaptures().get(0));
+            }
+        }
+        return actions;
+    }
+
+    private static void assertStartsPlayer(Media media,
+            List<JsFunction> actions) {
+        assertEquals(1, actions.size(), "Expected one click handler");
+        assertEquals("play", TriggerTestUtil
+                .snippetOf(MediaBinding.PlayJs.class, actions.get(0)));
+        assertSame(media.getElement(), actions.get(0).getCaptures().get(0));
     }
 
     private static ArrayNode outcome(String json) {
