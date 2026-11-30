@@ -518,8 +518,8 @@ class JsDefinitionProxyTest {
         void refresh();
     }
 
-    // Only extended, so only the import of the module it calls
-    @JsDefinitionImport(from = "./grid-connector.js")
+    // Only extended, with the import of the module its methods call
+    @JsDefinitionImport(from = "./list-connector.js")
     interface ModuleParentJs extends JsModuleInvokers {
         void initLazy(Element grid);
     }
@@ -1304,6 +1304,34 @@ class JsDefinitionProxyTest {
                         .contains(ConnectorJs.class.getName()
                                 + " does not extend JsInvokers"),
                 exception.getMessage());
+    }
+
+    @Test
+    void createModuleInvokers_inheritedMethod_runsOnTheModuleOfItsInterface()
+            throws NoSuchMethodException {
+        Element grid = new Element("vaadin-grid");
+        ModuleChildJs connector = JsDefinitionProxy
+                .createModuleInvokers(ModuleChildJs.class, call -> {
+                    calls.add(call);
+                    return result;
+                });
+
+        connector.initLazy(grid);
+        connector.refresh();
+
+        assertEquals(2, calls.size());
+        String inherited = JsCall.functionId(
+                ModuleParentJs.class.getMethod("initLazy", Element.class));
+        String own = JsCall
+                .functionId(ModuleChildJs.class.getMethod("refresh"));
+        // Run on ./list-connector.js, which the parent imports, and on
+        // ./grid-connector.js, which the child imports
+        assertEquals(inherited, calls.get(0).getFunctionId());
+        assertEquals(own, calls.get(1).getFunctionId());
+        assertNotEquals(
+                JsCall.functionId(
+                        ConnectorJs.class.getMethod("initLazy", Element.class)),
+                inherited);
     }
 
     @Test

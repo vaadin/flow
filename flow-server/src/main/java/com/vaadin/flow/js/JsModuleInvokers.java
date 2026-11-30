@@ -55,9 +55,11 @@ import com.vaadin.flow.dom.Element;
  * </pre>
  *
  * Imports are not inherited, so every interface that declares methods of the
- * definition, including one that the definition extends, names the module with
- * its own {@link JsDefinitionImport} without names. Otherwise its methods would
- * have no module as <code>this</code>, and the definition is refused.
+ * definition, the definition itself or one it extends, has its own
+ * {@link JsDefinitionImport} without names, and its methods run with that
+ * module as <code>this</code>. An interface whose methods would have no module
+ * as <code>this</code> is refused. An interface that declares no methods, such
+ * as a definition that only inherits them, has no such import.
  * <p>
  * A call runs on no element, so the interface declares no JavaScript for one:
  * an element is passed as an argument instead, and JavaScript that runs on an

@@ -144,8 +144,9 @@ import com.vaadin.flow.dom.JsFunction;
  *
  * Imports are not inherited either: an inherited method uses the
  * {@link JsDefinitionImport imports} of the interface that declares it. So for
- * {@link Page#executeModuleJs(Class)}, an interface that declares methods of
- * the definition names the module itself, even when the definition also does.
+ * {@link Page#executeModuleJs(Class)}, each interface that declares methods of
+ * the definition names the module those methods call with an import of its own,
+ * and its methods run with that module as <code>this</code>.
  * <p>
  * A sub-interface can override an inherited method with another
  * {@link JsExpression}. The JavaScript of the override is what runs for that
