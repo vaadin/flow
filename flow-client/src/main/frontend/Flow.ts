@@ -247,6 +247,9 @@ export class Flow {
   // when the browser has arrived
   private ownTraversal?: { to: HistoryPosition; done: () => void };
 
+  // Position of a move of Flow's own that the browser did not report in time
+  private lateTraversalTo?: HistoryPosition;
+
   // popstate handler of the Flow instance created last
   private static popstateHandler?: (event: PopStateEvent) => void;
 
@@ -523,6 +526,13 @@ export class Flow {
     if (event.state === 'vaadin-router-ignore') {
       return;
     }
+    const late = this.lateTraversalTo;
+    this.lateTraversalTo = undefined;
+    if (late && historyDelta(late, historyPosition) === 0) {
+      // Flow's own move arriving after Flow stopped waiting for it
+      event.stopImmediatePropagation();
+      return;
+    }
     const own = this.ownTraversal;
     if (own) {
       this.ownTraversal = undefined;
@@ -582,6 +592,7 @@ export class Flow {
       setTimeout(() => {
         if (this.ownTraversal === own) {
           this.ownTraversal = undefined;
+          this.lateTraversalTo = own.to;
           resolve();
         }
       }, HISTORY_MOVE_TIMEOUT);

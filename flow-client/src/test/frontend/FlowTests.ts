@@ -862,7 +862,8 @@ describe('Flow', () => {
       const { container, navigation } = await navigateInHistory(-1);
       await postpone(container);
       let navigatedUrl: string | undefined;
-      window.addEventListener('vaadin-navigated', () => (navigatedUrl = window.location.pathname));
+      const onNavigated = () => (navigatedUrl = window.location.pathname);
+      window.addEventListener('vaadin-navigated', onNavigated);
 
       container.serverConnected(false);
       // The server forwards to another URL in the same round trip
@@ -872,12 +873,15 @@ describe('Flow', () => {
       expect(await navigation).to.equal(container);
       expect(window.location.pathname).to.equal('/postponed-forwarded');
       expect(navigatedUrl).to.equal('/postponed-forwarded');
+      window.removeEventListener('vaadin-navigated', onNavigated);
 
       await go(1);
       expect(window.location.pathname).to.equal(activeUrl);
     });
 
-    it('should return to the active entry after two quick back navigations', async () => {
+    // History first, second, active, ahead, further with the active view on
+    // its entry, then two back navigations before the server answers
+    async function navigateBackTwice() {
       const container = await startFlow(new Flow());
       [firstUrl, secondUrl, activeUrl, '/postponed-ahead', '/postponed-further'].forEach((url) =>
         window.history.pushState(ownState, '', url)
@@ -888,7 +892,6 @@ describe('Flow', () => {
 
       await go(-1);
       await navigateToCurrentUrl(container);
-      // The second back comes before the server answers the first one
       await go(-1);
       const { navigation } = await navigateToCurrentUrl(container);
 
@@ -898,11 +901,28 @@ describe('Flow', () => {
       await waitForUrl(activeUrl);
       await settle();
       expect(window.location.pathname).to.equal(activeUrl);
+      return { container, navigation };
+    }
+
+    it('should return to the active entry after two quick back navigations and stay there on cancel', async () => {
+      const { container, navigation } = await navigateBackTwice();
 
       container.serverConnected(true);
       expect((await navigation).cancel).to.be.true;
       expect(window.location.pathname).to.equal(activeUrl);
       expect(routerPopstates).to.deep.equal([secondUrl, firstUrl]);
+    });
+
+    it('should move on to the last target when a navigation after two quick backs proceeds', async () => {
+      const { container, navigation } = await navigateBackTwice();
+
+      container.serverConnected(false);
+      expect(await navigation).to.equal(container);
+      expect(window.location.pathname).to.equal(firstUrl);
+      await go(1);
+      expect(window.location.pathname).to.equal(secondUrl);
+      await go(1);
+      expect(window.location.pathname).to.equal(activeUrl);
     });
 
     it('should stop holding history calls when the browser does not arrive', async () => {
@@ -916,6 +936,13 @@ describe('Flow', () => {
       container.serverConnected(true);
       expect((await navigation).cancel).to.be.true;
       expect(window.location.pathname).to.equal('/postponed-held');
+
+      // The move arrives after all, which is still not a navigation
+      sinon.restore();
+      window.history.go(1);
+      await waitForUrl(activeUrl);
+      await settle();
+      expect(routerPopstates).to.deep.equal([secondUrl]);
     });
 
     it('should redirect from the target entry after a postponed navigation proceeds', async () => {

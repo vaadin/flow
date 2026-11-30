@@ -25,11 +25,17 @@ describe('Flow history handling by router', () => {
     new Flow().serverSideRoutes[0].action(context as any).catch(() => undefined);
   }
 
-  it('should leave the history API alone in React mode', () => {
+  it('should leave the history API alone in React mode', async () => {
     start({ pathname: '/react', search: '' });
 
     expect(Object.prototype.hasOwnProperty.call(window.history, 'pushState')).to.be.false;
-    window.history.pushState(null, '', '/react-entry');
+    window.history.pushState(null, '', '/react-first');
+    window.history.pushState(null, '', '/react-second');
+    expect(window.history.state).to.equal(null);
+
+    const popstate = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+    window.history.back();
+    await popstate;
     expect(window.history.state).to.equal(null);
   });
 
