@@ -23,6 +23,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.BaseJsonNode;
 import tools.jackson.databind.node.ContainerNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.POJONode;
@@ -115,11 +116,11 @@ public final class JsonWithSnippets implements Serializable {
             });
             """;
 
-    private final JsonNode json;
+    private final BaseJsonNode json;
     private final ArrayNode snippetPaths;
     private final JsSnippet[] snippets;
 
-    private JsonWithSnippets(JsonNode json, ArrayNode snippetPaths,
+    private JsonWithSnippets(BaseJsonNode json, ArrayNode snippetPaths,
             JsSnippet[] snippets) {
         this.json = json;
         this.snippetPaths = snippetPaths;
@@ -149,7 +150,8 @@ public final class JsonWithSnippets implements Serializable {
             throw new IllegalArgumentException(
                     "The JSON value is itself a snippet. Pass it as an argument of its own.");
         }
-        JsonNode copy = json.deepCopy();
+        // Every node Jackson creates is a BaseJsonNode, the serializable type
+        BaseJsonNode copy = (BaseJsonNode) json.deepCopy();
         ArrayNode paths = JacksonUtils.createArrayNode();
         List<JsSnippet> found = new ArrayList<>();
         if (copy instanceof ContainerNode<?> container) {
