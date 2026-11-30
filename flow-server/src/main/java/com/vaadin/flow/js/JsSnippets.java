@@ -29,7 +29,8 @@ import com.vaadin.flow.dom.Element;
  * Like with {@link JsInvokers}, an interface that is passed to
  * {@link #of(Class)} must itself be annotated with {@link JsDefinition}, which
  * is what makes it findable during the build. Annotations on interfaces are not
- * inherited. An interface can not extend both marker interfaces. See
+ * inherited. An interface can extend only one of the marker interfaces
+ * {@link JsInvokers}, {@link JsModuleInvokers} and {@code JsSnippets}. See
  * {@link JsDefinition} for how a definition that extends another interface is
  * declared.
  * <p>

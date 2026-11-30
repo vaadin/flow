@@ -665,16 +665,27 @@ public class Page implements Serializable {
      * <ul>
      * <li>be annotated with {@link JsDefinition},</li>
      * <li>extend {@link JsModuleInvokers}, and no other marker interface,</li>
-     * <li>name its module with
+     * <li>when it declares methods, name its module with
      * {@link JsDefinitionImport}<code>(from = ...)</code>, without
      * <code>defaultExport</code>, <code>namespace</code> or
      * <code>exports</code>. This import is required, and only one import of the
-     * interface can be written this way. Imports are not inherited, so it goes
-     * on each interface that declares methods, the interface itself or one it
-     * extends, and names the module that those methods call. An interface that
-     * declares no methods has no such import,</li>
+     * interface can be written this way.</li>
      * <li>not be annotated with {@link JsStringFallback}.</li>
      * </ul>
+     * Imports are not inherited. When methods are declared in an interface that
+     * the definition extends, that interface needs its own import without
+     * names, and its methods run with that module as <code>this</code>. An
+     * interface that declares no methods, such as a definition that only
+     * inherits them, must not have any {@link JsDefinitionImport}.
+     * <p>
+     * An {@link Element} argument is sent as <code>null</code> when the element
+     * is not attached at the time the call is sent, for example when it is
+     * detached again in the same round trip. A method without
+     * {@link JsExpression} passes that <code>null</code> on, so when the module
+     * function can not take it, declare the method with {@link JsExpression}
+     * and check the argument there, for example
+     * <code>&#64;JsExpression("if ($0) this.initLazy($0)")</code>.
+     * <p>
      * The interface can import other modules too. Each of these imports must
      * set <code>defaultExport</code>, <code>namespace</code> or
      * <code>exports</code>, and the JavaScript of a method uses what it imports

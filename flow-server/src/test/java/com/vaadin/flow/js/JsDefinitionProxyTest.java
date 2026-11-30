@@ -531,6 +531,12 @@ class JsDefinitionProxyTest {
         void refresh();
     }
 
+    // Repeats the import of the parent, but declares no method to give it to
+    @JsDefinition
+    @JsDefinitionImport(from = "./list-connector.js")
+    interface ModuleOnlyInheritingJs extends ModuleParentJs {
+    }
+
     @JsDefinition
     @JsStringFallback
     @JsDefinitionImport(from = "./grid-connector.js")
@@ -1293,6 +1299,8 @@ class JsDefinitionProxyTest {
                         "@JsModule"),
                 // The inherited method gets the imports of its own interface
                 Arguments.of(ImportOnlyInheritingJs.class,
+                        "declares no method of its own"),
+                Arguments.of(ModuleOnlyInheritingJs.class,
                         "declares no method of its own"),
                 Arguments.of(ImportOfReservedWordJs.class, "'this'"),
                 Arguments.of(ImportOfNonIdentifierJs.class, "'grid-connector'"),
