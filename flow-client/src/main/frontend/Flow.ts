@@ -42,78 +42,118 @@ interface FlowRoot {
 
 // history.state key holding the position of an entry in the session history,
 // so that Flow can tell how many steps a back/forward navigation moved
-const HISTORY_INDEX_KEY = 'vaadinHistoryIndex';
+const HISTORY_POSITION_KEY = 'vaadinHistoryPosition';
 // Marks an entry whose own state is null
 const NULL_STATE_KEY = 'vaadinNullState';
 
-// A back/forward navigation, from and to the history positions of the entries
+// Positions are only comparable within a segment: a run of entries that Flow
+// saw being created one after the other. An entry created without Flow seeing
+// it, e.g. by navigating to a fragment, starts a new segment.
+interface HistoryPosition {
+  segment: string;
+  index: number;
+}
+
+// A back/forward navigation, from and to the positions of the entries
 interface HistoryTraversal {
   url: string;
-  from?: number;
-  to?: number;
+  from?: HistoryPosition;
+  to?: HistoryPosition;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype;
 }
 
-function getHistoryIndex(state: unknown): number | undefined {
-  const index = isPlainObject(state) ? state[HISTORY_INDEX_KEY] : undefined;
-  return typeof index === 'number' ? index : undefined;
+function getHistoryPosition(state: unknown): HistoryPosition | undefined {
+  const position = isPlainObject(state) ? state[HISTORY_POSITION_KEY] : undefined;
+  return isPlainObject(position) && typeof position.segment === 'string' && typeof position.index === 'number'
+    ? { segment: position.segment, index: position.index }
+    : undefined;
 }
 
-// Only null and plain object states can carry a position
-function withHistoryIndex(state: unknown, index: number | undefined): unknown {
-  if (index === undefined) {
-    return state;
-  }
-  if (state === null || state === undefined) {
-    return { [HISTORY_INDEX_KEY]: index, [NULL_STATE_KEY]: true };
-  }
-  return isPlainObject(state) ? { ...state, [HISTORY_INDEX_KEY]: index } : state;
+function newHistoryPosition(): HistoryPosition {
+  return { segment: Math.random().toString(36).substring(2), index: 0 };
+}
+
+// Steps from one position to the other, undefined when they are not comparable
+function historyDelta(from?: HistoryPosition, to?: HistoryPosition): number | undefined {
+  return from && to && from.segment === to.segment ? to.index - from.index : undefined;
 }
 
 // The state as the application or the router stored it
-function withoutHistoryIndex(state: unknown): unknown {
-  if (getHistoryIndex(state) === undefined) {
+function withoutHistoryPosition(state: unknown): unknown {
+  if (!isPlainObject(state) || !(HISTORY_POSITION_KEY in state || NULL_STATE_KEY in state)) {
     return state;
   }
   const own = Object.fromEntries(
-    Object.entries(state as Record<string, unknown>).filter(
-      ([key]) => key !== HISTORY_INDEX_KEY && key !== NULL_STATE_KEY
-    )
+    Object.entries(state).filter(([key]) => key !== HISTORY_POSITION_KEY && key !== NULL_STATE_KEY)
   );
-  const nullState = (state as Record<string, unknown>)[NULL_STATE_KEY];
-  return nullState ? null : own;
+  return state[NULL_STATE_KEY] && Object.keys(own).length === 0 ? null : own;
+}
+
+// Only null and plain object states can carry a position
+function withHistoryPosition(state: unknown, position: HistoryPosition): unknown {
+  const own = withoutHistoryPosition(state);
+  if (own === null || own === undefined) {
+    return { [HISTORY_POSITION_KEY]: position, [NULL_STATE_KEY]: true };
+  }
+  return isPlainObject(own) ? { ...own, [HISTORY_POSITION_KEY]: position } : own;
 }
 
 // Position of the current history entry, undefined if it has none
-let historyIndex: number | undefined;
+let historyPosition: HistoryPosition | undefined;
+
+// History API calls made while Flow moves the browser itself, run once the
+// browser has arrived, so that they apply to the entry Flow moved to
+let queuedHistoryCalls: Array<() => void> | undefined;
+
+const nativePushState = window.history.pushState.bind(window.history);
+const nativeReplaceState = window.history.replaceState.bind(window.history);
+
+// Gives the current entry a position of its own if it has none and its state
+// can carry one
+function ensureHistoryPosition(): HistoryPosition | undefined {
+  historyPosition = getHistoryPosition(window.history.state);
+  if (!historyPosition) {
+    nativeReplaceState(withHistoryPosition(window.history.state, newHistoryPosition()), '');
+    historyPosition = getHistoryPosition(window.history.state);
+  }
+  return historyPosition;
+}
 
 // Give every entry created through the history API its position. The router
 // creates the entries, so Flow stamps them as they are created.
-function trackHistoryIndex() {
-  const { history } = window;
-  const pushState = history.pushState.bind(history);
-  const replaceState = history.replaceState.bind(history);
-  history.pushState = (data: unknown, unused: string, url?: string | URL | null) => {
-    const current = getHistoryIndex(history.state);
-    pushState(withHistoryIndex(data, current === undefined ? undefined : current + 1), unused, url);
-    historyIndex = getHistoryIndex(history.state);
-  };
-  history.replaceState = (data: unknown, unused: string, url?: string | URL | null) => {
-    replaceState(withHistoryIndex(data, getHistoryIndex(history.state)), unused, url);
-    historyIndex = getHistoryIndex(history.state);
-  };
+function holdHistoryCalls() {
+  queuedHistoryCalls ??= [];
 }
 
-// Entries from before Flow started have no position, except the current one.
-// After a reload, the current entry has its position already.
-function initHistoryIndex() {
-  if (getHistoryIndex(window.history.state) === undefined) {
-    window.history.replaceState(withHistoryIndex(window.history.state, 0), '');
-  }
-  historyIndex = getHistoryIndex(window.history.state);
+function releaseHistoryCalls() {
+  const calls = queuedHistoryCalls ?? [];
+  queuedHistoryCalls = undefined;
+  calls.forEach((call) => call());
+}
+
+function trackHistoryPosition() {
+  window.history.pushState = (data: unknown, unused: string, url?: string | URL | null) => {
+    if (queuedHistoryCalls) {
+      queuedHistoryCalls.push(() => window.history.pushState(data, unused, url));
+      return;
+    }
+    const current = ensureHistoryPosition();
+    const position = current ? { segment: current.segment, index: current.index + 1 } : newHistoryPosition();
+    nativePushState(withHistoryPosition(data, position), unused, url);
+    historyPosition = getHistoryPosition(window.history.state);
+  };
+  window.history.replaceState = (data: unknown, unused: string, url?: string | URL | null) => {
+    if (queuedHistoryCalls) {
+      queuedHistoryCalls.push(() => window.history.replaceState(data, unused, url));
+      return;
+    }
+    const position = getHistoryPosition(window.history.state) ?? newHistoryPosition();
+    nativeReplaceState(withHistoryPosition(data, position), unused, url);
+    historyPosition = getHistoryPosition(window.history.state);
+  };
 }
 
 export interface NavigationParameters {
@@ -182,11 +222,12 @@ export class Flow {
   // whether the active view can be left
   private traversal?: HistoryTraversal;
 
-  // Resolves when the browser has finished a move that Flow started itself
-  private ownTraversalDone?: () => void;
+  // A move that Flow started itself: the position it goes to, and what to do
+  // when the browser has arrived
+  private ownTraversal?: { to: HistoryPosition; done: () => void };
 
   // popstate handler of the Flow instance created last
-  private static popstateHandler?: (event: PopStateEvent, fromIndex: number | undefined) => void;
+  private static popstateHandler?: (event: PopStateEvent, from: HistoryPosition | undefined) => void;
 
   // Flow has to see a popstate event before the router does, to keep the
   // moves it makes itself from the router. The event is dispatched at window,
@@ -194,11 +235,13 @@ export class Flow {
   // flag, so the listener is added when this module loads, before an entry
   // point can create the router.
   static {
-    trackHistoryIndex();
+    trackHistoryPosition();
     window.addEventListener('popstate', (event) => {
-      const fromIndex = historyIndex;
-      historyIndex = getHistoryIndex(window.history.state);
-      Flow.popstateHandler?.(event, fromIndex);
+      const from = historyPosition;
+      if (event.state !== 'vaadin-router-ignore') {
+        ensureHistoryPosition();
+      }
+      Flow.popstateHandler?.(event, from);
     });
   }
 
@@ -232,8 +275,9 @@ export class Flow {
     );
     this.appShellTitle = document.title;
 
-    initHistoryIndex();
-    Flow.popstateHandler = (event, fromIndex) => this.onPopstate(event, fromIndex);
+    // After a reload, the current entry has its position already
+    ensureHistoryPosition();
+    Flow.popstateHandler = (event, from) => this.onPopstate(event, from);
 
     // Put a vaadin-connection-indicator in the dom
     this.addConnectionIndicator();
@@ -366,15 +410,23 @@ export class Flow {
       // Resolves when the browser is back on the entry of the active view
       let returned: Promise<void> | undefined;
       let stepsBack = 0;
+      let connected = false;
       return new Promise((resolve) => {
         this.loadingStarted();
         // The callback to run from server side once the view is ready
         this.container.serverConnected = (cancel, redirectContext?: NavigationParameters) => {
+          connected = true;
           if (returned) {
             // Move on to the target entry on proceed, so that the history
-            // ends up as the back/forward navigation left it
+            // ends up as the back/forward navigation left it. History changes
+            // that the server makes in the same round trip wait until the
+            // browser is there.
+            holdHistoryCalls();
             const moved = cancel ? returned : returned.then(() => this.traverse(-stepsBack));
-            moved.then(() => this.completeNavigation(resolve, cancel, cmd, redirectContext));
+            moved.then(() => {
+              releaseHistoryCalls();
+              this.completeNavigation(resolve, cancel, cmd, redirectContext);
+            });
           } else {
             this.completeNavigation(resolve, cancel, cmd, redirectContext);
           }
@@ -384,7 +436,11 @@ export class Flow {
         this.container.serverPaused = () => {
           stepsBack = traversal ? this.stepsBack(traversal, targetUrl) : 0;
           if (stepsBack !== 0) {
-            returned = this.traverse(stepsBack);
+            returned = this.traverse(stepsBack).then(() => {
+              if (!connected) {
+                releaseHistoryCalls();
+              }
+            });
           }
           this.loadingFinished();
         };
@@ -394,7 +450,7 @@ export class Flow {
           route: this.getFlowRoutePath(ctx),
           query: this.getFlowRouteQuery(ctx),
           appShellTitle: this.appShellTitle,
-          historyState: withoutHistoryIndex(history.state),
+          historyState: withoutHistoryPosition(history.state),
           trigger: this.navigation
         });
         // Default to history navigation trigger.
@@ -425,22 +481,27 @@ export class Flow {
     this.loadingFinished();
   }
 
-  private onPopstate(event: PopStateEvent, fromIndex: number | undefined) {
+  private onPopstate(event: PopStateEvent, from: HistoryPosition | undefined) {
     if (event.state === 'vaadin-router-ignore') {
       return;
     }
-    if (this.ownTraversalDone) {
-      // Not a navigation: Flow moved the browser between the entries itself
-      event.stopImmediatePropagation();
-      const done = this.ownTraversalDone;
-      this.ownTraversalDone = undefined;
-      done();
-      return;
+    const own = this.ownTraversal;
+    if (own) {
+      this.ownTraversal = undefined;
+      const arrived = historyDelta(own.to, historyPosition) === 0;
+      if (arrived) {
+        // Not a navigation: Flow moved the browser between the entries itself
+        event.stopImmediatePropagation();
+      }
+      own.done();
+      if (arrived) {
+        return;
+      }
     }
     this.traversal = {
       url: window.location.pathname + window.location.search,
-      from: fromIndex,
-      to: historyIndex
+      from,
+      to: historyPosition
     };
   }
 
@@ -451,20 +512,27 @@ export class Flow {
   // the entries are not known. Returns how many steps the browser has to
   // move for that, or 0 if it stays.
   private stepsBack({ from, to }: HistoryTraversal, targetUrl: string): number {
+    const delta = historyDelta(to, from);
     if (
-      from === undefined ||
-      to === undefined ||
-      historyIndex !== to ||
+      delta === undefined ||
+      historyDelta(to, historyPosition) !== 0 ||
       window.location.pathname + window.location.search !== targetUrl
     ) {
       return 0;
     }
-    return from - to;
+    return delta;
   }
 
+  // Moves the browser by delta steps. History API calls made meanwhile are
+  // held until the caller releases them.
   private async traverse(delta: number): Promise<void> {
+    const current = historyPosition;
+    if (!current) {
+      return;
+    }
+    holdHistoryCalls();
     return new Promise((resolve) => {
-      this.ownTraversalDone = resolve;
+      this.ownTraversal = { to: { segment: current.segment, index: current.index + delta }, done: resolve };
       window.history.go(delta);
     });
   }
