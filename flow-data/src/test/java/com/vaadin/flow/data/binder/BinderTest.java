@@ -624,6 +624,14 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
         assertEquals("Bar", person.getFirstName());
         nameField.setValue("Bar");
         assertFalse(binder.hasChanges());
+
+        // A draft write keeps the previous baseline
+        binding.setReadOnly(false);
+        nameField.setValue("Draft");
+        binder.writeBeanAsDraft(person);
+        assertEquals("Draft", person.getFirstName());
+        nameField.setValue("Bar");
+        assertFalse(binder.hasChanges());
     }
 
     @Test
