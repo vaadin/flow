@@ -708,8 +708,8 @@ describe('Flow', () => {
 
     // The browser moves to the target before Flow asks the server, and a
     // router may move it back again before the server answers
-    async function postponeBackNavigation(urlWhenPaused: string, stateWhenPaused: any) {
-      const paused = stubPausedNavigation('foobar-12345', activeUrl);
+    async function postponeBackNavigation(urlWhenPaused: string, stateWhenPaused: any, activeLocation = activeUrl) {
+      const paused = stubPausedNavigation('foobar-12345', activeLocation);
       mockInitResponse('foobar-12345');
       const route = new Flow().serverSideRoutes[0];
       const container: any = await route.action({ pathname: activeUrl, search: '' });
@@ -736,6 +736,26 @@ describe('Flow', () => {
       expect((await navigation).cancel).to.be.true;
       expect(window.location.pathname).to.equal(activeUrl);
       expect(window.history.length).to.equal(historyLength + 1);
+
+      // Back still reaches the cancelled target with its own state
+      const popstate = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+      window.history.back();
+      await popstate;
+      expect(window.location.pathname).to.equal(targetUrl);
+      expect(window.history.state).to.deep.equal({ own: 'state' });
+    });
+
+    it('should leave history untouched when the active location is the target', async () => {
+      const { container, navigation } = await postponeBackNavigation(targetUrl, { own: 'state' }, targetUrl);
+      const historyLength = window.history.length;
+
+      expect(window.location.pathname).to.equal(targetUrl);
+      expect(window.history.state).to.deep.equal({ own: 'state' });
+
+      container.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(window.history.state).to.deep.equal({ own: 'state' });
+      expect(window.history.length).to.equal(historyLength);
     });
 
     it('should leave history untouched when the router already restored the active URL', async () => {
