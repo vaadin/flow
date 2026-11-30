@@ -291,6 +291,7 @@ public record JsCall(Class<?> definitionType, String methodName,
      *            a method of a JavaScript definition, not <code>null</code>
      * @return the declared JavaScript, or <code>null</code> if the method
      *         declares none
+     * @since 25.5
      */
     public static @Nullable String declaredExpression(Method method) {
         JsExpression annotation = method.getAnnotation(JsExpression.class);

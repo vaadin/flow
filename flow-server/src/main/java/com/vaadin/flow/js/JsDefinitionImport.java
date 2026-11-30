@@ -105,6 +105,7 @@ import com.vaadin.flow.component.dependency.JsModule;
  * @see JsInvokers
  * @see JsModuleInvokers
  * @see JsModule
+ * @since 25.5
  */
 @Documented
 @Target(ElementType.TYPE)
