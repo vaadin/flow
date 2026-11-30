@@ -31,6 +31,7 @@ import tools.jackson.databind.node.ArrayNode;
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.trigger.internal.TriggerTestUtil;
 import com.vaadin.flow.dom.DomEvent;
+import com.vaadin.flow.dom.ElementUtil;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration.InitializerJs;
 import com.vaadin.flow.internal.CurrentInstance;
@@ -440,6 +441,23 @@ abstract class MediaTest extends ComponentTest {
             assertEquals(Media.PlaybackState.valueOf(reported), state.peek(),
                     "after " + eventType);
         }
+
+        // the player keeps playing behind a modal dialog and while disabled
+        ElementUtil.setInert(ui.getElement(), true);
+        // the inert state takes effect when the changes are sent
+        ui.getInternals().getStateTree().collectChanges(change -> {
+        });
+        fireWithPlaybackState(media, "play", "PLAYING");
+        assertEquals(Media.PlaybackState.PLAYING, state.peek(),
+                "while the UI is inert");
+        ElementUtil.setInert(ui.getElement(), false);
+        // the inert state takes effect when the changes are sent
+        ui.getInternals().getStateTree().collectChanges(change -> {
+        });
+        media.getElement().setEnabled(false);
+        fireWithPlaybackState(media, "ended", "ENDED");
+        assertEquals(Media.PlaybackState.ENDED, state.peek(),
+                "while the player is disabled");
 
         ui.remove(media);
         assertEquals(Media.PlaybackState.UNKNOWN, state.peek());

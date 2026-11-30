@@ -31,6 +31,7 @@ import com.vaadin.flow.component.HasAriaLabel;
 import com.vaadin.flow.component.HasComponents;
 import com.vaadin.flow.component.HtmlComponent;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
+import com.vaadin.flow.dom.DisabledUpdateMode;
 import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.function.SerializableConsumer;
@@ -575,7 +576,11 @@ public abstract class Media extends HtmlComponent
                 if (reported != null) {
                     state.set(reported);
                 }
-            }).addEventData(PLAYBACK_STATE);
+            }).addEventData(PLAYBACK_STATE)
+                    // The player goes on playing behind a modal dialog and
+                    // while disabled, and the state must follow it
+                    .allowInert()
+                    .setDisabledUpdateMode(DisabledUpdateMode.ALWAYS);
         }
         addAttachListener(event -> readPlaybackState(state));
         addDetachListener(event -> state.set(PlaybackState.UNKNOWN));
