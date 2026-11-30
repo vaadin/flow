@@ -36,6 +36,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.HasValue;
@@ -586,16 +588,23 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
         assertTrue(binder.getChangedBindings().isEmpty());
     }
 
-    @Test
-    void changeDetection_writeBean_writtenValueBecomesNewOriginalValue()
-            throws ValidationException {
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void changeDetection_writeBean_writtenValueBecomesNewOriginalValue(
+            boolean changeDetectionEnabled) throws ValidationException {
         Person person = new Person();
         person.setFirstName("Foo");
 
         Binder<Person> binder = new Binder<>();
-        binder.setChangeDetectionEnabled(true);
-        Binding<Person, String> binding = binder.forField(nameField)
-                .bind(Person::getFirstName, Person::setFirstName);
+        BindingBuilder<Person, String> builder = binder.forField(nameField);
+        if (changeDetectionEnabled) {
+            binder.setChangeDetectionEnabled(true);
+        } else {
+            // An equality predicate alone also enables revert detection
+            builder.withEqualityPredicate(Objects::equals);
+        }
+        Binding<Person, String> binding = builder.bind(Person::getFirstName,
+                Person::setFirstName);
         binder.withValidator(p -> !"Invalid".equals(p.getFirstName()),
                 "Invalid name");
 
