@@ -748,7 +748,8 @@ public final class JsDefinitionProxy {
          * an inherited method with imports that were found still works.
          */
         private void checkImportsFound(JsCall call, Method method) {
-            if (!importingInterfaces.get(method.getDeclaringClass())) {
+            if (!Boolean.TRUE.equals(
+                    importingInterfaces.get(method.getDeclaringClass()))) {
                 return;
             }
             Map<String, String> unresolvedImports = BundleUtils
