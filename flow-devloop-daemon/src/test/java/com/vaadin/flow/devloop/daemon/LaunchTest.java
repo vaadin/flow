@@ -351,6 +351,22 @@ class LaunchTest {
     }
 
     /**
+     * java.net stays out of the flags every launch gets, forked servers
+     * included: with it, HotswapAgent swaps URLClassLoader.ucp, which breaks a
+     * WildFly boot. Only the embedded runtime adds it, in its own extra flags.
+     */
+    @Test
+    void jvmFlags_doNotOpenJavaNet(@TempDir Path repo) throws IOException {
+        List<String> flags = launchWithAgents(repo).jvmFlags(text -> {
+        });
+
+        assertFalse(
+                flags.stream().anyMatch(
+                        flag -> flag.startsWith("java.base/java.net=")),
+                flags.toString());
+    }
+
+    /**
      * The developer's flags come after the loop's and the runtime's, the
      * property's before those of {@code --jvm-args}, because the JVM lets the
      * last of a repeated flag win.
