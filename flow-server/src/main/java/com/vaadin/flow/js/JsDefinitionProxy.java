@@ -259,7 +259,8 @@ public final class JsDefinitionProxy {
      *             an interface whose {@link JsDefinitionImport imports} can not
      *             be generated or, for a definition that extends
      *             {@link JsModuleInvokers}, do not name exactly one module as
-     *             <code>this</code>
+     *             <code>this</code>, or extends {@link JsModuleInvokers} and is
+     *             annotated with {@link JsStringFallback}
      */
     public static Kind checkDefinition(Class<?> definitionType) {
         if (!definitionType.isInterface()) {
@@ -301,6 +302,19 @@ public final class JsDefinitionProxy {
                     + " method that returns a JsSnippet or to a snippet type,"
                     + " not to a JavaScript definition. Annotate each method"
                     + " instead");
+        }
+        if (module
+                && definitionType.isAnnotationPresent(JsStringFallback.class)) {
+            // Checked before the imports, whose errors would otherwise point
+            // at the import that binds this rather than at the annotation
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " extends JsModuleInvokers and is annotated with"
+                    + " @JsStringFallback, which can not be combined: a string"
+                    + " call has no module as this, which the methods of a"
+                    + " JsModuleInvokers interface run with. Remove"
+                    + " @JsStringFallback, or declare the methods that stand"
+                    + " in for strings in an interface that extends"
+                    + " JsInvokers");
         }
         checkMethods(definitionType, snippets, module);
         if (snippets) {

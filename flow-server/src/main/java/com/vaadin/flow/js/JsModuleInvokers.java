@@ -34,6 +34,13 @@ import com.vaadin.flow.dom.Element;
  * <code>return this.initLazy($0);</code>. A method with {@link JsExpression}
  * runs its JavaScript with the module as <code>this</code>. More modules can be
  * imported with names, as for a {@link JsInvokers} interface.
+ * <p>
+ * <code>this</code> is the namespace object of the module, as with
+ * <code>import * as module</code>: it has the named exports, a default export
+ * is <code>this.default</code>, so a module that only exports an object as
+ * default is called with
+ * <code>&#64;JsExpression("this.default.initLazy($0)")</code>, and it can not
+ * be changed, so setting a property on it throws a <code>TypeError</code>.
  *
  * <pre>
  * &#64;JsDefinition

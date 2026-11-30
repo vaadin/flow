@@ -506,6 +506,14 @@ class JsDefinitionProxyTest {
         void refresh();
     }
 
+    @JsDefinition
+    @JsStringFallback
+    @JsDefinitionImport(from = "./grid-connector.js")
+    interface ModuleFallbacksJs extends JsModuleInvokers {
+        @JsExpression("this.initLazy($0)")
+        void initLazy(Element grid);
+    }
+
     private final List<JsCall> calls = new ArrayList<>();
 
     private final RecordingResult result = new RecordingResult();
@@ -776,6 +784,20 @@ class JsDefinitionProxyTest {
         assertTrue(exception.getMessage().contains(definition.getName()),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("more than one marker"),
+                exception.getMessage());
+    }
+
+    @Test
+    void checkDefinition_moduleInvokersWithStringFallback_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(ModuleFallbacksJs.class));
+
+        // The combination is refused, not the import that binds this
+        assertTrue(exception.getMessage().contains(
+                "extends JsModuleInvokers and is annotated with @JsStringFallback"),
+                exception.getMessage());
+        assertFalse(exception.getMessage().contains("@JsDefinitionImport"),
                 exception.getMessage());
     }
 
