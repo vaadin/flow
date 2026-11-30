@@ -69,7 +69,9 @@ import com.vaadin.flow.dom.Element;
  * JavaScript that runs on an element goes into a separate interface that
  * extends {@link JsInvokers}. An interface can not extend both
  * {@link JsModuleInvokers} and {@link JsInvokers}, or {@link JsModuleInvokers}
- * and {@link JsSnippets}.
+ * and {@link JsSnippets}. Since this interface does not extend
+ * {@link JsInvokers}, passing it to {@link Element#executeJs(Class)} does not
+ * compile.
  * <p>
  * An {@link Element} argument is <code>null</code> in the browser when the
  * element is not attached when the call is sent. If a method has to check for
