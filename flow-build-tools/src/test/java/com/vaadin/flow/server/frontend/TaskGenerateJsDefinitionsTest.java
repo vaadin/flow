@@ -1644,9 +1644,11 @@ class TaskGenerateJsDefinitionsTest {
         // One entry listing both, sorted. An interface is reported by the
         // definitions it is wrong for.
         verify(logger).error(String.join(System.lineSeparator(),
-                "Ignoring @JsDefinitionImport on these classes, which only"
-                        + " applies to an interface whose methods a definition"
-                        + " extending JsInvokers declares:",
+                "Ignoring @JsDefinitionImport on these classes"
+                        + ", as the annotation works only on interfaces. Put it on the"
+                        + " interface whose methods use the imported names: a"
+                        + " definition that extends JsInvokers, or an"
+                        + " interface it extends.",
                 " - " + NotADefinition.class.getName(),
                 " - " + TwiceNotADefinition.class.getName()));
         verify(logger, times(1)).error(anyString());
@@ -1839,9 +1841,11 @@ class TaskGenerateJsDefinitionsTest {
                         + " that it imports with @JsDefinitionImport can not"
                         + " be found, as no file a"));
         verify(logger).error(String.join(System.lineSeparator(),
-                "Ignoring @JsDefinitionImport on this class, which only applies"
-                        + " to an interface whose methods a definition"
-                        + " extending JsInvokers declares:",
+                "Ignoring @JsDefinitionImport on this class"
+                        + ", as the annotation works only on interfaces. Put it on the"
+                        + " interface whose methods use the imported names: a"
+                        + " definition that extends JsInvokers, or an"
+                        + " interface it extends.",
                 " - d.ImportOnClass"));
         verify(logger, times(2)).error(anyString());
     }

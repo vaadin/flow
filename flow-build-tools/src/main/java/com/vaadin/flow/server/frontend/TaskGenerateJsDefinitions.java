@@ -161,6 +161,11 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     // running the application and is left out of a production bundle
     private static final String NAMES = "window.Vaadin.Flow.jsDefinitionNames = window.Vaadin.Flow.jsDefinitionNames || {};";
 
+    private static final String MISPLACED_IMPORT_ADVICE = ", as the"
+            + " annotation works only on interfaces. Put it on the interface"
+            + " whose methods use the imported names: a definition that"
+            + " extends JsInvokers, or an interface it extends.";
+
     // For a caller that renders what another one has logged already
     private static final Consumer<InvalidDefinition> IGNORE_ERRORS = invalid -> {
     };
@@ -361,13 +366,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     : "Leaving the JavaScript of these definitions out of the"
                             + " bundle, so calling them fails:",
                     leftOut.stream().map(Map.Entry::getValue).toList());
-            logList(logger, misplacedImports.size() == 1
-                    ? "Ignoring @JsDefinitionImport on this class, which only"
-                            + " applies to an interface whose methods a"
-                            + " definition extending JsInvokers declares:"
-                    : "Ignoring @JsDefinitionImport on these classes, which"
-                            + " only applies to an interface whose methods a"
-                            + " definition extending JsInvokers declares:",
+            logList(logger,
+                    misplacedImports.size() == 1
+                            ? "Ignoring @JsDefinitionImport on this class"
+                                    + MISPLACED_IMPORT_ADVICE
+                            : "Ignoring @JsDefinitionImport on these classes"
+                                    + MISPLACED_IMPORT_ADVICE,
                     misplacedImports.stream().sorted().toList());
             if (logger.isDebugEnabled()) {
                 groupByMethods(undeclaredPackages).forEach((issue,
