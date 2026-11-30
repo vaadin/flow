@@ -106,15 +106,15 @@ public abstract class Media extends HtmlComponent
      */
     private static final String REPORT_PLAYBACK_STATE_EVENT = "vaadin-report-playback-state";
 
+    private static final String SEEKED_EVENT = "seeked";
+
+    private static final int SEEKED_DEBOUNCE_MILLIS = 100;
+
     /*
      * The events after which paused or ended may have changed: a source change
      * fires emptied, and seeking away from the end clears ended without a play
      * or pause event. Also the event that asks the player for its state.
      */
-    private static final String SEEKED_EVENT = "seeked";
-
-    private static final int SEEKED_DEBOUNCE_MILLIS = 100;
-
     private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
             "pause", "ended", "emptied", SEEKED_EVENT,
             REPORT_PLAYBACK_STATE_EVENT);
