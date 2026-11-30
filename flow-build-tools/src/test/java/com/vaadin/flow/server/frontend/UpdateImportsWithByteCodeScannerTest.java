@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
 import org.apache.commons.io.IOUtils;
 import org.hamcrest.Matcher;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
@@ -428,9 +429,11 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     // connector-folder/index.ts
     @JsDefinitionImport(from = "./connector-helper", exports = "format")
     @JsDefinitionImport(from = "./connector-folder", exports = "folder")
-    // Copied from a jar, but not named as it is: the generated function is
+    // jar-addon.js of a jar, not named as it is: the generated function is
     // left out, so the chunk does not import it either
     @JsDefinitionImport(from = "./jar-addon", exports = "addon")
+    // A file of a jar, named as it is
+    @JsDefinitionImport(from = "./jar-exact.js", exports = "exact")
     public interface ConnectorJs extends JsModuleInvokers {
         void initLazy(String id);
     }
@@ -469,15 +472,22 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 "./root-connector.js")) {
             createExpectedImport(frontendDirectory, nodeModulesPath, module);
         }
-        File jarResources = new File(
-                new File(frontendDirectory, FrontendUtils.GENERATED),
-                FrontendUtils.JAR_RESOURCES_FOLDER);
-        Files.writeString(new File(jarResources, "jar-addon.js").toPath(), "");
-
         Class<?>[] testClasses = { ConnectorJs.class, ProjectJs.class,
                 ConnectorView.class, RootConnectorJs.class,
                 RootConnectorView.class, OtherView.class, UI.class };
-        updater = new UpdateImports(createOptions(getClassFinder(testClasses)));
+        // As the jars hold them and the build copies them
+        File jarResources = new File(
+                new File(frontendDirectory, FrontendUtils.GENERATED),
+                FrontendUtils.JAR_RESOURCES_FOLDER);
+        ClassFinder classFinder = Mockito.spy(getClassFinder(testClasses));
+        for (String jarFile : List.of("jar-addon.js", "jar-exact.js")) {
+            File copied = new File(jarResources, jarFile);
+            Files.writeString(copied.toPath(), "");
+            Mockito.doReturn(copied.toURI().toURL()).when(classFinder)
+                    .getResource("META-INF/resources/frontend/" + jarFile);
+        }
+
+        updater = new UpdateImports(createOptions(classFinder));
         updater.run();
 
         Map<File, List<String>> output = updater.getOutput();
@@ -505,6 +515,12 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 connectorChunk);
         assertOnce(
                 "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector.js'] = $jsDefinitionModule_2;",
+                connectorChunk);
+        assertOnce(
+                "import * as $jsDefinitionModule_3 from 'Frontend/generated/jar-resources/jar-exact.js';",
+                connectorChunk);
+        assertOnce(
+                "window.Vaadin.Flow.jsDefinitionModules['Frontend/generated/jar-resources/jar-exact.js'] = $jsDefinitionModule_3;",
                 connectorChunk);
         List<String> mainLines = output
                 .get(FrontendUtils.getFlowGeneratedImports(frontendDirectory));
