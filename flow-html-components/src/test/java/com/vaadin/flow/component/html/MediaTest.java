@@ -227,17 +227,9 @@ abstract class MediaTest extends ComponentTest {
     void onClickPlay_buttonDetached_playerDoesNotKeepTheButton()
             throws InterruptedException {
         Media media = createMedia();
-        NativeButton button = new NativeButton();
-        ui.add(button, media);
-        Media.onClick(button).play(media);
-        ui.dumpPendingJsInvocations();
+        ui.add(media);
 
-        ui.remove(button);
-        ui.dumpPendingJsInvocations();
-        ui.getInternals().getStateTree().collectChanges(change -> {
-        });
-        WeakReference<NativeButton> removedButton = new WeakReference<>(button);
-        button = null;
+        WeakReference<NativeButton> removedButton = bindAndRemoveButton(media);
 
         assertTrue(TestUtil.isGarbageCollected(removedButton));
         Reference.reachabilityFence(media);
@@ -313,6 +305,18 @@ abstract class MediaTest extends ComponentTest {
     void onClickPlay_boundToDetachedPlayer_buttonRemoved_playerDoesNotKeepTheButton()
             throws InterruptedException {
         Media media = createMedia();
+
+        WeakReference<NativeButton> removedButton = bindAndRemoveButton(media);
+
+        assertTrue(TestUtil.isGarbageCollected(removedButton));
+        Reference.reachabilityFence(media);
+    }
+
+    /*
+     * Binds a new button to the player, then removes the button. Only the
+     * returned reference refers to the button once this returns.
+     */
+    private WeakReference<NativeButton> bindAndRemoveButton(Media media) {
         NativeButton button = new NativeButton();
         ui.add(button);
         Media.onClick(button).play(media);
@@ -322,11 +326,7 @@ abstract class MediaTest extends ComponentTest {
         ui.dumpPendingJsInvocations();
         ui.getInternals().getStateTree().collectChanges(change -> {
         });
-        WeakReference<NativeButton> removedButton = new WeakReference<>(button);
-        button = null;
-
-        assertTrue(TestUtil.isGarbageCollected(removedButton));
-        Reference.reachabilityFence(media);
+        return new WeakReference<>(button);
     }
 
     @Test
