@@ -374,7 +374,9 @@ class JsDefinitionHotswapperTest {
     @Test
     void definitionImportingAModuleNotFound_devBundle_listKeptAsBuilt()
             throws IOException {
-        // What the bundle the browser runs was built with
+        // What the bundle the browser runs was built with: a file that the
+        // definition renders no lines into, as its only method is left out
+        writeGeneratedDefinitionsFor(GreeterJs.class);
         File idsFile = new File(
                 FrontendUtils.getFrontendGeneratedFolder(frontendFolder),
                 FrontendUtils.JS_DEFINITION_IDS_FILE_NAME);
