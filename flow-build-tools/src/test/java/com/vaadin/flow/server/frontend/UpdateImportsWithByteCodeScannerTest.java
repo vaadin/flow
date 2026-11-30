@@ -434,6 +434,9 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     @JsDefinitionImport(from = "./jar-addon", exports = "addon")
     // A file of a jar, named as it is
     @JsDefinitionImport(from = "./jar-exact.js", exports = "exact")
+    // Files of an npm package, one found as pkg-connector.ts and one missing
+    @JsDefinitionImport(from = "@vaadin/test-pkg/pkg-connector", exports = "pkg")
+    @JsDefinitionImport(from = "@vaadin/test-pkg/missing-connector", exports = "missingPkg")
     public interface ConnectorJs extends JsModuleInvokers {
         void initLazy(String id);
     }
@@ -469,7 +472,7 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         createExpectedLazyImports();
         for (String module : List.of("./connector.js", "./connector-helper.ts",
                 "./connector-folder/index.ts", "./project.js",
-                "./root-connector.js")) {
+                "@vaadin/test-pkg/pkg-connector.ts", "./root-connector.js")) {
             createExpectedImport(frontendDirectory, nodeModulesPath, module);
         }
         Class<?>[] testClasses = { ConnectorJs.class, ProjectJs.class,
@@ -522,6 +525,14 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         assertOnce(
                 "window.Vaadin.Flow.jsDefinitionModules['Frontend/generated/jar-resources/jar-exact.js'] = $jsDefinitionModule_3;",
                 connectorChunk);
+        // Found the way the bundler finds it, in node_modules
+        assertTrue(connectorChunk.stream().anyMatch(line -> line
+                .startsWith("import * as $jsDefinitionModule_")
+                && line.endsWith(" from '@vaadin/test-pkg/pkg-connector';")),
+                String.join("\n", connectorChunk));
+        assertTrue(connectorChunk.stream().anyMatch(line -> line.startsWith(
+                "window.Vaadin.Flow.jsDefinitionModules['@vaadin/test-pkg/pkg-connector'] = ")),
+                String.join("\n", connectorChunk));
         List<String> mainLines = output
                 .get(FrontendUtils.getFlowGeneratedImports(frontendDirectory));
         assertOnce(
@@ -535,7 +546,8 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
             assertFalse(
                     lines.stream()
                             .anyMatch(line -> line.contains("missing-helper.js")
-                                    || line.contains("jar-addon")),
+                                    || line.contains("jar-addon")
+                                    || line.contains("missing-connector")),
                     file.getName());
             // The imports of a definition that runs on an element still load
             // on its first call
