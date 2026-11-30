@@ -162,7 +162,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final String NAMES = "window.Vaadin.Flow.jsDefinitionNames = window.Vaadin.Flow.jsDefinitionNames || {};";
 
     // For a caller that renders what another one has logged already
-    private static final Consumer<String> IGNORE_ERRORS = error -> {
+    private static final Consumer<InvalidDefinition> IGNORE_ERRORS = invalid -> {
     };
 
     // A name as nameOf renders it, with the interface it names in the group
@@ -296,22 +296,34 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * What is wrong in what the classes declare, which is an error: a
-     * definition left out because what it declares is wrong, and a
-     * {@link JsDefinitionImport} on a class no definition can extend. Then the
-     * functions left out because a module they import can not be found, which
-     * is an error, and the functions kept although they import an npm package
-     * that the project does not declare, which is told only at debug level: the
-     * package may be installed as a dependency of another one, or the module
-     * may be a Vite alias, and if it is neither, the frontend build stops on
-     * it. Each import issue is logged once for every definition and module,
-     * naming the methods.
+     * A definition left out because what it declares is wrong: its binary name
+     * and why.
      */
-    record Issues(List<String> errors, List<ImportIssue> unresolved,
+    record InvalidDefinition(String definition, String reason) {
+    }
+
+    /**
+     * What is wrong in what the classes declare, which is an error: the
+     * definitions left out because what they declare is wrong, the functions
+     * left out because a module they import can not be found, and the classes
+     * with a {@link JsDefinitionImport} that no definition can extend. Then the
+     * functions kept although they import an npm package that the project does
+     * not declare, which is told only at debug level: the package may be
+     * installed as a dependency of another one, or the module may be a Vite
+     * alias, and if it is neither, the frontend build stops on it.
+     * <p>
+     * What is left out is logged as one error listing each definition, sorted
+     * by name, and the misplaced imports as another listing each class, so that
+     * a build with many mistakes stays readable. A module is listed once for
+     * every definition importing it, naming the methods.
+     */
+    record Issues(List<InvalidDefinition> invalid, List<ImportIssue> unresolved,
+            List<String> misplacedImports,
             List<ImportIssue> undeclaredPackages) {
 
-        private static Issues of(List<String> errors,
-                Collection<RenderedFunction> functions) {
+        private static Issues of(List<InvalidDefinition> invalid,
+                Collection<RenderedFunction> functions,
+                List<String> misplacedImports) {
             List<ImportIssue> unresolved = new ArrayList<>();
             List<ImportIssue> undeclaredPackages = new ArrayList<>();
             for (RenderedFunction function : functions) {
@@ -320,23 +332,45 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 }
                 undeclaredPackages.addAll(function.undeclaredPackages());
             }
-            return new Issues(List.copyOf(errors), List.copyOf(unresolved),
+            return new Issues(List.copyOf(invalid), List.copyOf(unresolved),
+                    List.copyOf(misplacedImports),
                     List.copyOf(undeclaredPackages));
         }
 
         void log() {
             Logger logger = getLogger();
-            errors.forEach(logger::error);
-            groupByMethods(unresolved).forEach((issue,
-                    methods) -> logger.error(String.format(
-                            "Leaving the JavaScript of %s of %s out of the"
-                                    + " bundle, so calling %s fails: the module"
-                                    + " '%s' that %s imports with"
+            List<Map.Entry<String, String>> leftOut = new ArrayList<>();
+            invalid.forEach(definition -> leftOut.add(Map.entry(
+                    definition.definition(),
+                    definition.definition() + ": " + definition.reason())));
+            groupByMethods(unresolved).forEach((issue, methods) -> leftOut
+                    .add(Map.entry(issue.definition(), String.format(
+                            "%s (%s): the module '%s' that %s imports with"
                                     + " @JsDefinitionImport can not be found,"
                                     + " as %s",
-                            describeMethods(methods), issue.definition(),
-                            methods.size() == 1 ? "it" : "them", issue.module(),
-                            issue.importedBy(), issue.detail())));
+                            issue.definition(),
+                            (methods.size() == 1 ? "method " : "methods ")
+                                    + String.join(", ", methods),
+                            issue.module(),
+                            issue.importedBy().equals(issue.definition()) ? "it"
+                                    : issue.importedBy(),
+                            issue.detail()))));
+            // Stable, so a definition keeps its items in the order above
+            leftOut.sort(Map.Entry.comparingByKey());
+            logList(logger, leftOut.size() == 1
+                    ? "Leaving the JavaScript of this definition out of the"
+                            + " bundle, so calling it fails:"
+                    : "Leaving the JavaScript of these definitions out of the"
+                            + " bundle, so calling them fails:",
+                    leftOut.stream().map(Map.Entry::getValue).toList());
+            logList(logger, misplacedImports.size() == 1
+                    ? "Ignoring @JsDefinitionImport on this class, which only"
+                            + " applies to an interface whose methods a"
+                            + " definition extending JsInvokers declares:"
+                    : "Ignoring @JsDefinitionImport on these classes, which"
+                            + " only applies to an interface whose methods a"
+                            + " definition extending JsInvokers declares:",
+                    misplacedImports.stream().sorted().toList());
             if (logger.isDebugEnabled()) {
                 groupByMethods(undeclaredPackages).forEach((issue,
                         methods) -> logger.debug(String.format(
@@ -353,6 +387,18 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                                 describeMethods(methods), issue.definition(),
                                 issue.detail())));
             }
+        }
+
+        // One entry rather than one per item, and none when there is none
+        private static void logList(Logger logger, String heading,
+                List<String> items) {
+            if (items.isEmpty()) {
+                return;
+            }
+            StringBuilder message = new StringBuilder(heading);
+            items.forEach(item -> message.append(System.lineSeparator())
+                    .append(" - ").append(item));
+            logger.error(message.toString());
         }
 
         // The issues with no method, by the methods they are about
@@ -557,19 +603,19 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             definitions = definitions.stream().filter(needed).toList();
             eventTypes = eventTypes.stream().filter(needed).toList();
         }
-        List<String> errors = new ArrayList<>(
-                findMisplacedImports(classFinder));
         return render(definitions, eventTypes, !options.isProductionMode(),
-                createImportResolver(options, true), errors);
+                createImportResolver(options, true),
+                findMisplacedImports(classFinder));
     }
 
     /**
-     * Tells about the classes annotated with {@link JsDefinitionImport}, which
-     * no definition can extend, so their imports are never used. Logged rather
-     * than failing the build, which would break every application that has the
-     * class on its class path, an add-on its developer can not fix among them.
-     * A mistake on an interface is reported by the definitions that extend it,
-     * as for any other mistake in what a definition declares.
+     * The binary names of the classes annotated with
+     * {@link JsDefinitionImport}, which no definition can extend, so their
+     * imports are never used, sorted. Logged rather than failing the build,
+     * which would break every application that has the class on its class path,
+     * an add-on its developer can not fix among them. A mistake on an interface
+     * is reported by the definitions that extend it, as for any other mistake
+     * in what a definition declares.
      */
     private static List<String> findMisplacedImports(ClassFinder classFinder) {
         Set<Class<?>> annotated = new LinkedHashSet<>(
@@ -577,11 +623,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         annotated.addAll(classFinder
                 .getAnnotatedClasses(JsDefinitionImport.Container.class));
         return annotated.stream().filter(type -> !type.isInterface())
-                .map(Class::getName).sorted()
-                .map(name -> "Ignoring @JsDefinitionImport on " + name
-                        + ", which only applies to an interface whose methods a"
-                        + " definition extending JsInvokers declares")
-                .toList();
+                .map(Class::getName).sorted().toList();
     }
 
     /**
@@ -770,17 +812,18 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             Collection<Class<?>> eventTypes, boolean withNames,
             ImportResolver importResolver) {
         return render(definitions, eventTypes, withNames, importResolver,
-                new ArrayList<>());
+                List.of());
     }
 
-    // Adds what is wrong in the definitions to the given errors
+    // With the given misplaced imports among what is wrong
     private static Rendered render(Collection<Class<?>> definitions,
             Collection<Class<?>> eventTypes, boolean withNames,
-            ImportResolver importResolver, List<String> errors) {
+            ImportResolver importResolver, List<String> misplacedImports) {
         List<RenderedFunction> functions = new ArrayList<>();
+        List<InvalidDefinition> invalid = new ArrayList<>();
         definitions.stream().sorted(Comparator.comparing(Class::getName))
                 .forEach(definition -> functions.addAll(renderFunctions(
-                        definition, withNames, importResolver, errors::add)));
+                        definition, withNames, importResolver, invalid::add)));
         functions.addAll(
                 renderEventDataFunctions(eventTypes, definitions, withNames));
 
@@ -814,7 +857,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         return new Rendered(String.join(System.lineSeparator(), lines),
                 functionIds, names, List.copyOf(imports),
                 Collections.unmodifiableMap(unresolvedImports),
-                Issues.of(errors, functions));
+                Issues.of(invalid, functions, misplacedImports));
     }
 
     /**
@@ -1014,11 +1057,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             Collection<Class<?>> definitions) {
         String generated = readGeneratedFile(options);
         ImportResolver importResolver = createImportResolver(options, false);
-        Logger logger = getLogger();
-        return definitions.stream()
+        List<InvalidDefinition> invalid = new ArrayList<>();
+        List<Class<?>> missing = definitions.stream()
                 .filter(definition -> !isInGeneratedFile(definition, generated,
-                        importResolver, logger::error))
+                        importResolver, invalid::add))
                 .toList();
+        Issues.of(invalid, List.of(), List.of()).log();
+        return missing;
     }
 
     /**
@@ -1124,13 +1169,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     : JacksonUtils.createObjectNode();
             Map<String, String> unresolvedImports = new TreeMap<>(BundleUtils
                     .parseUnresolvedJsImports(ids.get(UNRESOLVED_IMPORTS_KEY)));
-            List<String> errors = new ArrayList<>();
+            List<InvalidDefinition> invalid = new ArrayList<>();
             List<RenderedFunction> functions = definitions.stream()
                     .sorted(Comparator.comparing(Class::getName))
                     .flatMap(definition -> renderFunctions(definition, true,
-                            importResolver, errors::add).stream())
+                            importResolver, invalid::add).stream())
                     .toList();
-            Issues.of(errors, functions).log();
+            Issues.of(invalid, functions, List.of()).log();
             functions.forEach(function -> {
                 if (function.unresolved() == null) {
                     unresolvedImports.remove(function.id());
@@ -1160,7 +1205,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      */
     private static boolean isInGeneratedFile(Class<?> definition,
             String generated, ImportResolver importResolver,
-            Consumer<String> errors) {
+            Consumer<InvalidDefinition> errors) {
         if (generated == null) {
             return false;
         }
@@ -1308,7 +1353,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      */
     static List<String> renderDefinitionLines(Class<?> definition,
             boolean withNames, ImportResolver importResolver,
-            Consumer<String> errors) {
+            Consumer<InvalidDefinition> errors) {
         return renderFunctions(definition, withNames, importResolver, errors)
                 .stream().filter(function -> function.unresolved() == null)
                 .flatMap(function -> Arrays
@@ -1323,7 +1368,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      */
     private static List<RenderedFunction> renderFunctions(Class<?> definition,
             boolean withNames, ImportResolver importResolver,
-            Consumer<String> errors) {
+            Consumer<InvalidDefinition> errors) {
         boolean snippets;
         try {
             snippets = JsDefinitionProxy
@@ -1333,8 +1378,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             // application that has the definition on its class path, an
             // add-on its developer can not fix among them. Using it fails at
             // runtime with the same message.
-            errors.accept("Leaving the JavaScript of " + definition.getName()
-                    + " out of the bundle: " + e.getMessage());
+            errors.accept(new InvalidDefinition(definition.getName(),
+                    e.getMessage()));
             return List.of();
         }
         List<Method> methods = new ArrayList<>();

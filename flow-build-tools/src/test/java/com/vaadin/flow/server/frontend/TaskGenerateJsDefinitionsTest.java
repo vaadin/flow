@@ -899,9 +899,8 @@ class TaskGenerateJsDefinitionsTest {
             rendered.issues().log();
         }
 
-        verify(logger).error(argThat((String message) -> message.startsWith(
-                "Leaving the JavaScript of " + InvalidNameJs.class.getName()
-                        + " out of the bundle: ")));
+        verify(logger).error(argThat((String message) -> message
+                .contains(" - " + InvalidNameJs.class.getName() + ": ")));
         verify(logger, times(1)).error(anyString());
     }
 
@@ -1638,15 +1637,15 @@ class TaskGenerateJsDefinitionsTest {
             rendered.issues().log();
         }
 
-        verify(logger).error("Ignoring @JsDefinitionImport on "
-                + NotADefinition.class.getName()
-                + ", which only applies to an interface whose methods a"
-                + " definition extending JsInvokers declares");
-        verify(logger).error(argThat((String message) -> message
-                .startsWith("Ignoring @JsDefinitionImport on "
-                        + TwiceNotADefinition.class.getName() + ",")));
-        // An interface is reported by the definitions it is wrong for
-        verify(logger, times(2)).error(anyString());
+        // One entry listing both, sorted. An interface is reported by the
+        // definitions it is wrong for.
+        verify(logger).error(String.join(System.lineSeparator(),
+                "Ignoring @JsDefinitionImport on these classes, which only"
+                        + " applies to an interface whose methods a definition"
+                        + " extending JsInvokers declares:",
+                " - " + NotADefinition.class.getName(),
+                " - " + TwiceNotADefinition.class.getName()));
+        verify(logger, times(1)).error(anyString());
     }
 
     @Test
@@ -1727,7 +1726,7 @@ class TaskGenerateJsDefinitionsTest {
                 .map(JsonNode::asString).toList());
         // Once for the definition and module, naming both methods
         verify(logger).error(argThat((String message) -> message.contains(
-                "the methods init, start of " + MissingModuleJs.class.getName())
+                MissingModuleJs.class.getName() + " (methods init, start)")
                 && message.contains("'./missing.js'")
                 && message.contains(frontendFolder.getPath())));
         verify(logger, times(1)).error(anyString());
@@ -1802,11 +1801,49 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
+    void issues_leftOutDefinitionsAndModules_loggedAsOneEntrySortedByName() {
+        TaskGenerateJsDefinitions.Issues issues = new TaskGenerateJsDefinitions.Issues(
+                List.of(new TaskGenerateJsDefinitions.InvalidDefinition(
+                        "b.WrongJs", "declares 'class' as a name")),
+                List.of(new TaskGenerateJsDefinitions.ImportIssue("c.MissingJs",
+                        "start", "c.MissingJs", "./a.js", "no file a"),
+                        new TaskGenerateJsDefinitions.ImportIssue("c.MissingJs",
+                                "init", "c.MissingJs", "./a.js", "no file a"),
+                        new TaskGenerateJsDefinitions.ImportIssue(
+                                "a.ExtendingJs", "run", "a.Mixin", "./b.js",
+                                "no file b")),
+                List.of(), List.of());
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
+                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(TaskGenerateJsDefinitions.class))
+                    .thenReturn(logger);
+
+            issues.log();
+        }
+
+        verify(logger).error(String.join(System.lineSeparator(),
+                "Leaving the JavaScript of these definitions out of the bundle,"
+                        + " so calling them fails:",
+                " - a.ExtendingJs (method run): the module './b.js' that"
+                        + " a.Mixin imports with @JsDefinitionImport can not"
+                        + " be found, as no file b",
+                " - b.WrongJs: declares 'class' as a name",
+                " - c.MissingJs (methods init, start): the module './a.js'"
+                        + " that it imports with @JsDefinitionImport can not"
+                        + " be found, as no file a"));
+        verify(logger, times(1)).error(anyString());
+    }
+
+    @Test
     void hotswapOfDefinitionThatCanNotWork_isLoggedOnce()
             throws ExecutionFailedException {
         task.execute();
-        String error = "Leaving the JavaScript of "
-                + InvalidNameJs.class.getName() + " out of the bundle: ";
+        String error = "Leaving the JavaScript of this definition out of the"
+                + " bundle, so calling it fails:" + System.lineSeparator()
+                + " - " + InvalidNameJs.class.getName() + ": ";
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito
                 .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
@@ -1865,7 +1902,7 @@ class TaskGenerateJsDefinitionsTest {
                     List.of(MissingModuleJs.class));
         }
         verify(logger).error(argThat((String message) -> message.contains(
-                "the methods init, start of " + MissingModuleJs.class.getName())
+                MissingModuleJs.class.getName() + " (methods init, start)")
                 && message.contains("'./missing.js'")));
         verify(logger, times(1)).error(anyString());
         TaskGenerateJsDefinitions.updateJsDefinitions(options,
