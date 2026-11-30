@@ -55,7 +55,8 @@ anything else:
 
 For how an invocation is encoded, when it is actually sent, why an
 expression must not vary from call to call, and when to declare the
-JavaScript in a `@JsDefinition` interface that extends `JsInvokers` instead, see
+JavaScript in a `@JsDefinition` interface that extends `JsInvokers`, or
+`JsModuleInvokers` to call what a module exports, instead, see
 [Wire Protocol](wire-protocol.md).
 
 - **Never** concatenate values into the expression string. Always pass

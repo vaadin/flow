@@ -48,7 +48,9 @@ import java.lang.annotation.Target;
  * with {@link JsFunctionParameterNames}; other names send the string again.
  * These methods go into an interface that extends {@link JsSnippets}, and the
  * methods for {@code executeJs} into one that extends {@link JsInvokers}, since
- * one interface can not do both.
+ * one interface can not do both. An interface that extends
+ * {@link JsModuleInvokers} can not be marked, since a string has no module as
+ * <code>this</code>.
  * <li>{@code DomListenerRegistration.setFilter(String)} and
  * {@code DomListenerRegistration.addEventData(String)}: the strings listed in
  * {@link #filters()} and {@link #eventData()}.
