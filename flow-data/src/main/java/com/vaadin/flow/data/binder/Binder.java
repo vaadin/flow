@@ -342,7 +342,9 @@ public class Binder<BEAN> implements Serializable {
          * <p>
          * Once set, the value of the field that binding uses will be compared
          * with the initial value for hasChanged. The initial value is the value
-         * that was last read from the bean or successfully written to it.
+         * that was last read from the bean, or last written to it by a
+         * successful write that clears the pending changes (see
+         * {@link Binder#hasChanges()}). A draft write does not change it.
          *
          * @return the predicate to use for equality comparison
          * @since 24.5
@@ -1174,7 +1176,9 @@ public class Binder<BEAN> implements Serializable {
          * be compared with its initial value. If the value of the field is set
          * back to its initial value, it will not be considered as having
          * uncommitted changes. The initial value is the value that was last
-         * read from the bean or successfully written to it.
+         * read from the bean, or last written to it by a successful write that
+         * clears the pending changes (see {@link Binder#hasChanges()}). A draft
+         * write does not change it.
          *
          * @param equalityPredicate
          *            the predicate to use for equality comparison
@@ -4579,8 +4583,9 @@ public class Binder<BEAN> implements Serializable {
      * Sets change/revert detection enabled or disabled. When set to
      * {@literal true}, any binding that is first changed and then reverted to
      * its original value will be removed from the list of changed bindings. The
-     * original value is the value that was last read from the bean or
-     * successfully written to it.
+     * original value is the value that was last read from the bean, or last
+     * written to it by a successful write that clears the pending changes (see
+     * {@link #hasChanges()}). A draft write does not change it.
      *
      * By default, {@link Objects#equals(Object, Object)} is used for value
      * comparison, but it can be overridden on binding level using
@@ -4598,8 +4603,9 @@ public class Binder<BEAN> implements Serializable {
      * Returns if change/revert detection is enabled. When set to
      * {@literal true}, any binding that is first changed and then reverted to
      * its original value will be removed from the list of changed bindings. The
-     * original value is the value that was last read from the bean or
-     * successfully written to it.
+     * original value is the value that was last read from the bean, or last
+     * written to it by a successful write that clears the pending changes (see
+     * {@link #hasChanges()}). A draft write does not change it.
      *
      * By default, {@link Objects#equals(Object, Object)} is used for value
      * comparison, but it can be overridden on binding level using
