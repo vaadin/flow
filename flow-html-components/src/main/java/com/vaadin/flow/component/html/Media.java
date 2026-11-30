@@ -76,7 +76,7 @@ import com.vaadin.flow.signals.local.ValueSignal;
  * Media.onClick(playIntro).play(video);
  * Signal.effect(video, () -&gt; {
  *     if (video.playbackStateSignal().get() == PlaybackState.ENDED) {
- *         markAsWatched();
+ *         showReplayButton();
  *     }
  * });
  * </pre>
@@ -198,7 +198,10 @@ public abstract class Media extends HtmlComponent
         PLAYING,
 
         /**
-         * Playback has stopped because it reached the end of the recording. A
+         * The position is at the end of the recording, so the playback has
+         * stopped: it played to the end, or a paused player was moved there,
+         * for example with {@link Media#seek(Duration)} or the browser's
+         * timeline. Moving the position away from the end leaves this state. A
          * player that {@link Media#setLoop(boolean) loops} never ends.
          */
         ENDED
@@ -506,7 +509,10 @@ public abstract class Media extends HtmlComponent
     /**
      * Moves the playback to the given position, counted from the beginning of
      * the recording. A player that is playing goes on playing from there, and a
-     * paused one stays paused.
+     * paused one stays paused. Moving a paused player to the end of the
+     * recording makes {@link #playbackStateSignal()} report
+     * {@link PlaybackState#ENDED ENDED}, as the browser considers the playback
+     * ended whenever the position is at the end.
      * <p>
      * The browser clamps a position past the end of the recording to the end.
      * When the browser does not yet know how long the recording is, the move
