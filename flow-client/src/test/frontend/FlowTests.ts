@@ -745,6 +745,18 @@ describe('Flow', () => {
       expect(window.history.state).to.deep.equal({ own: 'state' });
     });
 
+    it('should restore a postponed entry before a router created earlier reads the URL', async () => {
+      let urlSeenByRouter: string | undefined;
+      // The router subscribes before Flow is created
+      window.addEventListener('popstate', () => (urlSeenByRouter = window.location.pathname));
+      await postponeBackNavigation(targetUrl, { own: 'state' });
+      expect(window.location.pathname).to.equal(activeUrl);
+
+      // The browser returns to the postponed entry later
+      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+      expect(urlSeenByRouter).to.equal(targetUrl);
+    });
+
     it('should leave history untouched when the active location is the target', async () => {
       const { container, navigation } = await postponeBackNavigation(targetUrl, { own: 'state' }, targetUrl);
       const historyLength = window.history.length;

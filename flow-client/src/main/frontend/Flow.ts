@@ -123,6 +123,18 @@ export class Flow {
   private postponedEntries = new Map<number, PostponedHistoryEntry>();
   private lastPostponedEntryId = 0;
 
+  // popstate handler of the Flow instance created last
+  private static popstateHandler?: (event: PopStateEvent) => void;
+
+  // Flow has to see a popstate event before the router reads
+  // window.location in its own listener. The event is dispatched at window,
+  // where listeners run in the order they were added, whatever their capture
+  // flag, so the listener is added when this module loads, before an entry
+  // point can create the router.
+  static {
+    window.addEventListener('popstate', (event) => Flow.popstateHandler?.(event));
+  }
+
   constructor(config?: FlowConfig) {
     // Set window.name early so @PreserveOnRefresh can use it to identify the browser tab
     // Only set if not already set to preserve any existing value
@@ -153,8 +165,7 @@ export class Flow {
     );
     this.appShellTitle = document.title;
 
-    // Capture phase, so that Flow sees the event before the router does
-    window.addEventListener('popstate', (event) => this.onPopstate(event), { capture: true });
+    Flow.popstateHandler = (event) => this.onPopstate(event);
 
     // Put a vaadin-connection-indicator in the dom
     this.addConnectionIndicator();
