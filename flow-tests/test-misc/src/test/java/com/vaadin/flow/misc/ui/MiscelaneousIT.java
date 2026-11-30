@@ -46,19 +46,4 @@ public class MiscelaneousIT extends ChromeBrowserTest {
         WebElement body = findElement(By.tagName("body"));
         Assert.assertEquals("2px", body.getCssValue("padding"));
     }
-
-    /**
-     * Checks that a missing icon falls back to the default icon and does not
-     * halt the whole application startup.
-     */
-    @Test
-    public void handlesMissingIconProperly() {
-        open();
-
-        checkLogsForErrors();
-
-        Assert.assertTrue(
-                "A missing icon at startup should fall back to the default icon.",
-                isElementPresent(By.id(MiscelaneousView.TEST_VIEW_ID)));
-    }
 }

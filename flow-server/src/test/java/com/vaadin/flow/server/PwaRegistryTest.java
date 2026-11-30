@@ -196,6 +196,25 @@ class PwaRegistryTest {
         assertEquals(CUSTOM_ICON_MARKER, iconMarker(registry));
     }
 
+    @Test
+    void pwaIconOnClasspathIsNotAnImage_registryIsCreatedWithoutIcons()
+            throws IOException {
+        ResourceProvider resourceProvider = mock(ResourceProvider.class);
+        when(resourceProvider.getApplicationResource(
+                "META-INF/resources/icons/servlet-context-only.png"))
+                .thenReturn(
+                        PwaRegistryTest.class.getResource("not-an-image.png"));
+        Lookup lookup = mock(Lookup.class);
+        when(lookup.lookup(ResourceProvider.class))
+                .thenReturn(resourceProvider);
+        PwaRegistry registry = withPwaRegistry(
+                PwaWithServletContextIcon.class.getAnnotation(PWA.class), null,
+                Set.of(), "./", false, lookup,
+                (pwaRegistry, request) -> pwaRegistry);
+        // Icons that cannot be scaled are left out instead of failing startup
+        assertTrue(registry.getIcons().isEmpty());
+    }
+
     /**
      * Gets a byte of the 32 pixels wide icon that tells apart icons generated
      * from the test icon on the classpath and from the default icon, which is
