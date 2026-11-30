@@ -85,7 +85,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -875,14 +874,35 @@ class TaskGenerateJsDefinitionsTest {
         // A bad name would be a syntax error that breaks every function in
         // the module, and the definition may be in an add-on that the
         // application can not fix, so it is left out and fails when used
-        String content = TaskGenerateJsDefinitions.renderFileContent(
-                List.of(InvalidNameJs.class, LoggerJs.class), false);
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
+                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(TaskGenerateJsDefinitions.class))
+                    .thenReturn(logger);
 
-        assertFalse(content.contains("function (class)"), content);
-        assertTrue(
-                content.contains(JsCall.functionId(LoggerJs.class
-                        .getMethod("createLogger", String.class))),
-                "the other definitions should still be generated: " + content);
+            TaskGenerateJsDefinitions.Rendered rendered = TaskGenerateJsDefinitions
+                    .render(List.of(InvalidNameJs.class, LoggerJs.class),
+                            List.of(), false);
+            // A build renders the file more than once, and logs what is
+            // wrong only where it writes the file
+            Mockito.verifyNoInteractions(logger);
+            String content = rendered.content();
+            assertFalse(content.contains("function (class)"), content);
+            assertTrue(
+                    content.contains(JsCall.functionId(LoggerJs.class
+                            .getMethod("createLogger", String.class))),
+                    "the other definitions should still be generated: "
+                            + content);
+
+            rendered.issues().log();
+        }
+
+        verify(logger).error(argThat((String message) -> message.startsWith(
+                "Leaving the JavaScript of " + InvalidNameJs.class.getName()
+                        + " out of the bundle: ")));
+        verify(logger, times(1)).error(anyString());
     }
 
     @Test
@@ -1610,14 +1630,23 @@ class TaskGenerateJsDefinitionsTest {
                             .getLogger(TaskGenerateJsDefinitions.class))
                     .thenReturn(logger);
 
-            new TaskGenerateJsDefinitions(reportingOptions).render();
+            TaskGenerateJsDefinitions.Rendered rendered = new TaskGenerateJsDefinitions(
+                    reportingOptions).render();
+            // Logged where the file is written, not each time it is rendered
+            Mockito.verifyNoInteractions(logger);
+
+            rendered.issues().log();
         }
 
-        verify(logger).error(anyString(), eq(NotADefinition.class.getName()));
-        verify(logger).error(anyString(),
-                eq(TwiceNotADefinition.class.getName()));
+        verify(logger).error("Ignoring @JsDefinitionImport on "
+                + NotADefinition.class.getName()
+                + ", which only applies to an interface whose methods a"
+                + " definition extending JsInvokers declares");
+        verify(logger).error(argThat((String message) -> message
+                .startsWith("Ignoring @JsDefinitionImport on "
+                        + TwiceNotADefinition.class.getName() + ",")));
         // An interface is reported by the definitions it is wrong for
-        Mockito.verifyNoMoreInteractions(logger);
+        verify(logger, times(2)).error(anyString());
     }
 
     @Test
@@ -1743,7 +1772,7 @@ class TaskGenerateJsDefinitionsTest {
                             .getLogger(TaskGenerateJsDefinitions.class))
                     .thenReturn(logger);
 
-            rendered.importIssues().log();
+            rendered.issues().log();
         }
 
         // It may be installed with another package or be a Vite alias, and
@@ -1763,7 +1792,7 @@ class TaskGenerateJsDefinitionsTest {
             expected.add(ProjectPackageJs.class.getName() + " dev-package");
         }
         assertEquals(expected,
-                rendered.importIssues().undeclaredPackages().stream()
+                rendered.issues().undeclaredPackages().stream()
                         .map(issue -> issue.definition() + " " + issue.detail())
                         .collect(Collectors.toSet()));
         verify(logger).debug(argThat((String message) -> message.contains(
