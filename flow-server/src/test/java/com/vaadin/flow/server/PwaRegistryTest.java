@@ -32,8 +32,11 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatcher;
 import org.mockito.MockedStatic;
 import org.mockito.invocation.InvocationOnMock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.experimental.FeatureFlags;
 import com.vaadin.flow.component.dependency.StyleSheet;
@@ -45,11 +48,15 @@ import com.vaadin.tests.util.MockDeploymentConfiguration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.argThat;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @PWA(name = "foo", shortName = "bar")
@@ -57,6 +64,14 @@ class PwaRegistryTest {
 
     @PWA(name = "Custom Icon Path", shortName = "CIP", iconPath = "icons/splash/foo.png")
     private static class PwaWithCustomIconPath {
+    }
+
+    @PWA(name = "Servlet Context Icon", shortName = "SCI", iconPath = "icons/servlet-context-only.png")
+    private static class PwaWithServletContextIcon {
+    }
+
+    @PWA(name = "Classpath Root Icon", shortName = "CRI", iconPath = "META-INF/resources/icons/icon.png")
+    private static class PwaWithClasspathRootIcon {
     }
 
     @PWA(name = "Custom Icon Path", shortName = "COP", offlinePath = "some/path.html")
@@ -92,6 +107,8 @@ class PwaRegistryTest {
             implements AppShellConfigurator {
     }
 
+    private static final byte CUSTOM_ICON_MARKER = 26;
+
     private static List<PwaIcon> splashIconsForAppleDevices;
 
     @AfterEach
@@ -113,23 +130,59 @@ class PwaRegistryTest {
     @Test
     void pwaIconIsGeneratedBasedOnClasspathIcon_servletContextHasNoResources()
             throws IOException {
-        // PWA annotation has default value for "iconPath" but servlet context
-        // has no resource for that path, in that case the ClassPath URL will be
-        // checked which is "META-INF/resources/icons/icon.png" (this path
-        // available is in the test resources folder). The icon in this path
-        // differs from the default icon and set of icons will be generated
-        // based on it
+        // PWA annotation has default value for "iconPath", which is found on
+        // the classpath at "META-INF/resources/icons/icon.png" (in the test
+        // resources folder). The icon in this path differs from the default
+        // icon and set of icons will be generated based on it
         PwaRegistry registry = preparePwaRegistry(
                 PwaRegistryTest.class.getAnnotation(PWA.class));
-        List<PwaIcon> icons = registry.getIcons();
-        // This icon has width 32 and it's generated based on a custom icon (see
-        // above)
-        PwaIcon pwaIcon = icons.stream().filter(icon -> icon.getWidth() == 32)
-                .findFirst().get();
+        assertEquals(CUSTOM_ICON_MARKER, iconMarker(registry));
+    }
+
+    @Test
+    void pwaIconAtClasspathRoot_iconIsGeneratedBasedOnIt() throws IOException {
+        PwaRegistry registry = preparePwaRegistry(
+                PwaWithClasspathRootIcon.class.getAnnotation(PWA.class));
+        assertEquals(CUSTOM_ICON_MARKER, iconMarker(registry));
+    }
+
+    @Test
+    void pwaIconOnlyInServletContext_defaultIconIsUsedAndWarningLogged()
+            throws IOException {
+        Logger logger = mock(Logger.class);
+        PwaRegistry registry;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(() -> LoggerFactory.getLogger(PwaRegistry.class))
+                    .thenReturn(logger);
+            registry = withPwaRegistry(
+                    PwaWithServletContextIcon.class.getAnnotation(PWA.class),
+                    null, Set.of("/icons/servlet-context-only.png"), "./",
+                    false, (pwaRegistry, request) -> pwaRegistry);
+        }
+        // The production build cannot see the servlet context, so the icon
+        // there must not be used in development mode either
+        PwaRegistry withoutIcon = preparePwaRegistry(
+                PwaWithCustomIconPath.class.getAnnotation(PWA.class));
+        assertEquals(iconMarker(withoutIcon), iconMarker(registry));
+        ArgumentMatcher<String> pointsToClasspath = message -> message
+                .contains("servlet context") && message.contains("classpath");
+        verify(logger).warn(argThat(pointsToClasspath),
+                eq("icons/servlet-context-only.png"), any(), any());
+    }
+
+    /**
+     * Gets a byte of the 32 pixels wide icon that tells apart icons generated
+     * from the test icon on the classpath and from the default icon, which is
+     * used when the icon path of the PWA does not exist, as for
+     * {@link PwaWithCustomIconPath}.
+     */
+    private static byte iconMarker(PwaRegistry registry) {
+        PwaIcon pwaIcon = registry.getIcons().stream()
+                .filter(icon -> icon.getWidth() == 32).findFirst().get();
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
         pwaIcon.write(stream);
-        // the default image has 47 on the position 36
-        assertEquals(26, stream.toByteArray()[36]);
+        return stream.toByteArray()[36];
     }
 
     private static PwaRegistry preparePwaRegistry(PWA pwa) throws IOException {
@@ -237,6 +290,11 @@ class PwaRegistryTest {
 
             final Map<String, Object> attributeMap = new HashMap<>();
             ServletContext servletContext = mock(ServletContext.class);
+            when(servletContext.getResource(anyString())).thenAnswer(
+                    invocation -> resources.contains(invocation.getArgument(0))
+                            ? PwaRegistryTest.class.getResource(
+                                    "/META-INF/resources/icons/icon.png")
+                            : null);
             when(servletContext.getAttribute(anyString()))
                     .then(invocation -> attributeMap
                             .get(invocation.getArguments()[0].toString()));

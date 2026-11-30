@@ -30,6 +30,9 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.server.Constants;
@@ -40,7 +43,12 @@ import com.vaadin.flow.server.frontend.scanner.FrontendDependenciesScanner;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TaskGeneratePWAIconsTest {
@@ -110,10 +118,20 @@ class TaskGeneratePWAIconsTest {
     }
 
     @Test
-    void execute_PWA_baseIconNotFound_generateIconsFromDefaultLogo()
+    void execute_PWA_baseIconNotFound_generateIconsFromDefaultLogoAndWarn()
             throws ExecutionFailedException, IOException {
-        task.execute();
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(TaskGeneratePWAIcons.class))
+                    .thenReturn(logger);
+            task.execute();
+        }
         assertIconsGenerated();
+        verify(logger).warn(anyString(), eq(pwaConfiguration.getIconPath()),
+                eq(List.of(pwaConfiguration.getIconPath(), "META-INF/resources/"
+                        + pwaConfiguration.getIconPath())));
     }
 
     @Test
