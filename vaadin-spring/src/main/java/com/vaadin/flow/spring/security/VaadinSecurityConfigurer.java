@@ -68,9 +68,11 @@ import org.springframework.web.context.WebApplicationContext;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.internal.AnnotationReader;
+import com.vaadin.flow.internal.StrictContentSecurityPolicy;
 import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.internal.RouteUtil;
+import com.vaadin.flow.server.ContentSecurityPolicy;
 import com.vaadin.flow.server.HandlerHelper;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
@@ -795,6 +797,37 @@ public final class VaadinSecurityConfigurer
                 anyRequestAuthorizeRule.accept(registry.anyRequest());
             });
         }
+    }
+
+    /**
+     * Gets the Content Security Policy that a Vaadin page needs when the
+     * application runs with {@code vaadin.contentSecurityPolicy=strict}, to
+     * configure it in Spring Security.
+     * <p>
+     * It is the policy Vaadin sends in the strict mode when Spring Security has
+     * none. Its {@code script-src} directive has the {@code 'nonce-{nonce}'}
+     * source, where Spring Security puts the nonce it creates for each request.
+     * Vaadin puts that nonce on the scripts of its pages, and no script of a
+     * Vaadin page runs without it.
+     * <p>
+     * The returned policy can be changed before it is given to Spring Security:
+     *
+     * <pre>
+     * http.headers(headers -&gt; headers.contentSecurityPolicy(
+     *         policy -&gt; policy.policyDirectives(VaadinSecurityConfigurer
+     *                 .getDefaultContentSecurityPolicy()
+     *                 .addSources("img-src", "https://cdn.example.com")
+     *                 .setDirective("form-action", "'self'").toHeaderValue())));
+     * </pre>
+     *
+     * Only use this when the strict mode is enabled: otherwise the scripts of a
+     * Vaadin page have no nonce and the policy blocks them.
+     *
+     * @return a new policy with the {@code {nonce}} placeholder of Spring
+     *         Security
+     */
+    public static ContentSecurityPolicy getDefaultContentSecurityPolicy() {
+        return StrictContentSecurityPolicy.create("{nonce}");
     }
 
     /**

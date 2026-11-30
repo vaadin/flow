@@ -133,6 +133,27 @@ class SpringSecurityContentSecurityPolicyNonceProviderTest {
     }
 
     @Test
+    void defaultPolicyOfVaadinInSpringSecurity_isSentWithTheNonce()
+            throws Exception {
+        http.headers(headers -> headers.contentSecurityPolicy(
+                policy -> policy.policyDirectives(VaadinSecurityConfigurer
+                        .getDefaultContentSecurityPolicy()
+                        .setDirective("form-action", "'self'")
+                        .toHeaderValue())));
+
+        List<String> nonces = new ArrayList<>();
+        MockHttpServletResponse response = serve(nonces);
+
+        assertEquals(22, nonces.get(0).length(), nonces.get(0));
+        assertEquals(List.of("default-src 'self'; script-src 'nonce-"
+                + nonces.get(0) + "' 'strict-dynamic'; "
+                + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                + "font-src 'self' data:; connect-src 'self' data:; "
+                + "worker-src 'self'; object-src 'none'; base-uri 'self'; "
+                + "form-action 'self'"), response.getHeaders(HEADER));
+    }
+
+    @Test
     void noPolicyInSpringSecurity_noNonce() throws Exception {
         http.headers(Customizer.withDefaults());
 

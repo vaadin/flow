@@ -59,6 +59,7 @@ import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.LocaleUtil;
+import com.vaadin.flow.internal.StrictContentSecurityPolicy;
 import com.vaadin.flow.internal.ThemeUtils;
 import com.vaadin.flow.internal.UsageStatisticsExporter;
 import com.vaadin.flow.internal.springcsrf.SpringCsrfTokenUtil;
@@ -104,8 +105,6 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
 
     private transient @Nullable ContentSecurityPolicyNonceProvider contentSecurityPolicyNonceProvider;
     private transient boolean contentSecurityPolicyNonceProviderLookedUp;
-    private static final String CSP_SELF = "'self'";
-    private static final String CSP_DATA = "data:";
 
     // Not static: a SecureRandom in a static field would be created at build
     // time in native images that initialize classes at build time (Quarkus)
@@ -168,7 +167,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             } else {
                 String nonce = createContentSecurityPolicyNonce();
                 indexHtmlResponse.setContentSecurityPolicy(nonce,
-                        createDefaultContentSecurityPolicy(nonce));
+                        StrictContentSecurityPolicy.create(nonce));
             }
         }
 
@@ -299,25 +298,6 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
         nonceRandom.nextBytes(bytes);
         // Padding is not needed since the nonce is only compared as a string
         return Base64.getEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    private static ContentSecurityPolicy createDefaultContentSecurityPolicy(
-            String nonce) {
-        // 'strict-dynamic' trusts the scripts that nonced scripts load, such
-        // as the chunks of the bundle. connect-src also covers push. Workers
-        // need their own directive since script-src only allows nonced
-        // scripts. connect-src allows data: because vaadin-icon fetches the
-        // src of SvgIcon, which can be a data: URL.
-        return new ContentSecurityPolicy().setDirective("default-src", CSP_SELF)
-                .setDirective("script-src", "'nonce-" + nonce + "'",
-                        "'strict-dynamic'")
-                .setDirective("style-src", CSP_SELF, "'unsafe-inline'")
-                .setDirective("img-src", CSP_SELF, CSP_DATA)
-                .setDirective("font-src", CSP_SELF, CSP_DATA)
-                .setDirective("connect-src", CSP_SELF, CSP_DATA)
-                .setDirective("worker-src", CSP_SELF)
-                .setDirective("object-src", "'none'")
-                .setDirective("base-uri", CSP_SELF);
     }
 
     private static void applyContentSecurityPolicy(
