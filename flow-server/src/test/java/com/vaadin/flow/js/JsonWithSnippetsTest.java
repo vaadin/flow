@@ -15,11 +15,13 @@
  */
 package com.vaadin.flow.js;
 
+import org.apache.commons.lang3.SerializationUtils;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.POJONode;
 
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.JacksonUtils;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -28,6 +30,13 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class JsonWithSnippetsTest {
+
+    @JsDefinition
+    interface LabelSnippets extends JsSnippets {
+        @JsExpression("return $0 + value;")
+        @JsFunctionParameterNames("value")
+        JsFunction prefixed(String prefix);
+    }
 
     private final JsSnippet eventClass = new JsSnippet() {
     };
@@ -71,5 +80,20 @@ class JsonWithSnippetsTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> JsonWithSnippets.extract(snippet));
+    }
+
+    @Test
+    void restore_afterSerialization_answersWithTheSnippetsBackInPlace() {
+        LabelSnippets labels = JsSnippets.of(LabelSnippets.class);
+        ObjectNode options = JacksonUtils.createObjectNode();
+        options.put("title", "Sales");
+        options.putPOJO("format", labels.prefixed("Total: "));
+        options.putArray("series").addObject().putArray("formats").add("short")
+                .addPOJO(labels.prefixed("Item: "));
+
+        JsonWithSnippets copy = SerializationUtils
+                .roundtrip(JsonWithSnippets.extract(options));
+
+        assertEquals(options, copy.restore());
     }
 }

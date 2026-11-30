@@ -84,7 +84,17 @@ import com.vaadin.flow.internal.JacksonUtils;
  * <p>
  * Each part of the configuration that can hold a function, such as nested
  * objects or arrays of them, is covered by the same call, so a component needs
- * no separate call per function and no ordering between calls.
+ * no separate call per function. The functions reach the client only with that
+ * call, though. Calls run on the client in the order they were made, and calls
+ * made before the component is attached run before a call made on attach. When
+ * the client creates the component from data it gets another way, such as an
+ * element property, let it wait for the call that brings the functions, so it
+ * is not created without them.
+ * <p>
+ * A {@link JsonNode} that holds snippets can not be serialized, since a node is
+ * written as JSON text and a snippet has no JSON form. A component that keeps
+ * such a configuration in a field can keep this value instead, which is
+ * serializable, and get the configuration back with {@link #restore()}.
  */
 public final class JsonWithSnippets implements Serializable {
 
@@ -206,6 +216,36 @@ public final class JsonWithSnippets implements Serializable {
             return snippet;
         }
         return null;
+    }
+
+    /**
+     * Gets the JSON value with each snippet back in its place, as the JSON was
+     * before it was split with {@link #extract(JsonNode)}.
+     * <p>
+     * The answer is a new copy each time, so it can be changed and split again.
+     *
+     * @return a copy of the JSON with the snippets in it, not <code>null</code>
+     */
+    public JsonNode restore() {
+        JsonNode copy = json.deepCopy();
+        for (int i = 0; i < snippets.length; i++) {
+            JsonNode path = snippetPaths.get(i);
+            JsonNode parent = copy;
+            for (int j = 0; j < path.size() - 1; j++) {
+                JsonNode segment = path.get(j);
+                parent = segment.isInt() ? parent.get(segment.intValue())
+                        : parent.get(segment.stringValue());
+            }
+            JsonNode last = path.get(path.size() - 1);
+            JsonNode snippet = JacksonUtils.getMapper().getNodeFactory()
+                    .pojoNode(snippets[i]);
+            if (parent instanceof ArrayNode array) {
+                array.set(last.intValue(), snippet);
+            } else {
+                ((ObjectNode) parent).set(last.stringValue(), snippet);
+            }
+        }
+        return copy;
     }
 
     /**
