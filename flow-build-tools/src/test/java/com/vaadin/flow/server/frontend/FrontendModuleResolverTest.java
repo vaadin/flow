@@ -33,6 +33,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -71,9 +72,12 @@ class FrontendModuleResolverTest {
             "#internal", "declared", "declared/sub/path.js", "@scope/declared",
             "@scope/declared/sub", "Frontend/missing.js",
             "@vaadin/flow-frontend/missing.js", "../outside.js", "styles.css" })
-    void foundOrNotToBeTold_resolves(String module) {
-        assertNull(createResolver(Set.of("declared", "@scope/declared"))
-                .findUnresolvableReason(module), module);
+    void foundOrNotToBeTold_resolvesAndNamesNoPackage(String module) {
+        FrontendModuleResolver resolver = createResolver(
+                Set.of("declared", "@scope/declared"));
+
+        assertNull(resolver.findUnresolvableReason(module), module);
+        assertNull(resolver.findUndeclaredPackage(module), module);
     }
 
     @ParameterizedTest
@@ -94,17 +98,19 @@ class FrontendModuleResolverTest {
     @CsvSource({ "undeclared, undeclared", "undeclared/sub, undeclared",
             "@scope/undeclared/sub, @scope/undeclared",
             "@scope/declared-not, @scope/declared-not" })
-    void packageNotDeclared_namesThePackage(String module, String packageName) {
-        String reason = createResolver(Set.of("declared", "@scope/declared"))
-                .findUnresolvableReason(module);
+    void packageNotDeclared_resolvesButNamesThePackage(String module,
+            String packageName) {
+        FrontendModuleResolver resolver = createResolver(
+                Set.of("declared", "@scope/declared"));
 
-        assertNotNull(reason, module);
-        assertTrue(reason.contains("'" + packageName + "'"), reason);
+        // It may be installed with another package or be a Vite alias
+        assertNull(resolver.findUnresolvableReason(module), module);
+        assertEquals(packageName, resolver.findUndeclaredPackage(module));
     }
 
     @Test
-    void packagesNotKnown_anyPackageResolves() {
-        assertNull(createResolver(null).findUnresolvableReason("undeclared"));
+    void packagesNotKnown_noPackageIsUndeclared() {
+        assertNull(createResolver(null).findUndeclaredPackage("undeclared"));
     }
 
     private FrontendModuleResolver createResolver(Set<String> packages) {

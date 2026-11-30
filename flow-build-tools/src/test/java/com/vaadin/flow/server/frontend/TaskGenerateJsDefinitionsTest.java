@@ -22,6 +22,7 @@ import java.lang.annotation.Annotation;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -86,6 +87,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -333,6 +336,9 @@ class TaskGenerateJsDefinitionsTest {
     public interface MissingModuleJs extends JsInvokers, FoundImportMixin {
         @JsExpression("missing.init(this)")
         void init();
+
+        @JsExpression("missing.start(this)")
+        void start();
     }
 
     // A default of Flow and one declared with @NpmPackage, which the build
@@ -1646,6 +1652,8 @@ class TaskGenerateJsDefinitionsTest {
                 .withProductionMode(false);
         String missingId = JsCall
                 .functionId(MissingModuleJs.class.getMethod("init"));
+        String otherMissingId = JsCall
+                .functionId(MissingModuleJs.class.getMethod("start"));
         String foundId = JsCall
                 .functionId(FoundImportMixin.class.getMethod("run"));
         Logger logger = mock(Logger.class);
@@ -1655,6 +1663,11 @@ class TaskGenerateJsDefinitionsTest {
                     .when(() -> LoggerFactory
                             .getLogger(TaskGenerateJsDefinitions.class))
                     .thenReturn(logger);
+
+            // As the check of a bundle renders it, which leaves the logging
+            // to the task that writes the file
+            new TaskGenerateJsDefinitions(importingOptions).render();
+            verify(logger, never()).error(anyString());
 
             new TaskGenerateJsDefinitions(importingOptions).execute();
         }
@@ -1674,7 +1687,9 @@ class TaskGenerateJsDefinitionsTest {
                 .readTree(new File(generatedFolder,
                         TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME));
         // By identifier, as the stats of a production bundle name no class
-        assertEquals(Map.of(missingId, "./missing.js"),
+        assertEquals(
+                Map.of(missingId, "./missing.js", otherMissingId,
+                        "./missing.js"),
                 JacksonUtils.getMapper().convertValue(written
                         .get(TaskGenerateJsDefinitions.UNRESOLVED_IMPORTS_KEY),
                         Map.class));
@@ -1682,16 +1697,18 @@ class TaskGenerateJsDefinitionsTest {
                 .<JsonNode> stream((ArrayNode) written
                         .get(TaskGenerateJsDefinitions.FUNCTION_IDS_KEY))
                 .map(JsonNode::asString).toList());
-        verify(logger).error(argThat((String message) -> message
-                .contains(MissingModuleJs.class.getName() + ".init")
+        // Once for the definition and module, naming both methods
+        verify(logger).error(argThat((String message) -> message.contains(
+                "the methods init, start of " + MissingModuleJs.class.getName())
                 && message.contains("'./missing.js'")
                 && message.contains(frontendFolder.getPath())));
+        verify(logger, times(1)).error(anyString());
     }
 
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
-    void npmPackageNotDeclared_isLeftOutWhileDeclaredOnesAreKept(
-            boolean withPackageJson) throws Exception {
+    void npmPackageNotDeclared_isKeptAndOnlyNamed(boolean withPackageJson)
+            throws Exception {
         File projectFolder = new File(temporaryFolder, "project");
         projectFolder.mkdirs();
         // A production build removes a package.json it created, so the next
@@ -1719,18 +1736,26 @@ class TaskGenerateJsDefinitionsTest {
         TaskGenerateJsDefinitions.Rendered rendered = new TaskGenerateJsDefinitions(
                 packageOptions).render();
 
-        Map<String, String> expected = new HashMap<>();
-        expected.put(
-                JsCall.functionId(UndeclaredPackageJs.class.getMethod("run")),
-                "not-a-dependency");
-        if (!withPackageJson) {
-            expected.put(
-                    JsCall.functionId(ProjectPackageJs.class.getMethod("run")),
-                    "a-package/sub");
+        // It may be installed with another package or be a Vite alias, and
+        // if it is neither, the frontend build stops on it
+        assertEquals(Map.of(), rendered.unresolvedImports());
+        for (Class<?> definition : List.of(DeclaredPackagesJs.class,
+                ProjectPackageJs.class, UndeclaredPackageJs.class)) {
+            assertTrue(
+                    rendered.functionIds().containsKey(
+                            JsCall.functionId(definition.getMethod("run"))),
+                    definition.getName());
         }
-        assertEquals(expected, rendered.unresolvedImports());
-        assertTrue(rendered.functionIds().containsKey(
-                JsCall.functionId(DeclaredPackagesJs.class.getMethod("run"))));
+        Set<String> expected = new HashSet<>();
+        expected.add(UndeclaredPackageJs.class.getName() + " not-a-dependency");
+        if (!withPackageJson) {
+            expected.add(ProjectPackageJs.class.getName() + " a-package");
+            expected.add(ProjectPackageJs.class.getName() + " dev-package");
+        }
+        assertEquals(expected,
+                rendered.importIssues().undeclaredPackages().stream()
+                        .map(issue -> issue.definition() + " " + issue.detail())
+                        .collect(Collectors.toSet()));
     }
 
     @Test
@@ -1742,6 +1767,8 @@ class TaskGenerateJsDefinitionsTest {
                 JS_DEFINITIONS_FILE_NAME);
         String missingId = JsCall
                 .functionId(MissingModuleJs.class.getMethod("init"));
+        String otherMissingId = JsCall
+                .functionId(MissingModuleJs.class.getMethod("start"));
         // Left out for a definition that does not change
         File idsFile = new File(new File(frontendFolder, GENERATED),
                 TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME);
@@ -1757,7 +1784,8 @@ class TaskGenerateJsDefinitionsTest {
                 List.of(MissingModuleJs.class));
 
         assertEquals(
-                Map.of(missingId, "./missing.js", "f00d", "./elsewhere.js"),
+                Map.of(missingId, "./missing.js", otherMissingId,
+                        "./missing.js", "f00d", "./elsewhere.js"),
                 readUnresolvedImports());
         String content = Files.readString(generated.toPath());
         assertFalse(content.contains(missingId), content);

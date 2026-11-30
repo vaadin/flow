@@ -117,6 +117,17 @@ public final class JsDefinitionProxy {
     private static final ReflectionCache<Object, Map<Method, JavaType>> resultTypes = ReflectionCache
             .clearedBeforeHotswap(JsDefinitionProxy::collectResultTypes);
 
+    /**
+     * Whether an interface declaring methods of a JavaScript definition imports
+     * modules with {@link JsDefinitionImport}, so that only a call of one of
+     * its methods looks up whether the frontend build left the function out,
+     * which in development mode checks the file that lists them. Cleared before
+     * a redefined class is hotswapped.
+     */
+    private static final ReflectionCache<Object, Boolean> importingInterfaces = ReflectionCache
+            .clearedBeforeHotswap(
+                    type -> !JsDefinitionImports.collect(type).isEmpty());
+
     private static final String RETURN_TYPES = "An interface that extends"
             + " JsInvokers declares JavaScript to run, with methods returning"
             + " void, JavaScriptResult or PendingJavaScriptResult, and one that"
@@ -737,6 +748,9 @@ public final class JsDefinitionProxy {
          * an inherited method with imports that were found still works.
          */
         private void checkImportsFound(JsCall call, Method method) {
+            if (!importingInterfaces.get(method.getDeclaringClass())) {
+                return;
+            }
             Map<String, String> unresolvedImports = BundleUtils
                     .getUnresolvedJsImports();
             if (unresolvedImports.isEmpty()) {

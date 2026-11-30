@@ -95,8 +95,8 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * modules the first time it is called, and its JavaScript gets what they export
  * as parameters. A definition that does not pass
  * {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an error
- * in the log. So is a method whose imports name a module that can not be found
- * before anything is installed or copied, see
+ * in the log. So is a method whose imports name a file of the project or of a
+ * jar that can not be found, see
  * {@link FrontendModuleResolver#findUnresolvableReason(String)}: the frontend
  * build would otherwise stop without saying which interface declared the
  * import. The identifiers of the functions left out that way are listed with
@@ -206,15 +206,19 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * @param findUnresolvableReason
      *            gives why a module can not be found, or <code>null</code> when
      *            it can
+     * @param findUndeclaredPackage
+     *            gives the npm package of a module that the project does not
+     *            declare, or <code>null</code>
      */
     private record ImportResolver(UnaryOperator<String> toImport,
-            Function<String, @Nullable String> findUnresolvableReason) {
+            Function<String, @Nullable String> findUnresolvableReason,
+            Function<String, @Nullable String> findUndeclaredPackage) {
     }
 
     // The modules of imports are rendered as declared and taken to be there,
     // which is enough for what has no files to resolve them against
     private static final ImportResolver AS_DECLARED = new ImportResolver(
-            UnaryOperator.identity(), module -> null);
+            UnaryOperator.identity(), module -> null, module -> null);
 
     // Writing this file again while the application runs replaces it in the
     // browser that has it: everything above only writes into the registry, so
@@ -254,10 +258,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      *            the module as it is declared by the identifier of each
      *            function left out because the module can not be found, sorted
      *            by identifier; empty when nothing is left out
+     * @param importIssues
+     *            what to log about the modules that the functions import, which
+     *            a caller that writes the file logs
      */
     record Rendered(String content, Map<String, String> functionIds,
             Map<String, List<String>> names, List<String> imports,
-            Map<String, String> unresolvedImports) {
+            Map<String, String> unresolvedImports, ImportIssues importIssues) {
     }
 
     /**
@@ -268,20 +275,98 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * imports can not be found.
      */
     private record RenderedFunction(String id, String declaredBy, String name,
-            String text, List<String> imports,
-            @Nullable UnresolvedImport unresolved) {
+            String text, List<String> imports, @Nullable ImportIssue unresolved,
+            List<ImportIssue> undeclaredPackages) {
     }
 
     /**
-     * Why a function is left out of the file: the module as it is declared,
-     * which can not be found, and the message that says so in the log.
+     * Something to tell about a module that a method of a definition imports:
+     * the definition, the method, the interface that declares the import, the
+     * module as it is declared, and why the module can not be found or the npm
+     * package it names that the project does not declare.
      */
-    private record UnresolvedImport(String module, String message) {
+    record ImportIssue(String definition, String method, String importedBy,
+            String module, String detail) {
+    }
+
+    /**
+     * The functions left out because a module they import can not be found,
+     * which is an error, and the functions kept although they import an npm
+     * package that the project does not declare, which is told only at debug
+     * level: the package may be installed as a dependency of another one, or
+     * the module may be a Vite alias, and if it is neither, the frontend build
+     * stops on it. Each is logged once for every definition and module, naming
+     * the methods.
+     */
+    record ImportIssues(List<ImportIssue> unresolved,
+            List<ImportIssue> undeclaredPackages) {
+
+        static final ImportIssues NONE = new ImportIssues(List.of(), List.of());
+
+        private static ImportIssues of(Collection<RenderedFunction> functions) {
+            List<ImportIssue> unresolved = new ArrayList<>();
+            List<ImportIssue> undeclaredPackages = new ArrayList<>();
+            for (RenderedFunction function : functions) {
+                if (function.unresolved() != null) {
+                    unresolved.add(function.unresolved());
+                }
+                undeclaredPackages.addAll(function.undeclaredPackages());
+            }
+            return new ImportIssues(List.copyOf(unresolved),
+                    List.copyOf(undeclaredPackages));
+        }
+
+        void log() {
+            Logger logger = getLogger();
+            groupByMethods(unresolved).forEach((issue,
+                    methods) -> logger.error(String.format(
+                            "Leaving the JavaScript of %s of %s out of the"
+                                    + " bundle, so calling %s fails: the module"
+                                    + " '%s' that %s imports with"
+                                    + " @JsDefinitionImport can not be found,"
+                                    + " as %s",
+                            describeMethods(methods), issue.definition(),
+                            methods.size() == 1 ? "it" : "them", issue.module(),
+                            issue.importedBy(), issue.detail())));
+            if (logger.isDebugEnabled()) {
+                groupByMethods(undeclaredPackages).forEach((issue,
+                        methods) -> logger.debug(String.format(
+                                "The module '%s' that %s imports with"
+                                        + " @JsDefinitionImport for %s of %s"
+                                        + " names the npm package '%s', which"
+                                        + " is not a dependency of the project."
+                                        + " Keeping the JavaScript, as the"
+                                        + " package may be installed with"
+                                        + " another one or the module may be a"
+                                        + " Vite alias. If it is needed, add it"
+                                        + " with @NpmPackage or to package.json",
+                                issue.module(), issue.importedBy(),
+                                describeMethods(methods), issue.definition(),
+                                issue.detail())));
+            }
+        }
+
+        // The issues with no method, by the methods they are about
+        private static Map<ImportIssue, Set<String>> groupByMethods(
+                List<ImportIssue> issues) {
+            Map<ImportIssue, Set<String>> grouped = new LinkedHashMap<>();
+            issues.forEach(issue -> grouped.computeIfAbsent(
+                    new ImportIssue(issue.definition(), "", issue.importedBy(),
+                            issue.module(), issue.detail()),
+                    key -> new TreeSet<>()).add(issue.method()));
+            return grouped;
+        }
+
+        private static String describeMethods(Set<String> methods) {
+            return (methods.size() == 1 ? "the method " : "the methods ")
+                    + String.join(", ", methods);
+        }
     }
 
     @Override
     public void execute() throws ExecutionFailedException {
         Rendered rendered = render();
+        rendered.importIssues().log();
         File functionIdsFile = new File(getGeneratedFile().getParentFile(),
                 FUNCTION_IDS_FILE_NAME);
         try {
@@ -504,7 +589,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         FrontendModuleResolver resolver = new FrontendModuleResolver(options,
                 getLogger(), () -> findDeclaredPackages(options, scanPackages));
         return new ImportResolver(resolver::resolveImport,
-                resolver::findUnresolvableReason);
+                resolver::findUnresolvableReason,
+                resolver::findUndeclaredPackage);
     }
 
     /**
@@ -688,7 +774,6 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         Map<String, String> unresolvedImports = new TreeMap<>();
         for (RenderedFunction function : functions) {
             if (function.unresolved() != null) {
-                getLogger().error(function.unresolved().message());
                 unresolvedImports.putIfAbsent(function.id(),
                         function.unresolved().module());
                 continue;
@@ -711,7 +796,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         lines.addAll(FOOTER);
         return new Rendered(String.join(System.lineSeparator(), lines),
                 functionIds, names, List.copyOf(imports),
-                Collections.unmodifiableMap(unresolvedImports));
+                Collections.unmodifiableMap(unresolvedImports),
+                ImportIssues.of(functions));
     }
 
     /**
@@ -788,8 +874,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             functions.add(new RenderedFunction(functionId,
                     declaringClassOf.get(functionId),
                     withNames ? declaredBy.get(functionId) : null,
-                    String.join(System.lineSeparator(), lines), List.of(),
-                    null));
+                    String.join(System.lineSeparator(), lines), List.of(), null,
+                    List.of()));
         });
         return functions;
     }
@@ -992,7 +1078,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * the given definitions declare, for a caller that changes them while the
      * application runs. The server reads the list from the file, so that a call
      * of such a function fails there with the reason rather than in the
-     * browser. The reason is logged for each function left out.
+     * browser. The reason is logged once for each definition and module.
      * <p>
      * The functions of the definitions that can be generated are taken off the
      * list. What other definitions left out stays on it.
@@ -1015,18 +1101,20 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     : JacksonUtils.createObjectNode();
             Map<String, String> unresolvedImports = new TreeMap<>(BundleUtils
                     .parseUnresolvedJsImports(ids.get(UNRESOLVED_IMPORTS_KEY)));
-            definitions.stream().sorted(Comparator.comparing(Class::getName))
+            List<RenderedFunction> functions = definitions.stream()
+                    .sorted(Comparator.comparing(Class::getName))
                     .flatMap(definition -> renderFunctions(definition, true,
                             importResolver).stream())
-                    .forEach(function -> {
-                        if (function.unresolved() == null) {
-                            unresolvedImports.remove(function.id());
-                        } else {
-                            getLogger().error(function.unresolved().message());
-                            unresolvedImports.put(function.id(),
-                                    function.unresolved().module());
-                        }
-                    });
+                    .toList();
+            ImportIssues.of(functions).log();
+            functions.forEach(function -> {
+                if (function.unresolved() == null) {
+                    unresolvedImports.remove(function.id());
+                } else {
+                    unresolvedImports.put(function.id(),
+                            function.unresolved().module());
+                }
+            });
             ids.remove(UNRESOLVED_IMPORTS_KEY);
             if (!unresolvedImports.isEmpty()) {
                 ObjectNode unresolved = ids.putObject(UNRESOLVED_IMPORTS_KEY);
@@ -1248,6 +1336,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             String expression = JsCall.declaredExpression(method);
             List<String> function = new ArrayList<>();
             List<String> importPaths = List.of();
+            List<ImportIssue> undeclaredPackages = List.of();
             if (snippets) {
                 // A snippet is evaluated by what it is passed to, which may
                 // need the value right away, so its function is not async.
@@ -1288,15 +1377,17 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     function.addAll(JsStringFallbacks.stringFallbackBody(
                             expression, method.getParameterCount()));
                 } else if (!imports.isEmpty()) {
-                    UnresolvedImport unresolved = findUnresolvedImport(
-                            definition, method, imports, importResolver);
+                    ImportIssue unresolved = findUnresolvedImport(definition,
+                            method, imports, importResolver);
                     if (unresolved != null) {
                         functions.add(new RenderedFunction(rawId,
                                 definition.getName(),
                                 withNames ? nameOf(definition, method) : null,
-                                "", List.of(), unresolved));
+                                "", List.of(), unresolved, List.of()));
                         continue;
                     }
+                    undeclaredPackages = findUndeclaredPackages(definition,
+                            method, imports, importResolver);
                     importPaths = imports.stream().map(ModuleImport::from)
                             .map(importResolver.toImport()).toList();
                     function.addAll(renderImportingBody(expression, importPaths,
@@ -1314,7 +1405,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             functions.add(new RenderedFunction(rawId, definition.getName(),
                     withNames ? nameOf(definition, method) : null,
                     String.join(System.lineSeparator(), function), importPaths,
-                    null));
+                    null, undeclaredPackages));
         }
         return functions;
     }
@@ -1323,23 +1414,39 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * Tells why the given method is left out by the first of the given modules
      * that can not be found, or <code>null</code> when all of them can.
      */
-    private static @Nullable UnresolvedImport findUnresolvedImport(
+    private static @Nullable ImportIssue findUnresolvedImport(
             Class<?> definition, Method method, List<ModuleImport> imports,
             ImportResolver importResolver) {
         for (ModuleImport module : imports) {
             String reason = importResolver.findUnresolvableReason()
                     .apply(module.from());
             if (reason != null) {
-                return new UnresolvedImport(module.from(), String.format(
-                        "Leaving the JavaScript of %s.%s out of the bundle, so"
-                                + " calling it fails: the module '%s' that %s"
-                                + " imports with @JsDefinitionImport can not be"
-                                + " found, as %s",
-                        definition.getName(), method.getName(), module.from(),
-                        method.getDeclaringClass().getName(), reason));
+                return new ImportIssue(definition.getName(), method.getName(),
+                        method.getDeclaringClass().getName(), module.from(),
+                        reason);
             }
         }
         return null;
+    }
+
+    /**
+     * Tells which of the given modules name an npm package that the project
+     * does not declare, which the method is kept with.
+     */
+    private static List<ImportIssue> findUndeclaredPackages(Class<?> definition,
+            Method method, List<ModuleImport> imports,
+            ImportResolver importResolver) {
+        List<ImportIssue> undeclared = new ArrayList<>();
+        for (ModuleImport module : imports) {
+            String packageName = importResolver.findUndeclaredPackage()
+                    .apply(module.from());
+            if (packageName != null) {
+                undeclared.add(new ImportIssue(definition.getName(),
+                        method.getName(), method.getDeclaringClass().getName(),
+                        module.from(), packageName));
+            }
+        }
+        return undeclared;
     }
 
     /**
