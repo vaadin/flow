@@ -341,7 +341,8 @@ public class Binder<BEAN> implements Serializable {
          * value.
          * <p>
          * Once set, the value of the field that binding uses will be compared
-         * with the initial value for hasChanged.
+         * with the initial value for hasChanged. The initial value is the value
+         * that was last read from the bean or successfully written to it.
          *
          * @return the predicate to use for equality comparison
          * @since 24.5
@@ -1172,7 +1173,8 @@ public class Binder<BEAN> implements Serializable {
          * comparison is not active. Once it is set, the value of the field will
          * be compared with its initial value. If the value of the field is set
          * back to its initial value, it will not be considered as having
-         * uncommitted changes.
+         * uncommitted changes. The initial value is the value that was last
+         * read from the bean or successfully written to it.
          *
          * @param equalityPredicate
          *            the predicate to use for equality comparison
