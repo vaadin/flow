@@ -42,18 +42,26 @@ class JsonWithSnippetsTest {
         ObjectNode source = options.putArray("eventSources").addObject();
         source.put("url", "/events");
         source.putPOJO("success", sourceSuccess);
+        options.putArray("callbacks").add(1).addPOJO(eventClass);
+        options.putPOJO("locale", "fi");
 
         JsonWithSnippets split = JsonWithSnippets.extract(options);
 
         assertEquals("""
                 {"initialView":"dayGridMonth","eventClassNames":null,\
-                "eventSources":[{"url":"/events","success":null}]}""",
+                "eventSources":[{"url":"/events","success":null}],\
+                "callbacks":[1,null],"locale":"fi"}""",
                 split.getJson().toString());
         assertEquals("""
-                [["eventClassNames"],["eventSources",0,"success"]]""",
-                split.getSnippetPaths().toString());
-        assertArrayEquals(new JsSnippet[] { eventClass, sourceSuccess },
+                [["eventClassNames"],["eventSources",0,"success"],\
+                ["callbacks",1]]""", split.getSnippetPaths().toString());
+        assertArrayEquals(
+                new JsSnippet[] { eventClass, sourceSuccess, eventClass },
                 split.getSnippets());
+        assertInstanceOf(POJONode.class, split.getJson().get("locale"),
+                "a value that is not a snippet stays in the JSON");
+        assertInstanceOf(POJONode.class, options.get("eventClassNames"),
+                "the given JSON is not changed");
         assertInstanceOf(POJONode.class, options.get("eventClassNames"),
                 "the given JSON is not changed");
     }

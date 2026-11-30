@@ -209,6 +209,10 @@ public final class JsonWithSnippets {
 
     /**
      * Gets the JSON value with <code>null</code> in place of each snippet.
+     * <p>
+     * The node is not copied, since it can be large: changing it changes what
+     * this value holds. It is a copy of the JSON that was split, so changing it
+     * does not change that JSON.
      *
      * @return the JSON without the snippets, not <code>null</code>
      */
@@ -220,6 +224,9 @@ public final class JsonWithSnippets {
      * Gets the path of each snippet in the JSON, in the order of
      * {@link #getSnippets()}. A path is an array of the property names and
      * array indexes that lead from the JSON value to the snippet.
+     * <p>
+     * The node is not copied, like {@link #getJson()}. Changing it breaks the
+     * match between the paths and the snippets.
      *
      * @return the paths, empty when the JSON has no snippets, not
      *         <code>null</code>
