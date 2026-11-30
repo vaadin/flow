@@ -2167,7 +2167,9 @@ public class Element extends Node<Element> {
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
      *             {@link JsDefinition}, also extends another marker interface,
-     *             has a method that can not be answered, or has a method that
+     *             has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, or has a method that
      *             declares no JavaScript
      * @since 25.4
      */

@@ -151,7 +151,9 @@ public final class JsDefinitionProxy {
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
      *             {@link JsDefinition}, does not extend {@link JsInvokers}
-     *             alone, or has a method that can not be answered
+     *             alone, or has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>
      */
     public static <T extends JsInvokers> T create(Class<T> definitionType,
             SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
@@ -174,7 +176,9 @@ public final class JsDefinitionProxy {
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
      *             {@link JsDefinition}, also extends another marker interface,
-     *             has a method that can not be answered, or does not import
+     *             has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, or does not import
      *             exactly one module as <code>this</code>
      */
     public static <T extends JsModuleInvokers> T createModuleInvokers(
@@ -444,7 +448,7 @@ public final class JsDefinitionProxy {
         if (!unanswerable.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " has " + String.join(", ", unanswerable)
-                    + " returning something that can not be answered with. "
+                    + " returning a type that a call can not return. "
                     + RETURN_TYPES);
         }
         if (!untyped.isEmpty()) {
