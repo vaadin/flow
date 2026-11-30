@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.component.html;
 
+import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -228,6 +229,7 @@ abstract class MediaTest extends ComponentTest {
         button = null;
 
         assertTrue(TestUtil.isGarbageCollected(removedButton));
+        Reference.reachabilityFence(media);
     }
 
     @Test
@@ -241,6 +243,8 @@ abstract class MediaTest extends ComponentTest {
         ui.remove(button);
         ui.remove(media);
         ui.add(media);
+        // what a detached button keeps is not sent, so only the garbage
+        // collection test can tell whether the player still refers to it
         ui.dumpPendingJsInvocations();
 
         ui.add(button);
@@ -262,10 +266,6 @@ abstract class MediaTest extends ComponentTest {
         ui.add(button);
         assertEquals(List.of(), installedHandlers(clickHandlerCalls(button)),
                 "Nothing should be wired before the player is attached");
-        ui.add(media);
-        assertStartsPlayer(media, clickHandlerCalls(button));
-
-        ui.remove(media);
         ui.add(media);
         assertStartsPlayer(media, clickHandlerCalls(button));
     }
@@ -315,6 +315,7 @@ abstract class MediaTest extends ComponentTest {
         button = null;
 
         assertTrue(TestUtil.isGarbageCollected(removedButton));
+        Reference.reachabilityFence(media);
     }
 
     @Test

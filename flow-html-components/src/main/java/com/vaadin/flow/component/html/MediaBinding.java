@@ -122,9 +122,11 @@ public final class MediaBinding implements Serializable {
      * The click handler holds the DOM node of the player, and a player that is
      * attached again gets a new one, so the handler is installed anew on each
      * attach and removed on detach rather than left pointing at a node that is
-     * no longer on the page. The same action is installed each time, so that it
-     * keeps using the one return channel it has registered on the clicked
-     * component.
+     * no longer on the page. While the clicked component is detached, the
+     * handler and the listeners on the player are removed, so that the player
+     * keeps no reference to it, and they are added again when it is attached.
+     * The same action is installed each time, so that it keeps using the one
+     * return channel it has registered on the clicked component.
      */
     private static final class Wiring implements Serializable {
 
