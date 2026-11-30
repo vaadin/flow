@@ -206,7 +206,7 @@ public final class BundleUtils {
      */
     public static String getChunkHash(List<String> chunkLines) {
         List<String> sortedChunkLines = new ArrayList<>(chunkLines);
-        sortedChunkLines.sort(null);
+        Collections.sort(sortedChunkLines);
         return StringUtil.getHash(String.join(";", sortedChunkLines),
                 StandardCharsets.UTF_8);
     }

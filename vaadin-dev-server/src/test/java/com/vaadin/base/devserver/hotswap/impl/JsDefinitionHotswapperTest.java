@@ -531,7 +531,8 @@ class JsDefinitionHotswapperTest {
     }
 
     @Test
-    void extendedInterfaceRedefinedInPlace_definitionsExtendingItSeeTheNewJavaScript() {
+    void extendedInterfaceRedefinedInPlace_definitionsExtendingItSeeTheNewJavaScript()
+            throws IOException {
         // Copies, so that the redefinition leaves the classes of the other
         // cases alone. Defined without a code source, so a coverage agent does
         // not add members that the redefinition would then remove.
