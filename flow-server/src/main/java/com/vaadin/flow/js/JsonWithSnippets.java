@@ -37,13 +37,13 @@ import com.vaadin.flow.internal.JacksonUtils;
  * each snippet in it, and the snippets themselves.
  * <p>
  * A snippet is sent to the client as a function only when it is an argument of
- * a call. A value inside a {@link JsonNode} argument is sent as plain data. To
- * send a configuration with functions in one call, put each snippet into the
- * JSON as a {@link POJONode}, split it with {@link #extract(JsonNode)}, and
- * pass the three parts to a method of a {@link JsInvokers} definition that
- * takes the snippets as a variadic parameter. Its expression starts with
- * {@link #PUT_SNIPPETS}, which declares a <code>putSnippets</code> function
- * that puts each snippet back at its path:
+ * a call. A snippet inside a {@link JsonNode} argument does not become a
+ * function. To send a configuration with functions in one call, put each
+ * snippet into the JSON as a {@link POJONode}, split it with
+ * {@link #extract(JsonNode)}, and pass the three parts to a method of a
+ * {@link JsInvokers} definition that takes the snippets as a variadic
+ * parameter. Its expression starts with {@link #PUT_SNIPPETS}, which declares a
+ * <code>putSnippets</code> function that puts each snippet back at its path:
  *
  * <pre>
  * &#64;JsDefinition
@@ -169,7 +169,7 @@ public final class JsonWithSnippets implements Serializable {
                 if (replacement != null) {
                     object.set(name, replacement);
                 }
-                path.remove(path.size() - 1);
+                path.removeLast();
             }
         } else if (container instanceof ArrayNode array) {
             for (int i = 0; i < array.size(); i++) {
@@ -179,7 +179,7 @@ public final class JsonWithSnippets implements Serializable {
                 if (replacement != null) {
                     array.set(i, replacement);
                 }
-                path.remove(path.size() - 1);
+                path.removeLast();
             }
         }
     }
