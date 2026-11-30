@@ -1212,6 +1212,35 @@ class JsDefinitionProxyTest {
                 calls);
     }
 
+    @Test
+    void createModuleInvokers_moduleNotFound_failsEveryCallOfTheInterface()
+            throws NoSuchMethodException {
+        Element grid = new Element("vaadin-grid");
+        Method refresh = ModuleChildJs.class.getMethod("refresh");
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            bundleUtils.when(BundleUtils::getUnresolvedJsImports).thenReturn(
+                    Map.of(JsCall.functionId(refresh), "./grid-connector.js"));
+            ModuleChildJs connector = JsDefinitionProxy
+                    .createModuleInvokers(ModuleChildJs.class, call -> {
+                        calls.add(call);
+                        return result;
+                    });
+
+            IllegalStateException exception = assertThrows(
+                    IllegalStateException.class, connector::refresh);
+            assertTrue(exception.getMessage().contains("'./grid-connector.js'"),
+                    exception.getMessage());
+            assertEquals(List.of(), calls, "nothing should be run");
+
+            // Inherited from an interface whose module is found
+            connector.initLazy(grid);
+        }
+        assertEquals(List
+                .of(new JsCall(ModuleChildJs.class, "initLazy", List.of(grid))),
+                calls);
+    }
+
     @JsDefinition
     @JsStringFallback
     public interface FocusFallbacks extends JsInvokers {

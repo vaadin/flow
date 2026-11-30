@@ -343,6 +343,12 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./missing.js")
+    public interface MissingThisModuleJs extends JsModuleInvokers {
+        void initLazy();
+    }
+
+    @JsDefinition
     @JsDefinitionImport(from = "./missing.js", namespace = "missing")
     public interface MissingModuleJs extends JsInvokers, FoundImportMixin {
         @JsExpression("missing.init(this)")
@@ -1673,8 +1679,8 @@ class TaskGenerateJsDefinitionsTest {
                 "Ignoring @JsDefinitionImport on these classes"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
-                        + " definition that extends JsInvokers, or an"
-                        + " interface it extends.",
+                        + " definition that extends JsInvokers or"
+                        + " JsModuleInvokers, or an interface it extends.",
                 " - " + NotADefinition.class.getName(),
                 " - " + TwiceNotADefinition.class.getName()));
         verify(logger, times(1)).error(anyString());
@@ -1762,6 +1768,44 @@ class TaskGenerateJsDefinitionsTest {
                 && message.contains("'./missing.js'")
                 && message.contains(frontendFolder.getPath())));
         verify(logger, times(1)).error(anyString());
+    }
+
+    @Test
+    void moduleOfModuleDefinitionNotFound_leavesOutItsMethods()
+            throws Exception {
+        Options importingOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(Set.of(MissingThisModuleJs.class)), null)
+                .withFrontendDirectory(frontendFolder)
+                .withProductionMode(false);
+        // Runs this.initLazy(), with the module that is not found as this
+        String missingId = JsCall
+                .functionId(MissingThisModuleJs.class.getMethod("initLazy"));
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
+                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(TaskGenerateJsDefinitions.class))
+                    .thenReturn(logger);
+
+            new TaskGenerateJsDefinitions(importingOptions).execute();
+        }
+
+        File generatedFolder = new File(frontendFolder, GENERATED);
+        String content = Files.readString(
+                new File(generatedFolder, JS_DEFINITIONS_FILE_NAME).toPath());
+        assertFalse(content.contains(missingId), content);
+        assertFalse(content.contains("missing.js"), content);
+        JsonNode written = JacksonUtils.getMapper()
+                .readTree(new File(generatedFolder,
+                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME));
+        assertEquals(Map.of(missingId, "./missing.js"),
+                JacksonUtils.getMapper().convertValue(written
+                        .get(TaskGenerateJsDefinitions.UNRESOLVED_IMPORTS_KEY),
+                        Map.class));
+        verify(logger).error(argThat((String message) -> message
+                .contains(MissingThisModuleJs.class.getName())
+                && message.contains("'./missing.js'")));
     }
 
     @ParameterizedTest
@@ -1870,8 +1914,8 @@ class TaskGenerateJsDefinitionsTest {
                 "Ignoring @JsDefinitionImport on this class"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
-                        + " definition that extends JsInvokers, or an"
-                        + " interface it extends.",
+                        + " definition that extends JsInvokers or"
+                        + " JsModuleInvokers, or an interface it extends.",
                 " - d.ImportOnClass"));
         verify(logger, times(2)).error(anyString());
     }

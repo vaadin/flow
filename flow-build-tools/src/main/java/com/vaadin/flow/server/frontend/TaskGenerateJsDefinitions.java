@@ -167,7 +167,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final String MISPLACED_IMPORT_ADVICE = ", as the"
             + " annotation works only on interfaces. Put it on the interface"
             + " whose methods use the imported names: a definition that"
-            + " extends JsInvokers, or an interface it extends.";
+            + " extends JsInvokers or JsModuleInvokers, or an interface it"
+            + " extends.";
 
     // For a caller that renders what another one has logged already
     private static final Consumer<InvalidDefinition> IGNORE_ERRORS = invalid -> {
