@@ -1905,13 +1905,6 @@ class TaskGenerateJsDefinitionsTest {
                 """
                         {"functionIds": [], "unresolvedImports": {"f00d": "./elsewhere.js"}}
                         """);
-        // Without the dev server the list stays as the bundle was built, so
-        // a call would find nothing in the browser
-        assertEquals(List.of(MissingModuleJs.class),
-                TaskGenerateJsDefinitions.findMissingFromGeneratedFile(options,
-                        List.of(MissingModuleJs.class)));
-
-        // As a hotswap of the definition does
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito
                 .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
@@ -1919,6 +1912,18 @@ class TaskGenerateJsDefinitionsTest {
                     .when(() -> LoggerFactory
                             .getLogger(TaskGenerateJsDefinitions.class))
                     .thenReturn(logger);
+
+            // Without the dev server the list stays as the bundle was built,
+            // so a call would find nothing in the browser
+            assertEquals(List.of(MissingModuleJs.class),
+                    TaskGenerateJsDefinitions.findMissingFromGeneratedFile(
+                            options, List.of(MissingModuleJs.class)));
+            verify(logger).error(argThat((String message) -> message.contains(
+                    MissingModuleJs.class.getName() + " (methods init, start)")
+                    && message.contains("'./missing.js'")));
+            Mockito.clearInvocations(logger);
+
+            // As a hotswap of the definition does
 
             TaskGenerateJsDefinitions.updateUnresolvedImports(options,
                     List.of(MissingModuleJs.class));

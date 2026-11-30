@@ -1185,10 +1185,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 FUNCTION_IDS_FILE_NAME);
         ImportResolver importResolver = createImportResolver(options, false);
         try {
-            ObjectNode ids = idsFile.isFile()
-                    ? JacksonUtils.readTree(Files.readString(idsFile.toPath(),
-                            StandardCharsets.UTF_8))
-                    : JacksonUtils.createObjectNode();
+            ObjectNode ids = readFunctionIds(idsFile);
             Map<String, String> unresolvedImports = new TreeMap<>(BundleUtils
                     .parseUnresolvedJsImports(ids.get(UNRESOLVED_IMPORTS_KEY)));
             List<InvalidDefinition> invalid = new ArrayList<>();
@@ -1222,18 +1219,22 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static Set<String> readLeftOutFunctionIds(Options options) {
         File idsFile = new File(new TaskGenerateJsDefinitions(options)
                 .getGeneratedFile().getParentFile(), FUNCTION_IDS_FILE_NAME);
-        if (!idsFile.isFile()) {
-            return Set.of();
-        }
         try {
-            return BundleUtils.parseUnresolvedJsImports(JacksonUtils
-                    .readTree(Files.readString(idsFile.toPath(),
-                            StandardCharsets.UTF_8))
-                    .get(UNRESOLVED_IMPORTS_KEY)).keySet();
+            return BundleUtils.parseUnresolvedJsImports(
+                    readFunctionIds(idsFile).get(UNRESOLVED_IMPORTS_KEY))
+                    .keySet();
         } catch (IOException | RuntimeException e) {
             getLogger().debug("Could not read {}", idsFile, e);
             return Set.of();
         }
+    }
+
+    // The content of the given ids file, empty when there is none
+    private static ObjectNode readFunctionIds(File idsFile) throws IOException {
+        return idsFile.isFile()
+                ? JacksonUtils.readTree(Files.readString(idsFile.toPath(),
+                        StandardCharsets.UTF_8))
+                : JacksonUtils.createObjectNode();
     }
 
     /**
@@ -1399,9 +1400,21 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * a call of the method of the same name on the element, so its name is in
      * the function.
      *
+     * @param definition
+     *            the JavaScript definition to render, not <code>null</code>
+     * @param withNames
+     *            whether to register what a message about a call names it by,
+     *            which is for a development bundle
+     * @param importResolver
+     *            turns the module of a {@link JsDefinitionImport} into the path
+     *            the file imports it by and tells why it can not be found, not
+     *            <code>null</code>
      * @param errors
      *            takes why the definition is left out when what it declares is
      *            wrong, not <code>null</code>
+     * @return one function per method that declares JavaScript, those that
+     *         import a module that can not be found with why, empty when the
+     *         definition declares no JavaScript or is left out
      */
     private static List<RenderedFunction> renderFunctions(Class<?> definition,
             boolean withNames, ImportResolver importResolver,
