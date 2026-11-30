@@ -125,11 +125,13 @@ public class IndexHtmlResponse {
      * {@code script-src} directive of the Content Security Policy.
      * <p>
      * A new nonce is created for every response when the application runs with
-     * the {@link ContentSecurityPolicyMode#STRICT} mode. It is the nonce of
-     * Spring Security when a Content Security Policy is configured there.
-     * Scripts added by an {@link IndexHtmlRequestListener} get the nonce
-     * automatically, but the value can also be used for other content that
-     * needs it. The nonce is not put on the scripts in development mode.
+     * the {@link ContentSecurityPolicyMode#STRICT} mode. An integration with a
+     * security framework, such as the one for Spring Security in
+     * {@code vaadin-spring}, can provide the nonce of the policy of that
+     * framework, which is then used instead. Scripts added by an
+     * {@link IndexHtmlRequestListener} get the nonce automatically, but the
+     * value can also be used for other content that needs it. A nonce created
+     * by Vaadin is not put on the scripts in development mode.
      *
      * @return the nonce, or {@code null} if the mode is not
      *         {@link ContentSecurityPolicyMode#STRICT}
@@ -164,9 +166,9 @@ public class IndexHtmlResponse {
      * example from a servlet filter that runs before Vaadin.
      * <p>
      * There is no policy to adjust when the application sends its own with a
-     * nonce it shares with Vaadin, which is the case when a Content Security
-     * Policy is configured in Spring Security. That policy is sent with the
-     * page as configured, and is adjusted where it is configured.
+     * nonce it shares with Vaadin, which an integration with a security
+     * framework can make possible. That policy is sent with the page as
+     * configured, and is adjusted where it is configured.
      *
      * @return the mutable policy, or {@code null} if the mode is not
      *         {@link ContentSecurityPolicyMode#STRICT} or if the policy is not
