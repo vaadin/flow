@@ -12,7 +12,7 @@ describe('Flow history handling by router', () => {
 
   before(() => {
     originalUrl = window.location.href;
-    $wnd.Vaadin = { connectionState: new ConnectionStateStore(ConnectionState.CONNECTION_LOST) };
+    $wnd.Vaadin = { connectionState: new ConnectionStateStore(ConnectionState.CONNECTED) };
   });
 
   after(() => {
@@ -20,13 +20,8 @@ describe('Flow history handling by router', () => {
     delete $wnd.Vaadin;
   });
 
-  function start(context: object) {
-    // Only the start of the action matters here, not the offline view it shows
-    new Flow().serverSideRoutes[0].action(context as any).catch(() => undefined);
-  }
-
-  it('should leave the history API alone in React mode', async () => {
-    start({ pathname: '/react', search: '' });
+  it('should leave the history API alone when the React Router integration turns it off', async () => {
+    new Flow({ trackHistory: false });
 
     expect(Object.prototype.hasOwnProperty.call(window.history, 'pushState')).to.be.false;
     window.history.pushState(null, '', '/react-first');
@@ -39,8 +34,8 @@ describe('Flow history handling by router', () => {
     expect(window.history.state).to.equal(null);
   });
 
-  it('should give entries a position with vaadin-router', () => {
-    start({ pathname: '/vaadin-router', search: '', next: async () => undefined });
+  it('should give entries a position by default', () => {
+    new Flow();
 
     window.history.pushState(null, '', '/vaadin-router-entry');
     expect(window.history.state.vaadinHistoryPosition).to.be.an('object');

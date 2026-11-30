@@ -753,10 +753,8 @@ describe('Flow', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
 
-    // Starts Flow the way vaadin-router does, with its route context
     async function startFlow(flow: Flow): Promise<any> {
-      const context = { pathname: activeUrl, search: '', next: async () => undefined };
-      return flow.serverSideRoutes[0].action(context);
+      return flow.serverSideRoutes[0].action({ pathname: activeUrl, search: '' });
     }
 
     const commands = {

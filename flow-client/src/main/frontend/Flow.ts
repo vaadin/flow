@@ -4,6 +4,13 @@ import { collectBrowserDetails } from './BrowserHelpers';
 
 export interface FlowConfig {
   imports?: () => Promise<any>;
+  /**
+   * Whether Flow records the position of history entries, so that it can
+   * return the browser to the entry of the active view while a back/forward
+   * navigation away from it is postponed. Defaults to true. The React Router
+   * integration turns it off, as React Router returns the browser itself.
+   */
+  trackHistory?: boolean;
 }
 
 class FlowUiInitializationError extends Error {}
@@ -145,8 +152,7 @@ function releaseHistoryCalls() {
 
 // Gives every entry created through the history API its position. The router
 // creates the entries, so Flow stamps them as they are created. React Router
-// returns the browser to the active entry itself, so this is only done for
-// vaadin-router.
+// returns the browser to the active entry itself, so this is not done there.
 function trackHistoryPosition() {
   if (historyTracked) {
     return;
@@ -308,6 +314,9 @@ export class Flow {
     );
     this.appShellTitle = document.title;
 
+    if (this.config.trackHistory !== false) {
+      trackHistoryPosition();
+    }
     Flow.popstateHandler = (event) => this.onPopstate(event);
 
     // Put a vaadin-connection-indicator in the dom
@@ -374,11 +383,6 @@ export class Flow {
     return async (params: NavigationParameters) => {
       // Store last action pathname so as we can check it in events
       this.pathname = params.pathname;
-      // vaadin-router passes its route context, which has next(), while
-      // React mode passes the location only
-      if (typeof (params as { next?: unknown }).next === 'function') {
-        trackHistoryPosition();
-      }
 
       if ($wnd.Vaadin.connectionState.online) {
         try {
