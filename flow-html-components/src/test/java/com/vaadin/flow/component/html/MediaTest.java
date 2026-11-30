@@ -513,6 +513,11 @@ abstract class MediaTest extends ComponentTest {
 
         ui.remove(media);
         assertEquals(Media.PlaybackState.UNKNOWN, state.peek());
+
+        // a reattached player is a new one in the browser, so it is asked again
+        ui.add(media);
+        assertReportRequested(media, "PAUSED");
+        assertEquals(Media.PlaybackState.PAUSED, state.peek());
     }
 
     @Test
