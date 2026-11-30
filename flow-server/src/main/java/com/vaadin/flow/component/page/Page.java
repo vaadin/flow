@@ -564,6 +564,12 @@ public class Page implements Serializable {
      * compiled in the browser, so the call works under a content security
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
      * in Java is not sent to a production browser either.
+     * <p>
+     * The interface is checked when the implementation is handed out. The
+     * exception is a method whose JavaScript the build left out because a
+     * module it imports with {@link com.vaadin.flow.js.JsDefinitionImport} can
+     * not be found: each call of it throws an {@link IllegalStateException}
+     * that names the module, while the other methods keep working.
      *
      * @param <T>
      *            the JavaScript definition type
