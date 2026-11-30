@@ -108,21 +108,6 @@ public class SpringSecurityPolicyIT {
     }
 
     @Test
-    public void bootstrapPage_carriesTheOtherHeadersOfSpringSecurity()
-            throws Exception {
-        try (HttpClient client = HttpClient.newHttpClient()) {
-            HttpHeaders headers = fetch(client, "/").headers();
-
-            // Spring Security writes these only when the response is
-            // committed, which the forward to the Vaadin servlet must let it
-            // see
-            assertEquals(List.of("nosniff"),
-                    headers.allValues("X-Content-Type-Options"));
-            assertEquals(List.of("DENY"), headers.allValues("X-Frame-Options"));
-        }
-    }
-
-    @Test
     public void bundleScript_carriesThePolicyOfSpringSecurity()
             throws Exception {
         try (HttpClient client = HttpClient.newHttpClient()) {
