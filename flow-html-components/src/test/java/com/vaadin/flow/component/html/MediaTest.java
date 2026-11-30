@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.component.html;
 
+import java.lang.ref.WeakReference;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +42,7 @@ import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.tests.util.AlwaysLockedVaadinSession;
 import com.vaadin.tests.util.MockUI;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -210,12 +212,31 @@ abstract class MediaTest extends ComponentTest {
     }
 
     @Test
-    void onClickPlay_buttonDetached_playerMovedMeanwhile_buttonStartsTheCurrentPlayer() {
+    void onClickPlay_buttonDetached_playerDoesNotKeepTheButton()
+            throws InterruptedException {
         Media media = createMedia();
         NativeButton button = new NativeButton();
         ui.add(button, media);
         Media.onClick(button).play(media);
-        assertStartsPlayer(media, clickHandlerCalls(button));
+        ui.dumpPendingJsInvocations();
+
+        ui.remove(button);
+        ui.dumpPendingJsInvocations();
+        ui.getInternals().getStateTree().collectChanges(change -> {
+        });
+        WeakReference<NativeButton> removedButton = new WeakReference<>(button);
+        button = null;
+
+        assertTrue(TestUtil.isGarbageCollected(removedButton));
+    }
+
+    @Test
+    void onClickPlay_buttonAttachedAgain_followsThePlayerAgain() {
+        Media media = createMedia();
+        NativeButton button = new NativeButton();
+        ui.add(button, media);
+        Media.onClick(button).play(media);
+        ui.dumpPendingJsInvocations();
 
         ui.remove(button);
         ui.remove(media);
@@ -223,6 +244,12 @@ abstract class MediaTest extends ComponentTest {
         ui.dumpPendingJsInvocations();
 
         ui.add(button);
+        assertStartsPlayer(media, clickHandlerCalls(button));
+
+        ui.remove(media);
+        assertEquals(List.of("dispose"), clickHandlerCalls(button).stream()
+                .map(JsCall::methodName).toList());
+        ui.add(media);
         assertStartsPlayer(media, clickHandlerCalls(button));
     }
 

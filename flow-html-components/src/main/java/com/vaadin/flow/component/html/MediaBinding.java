@@ -100,12 +100,18 @@ public final class MediaBinding implements Serializable {
     }
 
     private void bind(Media media, PlayAction action) {
-        Wiring wiring = new Wiring(takeTrigger(), media, action);
-        wiring.wire();
+        Trigger trigger = takeTrigger();
+        // Arms the trigger now, so that the check for a trigger without an
+        // action passes, and installs the handler once the player is attached
+        trigger.triggers(media, () -> action);
+        Wiring wiring = new Wiring(trigger, media, action);
+        if (component.isAttached()) {
+            wiring.listenToPlayer();
+        }
         // The player only refers to the clicked component while that is on
         // the page, so a player that outlives its play buttons does not keep
         // them
-        component.getElement().addAttachListener(event -> wiring.wire());
+        component.getElement().addAttachListener(event -> wiring.rewire());
         component.getElement().addDetachListener(event -> wiring.unwire());
     }
 
@@ -131,10 +137,7 @@ public final class MediaBinding implements Serializable {
             this.action = action;
         }
 
-        private void wire() {
-            unwire();
-            playerDetached = false;
-            trigger.triggers(media, () -> action);
+        private void listenToPlayer() {
             playerListeners.add(media.getElement().addDetachListener(event -> {
                 trigger.remove();
                 playerDetached = true;
@@ -145,6 +148,16 @@ public final class MediaBinding implements Serializable {
                     trigger.triggers(action);
                 }
             }));
+        }
+
+        private void rewire() {
+            unwire();
+            listenToPlayer();
+            if (media.isAttached()) {
+                trigger.triggers(action);
+            } else {
+                playerDetached = true;
+            }
         }
 
         private void unwire() {
