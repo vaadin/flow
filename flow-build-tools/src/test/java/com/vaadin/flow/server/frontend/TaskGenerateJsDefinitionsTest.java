@@ -329,6 +329,12 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./connector.js")
+    public interface OnlyModuleConnectorJs extends JsModuleInvokers {
+        void initLazy(String id);
+    }
+
+    @JsDefinition
     @JsDefinitionImport(from = "./project.js", namespace = "project")
     public interface ImportingStopperJs extends JsInvokers {
         @JsExpression("project.stop($executionContext, $0);")
@@ -1616,6 +1622,20 @@ class TaskGenerateJsDefinitionsTest {
                 "  return (async function (project) {", "{",
                 "return this.initLazy($0);", "}",
                 "  }).call($modules[0], $modules[1]);", "};");
+        assertTrue(content.contains(function), content);
+
+        // Importing only the module, as a connector typically does
+        content = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(OnlyModuleConnectorJs.class), false);
+        function = String.join(System.lineSeparator(),
+                "window.Vaadin.Flow.jsDefinitions[\""
+                        + JsCall.functionId(OnlyModuleConnectorJs.class
+                                .getMethod("initLazy", String.class))
+                        + "\"] = async function ($0) {",
+                "  const $modules = await Promise.all([import(\"./connector.js\")]);",
+                "  return (async function () {", "{",
+                "return this.initLazy($0);", "}", "  }).call($modules[0]);",
+                "};");
         assertTrue(content.contains(function), content);
     }
 

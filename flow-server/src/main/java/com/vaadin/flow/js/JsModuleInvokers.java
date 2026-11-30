@@ -54,12 +54,17 @@ import com.vaadin.flow.dom.Element;
  * page.executeModuleJs(GridConnectorJs.class).initLazy(grid.getElement());
  * </pre>
  *
- * Imports are not inherited, so every interface that declares methods of the
- * definition, the definition itself or one it extends, has its own
+ * Imports are not inherited. Each interface that declares methods of the
+ * definition, the definition itself or one it extends, needs its own
  * {@link JsDefinitionImport} without names, and its methods run with that
- * module as <code>this</code>. An interface whose methods would have no module
- * as <code>this</code> is refused. An interface that declares no methods, such
- * as a definition that only inherits them, has no such import.
+ * module as <code>this</code>. An interface that declares no methods, such as a
+ * definition that only inherits them, must not have any
+ * {@link JsDefinitionImport}.
+ * <p>
+ * An {@link Element} argument is <code>null</code> in the browser when the
+ * element is not attached at the time the call is sent. A method that has to
+ * guard against that declares its JavaScript with {@link JsExpression}, such as
+ * <code>&#64;JsExpression("if ($0) this.initLazy($0)")</code>.
  * <p>
  * A call runs on no element, so the interface declares no JavaScript for one:
  * an element is passed as an argument instead, and JavaScript that runs on an
