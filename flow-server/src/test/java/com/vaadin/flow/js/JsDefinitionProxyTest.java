@@ -1089,10 +1089,19 @@ class JsDefinitionProxyTest {
             throws NoSuchMethodException {
         String init = JsCall
                 .functionId(MissingModuleJs.class.getMethod("init"));
+        String showGreeting = JsCall.functionId(
+                GreeterJs.class.getMethod("showGreeting", String.class));
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            bundleUtils.when(BundleUtils::getUnresolvedJsImports)
-                    .thenReturn(Map.of(init, "./missing.js"));
+            // The list is looked at only for an interface that imports
+            // modules, so the method of one that imports none still runs
+            bundleUtils.when(BundleUtils::getUnresolvedJsImports).thenReturn(
+                    Map.of(init, "./missing.js", showGreeting, "./missing.js"));
+            proxy(GreeterJs.class).showGreeting("Hello");
+            assertEquals(List.of(new JsCall(GreeterJs.class, "showGreeting",
+                    List.of("Hello"))), calls);
+            calls.clear();
+
             MissingModuleJs definition = proxy(MissingModuleJs.class);
 
             for (int call = 0; call < 2; call++) {

@@ -1495,8 +1495,7 @@ class TaskGenerateJsDefinitionsTest {
                         .getResource("TaskGenerateJsDefinitionsTest.class"));
         Options importingOptions = new Options(mock(Lookup.class), classFinder,
                 null).withFrontendDirectory(frontendFolder)
-                .withProductionMode(false)
-                .withFrontendDependenciesScanner(declaringTooltip());
+                .withProductionMode(false);
 
         String content = new TaskGenerateJsDefinitions(importingOptions)
                 .render().content();
@@ -1570,8 +1569,8 @@ class TaskGenerateJsDefinitionsTest {
             throws ExecutionFailedException, IOException {
         Options importingOptions = new Options(mock(Lookup.class),
                 new DefaultClassFinder(Set.of(ImportingJs.class)), null)
-                .withFrontendDirectory(frontendFolder).withProductionMode(false)
-                .withFrontendDependenciesScanner(declaringTooltip());
+                .withFrontendDirectory(frontendFolder)
+                .withProductionMode(false);
 
         new TaskGenerateJsDefinitions(importingOptions).execute();
 
@@ -1735,6 +1734,17 @@ class TaskGenerateJsDefinitionsTest {
 
         TaskGenerateJsDefinitions.Rendered rendered = new TaskGenerateJsDefinitions(
                 packageOptions).render();
+        Logger logger = mock(Logger.class);
+        when(logger.isDebugEnabled()).thenReturn(true);
+        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
+                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(TaskGenerateJsDefinitions.class))
+                    .thenReturn(logger);
+
+            rendered.importIssues().log();
+        }
 
         // It may be installed with another package or be a Vite alias, and
         // if it is neither, the frontend build stops on it
@@ -1756,6 +1766,10 @@ class TaskGenerateJsDefinitionsTest {
                 rendered.importIssues().undeclaredPackages().stream()
                         .map(issue -> issue.definition() + " " + issue.detail())
                         .collect(Collectors.toSet()));
+        verify(logger).debug(argThat((String message) -> message.contains(
+                "for the method run of " + UndeclaredPackageJs.class.getName())
+                && message.contains("'not-a-dependency'")));
+        verify(logger, never()).error(anyString());
     }
 
     @Test
@@ -1778,8 +1792,21 @@ class TaskGenerateJsDefinitionsTest {
                         """);
 
         // As a hotswap of the definition does
-        TaskGenerateJsDefinitions.updateUnresolvedImports(options,
-                List.of(MissingModuleJs.class));
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
+                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(TaskGenerateJsDefinitions.class))
+                    .thenReturn(logger);
+
+            TaskGenerateJsDefinitions.updateUnresolvedImports(options,
+                    List.of(MissingModuleJs.class));
+        }
+        verify(logger).error(argThat((String message) -> message.contains(
+                "the methods init, start of " + MissingModuleJs.class.getName())
+                && message.contains("'./missing.js'")));
+        verify(logger, times(1)).error(anyString());
         TaskGenerateJsDefinitions.updateJsDefinitions(options,
                 List.of(MissingModuleJs.class));
 
@@ -1803,15 +1830,6 @@ class TaskGenerateJsDefinitionsTest {
 
         assertEquals(Map.of("f00d", "./elsewhere.js"), readUnresolvedImports());
         assertTrue(Files.readString(generated.toPath()).contains(missingId));
-    }
-
-    // What declares the npm package that ImportingJs imports
-    private static FrontendDependenciesScanner declaringTooltip() {
-        FrontendDependenciesScanner scanner = mock(
-                FrontendDependenciesScanner.class);
-        when(scanner.getPackages())
-                .thenReturn(Map.of("@vaadin/tooltip", "1.0.0"));
-        return scanner;
     }
 
     private Map<?, ?> readUnresolvedImports() throws IOException {

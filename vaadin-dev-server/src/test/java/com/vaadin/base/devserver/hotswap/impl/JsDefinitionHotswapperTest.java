@@ -372,6 +372,28 @@ class JsDefinitionHotswapperTest {
     }
 
     @Test
+    void definitionImportingAModuleNotFound_devBundle_listKeptAsBuilt()
+            throws IOException {
+        // What the bundle the browser runs was built with
+        File idsFile = new File(
+                FrontendUtils.getFrontendGeneratedFolder(frontendFolder),
+                FrontendUtils.JS_DEFINITION_IDS_FILE_NAME);
+        Files.createDirectories(idsFile.getParentFile().toPath());
+        String built = """
+                {"functionIds": [], "unresolvedImports": {"f00d": "./elsewhere.js"}}
+                """;
+        Files.writeString(idsFile.toPath(), built);
+
+        classesChanged(MissingModuleGreeterJs.class);
+
+        assertEquals(List.of(MissingModuleGreeterJs.class.getName()),
+                hotswapper.reported,
+                "only a build can change what the bundle carries");
+        assertEquals(built, Files.readString(idsFile.toPath()),
+                "the server tells calls apart by what the bundle left out");
+    }
+
+    @Test
     void frontendDevServerRunningAndFileUpToDate_fileLeftAlone() {
         writeGeneratedDefinitionsFor(GreeterJs.class);
         // A moment in the past, so that a write of the same content shows
