@@ -15,11 +15,21 @@
  */
 package com.vaadin.flow.test.cspstrict.js;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
+
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.JsonWithSnippets;
 import com.vaadin.flow.router.Route;
 
 /**
@@ -34,6 +44,21 @@ public class DeclaredJsView extends Div {
 
         @JsExpression("this.textContent = $0;")
         void setStatus(String status);
+
+        @JsExpression(JsonWithSnippets.PUT_SNIPPETS + """
+                putSnippets($0, $1, $2);
+                this.textContent = $0.labels[0].format($0.title);
+                """)
+        void applyOptions(JsonNode options, ArrayNode snippetPaths,
+                JsSnippet... snippets);
+    }
+
+    @JsDefinition
+    interface LabelSnippets extends JsSnippets {
+
+        @JsExpression("return $0 + value;")
+        @JsFunctionParameterNames("value")
+        JsFunction prefixed(String prefix);
     }
 
     public DeclaredJsView() {
@@ -42,5 +67,16 @@ public class DeclaredJsView extends Div {
         add(status);
         status.getElement().executeJs(StatusJs.class)
                 .setStatus("declared JavaScript ran");
+
+        Span options = new Span("waiting");
+        options.setId("options");
+        add(options);
+        ObjectNode json = JsonNodeFactory.instance.objectNode();
+        json.put("title", "options");
+        json.putArray("labels").addObject().putPOJO("format",
+                JsSnippets.of(LabelSnippets.class).prefixed("function in "));
+        JsonWithSnippets split = JsonWithSnippets.extract(json);
+        options.getElement().executeJs(StatusJs.class).applyOptions(
+                split.getJson(), split.getSnippetPaths(), split.getSnippets());
     }
 }
