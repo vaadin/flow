@@ -56,6 +56,8 @@ public final class BundleUtils {
      * The key of the stats.json entry that lists the identifiers of the
      * functions the bundle registers for JavaScript definitions, event data and
      * event filters.
+     * 
+     * @since 25.4
      */
     public static final String JS_DEFINITION_FUNCTION_IDS_STATS_KEY = "jsDefinitionFunctionIds";
 
@@ -247,6 +249,7 @@ public final class BundleUtils {
      *            the identifiers of the functions that the class declares,
      *            asked for only when the class is checked, not
      *            <code>null</code>
+     * @since 25.4
      */
     public static void checkJsFunctionsBundled(Class<?> declaringType,
             Supplier<Collection<String>> functionIds) {

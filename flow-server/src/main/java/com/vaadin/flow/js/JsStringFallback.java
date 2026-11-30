@@ -98,6 +98,8 @@ import java.lang.annotation.Target;
  * same parameter count, two methods of one interface with the same name and
  * parameter count, or a filter or event data value that is a property path,
  * which the browser reads without compiling it.
+ * 
+ * @since 25.4
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)

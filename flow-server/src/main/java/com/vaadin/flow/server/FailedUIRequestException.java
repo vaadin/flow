@@ -30,6 +30,8 @@ import com.vaadin.flow.component.UI;
  * {@link SynchronizedRequestHandler#handleRequest(VaadinSession, VaadinRequest, VaadinResponse)}
  * directly can catch this exception and handle the original exception from
  * {@link #getCause()}.
+ * 
+ * @since 25.5
  */
 public final class FailedUIRequestException extends RuntimeException {
 
