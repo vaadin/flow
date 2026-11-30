@@ -187,19 +187,32 @@ abstract class MediaTest extends ComponentTest {
         ui.add(button);
 
         Media.onClick(button).play(media);
-        assertEquals(List.of(), installedClickActions(button),
+        assertEquals(List.of(), clickHandlerCalls(button),
                 "Nothing should be wired before the player is attached");
 
         ui.add(media);
-        assertStartsPlayer(media, installedClickActions(button));
+        assertStartsPlayer(media, clickHandlerCalls(button));
+
+        ui.remove(media);
+        assertEquals(List.of("dispose"),
+                clickHandlerCalls(button).stream().map(JsCall::methodName)
+                        .toList(),
+                "A detached player should not be started by a click");
 
         // a reattached player has a new DOM node, which the click has to start
-        ui.remove(media);
         ui.add(media);
-        assertStartsPlayer(media, installedClickActions(button));
+        assertStartsPlayer(media, clickHandlerCalls(button));
+    }
 
-        ui.remove(media);
-        assertEquals(List.of(), installedClickActions(button));
+    @Test
+    void onClickWithoutPlay_isReported() {
+        NativeButton button = new NativeButton();
+        ui.add(button);
+
+        Media.onClick(button);
+
+        assertThrows(IllegalStateException.class,
+                () -> ui.dumpPendingJsInvocations());
     }
 
     @Test
@@ -210,11 +223,13 @@ abstract class MediaTest extends ComponentTest {
         List<Media.PlaybackError> errors = new ArrayList<>();
 
         Media.onClick(button).play(media, errors::add);
-        ReturnChannelRegistration channel = installedClickActions(button).get(0)
-                .getCaptures().stream()
-                .filter(ReturnChannelRegistration.class::isInstance)
-                .map(ReturnChannelRegistration.class::cast).findFirst()
-                .orElseThrow();
+        ReturnChannelRegistration channel = returnChannel(
+                clickHandlerCalls(button));
+        // reattaching the player reinstalls the click handler, which keeps
+        // reporting through the same channel instead of adding one each time
+        ui.remove(media);
+        ui.add(media);
+        assertSame(channel, returnChannel(clickHandlerCalls(button)));
 
         channel.invoke(outcome("""
                 {"ok": true}"""));
@@ -285,32 +300,43 @@ abstract class MediaTest extends ComponentTest {
     }
 
     /*
-     * The actions installed as click handlers on the button since the last
-     * call, ignoring the removal of earlier ones.
+     * The calls that install or remove click handlers on the button since the
+     * last call.
      */
-    private List<JsFunction> installedClickActions(NativeButton button) {
-        List<JsFunction> actions = new ArrayList<>();
+    private List<JsCall> clickHandlerCalls(NativeButton button) {
+        List<JsCall> calls = new ArrayList<>();
         for (PendingJavaScriptInvocation invocation : ui
                 .dumpPendingJsInvocations()) {
             JsCall call = invocation.getInvocation().getJsCall();
-            if (call != null && call.definitionType() == InitializerJs.class
-                    && call.methodName().equals("init")) {
+            if (call != null && call.definitionType() == InitializerJs.class) {
                 assertSame(button.getElement().getNode(), invocation.getOwner(),
                         "The click handler should be on the button");
-                JsFunction install = TriggerTestUtil
-                        .installFn(invocation.getInvocation());
-                actions.add((JsFunction) install.getCaptures().get(0));
+                calls.add(call);
             }
         }
-        return actions;
+        return calls;
     }
 
-    private static void assertStartsPlayer(Media media,
-            List<JsFunction> actions) {
-        assertEquals(1, actions.size(), "Expected one click handler");
-        assertEquals("play", TriggerTestUtil
-                .snippetOf(MediaBinding.PlayJs.class, actions.get(0)));
-        assertSame(media.getElement(), actions.get(0).getCaptures().get(0));
+    private static JsFunction onlyInstalledAction(List<JsCall> calls) {
+        List<JsCall> installs = calls.stream()
+                .filter(call -> call.methodName().equals("init")).toList();
+        assertEquals(1, installs.size(), "Expected one click handler");
+        JsFunction install = (JsFunction) installs.get(0).arguments().get(1);
+        return (JsFunction) install.getCaptures().get(0);
+    }
+
+    private static void assertStartsPlayer(Media media, List<JsCall> calls) {
+        JsFunction action = onlyInstalledAction(calls);
+        assertEquals("play",
+                TriggerTestUtil.snippetOf(MediaBinding.PlayJs.class, action));
+        assertSame(media.getElement(), action.getCaptures().get(0));
+    }
+
+    private static ReturnChannelRegistration returnChannel(List<JsCall> calls) {
+        return onlyInstalledAction(calls).getCaptures().stream()
+                .filter(ReturnChannelRegistration.class::isInstance)
+                .map(ReturnChannelRegistration.class::cast).findFirst()
+                .orElseThrow();
     }
 
     private static ArrayNode outcome(String json) {

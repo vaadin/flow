@@ -22,14 +22,12 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.trigger.internal.Action;
 import com.vaadin.flow.component.trigger.internal.ClickTrigger;
 import com.vaadin.flow.component.trigger.internal.PromiseAction;
 import com.vaadin.flow.component.trigger.internal.Trigger;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.function.SerializableConsumer;
-import com.vaadin.flow.function.SerializableSupplier;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsSnippets;
@@ -51,8 +49,13 @@ public final class MediaBinding implements Serializable {
 
     private final Component component;
 
+    // Created up front so that an onClick(...) without a play(...) is
+    // reported by the trigger's check for a trigger that has no action
+    private @Nullable Trigger unusedTrigger;
+
     MediaBinding(Component component) {
         this.component = Objects.requireNonNull(component);
+        unusedTrigger = new ClickTrigger(component);
     }
 
     /**
@@ -70,7 +73,7 @@ public final class MediaBinding implements Serializable {
      */
     public void play(Media media) {
         Objects.requireNonNull(media, "media must not be null");
-        bind(media, () -> new PlayAction(media));
+        bind(media, new PlayAction(media));
     }
 
     /**
@@ -90,83 +93,79 @@ public final class MediaBinding implements Serializable {
             SerializableConsumer<Media.PlaybackError> onError) {
         Objects.requireNonNull(media, "media must not be null");
         Objects.requireNonNull(onError, "onError must not be null");
-        bind(media, () -> new PlayAction(media, onError));
-    }
-
-    private void bind(Media media, SerializableSupplier<Action> action) {
-        Wiring wiring = new Wiring(component, action);
-        media.getElement().addAttachListener(event -> wiring.install());
-        media.getElement().addDetachListener(event -> wiring.remove());
-        if (media.isAttached()) {
-            wiring.install();
-        }
+        bind(media, new PlayAction(media, onError));
     }
 
     /*
      * The click handler holds the DOM node of the player, and a player that is
      * attached again gets a new one, so the handler is installed anew on each
      * attach and removed on detach rather than left pointing at a node that is
-     * no longer on the page.
+     * no longer on the page. The same action is installed each time, so that it
+     * keeps using the one return channel it has registered on the clicked
+     * component.
      */
-    private static final class Wiring implements Serializable {
-
-        private final Component component;
-        private final SerializableSupplier<Action> action;
-        private @Nullable Trigger trigger;
-
-        private Wiring(Component component,
-                SerializableSupplier<Action> action) {
-            this.component = component;
-            this.action = action;
+    private void bind(Media media, PlayAction action) {
+        Trigger trigger = takeTrigger();
+        boolean[] detached = { false };
+        if (media.isAttached()) {
+            trigger.triggers(action);
+        } else {
+            trigger.triggers(media, () -> action);
         }
-
-        private void install() {
-            remove();
-            Trigger click = new ClickTrigger(component);
-            click.triggers(action.get());
-            trigger = click;
-        }
-
-        private void remove() {
-            if (trigger != null) {
-                trigger.remove();
-                trigger = null;
+        media.getElement().addDetachListener(event -> {
+            trigger.remove();
+            detached[0] = true;
+        });
+        media.getElement().addAttachListener(event -> {
+            if (detached[0]) {
+                detached[0] = false;
+                trigger.triggers(action);
             }
-        }
+        });
     }
 
-    private static Media.PlaybackError toPlaybackError(
-            PromiseAction.Error error) {
-        Media.PlaybackErrorCode code = switch (error.name()) {
-        case "NotAllowedError" -> Media.PlaybackErrorCode.NOT_ALLOWED;
-        case "NotSupportedError" -> Media.PlaybackErrorCode.NOT_SUPPORTED;
-        default -> Media.PlaybackErrorCode.UNKNOWN;
-        };
-        return new Media.PlaybackError(code, error.message());
+    private Trigger takeTrigger() {
+        Trigger trigger = unusedTrigger;
+        if (trigger == null) {
+            return new ClickTrigger(component);
+        }
+        unusedTrigger = null;
+        return trigger;
     }
 
     private static final class PlayAction extends PromiseAction<Void> {
 
         private static final PlayJs PLAY_JS = JsSnippets.of(PlayJs.class);
 
-        private final Element media;
+        private final Media media;
 
         PlayAction(Media media) {
-            warnIfNotVisible(media, "Media.onClick(...).play()");
-            this.media = media.getElement();
+            this.media = media;
         }
 
         PlayAction(Media media,
                 SerializableConsumer<Media.PlaybackError> onError) {
             super(Void.class, ignored -> {
             }, error -> onError.accept(toPlaybackError(error)));
-            warnIfNotVisible(media, "Media.onClick(...).play()");
-            this.media = media.getElement();
+            this.media = media;
+        }
+
+        private static Media.PlaybackError toPlaybackError(
+                PromiseAction.Error error) {
+            Media.PlaybackErrorCode code = switch (error.name()) {
+            case "NotAllowedError" -> Media.PlaybackErrorCode.NOT_ALLOWED;
+            case "NotSupportedError" -> Media.PlaybackErrorCode.NOT_SUPPORTED;
+            default -> Media.PlaybackErrorCode.UNKNOWN;
+            };
+            return new Media.PlaybackError(code, error.message());
         }
 
         @Override
         protected JsFunction toPromiseJs(Trigger trigger) {
-            return PLAY_JS.play(media);
+            // Built on each attach of the player, which is when the visibility
+            // that decides whether the element reaches the browser is known
+            warnIfNotVisible(media, "Media.onClick(...).play()");
+            return PLAY_JS.play(media.getElement());
         }
     }
 
