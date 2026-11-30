@@ -690,6 +690,69 @@ describe('Flow', () => {
     expect(container.isConnected).to.be.true;
     expect(container.style.display).to.equal('');
   });
+
+  describe('postponed back/forward navigation', () => {
+    const activeUrl = '/postponed-active';
+    const targetUrl = '/postponed-target';
+    let originalUrl: string;
+    let originalState: any;
+
+    beforeEach(() => {
+      originalUrl = window.location.href;
+      originalState = window.history.state;
+    });
+
+    afterEach(() => {
+      window.history.replaceState(originalState, '', originalUrl);
+    });
+
+    // The browser moves to the target before Flow asks the server, and a
+    // router may move it back again before the server answers
+    async function postponeBackNavigation(urlWhenPaused: string, stateWhenPaused: any) {
+      const paused = stubPausedNavigation('foobar-12345', activeUrl);
+      mockInitResponse('foobar-12345');
+      const route = new Flow().serverSideRoutes[0];
+      const container: any = await route.action({ pathname: activeUrl, search: '' });
+
+      window.history.replaceState(null, '', targetUrl);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+      window.history.replaceState(stateWhenPaused, '', urlWhenPaused);
+
+      const navigation = container.onBeforeEnter(
+        { pathname: targetUrl, search: '' },
+        { prevent: () => ({ cancel: true }) }
+      );
+      await paused;
+      return { container, navigation };
+    }
+
+    it('should show the active URL while postponed when the browser URL is the target', async () => {
+      const { container, navigation } = await postponeBackNavigation(targetUrl, { own: 'state' });
+      const historyLength = window.history.length;
+
+      expect(window.location.pathname).to.equal(activeUrl);
+
+      container.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(window.location.pathname).to.equal(activeUrl);
+      expect(window.history.length).to.equal(historyLength + 1);
+    });
+
+    it('should leave history untouched when the router already restored the active URL', async () => {
+      const routerState = { usr: null, key: 'abc', idx: 1 };
+      const { container, navigation } = await postponeBackNavigation(activeUrl, routerState);
+      const historyLength = window.history.length;
+
+      expect(window.location.pathname).to.equal(activeUrl);
+      expect(window.history.state).to.deep.equal(routerState);
+
+      container.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(window.location.pathname).to.equal(activeUrl);
+      expect(window.history.state).to.deep.equal(routerState);
+      expect(window.history.length).to.equal(historyLength);
+    });
+  });
 });
 
 function stubServerRemoteFunction(
@@ -750,6 +813,28 @@ function stubServerRemoteFunction(
       { 'content-type': 'application/json' },
       '{"syncId":' + (payload['syncId'] + 1) + ',"clientId":' + (payload['clientId'] + 1) + '}'
     );
+  });
+}
+
+// Resolves once the server has postponed the navigation to the given URL,
+// reporting activeLocation as the URL of the view that stays active
+function stubPausedNavigation(id: string, activeLocation: string): Promise<void> {
+  return new Promise((resolve) => {
+    server.addHandler('POST', /^.*\?v-r=uidl.*/, (req) => {
+      const payload = JSON.parse(req.body);
+      const rpc = payload.rpc?.[0];
+      if (rpc?.type === 'event' && rpc.event === 'ui-navigate') {
+        setTimeout(() => {
+          flowRoot.$[id].serverPaused(activeLocation);
+          resolve();
+        });
+      }
+      req.respond(
+        200,
+        { 'content-type': 'application/json' },
+        '{"syncId":' + (payload['syncId'] + 1) + ',"clientId":' + (payload['clientId'] + 1) + '}'
+      );
+    });
   });
 }
 
