@@ -56,6 +56,7 @@ import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.ContentSecurityPolicyViolationException;
@@ -566,6 +567,15 @@ public class Page implements Serializable {
      * compiled in the browser, so the call works under a content security
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
      * in Java is not sent to a production browser either.
+     * <p>
+     * The interface is checked when the implementation is handed out. The
+     * exception is a method whose JavaScript the build left out because a
+     * module it imports with {@link JsDefinitionImport} can not be found: each
+     * call of it throws an {@link IllegalStateException} that names the module,
+     * while the other methods keep working.
+     * <p>
+     * To call the functions of a JavaScript module, use
+     * {@link #executeModuleJs(Class)}.
      *
      * @param <T>
      *            the JavaScript definition type
@@ -576,8 +586,10 @@ public class Page implements Serializable {
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
      *             {@link JsDefinition}, also extends another marker interface,
-     *             has a method that can not be answered, or has a method that
-     *             is not annotated with {@link JsExpression}
+     *             has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, or has a method that is
+     *             not annotated with {@link JsExpression}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -599,42 +611,94 @@ public class Page implements Serializable {
     }
 
     /**
-     * Asynchronously calls what a JavaScript module exports in the browser,
-     * through an implementation of the given interface that this method answers
-     * with: calling a method of the implementation runs the JavaScript that the
-     * method declares, with the module as <code>this</code> and the arguments
-     * of the call as its parameters.
+     * Returns an instance of the given interface that queues calls to the
+     * functions of a JavaScript module. In the JavaScript of a call, the module
+     * is <code>this</code>.
      * <p>
-     * The interface is annotated with {@link JsDefinition}, extends
-     * {@link JsModuleInvokers}, and names the module with a
-     * {@link JsDefinitionImport} that imports no names. A method without
-     * {@link JsExpression} calls the export of the same name:
+     * Use this method when the JavaScript you call is in a module, for example
+     * the connector of a component. Use {@link #executeJs(Class)} when the
+     * JavaScript works on global objects, such as <code>document</code> or
+     * <code>navigator</code>. The differences between the two methods are:
+     * <ul>
+     * <li>Here, <code>this</code> is the module. With
+     * {@link #executeJs(Class)}, <code>this</code> is not a particular
+     * object.</li>
+     * <li>Here, a method without {@link JsExpression} calls the function of the
+     * module with the same name. {@link #executeJs(Class)} refuses such a
+     * method.</li>
+     * <li>The interface extends {@link JsModuleInvokers} here, and
+     * {@link JsInvokers} for {@link #executeJs(Class)}. One interface can not
+     * be used with both methods.</li>
+     * </ul>
+     * Everything else works the same way: the arguments, the return types, how
+     * the build collects the JavaScript, and that no JavaScript is compiled in
+     * the browser.
+     * <p>
+     * Calling a method of the instance adds a call to the queue. The queued
+     * calls are sent to the browser with the response to the current request,
+     * and run there. In the JavaScript, <code>this</code> is the module, and
+     * the arguments of the method are <code>$0</code>, <code>$1</code> and so
+     * on. A method without {@link JsExpression} calls the function of the
+     * module that has the same name, as <code>this.name(...)</code>. A method
+     * with {@link JsExpression} runs that JavaScript instead, for example to
+     * call a function with other arguments, or more than one function.
      *
      * <pre>
      * &#64;JsDefinition
+     * // The module: this in the JavaScript of each method
      * &#64;JsDefinitionImport(from = "./grid-connector.js")
+     * // Another module: formatRow can be used by name
+     * &#64;JsDefinitionImport(from = "./grid-format.js", exports = "formatRow")
      * public interface GridConnectorJs extends JsModuleInvokers {
-     *     void initLazy(Element grid); // runs return this.initLazy($0)
+     *
+     *     // runs this.initLazy($0)
+     *     void initLazy(Element grid);
+     *
+     *     &#64;JsExpression("this.setRowFormatter($0, formatRow)")
+     *     void useRowFormatter(Element grid);
      * }
      *
      * page.executeModuleJs(GridConnectorJs.class).initLazy(grid.getElement());
      * </pre>
      *
-     * Apart from what <code>this</code> is, a call runs and returns its result
-     * the way one through {@link #executeJs(Class)} does. See
-     * {@link JsModuleInvokers} for when the module is loaded.
+     * The interface must:
+     * <ul>
+     * <li>be annotated with {@link JsDefinition},</li>
+     * <li>extend {@link JsModuleInvokers}, and no other marker interface,</li>
+     * <li>name its module with
+     * {@link JsDefinitionImport}<code>(from = ...)</code>, without
+     * <code>defaultExport</code>, <code>namespace</code> or
+     * <code>exports</code>. This import is required, and only one import of the
+     * interface can be written this way. Imports are not inherited, so it goes
+     * on each interface that declares methods, the interface itself or one it
+     * extends, and names the module that those methods call. An interface that
+     * declares no methods has no such import,</li>
+     * <li>not be annotated with {@link JsStringFallback}.</li>
+     * </ul>
+     * The interface can import other modules too. Each of these imports must
+     * set <code>defaultExport</code>, <code>namespace</code> or
+     * <code>exports</code>, and the JavaScript of a method uses what it imports
+     * by those names. See {@link JsModuleInvokers} for when the modules are
+     * loaded.
+     * <p>
+     * When the build can not find the file of a module that the interface
+     * imports, it leaves the methods that the interface declares out of the
+     * bundle and logs an error. Each call of such a method then throws an
+     * {@link IllegalStateException} that names the module. When the missing
+     * file is the module that is <code>this</code>, this applies to every
+     * method that the interface declares. See {@link JsDefinitionImport} for
+     * which files the build checks.
      *
      * @param <T>
-     *            the JavaScript definition type
+     *            the type of the interface
      * @param definitionType
-     *            the JavaScript definition, not <code>null</code>
-     * @return an implementation of the interface, to call the module through,
-     *         not <code>null</code>
+     *            the interface that describes the module, not <code>null</code>
+     * @return an instance of the interface, not <code>null</code>
      * @throws IllegalArgumentException
-     *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends another marker interface,
-     *             has a method that can not be answered, or does not import
-     *             exactly one module without names
+     *             if the interface does not follow the rules above, or if a
+     *             method returns something other than <code>void</code>,
+     *             <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
             Class<T> definitionType) {

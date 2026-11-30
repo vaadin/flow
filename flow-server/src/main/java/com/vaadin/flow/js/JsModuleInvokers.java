@@ -34,6 +34,13 @@ import com.vaadin.flow.dom.Element;
  * <code>return this.initLazy($0);</code>. A method with {@link JsExpression}
  * runs its JavaScript with the module as <code>this</code>. More modules can be
  * imported with names, as for a {@link JsInvokers} interface.
+ * <p>
+ * <code>this</code> is the namespace object of the module, as with
+ * <code>import * as module</code>: it has the named exports, a default export
+ * is <code>this.default</code>, so a module that only exports an object as
+ * default is called with
+ * <code>&#64;JsExpression("this.default.initLazy($0)")</code>, and it can not
+ * be changed, so setting a property on it throws a <code>TypeError</code>.
  *
  * <pre>
  * &#64;JsDefinition
@@ -47,6 +54,13 @@ import com.vaadin.flow.dom.Element;
  * page.executeModuleJs(GridConnectorJs.class).initLazy(grid.getElement());
  * </pre>
  *
+ * Imports are not inherited, so every interface that declares methods of the
+ * definition, the definition itself or one it extends, has its own
+ * {@link JsDefinitionImport} without names, and its methods run with that
+ * module as <code>this</code>. An interface whose methods would have no module
+ * as <code>this</code> is refused. An interface that declares no methods, such
+ * as a definition that only inherits them, has no such import.
+ * <p>
  * A call runs on no element, so the interface declares no JavaScript for one:
  * an element is passed as an argument instead, and JavaScript that runs on an
  * element goes into a separate interface that extends {@link JsInvokers}. This
@@ -77,8 +91,7 @@ import com.vaadin.flow.dom.Element;
  * Which chunks get the modules follows what the build reaches from each route,
  * so a definition that is reached only from one route, but called while another
  * one is shown, such as from a listener that the first route added to the UI,
- * is called that way too. A module that the build can not find is left out of
- * the chunks and loaded by the call.
+ * is called that way too.
  * <p>
  * The browser holds back the calls of a response until the chunks it needs are
  * loaded, for as long as it holds back a message for a {@link JsModule}: a
@@ -87,6 +100,11 @@ import com.vaadin.flow.dom.Element;
  * <p>
  * A {@link JsModule} on the interface only loads a module for its side effects,
  * when the application starts, and gives the calls nothing.
+ * <p>
+ * When the build can not find the file of the module that is <code>this</code>,
+ * every method that the interface declares is left out of the bundle and of the
+ * chunks, and each call of one throws an {@link IllegalStateException}; see
+ * {@link Page#executeModuleJs(Class)}.
  *
  * @see JsDefinition
  * @see JsDefinitionImport

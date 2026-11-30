@@ -33,6 +33,8 @@ import com.vaadin.flow.js.JsModuleInvokers;
  * functions, and the server, computing their identifiers, go by.
  * <p>
  * For internal use only. May be renamed or removed in any release.
+ * 
+ * @since 25.5
  */
 public final class JsDefinitionImports implements Serializable {
 

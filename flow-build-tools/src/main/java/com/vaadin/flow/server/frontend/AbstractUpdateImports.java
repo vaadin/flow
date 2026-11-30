@@ -224,7 +224,9 @@ abstract class AbstractUpdateImports implements Runnable {
      * definitions each chunk reaches import, as the generated files import
      * them, so that the chunk registers them when it loads and a call finds
      * them without waiting. A module that can not be found is left out, since
-     * importing it would fail the build: a call that needs it loads it then.
+     * importing it would fail the build. For a file of the project or of a jar,
+     * the generated functions that import it are left out too, so a call of one
+     * fails on the server; for anything else, a call loads it.
      */
     private Map<ChunkInfo, List<String>> collectJsDefinitionModules() {
         ClassFinder classFinder = options.getClassFinder();
@@ -744,7 +746,8 @@ abstract class AbstractUpdateImports implements Runnable {
     // yet while this constructor runs
     private FrontendModuleResolver getModuleResolver() {
         if (moduleResolver == null) {
-            moduleResolver = new FrontendModuleResolver(options, getLogger());
+            moduleResolver = new FrontendModuleResolver(options, getLogger(),
+                    () -> null);
         }
         return moduleResolver;
     }
