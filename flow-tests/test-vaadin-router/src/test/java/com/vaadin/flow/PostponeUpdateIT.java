@@ -133,7 +133,85 @@ public class PostponeUpdateIT extends ChromeBrowserTest {
     }
 
     @Test
-    public void postpone_forwardWhileBackPostponed_keepsHistory() {
+    public void postpone_cancelForward_keepsUrlAndForwardHistory() {
+        open();
+        String initialUrl = getDriver().getCurrentUrl();
+
+        findElement(By.id("link")).click();
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().endsWith("/1"));
+        String postponingUrl = getDriver().getCurrentUrl();
+
+        getDriver().navigate().back();
+        waitUntil(driver -> isElementPresent(By.id("proceedButton")));
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().equals(initialUrl), 5);
+
+        // Forward is postponed and then cancelled
+        getDriver().navigate().forward();
+        waitUntil(driver -> isElementPresent(By.id("cancelButton")));
+        Assert.assertEquals(
+                "While the forward navigation is postponed, the URL should stay",
+                initialUrl, getDriver().getCurrentUrl());
+        $(NativeButtonElement.class).id("cancelButton").click();
+        waitUntil(driver -> !isElementPresent(By.id("cancelButton")));
+        Assert.assertEquals("Cancelling should keep the URL of the view",
+                initialUrl, getDriver().getCurrentUrl());
+
+        // The cancelled target is still ahead in the history: forward
+        // reaches it again
+        getDriver().navigate().forward();
+        waitUntil(driver -> isElementPresent(By.id("proceedButton")), 5);
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().equals(postponingUrl), 5);
+
+        // And no entry was added behind the view: back reaches the initial
+        // view, not a copy of the cancelled target
+        getDriver().navigate().back();
+        waitUntil(driver -> isElementPresent(By.id("proceedButton")), 5);
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().equals(initialUrl), 5);
+    }
+
+    @Test
+    public void postpone_cancelMultiStepBack_keepsUrlAndHistory() {
+        open();
+        String initialUrl = getDriver().getCurrentUrl();
+
+        findElement(By.id("link")).click();
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().endsWith("/1"));
+        String firstUrl = getDriver().getCurrentUrl();
+
+        findElement(By.id("link")).click();
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().endsWith("/2"));
+        String secondUrl = getDriver().getCurrentUrl();
+
+        executeScript("history.go(-2)");
+        waitUntil(driver -> isElementPresent(By.id("cancelButton")));
+        Assert.assertEquals(
+                "While the navigation is postponed, the URL should stay",
+                secondUrl, getDriver().getCurrentUrl());
+        $(NativeButtonElement.class).id("cancelButton").click();
+        waitUntil(driver -> !isElementPresent(By.id("cancelButton")));
+        Assert.assertEquals("Cancelling should keep the URL of the view",
+                secondUrl, getDriver().getCurrentUrl());
+
+        // The entries in between are still there
+        getDriver().navigate().back();
+        waitUntil(driver -> isElementPresent(By.id("proceedButton")), 5);
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().equals(firstUrl), 5);
+
+        getDriver().navigate().back();
+        waitUntil(driver -> isElementPresent(By.id("proceedButton")), 5);
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().equals(initialUrl), 5);
+    }
+
+    @Test
+    public void postpone_reloadWhileBackPostponed_keepsHistory() {
         open();
         String initialUrl = getDriver().getCurrentUrl();
 
@@ -145,18 +223,24 @@ public class PostponeUpdateIT extends ChromeBrowserTest {
         getDriver().navigate().back();
         waitUntil(driver -> isElementPresent(By.id("cancelButton")));
 
-        // Back to the entry of the active view
-        getDriver().navigate().forward();
-        waitUntil(driver -> driver.getCurrentUrl().equals(postponingUrl), 5);
-        $(NativeButtonElement.class).id("cancelButton").click();
-        waitUntil(driver -> !isElementPresent(By.id("cancelButton")));
-        Assert.assertEquals(postponingUrl, getDriver().getCurrentUrl());
+        getDriver().navigate().refresh();
+        waitUntil(driver -> isElementPresent(By.id("link")), 5);
+        Assert.assertEquals("The reload should show the view that was active",
+                postponingUrl, getDriver().getCurrentUrl());
 
-        // No entry was added or changed: one back reaches the initial view
+        // Back is postponed again and the history is as before the reload
         getDriver().navigate().back();
-        waitUntil(driver -> isElementPresent(By.id("proceedButton")));
+        waitUntil(driver -> isElementPresent(By.id("proceedButton")), 5);
+        Assert.assertEquals(
+                "While the navigation is postponed, the URL should stay",
+                postponingUrl, getDriver().getCurrentUrl());
         $(NativeButtonElement.class).id("proceedButton").click();
         waitUntil(driver -> driver.getCurrentUrl().equals(initialUrl), 5);
+
+        getDriver().navigate().forward();
+        waitUntil(driver -> isElementPresent(By.id("proceedButton")), 5);
+        $(NativeButtonElement.class).id("proceedButton").click();
+        waitUntil(driver -> driver.getCurrentUrl().equals(postponingUrl), 5);
     }
 
 }

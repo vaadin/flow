@@ -2335,11 +2335,7 @@ public class UI extends Component
     }
 
     private void serverPaused() {
-        // The client restores this URL if the browser already moved to the
-        // postponed location, e.g. on back/forward navigation
-        internals.getWrapperElement().callJsFunction("serverPaused",
-                getInternals().getActiveViewLocation()
-                        .getPathWithQueryParameters());
+        internals.getWrapperElement().callJsFunction("serverPaused");
     }
 
     private void serverConnected(boolean cancel) {

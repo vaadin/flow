@@ -27,7 +27,7 @@ interface HTMLRouterContainer extends HTMLElement {
   onBeforeEnter?: (ctx: NavigationParameters, cmd: PreventAndRedirectCommands, router: Router) => void | Promise<any>;
   onBeforeLeave?: (ctx: NavigationParameters, cmd: PreventCommands, router: Router) => void | Promise<any>;
   serverConnected?: (cancel: boolean, url?: NavigationParameters) => void;
-  serverPaused?: (activeLocation: string) => void;
+  serverPaused?: () => void;
 }
 
 interface FlowRoute {
@@ -40,17 +40,80 @@ interface FlowRoot {
   $server: any;
 }
 
-// history.state key marking an entry that shows the active view's URL while a
-// back/forward navigation to it is postponed
-const POSTPONED_ENTRY_KEY = 'vaadinPostponedEntry';
+// history.state key holding the position of an entry in the session history,
+// so that Flow can tell how many steps a back/forward navigation moved
+const HISTORY_INDEX_KEY = 'vaadinHistoryIndex';
+// Marks an entry whose own state is null
+const NULL_STATE_KEY = 'vaadinNullState';
 
-interface PostponedHistoryEntry {
-  id: number;
-  // own state and URL of the entry the browser moved to
-  state: unknown;
+// A back/forward navigation, from and to the history positions of the entries
+interface HistoryTraversal {
   url: string;
-  // URL of the active view, shown in the entry while the navigation is postponed
-  activeUrl: string;
+  from?: number;
+  to?: number;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function getHistoryIndex(state: unknown): number | undefined {
+  const index = isPlainObject(state) ? state[HISTORY_INDEX_KEY] : undefined;
+  return typeof index === 'number' ? index : undefined;
+}
+
+// Only null and plain object states can carry a position
+function withHistoryIndex(state: unknown, index: number | undefined): unknown {
+  if (index === undefined) {
+    return state;
+  }
+  if (state === null || state === undefined) {
+    return { [HISTORY_INDEX_KEY]: index, [NULL_STATE_KEY]: true };
+  }
+  return isPlainObject(state) ? { ...state, [HISTORY_INDEX_KEY]: index } : state;
+}
+
+// The state as the application or the router stored it
+function withoutHistoryIndex(state: unknown): unknown {
+  if (getHistoryIndex(state) === undefined) {
+    return state;
+  }
+  const own = Object.fromEntries(
+    Object.entries(state as Record<string, unknown>).filter(
+      ([key]) => key !== HISTORY_INDEX_KEY && key !== NULL_STATE_KEY
+    )
+  );
+  const nullState = (state as Record<string, unknown>)[NULL_STATE_KEY];
+  return nullState ? null : own;
+}
+
+// Position of the current history entry, undefined if it has none
+let historyIndex: number | undefined;
+
+// Give every entry created through the history API its position. The router
+// creates the entries, so Flow stamps them as they are created.
+function trackHistoryIndex() {
+  const { history } = window;
+  const pushState = history.pushState.bind(history);
+  const replaceState = history.replaceState.bind(history);
+  history.pushState = (data: unknown, unused: string, url?: string | URL | null) => {
+    const current = getHistoryIndex(history.state);
+    pushState(withHistoryIndex(data, current === undefined ? undefined : current + 1), unused, url);
+    historyIndex = getHistoryIndex(history.state);
+  };
+  history.replaceState = (data: unknown, unused: string, url?: string | URL | null) => {
+    replaceState(withHistoryIndex(data, getHistoryIndex(history.state)), unused, url);
+    historyIndex = getHistoryIndex(history.state);
+  };
+}
+
+// Entries from before Flow started have no position, except the current one.
+// After a reload, the current entry has its position already.
+function initHistoryIndex() {
+  if (getHistoryIndex(window.history.state) === undefined) {
+    window.history.replaceState(withHistoryIndex(window.history.state, 0), '');
+  }
+  historyIndex = getHistoryIndex(window.history.state);
 }
 
 export interface NavigationParameters {
@@ -115,24 +178,28 @@ export class Flow {
 
   private navigation: string = '';
 
-  // URL the browser moved to with back/forward, before the server was asked
+  // Back/forward navigation the browser made, before the server was asked
   // whether the active view can be left
-  private popstateUrl?: string;
+  private traversal?: HistoryTraversal;
 
-  // history entries that show the active view's URL, by their id
-  private postponedEntries = new Map<number, PostponedHistoryEntry>();
-  private lastPostponedEntryId = 0;
+  // Resolves when the browser has finished a move that Flow started itself
+  private ownTraversalDone?: () => void;
 
   // popstate handler of the Flow instance created last
-  private static popstateHandler?: (event: PopStateEvent) => void;
+  private static popstateHandler?: (event: PopStateEvent, fromIndex: number | undefined) => void;
 
-  // Flow has to see a popstate event before the router reads
-  // window.location in its own listener. The event is dispatched at window,
+  // Flow has to see a popstate event before the router does, to keep the
+  // moves it makes itself from the router. The event is dispatched at window,
   // where listeners run in the order they were added, whatever their capture
   // flag, so the listener is added when this module loads, before an entry
   // point can create the router.
   static {
-    window.addEventListener('popstate', (event) => Flow.popstateHandler?.(event));
+    trackHistoryIndex();
+    window.addEventListener('popstate', (event) => {
+      const fromIndex = historyIndex;
+      historyIndex = getHistoryIndex(window.history.state);
+      Flow.popstateHandler?.(event, fromIndex);
+    });
   }
 
   constructor(config?: FlowConfig) {
@@ -165,7 +232,8 @@ export class Flow {
     );
     this.appShellTitle = document.title;
 
-    Flow.popstateHandler = (event) => this.onPopstate(event);
+    initHistoryIndex();
+    Flow.popstateHandler = (event, fromIndex) => this.onPopstate(event, fromIndex);
 
     // Put a vaadin-connection-indicator in the dom
     this.addConnectionIndicator();
@@ -273,7 +341,7 @@ export class Flow {
     if (this.pathname === ctx.pathname || !this.isFlowClientLoaded() || connectionState.offline) {
       return Promise.resolve({});
     }
-    this.abandonPostponedEntry();
+    this.traversal = undefined;
     // 'server -> client'
     return new Promise((resolve) => {
       this.loadingStarted();
@@ -293,33 +361,30 @@ export class Flow {
   private async flowNavigate(ctx: NavigationParameters, cmd?: PreventAndRedirectCommands): Promise<HTMLElement> {
     if (this.response) {
       const targetUrl = ctx.pathname + (ctx.search ?? '');
-      const fromPopstate = this.popstateUrl === targetUrl;
-      this.popstateUrl = undefined;
-      this.abandonPostponedEntry();
-      let postponedEntry: PostponedHistoryEntry | undefined;
+      const traversal = this.traversal?.url === targetUrl ? this.traversal : undefined;
+      this.traversal = undefined;
+      // Resolves when the browser is back on the entry of the active view
+      let returned: Promise<void> | undefined;
+      let stepsBack = 0;
       return new Promise((resolve) => {
         this.loadingStarted();
         // The callback to run from server side once the view is ready
         this.container.serverConnected = (cancel, redirectContext?: NavigationParameters) => {
-          if (postponedEntry && postponedEntry === this.currentPostponedEntry()) {
-            this.restorePostponedEntry(postponedEntry, cancel);
-          }
-          if (cmd && cancel) {
-            resolve(cmd.prevent());
-          } else if (cmd && cmd.redirect && redirectContext) {
-            resolve(cmd.redirect(redirectContext.pathname));
+          if (returned) {
+            // Move on to the target entry on proceed, so that the history
+            // ends up as the back/forward navigation left it
+            const moved = cancel ? returned : returned.then(() => this.traverse(-stepsBack));
+            moved.then(() => this.completeNavigation(resolve, cancel, cmd, redirectContext));
           } else {
-            cmd?.continue?.();
-            this.container.style.display = '';
-            resolve(this.container);
+            this.completeNavigation(resolve, cancel, cmd, redirectContext);
           }
-          this.loadingFinished();
         };
 
         // The callback to run from server side when the navigation is postponed
-        this.container.serverPaused = (activeLocation) => {
-          if (fromPopstate) {
-            postponedEntry = this.showActiveUrl(activeLocation, targetUrl);
+        this.container.serverPaused = () => {
+          stepsBack = traversal ? this.stepsBack(traversal, targetUrl) : 0;
+          if (stepsBack !== 0) {
+            returned = this.traverse(stepsBack);
           }
           this.loadingFinished();
         };
@@ -329,7 +394,7 @@ export class Flow {
           route: this.getFlowRoutePath(ctx),
           query: this.getFlowRouteQuery(ctx),
           appShellTitle: this.appShellTitle,
-          historyState: history.state,
+          historyState: withoutHistoryIndex(history.state),
           trigger: this.navigation
         });
         // Default to history navigation trigger.
@@ -342,66 +407,66 @@ export class Flow {
     }
   }
 
-  private onPopstate(event: PopStateEvent) {
-    if (event.state !== 'vaadin-router-ignore') {
-      const entry = this.currentPostponedEntry();
-      if (entry) {
-        // The browser returned to an entry whose navigation was postponed and
-        // replaced, so the router must see the entry's own URL
-        this.restorePostponedEntry(entry, false);
-      }
-      this.popstateUrl = window.location.pathname + window.location.search;
+  private completeNavigation(
+    resolve: (value: any) => void,
+    cancel: boolean,
+    cmd?: PreventAndRedirectCommands,
+    redirectContext?: NavigationParameters
+  ) {
+    if (cmd && cancel) {
+      resolve(cmd.prevent());
+    } else if (cmd && cmd.redirect && redirectContext) {
+      resolve(cmd.redirect(redirectContext.pathname));
+    } else {
+      cmd?.continue?.();
+      this.container.style.display = '';
+      resolve(this.container);
     }
+    this.loadingFinished();
+  }
+
+  private onPopstate(event: PopStateEvent, fromIndex: number | undefined) {
+    if (event.state === 'vaadin-router-ignore') {
+      return;
+    }
+    if (this.ownTraversalDone) {
+      // Not a navigation: Flow moved the browser between the entries itself
+      event.stopImmediatePropagation();
+      const done = this.ownTraversalDone;
+      this.ownTraversalDone = undefined;
+      done();
+      return;
+    }
+    this.traversal = {
+      url: window.location.pathname + window.location.search,
+      from: fromIndex,
+      to: historyIndex
+    };
   }
 
   // The browser changes the URL on back/forward navigation before Flow can
   // ask the server, and it cannot be cancelled. While the navigation is
-  // postponed, show the URL of the view that is still active in the entry the
-  // browser moved to, unless the router restored the URL already, as React
-  // Router does. The entry is marked in its state, so that it gets its own URL
-  // back when the browser returns to it later.
-  private showActiveUrl(activeLocation: string, targetUrl: string): PostponedHistoryEntry | undefined {
-    const { pathname, search, hash } = window.location;
-    const url = new URL(activeLocation, document.baseURI);
-    if (pathname + search !== targetUrl || url.pathname + url.search === targetUrl) {
-      return undefined;
+  // postponed, the browser goes back to the entry of the active view, unless
+  // the router did that already, as React Router does, or the positions of
+  // the entries are not known. Returns how many steps the browser has to
+  // move for that, or 0 if it stays.
+  private stepsBack({ from, to }: HistoryTraversal, targetUrl: string): number {
+    if (
+      from === undefined ||
+      to === undefined ||
+      historyIndex !== to ||
+      window.location.pathname + window.location.search !== targetUrl
+    ) {
+      return 0;
     }
-    this.lastPostponedEntryId += 1;
-    const entry = {
-      id: this.lastPostponedEntryId,
-      state: window.history.state,
-      url: pathname + search + hash,
-      activeUrl: url.pathname + url.search
-    };
-    this.postponedEntries.set(entry.id, entry);
-    window.history.replaceState({ [POSTPONED_ENTRY_KEY]: entry.id }, '', entry.activeUrl);
-    return entry;
+    return from - to;
   }
 
-  // A new navigation replaces a postponed one, which is then treated as
-  // cancelled, so that its target can still be reached with back.
-  private abandonPostponedEntry() {
-    const entry = this.currentPostponedEntry();
-    if (entry) {
-      this.restorePostponedEntry(entry, true);
-    }
-  }
-
-  private currentPostponedEntry(): PostponedHistoryEntry | undefined {
-    const id = window.history.state?.[POSTPONED_ENTRY_KEY];
-    return typeof id === 'number' ? this.postponedEntries.get(id) : undefined;
-  }
-
-  // Give the entry the browser moved to its URL back. When the navigation is
-  // cancelled, the active view gets an entry of its own on top of it, so that
-  // the user can still go back to the cancelled target.
-  private restorePostponedEntry(entry: PostponedHistoryEntry, cancel: boolean) {
-    this.postponedEntries.delete(entry.id);
-    const { pathname, search, hash } = window.location;
-    window.history.replaceState(entry.state, '', entry.url);
-    if (cancel) {
-      window.history.pushState(null, '', pathname + search + hash);
-    }
+  private async traverse(delta: number): Promise<void> {
+    return new Promise((resolve) => {
+      this.ownTraversalDone = resolve;
+      window.history.go(delta);
+    });
   }
 
   private getFlowRoutePath(context: NavigationParameters | Location): string {
