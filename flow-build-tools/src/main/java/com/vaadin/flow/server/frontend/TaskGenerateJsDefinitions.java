@@ -70,6 +70,7 @@ import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsDefinitionProxy.Kind;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
@@ -86,15 +87,17 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
 /**
  * Generates {@link FrontendUtils#JS_DEFINITIONS_FILE_NAME}, which registers the
  * JavaScript of every {@link JsDefinition} interface on the class path, one
- * that extends {@link JsInvokers} or {@link JsSnippets}, as an ordinary
- * function of the bundle: in one registry for the methods that run their
- * JavaScript when called, in another for those of them that are annotated with
- * {@link JsWithExecutionContext} and take the execution context as their first
- * parameter, and in a third for the methods that declare a {@link JsSnippet},
- * which the client turns into a function when it decodes the snippet. A method
- * declared by an interface with {@link JsDefinitionImport imports} loads their
- * modules the first time it is called, and its JavaScript gets what they export
- * as parameters. A definition that does not pass
+ * that extends {@link JsInvokers}, {@link JsModuleInvokers} or
+ * {@link JsSnippets}, as an ordinary function of the bundle: in one registry
+ * for the methods that run their JavaScript when called, in another for those
+ * of them that are annotated with {@link JsWithExecutionContext} and take the
+ * execution context as their first parameter, and in a third for the methods
+ * that declare a {@link JsSnippet}, which the client turns into a function when
+ * it decodes the snippet. A method declared by an interface with
+ * {@link JsDefinitionImport imports} loads their modules the first time it is
+ * called, and its JavaScript gets what they export as parameters, or, for the
+ * module an interface that extends {@link JsModuleInvokers} calls, as
+ * <code>this</code>. A definition that does not pass
  * {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an error
  * in the log. So is a method whose imports name a file of the project or of a
  * jar that can not be found, see
@@ -164,7 +167,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final String MISPLACED_IMPORT_ADVICE = ", as the"
             + " annotation works only on interfaces. Put it on the interface"
             + " whose methods use the imported names: a definition that"
-            + " extends JsInvokers, or an interface it extends.";
+            + " extends JsInvokers or JsModuleInvokers, or an interface it"
+            + " extends.";
 
     // For a caller that renders what another one has logged already
     private static final Consumer<InvalidDefinition> IGNORE_ERRORS = invalid -> {
@@ -1577,25 +1581,34 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * Renders the body of a function whose JavaScript gets names from modules:
      * it loads the modules, which a browser does once and then answers from
      * what it loaded, and runs the JavaScript in a function that gets the names
-     * as parameters, with the same <code>this</code>. The arguments of the call
-     * and the execution context are seen from the outer function, since no name
-     * can be one of theirs.
+     * as parameters, with the same <code>this</code>, or with the module that a
+     * definition calling a module imports as <code>this</code>. The arguments
+     * of the call and the execution context are seen from the outer function,
+     * since no name can be one of theirs.
      */
     private static List<String> renderImportingBody(String expression,
             List<String> importPaths, List<ModuleImport> imports) {
         List<String> modules = new ArrayList<>();
         List<String> names = new ArrayList<>();
         List<String> values = new ArrayList<>();
+        String self = "this";
         for (int index = 0; index < imports.size(); index++) {
             ModuleImport module = imports.get(index);
             modules.add("import(" + quote(importPaths.get(index)) + ")");
             for (JsDefinitionImports.Binding binding : module.bindings()) {
+                if (JsDefinitionImports.THIS.equals(binding.name())) {
+                    self = "$modules[" + index + "]";
+                    continue;
+                }
                 names.add(binding.name());
                 values.add("$modules[" + index + "]"
                         + (binding.export() == null ? ""
                                 : "[" + quote(binding.export()) + "]"));
             }
         }
+        String call = "  }).call(" + self
+                + (values.isEmpty() ? "" : (", " + String.join(", ", values)))
+                + ");";
         return List.of(
                 "  const $modules = await Promise.all(["
                         + String.join(", ", modules) + "]);",
@@ -1603,8 +1616,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 // In a block of its own, so that a let, const or class of the
                 // expression may hide an imported name rather than clash with
                 // the parameter and stop the whole file from parsing
-                "{", expression, "}",
-                "  }).call(this, " + String.join(", ", values) + ");");
+                "{", expression, "}", call);
     }
 
     /**
