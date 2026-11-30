@@ -77,10 +77,9 @@ import com.vaadin.flow.internal.JacksonUtils;
  *
  * The client gets the options with <code>null</code> in place of each snippet,
  * the paths, and each snippet as a function of its own, so the function is
- * created from the bundle and nothing is compiled from a string. Only a snippet
- * that the server put into the JSON becomes a function: the paths only say
- * where the functions of the same call go, and data in the JSON can not turn
- * into a function.
+ * created from the bundle and nothing is compiled from a string. A snippet
+ * becomes a function because it is an argument of the call. The paths only say
+ * where in the JSON those functions are put.
  * <p>
  * Each part of the configuration that can hold a function, such as nested
  * objects or arrays of them, is covered by the same call, so a component needs
