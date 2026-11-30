@@ -19,28 +19,36 @@ import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.trigger.internal.TriggerTestUtil;
+import com.vaadin.flow.dom.DebouncePhase;
 import com.vaadin.flow.dom.DomEvent;
 import com.vaadin.flow.dom.ElementUtil;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration.InitializerJs;
+import com.vaadin.flow.internal.ConstantPoolKey;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.change.MapPutChange;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.server.MockVaadinServletService;
+import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.tests.util.AlwaysLockedVaadinSession;
 import com.vaadin.tests.util.MockUI;
@@ -442,6 +450,30 @@ abstract class MediaTest extends ComponentTest {
     }
 
     @Test
+    void playbackStateSignal_onlySeekedIsDebounced() {
+        Media media = createMedia();
+        media.playbackStateSignal();
+
+        Map<String, Integer> debounces = new HashMap<>();
+        media.getElement().getNode().getFeature(ElementListenerMap.class)
+                .collectChanges(change -> {
+                    MapPutChange put = (MapPutChange) change;
+                    ObjectNode constants = JacksonUtils.createObjectNode();
+                    ((ConstantPoolKey) put.getValue()).export(constants);
+                    JsonNode settings = constants
+                            .get(JacksonUtils.getKeys(constants).get(0));
+                    debounces.put(put.getKey(),
+                            settings.path(ElementListenerMap.ALWAYS_TRUE_FILTER)
+                                    .path(0).path(0).asInt(0));
+                });
+
+        Map<String, Integer> expected = new HashMap<>();
+        PLAYBACK_STATE_EVENTS.forEach(eventType -> expected.put(eventType,
+                eventType.equals("seeked") ? 100 : 0));
+        assertEquals(expected, debounces);
+    }
+
+    @Test
     void playbackStateSignal_followsThePlayerWhileAttached() {
         Media media = createMedia();
         Signal<Media.PlaybackState> state = media.playbackStateSignal();
@@ -555,8 +587,15 @@ abstract class MediaTest extends ComponentTest {
             String reported) {
         String key = ElementListenerMap.getEventDataKey(
                 JsSnippets.of(Media.PlaybackStateJs.class).readPlaybackState());
+        ObjectNode eventData = JacksonUtils.createObjectNode().put(key,
+                reported);
+        if (eventType.equals("seeked")) {
+            // seeked is debounced, so the client sends it when it settles
+            eventData.put(JsonConstants.EVENT_DATA_PHASE,
+                    DebouncePhase.TRAILING.getIdentifier());
+        }
         media.getElement().getNode().getFeature(ElementListenerMap.class)
-                .fireEvent(new DomEvent(media.getElement(), eventType,
-                        JacksonUtils.createObjectNode().put(key, reported)));
+                .fireEvent(
+                        new DomEvent(media.getElement(), eventType, eventData));
     }
 }

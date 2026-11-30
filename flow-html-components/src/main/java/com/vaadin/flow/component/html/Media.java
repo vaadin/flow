@@ -31,6 +31,7 @@ import com.vaadin.flow.component.HasComponents;
 import com.vaadin.flow.component.HtmlComponent;
 import com.vaadin.flow.dom.DisabledUpdateMode;
 import com.vaadin.flow.dom.DomEventData;
+import com.vaadin.flow.dom.DomListenerRegistration;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.js.JsDefinition;
@@ -110,8 +111,13 @@ public abstract class Media extends HtmlComponent
      * fires emptied, and seeking away from the end clears ended without a play
      * or pause event. Also the event that asks the player for its state.
      */
+    private static final String SEEKED_EVENT = "seeked";
+
+    private static final int SEEKED_DEBOUNCE_MILLIS = 100;
+
     private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
-            "pause", "ended", "emptied", "seeked", REPORT_PLAYBACK_STATE_EVENT);
+            "pause", "ended", "emptied", SEEKED_EVENT,
+            REPORT_PLAYBACK_STATE_EVENT);
 
     private @Nullable Signal<PlaybackState> playbackState;
 
@@ -576,12 +582,21 @@ public abstract class Media extends HtmlComponent
 
     private void trackPlaybackState(ValueSignal<PlaybackState> state) {
         for (String event : PLAYBACK_STATE_EVENTS) {
-            getElement().addEventListener(event, domEvent -> {
-                PlaybackState reported = domEvent.getEventData(PLAYBACK_STATE);
-                if (reported != null) {
-                    state.set(reported);
-                }
-            }).addEventData(PLAYBACK_STATE)
+            DomListenerRegistration registration = getElement()
+                    .addEventListener(event, domEvent -> {
+                        PlaybackState reported = domEvent
+                                .getEventData(PLAYBACK_STATE);
+                        if (reported != null) {
+                            state.set(reported);
+                        }
+                    });
+            if (SEEKED_EVENT.equals(event)) {
+                // Dragging the browser's timeline fires seeked over and over.
+                // The client sends a pending seeked before any other event, so
+                // the order of the reported states is kept.
+                registration.debounce(SEEKED_DEBOUNCE_MILLIS);
+            }
+            registration.addEventData(PLAYBACK_STATE)
                     // The player goes on playing behind a modal dialog and
                     // while disabled, and the state must follow it
                     .allowInert()
