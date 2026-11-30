@@ -167,14 +167,26 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         // pausing before the play request has settled makes the browser
         // reject it with an AbortError; load() makes the player wait for data
         // again, as otherwise the request settles before the pause
-        executeScript(
-                "arguments[1].load(); arguments[0].click(); arguments[1].pause();",
-                $("button").id("play-audio"),
+        executeScript("""
+                const [button, audio] = arguments;
+                const play = audio.play;
+                audio.play = function () {
+                    const request = play.call(this);
+                    request.catch(e => window.playRejection = e.name);
+                    return request;
+                };
+                audio.load();
+                button.click();
+                audio.pause();
+                """, $("button").id("play-audio"),
                 $(AudioElement.class).id("playback-audio"));
         // a round trip after the rejection has been sent to the server
         $("button").id("pause-audio").click();
 
         waitForText("audio-state", "PAUSED");
+        Assertions.assertEquals("AbortError",
+                executeScript("return window.playRejection"),
+                "The browser should have interrupted the play request");
         Assertions.assertEquals("", $("span").id("audio-error").getText(),
                 "An interrupted play request should not be an error");
     }
