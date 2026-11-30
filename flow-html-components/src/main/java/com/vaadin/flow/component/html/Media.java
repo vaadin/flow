@@ -25,16 +25,19 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.HasAriaLabel;
 import com.vaadin.flow.component.HasComponents;
 import com.vaadin.flow.component.HtmlComponent;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
+import com.vaadin.flow.component.trigger.internal.ClickTrigger;
 import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.server.streams.DownloadHandler;
 import com.vaadin.flow.signals.Signal;
@@ -62,14 +65,16 @@ import com.vaadin.flow.signals.local.ValueSignal;
  * support shows instead of the player. Both can be added as children too; HTML
  * expects them after the sources.
  * <p>
- * The application can also drive the player itself: {@link #play()},
- * {@link #pause()} and {@link #seek(Duration)} control the playback, and
- * {@link #playbackStateSignal()} tells whether the player is playing, also when
- * the visitor started or stopped it through the browser's controls.
+ * The application can also drive the player itself: {@link #onClick(Component)
+ * onClick(button).play(media)} starts the playback when the visitor clicks a
+ * component, {@link #pause()} and {@link #seek(Duration)} control it from the
+ * server, and {@link #playbackStateSignal()} tells whether the player is
+ * playing, also when the visitor started or stopped it through the browser's
+ * controls.
  *
  * <pre>
- * NativeButton playIntro = new NativeButton("Play intro",
- *         event -&gt; video.play());
+ * NativeButton playIntro = new NativeButton("Play intro");
+ * Media.onClick(playIntro).play(video);
  * Signal.effect(video, () -&gt; {
  *     if (video.playbackStateSignal().get() == PlaybackState.ENDED) {
  *         markAsWatched();
@@ -202,15 +207,12 @@ public abstract class Media extends HtmlComponent
 
     /**
      * Why the browser refused to start the playback, as reported to the
-     * callback of {@link Media#play(SerializableConsumer)}.
+     * callback of {@link MediaBinding#play(Media, SerializableConsumer)}.
      */
     public enum PlaybackErrorCode {
         /**
-         * The browser's autoplay policy blocked the playback. This is what
-         * happens to a player with sound when it is started without the visitor
-         * having interacted with the page, such as from a timer or from a view
-         * that starts playing as soon as it is opened. Muting the player lets
-         * it start.
+         * The browser did not allow the playback to start, for example because
+         * of its autoplay settings or a policy of the page.
          */
         NOT_ALLOWED,
 
@@ -229,7 +231,7 @@ public abstract class Media extends HtmlComponent
 
     /**
      * The reason why the browser refused to start the playback, as reported to
-     * the callback of {@link Media#play(SerializableConsumer)}.
+     * the callback of {@link MediaBinding#play(Media, SerializableConsumer)}.
      *
      * @param code
      *            the reason, not <code>null</code>
@@ -253,14 +255,6 @@ public abstract class Media extends HtmlComponent
             Objects.requireNonNull(code, "code must not be null");
             Objects.requireNonNull(message, "message must not be null");
         }
-    }
-
-    /*
-     * What the browser answers to a play request: null when the playback
-     * started, otherwise the name and message of the DOMException.
-     */
-    private record PlayResult(@Nullable String name,
-            @Nullable String message) implements Serializable {
     }
 
     /**
@@ -339,8 +333,8 @@ public abstract class Media extends HtmlComponent
      * Sets whether the browser shows its own playback controls — a play button,
      * a timeline, a volume slider. The controls are shown by default. Without
      * them, nothing on the page starts the playback, so hide them only when the
-     * application drives the player itself through {@link #play()} and
-     * {@link #pause()}, such as for a background video or a sound the
+     * application drives the player itself through {@link #onClick(Component)}
+     * and {@link #pause()}, such as for a background video or a sound the
      * application plays on its own.
      * <p>
      * The controls are the browser's, so they do not look the same everywhere
@@ -471,86 +465,40 @@ public abstract class Media extends HtmlComponent
     }
 
     /**
-     * Starts the playback, or resumes it where it was paused. A player that has
-     * reached the end starts over from the beginning.
-     * <p>
-     * The browser decides whether the playback may start. Its autoplay policy
-     * blocks a player with sound unless the visitor has interacted with the
-     * page, which is why starting the playback from a click listener works, but
-     * starting it from a timer or as soon as a view opens usually only works
-     * for a {@link #setMuted(boolean) muted} player. Safari is the strictest:
-     * it only allows sound for a few seconds after the click. This method
-     * ignores a refusal; use {@link #play(SerializableConsumer)} to be told
-     * about it, and {@link #playbackStateSignal()} to see what the player is
-     * doing.
-     * <p>
-     * When the component is not attached, the playback starts once it is.
+     * Starts a playback request bound to clicks on the given component — the
+     * entry point for "Play" buttons. Chain the player to start onto the
+     * returned {@link MediaBinding}:
      *
-     * @see #pause()
+     * <pre>{@code
+     * NativeButton play = new NativeButton("Play");
+     * Media.onClick(play).play(video);
+     * }</pre>
+     *
+     * The browser only lets a player with sound start while it is handling an
+     * interaction of the visitor, such as a click. Safari only allows it for a
+     * few seconds after the click, so starting the playback from a server-side
+     * click listener fails when the round trip is slow. Binding the request
+     * here makes it run inside the browser's own click handler, where the
+     * interaction is still valid.
+     *
+     * @param component
+     *            the component whose clicks start the playback, not
+     *            <code>null</code>
+     * @return a binding for chaining the player to start on click, not
+     *         <code>null</code>
+     * @see MediaBinding
      */
-    public void play() {
-        startPlayback(null);
+    public static MediaBinding onClick(Component component) {
+        Objects.requireNonNull(component, "component must not be null");
+        return new MediaBinding(new ClickTrigger(component));
     }
 
     /**
-     * Starts the playback, or resumes it where it was paused, and reports to
-     * the given callback when the browser refuses to. A player that has reached
-     * the end starts over from the beginning.
-     * <p>
-     * The browser decides whether the playback may start, see {@link #play()}.
-     * When it refuses, the callback runs with the reason, typically
-     * {@link PlaybackErrorCode#NOT_ALLOWED} for a player with sound that was
-     * started without the visitor having interacted with the page. Muting the
-     * player and asking again is the usual way out. A play request that
-     * {@link #pause()} or a change of sources interrupts is not an error, and
-     * the callback does not run for it.
+     * Pauses the playback, keeping the position so that starting it again
+     * resumes where it stopped. Pausing a player that is not playing does
+     * nothing.
      *
-     * @param onError
-     *            the callback to run on the UI thread if the browser refuses to
-     *            start the playback, not <code>null</code>
-     * @see #play()
-     */
-    public void play(SerializableConsumer<PlaybackError> onError) {
-        Objects.requireNonNull(onError, "onError must not be null");
-        startPlayback(onError);
-    }
-
-    private void startPlayback(
-            @Nullable SerializableConsumer<PlaybackError> onError) {
-        getElement().executeJs(PlaybackJs.class).play().then(PlayResult.class,
-                result -> {
-                    if (result != null && onError != null) {
-                        onError.accept(toPlaybackError(result));
-                    }
-                }, error -> {
-                    LoggerFactory.getLogger(Media.class)
-                            .debug("Starting the playback failed: {}", error);
-                    if (onError != null) {
-                        onError.accept(new PlaybackError(
-                                PlaybackErrorCode.UNKNOWN, error));
-                    }
-                });
-    }
-
-    private static PlaybackError toPlaybackError(PlayResult result) {
-        String name = result.name();
-        PlaybackErrorCode code;
-        if ("NotAllowedError".equals(name)) {
-            code = PlaybackErrorCode.NOT_ALLOWED;
-        } else if ("NotSupportedError".equals(name)) {
-            code = PlaybackErrorCode.NOT_SUPPORTED;
-        } else {
-            code = PlaybackErrorCode.UNKNOWN;
-        }
-        String message = result.message();
-        return new PlaybackError(code, message == null ? "" : message);
-    }
-
-    /**
-     * Pauses the playback, keeping the position so that {@link #play()} resumes
-     * where it stopped. Pausing a player that is not playing does nothing.
-     *
-     * @see #play()
+     * @see #onClick(Component)
      */
     public void pause() {
         getElement().executeJs(PlaybackJs.class).pause();
@@ -583,8 +531,9 @@ public abstract class Media extends HtmlComponent
     /**
      * Returns a read-only signal that tells whether the player is playing. It
      * follows what the player in the browser does, whether the playback was
-     * started from the server, by the visitor through the browser's controls,
-     * or by {@link #setAutoplay(boolean) autoplay}.
+     * started by a click {@link #onClick(Component) bound} to it, by the
+     * visitor through the browser's controls, or by
+     * {@link #setAutoplay(boolean) autoplay}.
      * <p>
      * The signal is {@link PlaybackState#UNKNOWN UNKNOWN} while the component
      * is not attached and until the browser has reported the state, which takes
@@ -651,20 +600,7 @@ public abstract class Media extends HtmlComponent
      * for {@link Element#executeJs(Class)}.
      */
     @JsDefinition
-    public interface PlaybackJs extends Serializable {
-
-        /**
-         * Starts the playback. An interrupted request, which the browser
-         * reports as an <code>AbortError</code> when the playback is paused or
-         * the source changes before it has started, is the expected outcome of
-         * those calls, not a failure.
-         *
-         * @return the pending result, which answers with <code>null</code> when
-         *         the playback started, or else with the name and the message
-         *         of the error
-         */
-        @JsExpression("return this.play().then(() => null, e => e.name === 'AbortError' ? null : { name: e.name, message: e.message });")
-        PendingJavaScriptResult play();
+    public interface PlaybackJs extends JsInvokers {
 
         /**
          * Pauses the playback.
@@ -697,7 +633,7 @@ public abstract class Media extends HtmlComponent
      * {@link JsSnippets#of(Class)}.
      */
     @JsDefinition
-    public interface PlaybackStateJs extends Serializable {
+    public interface PlaybackStateJs extends JsSnippets {
 
         /**
          * Event data that reads whether the player is playing.

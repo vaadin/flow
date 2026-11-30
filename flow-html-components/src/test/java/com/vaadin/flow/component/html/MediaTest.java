@@ -22,12 +22,16 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.ArrayNode;
 
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
+import com.vaadin.flow.component.trigger.internal.TriggerTestUtil;
 import com.vaadin.flow.dom.DomEvent;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
+import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.server.MockVaadinServletService;
@@ -176,38 +180,55 @@ abstract class MediaTest extends ComponentTest {
     }
 
     @Test
-    void play_reportsWhatTheBrowserRefused_notAnInterruptionOrSuccess() {
+    void onClickPlay_startsThePlayerInTheClickHandler_onceItIsAttached() {
         Media media = createMedia();
+        NativeButton button = new NativeButton();
+        ui.add(button);
+
+        Media.onClick(button).play(media);
+        assertEquals(List.of(), ui.dumpPendingJsInvocations(),
+                "Nothing should be wired before the player is attached");
+
         ui.add(media);
+        JsFunction action = clickAction();
+        assertEquals("play",
+                TriggerTestUtil.snippetOf(MediaBinding.PlayJs.class, action));
+        assertSame(media.getElement(), action.getCaptures().get(0));
+    }
+
+    @Test
+    void onClickPlay_reportsWhatTheBrowserRefused() {
+        Media media = createMedia();
+        NativeButton button = new NativeButton();
+        ui.add(button, media);
         List<Media.PlaybackError> errors = new ArrayList<>();
 
-        for (int i = 0; i < 5; i++) {
-            media.play(errors::add);
-        }
-        List<PendingJavaScriptInvocation> plays = ui.dumpPendingJsInvocations();
-        // the browser answers null for a playback that started or that pause()
-        // interrupted
-        plays.get(0).complete(JacksonUtils.nullNode());
-        plays.get(1).complete(JacksonUtils.readTree("""
-                {"name": "NotAllowedError", "message": "needs a gesture"}"""));
-        plays.get(2).complete(JacksonUtils.readTree("""
-                {"name": "NotSupportedError", "message": "no source"}"""));
-        plays.get(3).complete(JacksonUtils.readTree("""
-                {"name": "SecurityError"}"""));
-        plays.get(4).completeExceptionally(
-                JacksonUtils.createNode("bridge failed"));
+        Media.onClick(button).play(media, errors::add);
+        ReturnChannelRegistration channel = clickAction().getCaptures().stream()
+                .filter(ReturnChannelRegistration.class::isInstance)
+                .map(ReturnChannelRegistration.class::cast).findFirst()
+                .orElseThrow();
 
-        assertEquals(4, errors.size(), "Errors were: " + errors);
+        channel.invoke(outcome("""
+                {"ok": true}"""));
+        channel.invoke(outcome("""
+                {"ok": false, "error": {"name": "NotAllowedError",
+                                        "message": "denied"}}"""));
+        channel.invoke(outcome("""
+                {"ok": false, "error": {"name": "NotSupportedError",
+                                        "message": "no source"}}"""));
+        channel.invoke(outcome("""
+                {"ok": false, "error": {"name": "SecurityError",
+                                        "message": "other"}}"""));
+
         assertEquals(List.of(
                 new Media.PlaybackError(Media.PlaybackErrorCode.NOT_ALLOWED,
-                        "needs a gesture"),
+                        "denied"),
                 new Media.PlaybackError(Media.PlaybackErrorCode.NOT_SUPPORTED,
                         "no source"),
-                new Media.PlaybackError(Media.PlaybackErrorCode.UNKNOWN, "")),
-                errors.subList(0, 3));
-        assertEquals(Media.PlaybackErrorCode.UNKNOWN, errors.get(3).code());
-        assertTrue(errors.get(3).message().contains("bridge failed"),
-                errors.get(3).message());
+                new Media.PlaybackError(Media.PlaybackErrorCode.UNKNOWN,
+                        "other")),
+                errors);
     }
 
     @Test
@@ -254,6 +275,19 @@ abstract class MediaTest extends ComponentTest {
         ui.remove(media);
         read.complete(JacksonUtils.createNode("PLAYING"));
         assertEquals(Media.PlaybackState.UNKNOWN, state.peek());
+    }
+
+    private JsFunction clickAction() {
+        List<PendingJavaScriptInvocation> invocations = ui
+                .dumpPendingJsInvocations();
+        assertEquals(1, invocations.size(), "Expected one click handler");
+        JsFunction install = TriggerTestUtil
+                .installFn(invocations.get(0).getInvocation());
+        return (JsFunction) install.getCaptures().get(0);
+    }
+
+    private static ArrayNode outcome(String json) {
+        return JacksonUtils.createArrayNode().add(JacksonUtils.readTree(json));
     }
 
     private static void fireWithPlaybackState(Media media, String eventType,

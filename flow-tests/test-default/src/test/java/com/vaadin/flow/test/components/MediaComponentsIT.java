@@ -39,9 +39,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies that the media components produce a player the browser can really
- * use: an audio file served by a download handler is decoded and can be driven
- * from the server, and a video whose formats are all unavailable ends up
- * reporting that it found nothing to play.
+ * use: an audio file served by a download handler is decoded, a player can be
+ * started by a click and paused and moved from the server, and a video whose
+ * formats are all unavailable ends up reporting that it found nothing to play.
  */
 @TestFor(MediaComponentsView.class)
 public class MediaComponentsIT extends AbstractStreamResourceIT {
@@ -109,17 +109,13 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
     }
 
     @BrowserTest
-    public void audioPlayPauseAndSeekFromClickListeners_driveThePlayer() {
+    public void audioPlayBoundToClick_pauseAndSeekFromServer_driveThePlayer() {
         open();
         AudioElement audio = $(AudioElement.class).id("playback-audio");
-        // the view starts the sound before any interaction, which the
-        // browser's autoplay policy refuses
-        waitForText("audio-error", "NOT_ALLOWED");
         waitForText("audio-state", "PAUSED");
 
-        // a server round trip after the click still counts as the visitor
-        // starting the sound; click(x, y) is a real click, unlike click(),
-        // which the browser does not take as an interaction
+        // click(x, y) is a real click, unlike click(), which the browser does
+        // not take as an interaction that may start a player with sound
         $("button").id("play-audio").click(5, 5);
         waitForText("audio-state", "PLAYING");
         assertTrue(audio.isPlaying());
@@ -134,8 +130,7 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
                 "A paused player should stay paused when moved");
         $("button").id("play-audio").click(5, 5);
         waitForText("audio-state", "ENDED");
-        Assertions.assertEquals("NOT_ALLOWED",
-                $("span").id("audio-error").getText(),
+        Assertions.assertEquals("", $("span").id("audio-error").getText(),
                 "No play request from a click should have been refused");
     }
 
@@ -143,7 +138,7 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
     public void audioStartedInTheBrowser_isReportedToTheServer() {
         open();
         AudioElement audio = $(AudioElement.class).id("playback-audio");
-        waitForText("audio-error", "NOT_ALLOWED");
+        waitForText("audio-state", "PAUSED");
         // any real click lets the page play sound, as a click on the
         // browser's own play button would
         $("button").id("pause-audio").click(5, 5);

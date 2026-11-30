@@ -24,6 +24,7 @@ import java.util.Base64;
 
 import com.vaadin.flow.component.html.Audio;
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.Media;
 import com.vaadin.flow.component.html.Media.Preload;
 import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.component.html.Span;
@@ -69,14 +70,10 @@ public class MediaComponentsView extends Div {
         audioState.setId("audio-state");
         Span audioError = new Span();
         audioError.setId("audio-error");
-        // Started as soon as the view opens, before the visitor has interacted
-        // with the page, so the browser refuses to play the sound
-        playback.play(error -> audioError.setText(error.code().name()));
-
-        NativeButton play = new NativeButton("Play",
-                event -> playback.play(error -> audioError
-                        .setText("from click: " + error.code().name())));
+        NativeButton play = new NativeButton("Play");
         play.setId("play-audio");
+        Media.onClick(play).play(playback,
+                error -> audioError.setText(error.code().name()));
         NativeButton pause = new NativeButton("Pause",
                 event -> playback.pause());
         pause.setId("pause-audio");
