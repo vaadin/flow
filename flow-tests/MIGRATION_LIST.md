@@ -16,7 +16,7 @@ procedure in [README.md](README.md) and the permutation policy in
 
 | Target | ITs |
 |---|---|
-| test-default | 368 |
+| test-default | 372 |
 | ?UNMAPPED? | 33 |
 | test-embedding | 27 |
 | test-production | 23 |
@@ -46,7 +46,7 @@ procedure in [README.md](README.md) and the permutation policy in
 | test-plain-spring | 1 |
 | test-push-startup(keep) | 1 |
 | test-tailwind | 1 |
-| **TOTAL** | **631** |
+| **TOTAL** | **635** |
 
 ## Mapping (grouped by target module, then feature)
 
@@ -496,6 +496,10 @@ procedure in [README.md](README.md) and the permutation policy in
 | PushLargeDataWebsocketIT | test-root-context | move |
 | PushLongPollingUpdateDivIT | test-root-context | move |
 | PushLongPollingWithPreserveOnRefreshIT | test-root-context | move |
+| PushSessionExpiredIT | test-root-context | move |
+| PushSessionExpiredLongPollingIT | test-root-context | move |
+| PushSessionExpiredSseIT | test-root-context | move |
+| PushSessionExpiredWebsocketIT | test-root-context | move |
 | PushSettingsIT | test-root-context | move |
 | PushToggleComponentVisibilityIT | test-root-context | move |
 | PushUnloadPolicyIT | test-root-context | move |
