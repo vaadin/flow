@@ -16,6 +16,8 @@
 package com.vaadin.flow.component.html;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 import org.jspecify.annotations.NullMarked;
@@ -31,6 +33,7 @@ import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.shared.Registration;
 
 /**
  * A playback request bound to clicks on a component, returned by
@@ -96,6 +99,16 @@ public final class MediaBinding implements Serializable {
         bind(media, new PlayAction(media, onError));
     }
 
+    private void bind(Media media, PlayAction action) {
+        Wiring wiring = new Wiring(takeTrigger(), media, action);
+        wiring.wire();
+        // The player only refers to the clicked component while that is on
+        // the page, so a player that outlives its play buttons does not keep
+        // them
+        component.getElement().addAttachListener(event -> wiring.wire());
+        component.getElement().addDetachListener(event -> wiring.unwire());
+    }
+
     /*
      * The click handler holds the DOM node of the player, and a player that is
      * attached again gets a new one, so the handler is installed anew on each
@@ -104,20 +117,41 @@ public final class MediaBinding implements Serializable {
      * keeps using the one return channel it has registered on the clicked
      * component.
      */
-    private void bind(Media media, PlayAction action) {
-        Trigger trigger = takeTrigger();
-        boolean[] detached = { false };
-        trigger.triggers(media, () -> action);
-        media.getElement().addDetachListener(event -> {
+    private static final class Wiring implements Serializable {
+
+        private final Trigger trigger;
+        private final Media media;
+        private final PlayAction action;
+        private final List<Registration> playerListeners = new ArrayList<>();
+        private boolean playerDetached;
+
+        private Wiring(Trigger trigger, Media media, PlayAction action) {
+            this.trigger = trigger;
+            this.media = media;
+            this.action = action;
+        }
+
+        private void wire() {
+            unwire();
+            playerDetached = false;
+            trigger.triggers(media, () -> action);
+            playerListeners.add(media.getElement().addDetachListener(event -> {
+                trigger.remove();
+                playerDetached = true;
+            }));
+            playerListeners.add(media.getElement().addAttachListener(event -> {
+                if (playerDetached) {
+                    playerDetached = false;
+                    trigger.triggers(action);
+                }
+            }));
+        }
+
+        private void unwire() {
             trigger.remove();
-            detached[0] = true;
-        });
-        media.getElement().addAttachListener(event -> {
-            if (detached[0]) {
-                detached[0] = false;
-                trigger.triggers(action);
-            }
-        });
+            playerListeners.forEach(Registration::remove);
+            playerListeners.clear();
+        }
     }
 
     private Trigger takeTrigger() {

@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -209,6 +210,23 @@ abstract class MediaTest extends ComponentTest {
     }
 
     @Test
+    void onClickPlay_buttonDetached_playerMovedMeanwhile_buttonStartsTheCurrentPlayer() {
+        Media media = createMedia();
+        NativeButton button = new NativeButton();
+        ui.add(button, media);
+        Media.onClick(button).play(media);
+        assertStartsPlayer(media, clickHandlerCalls(button));
+
+        ui.remove(button);
+        ui.remove(media);
+        ui.add(media);
+        ui.dumpPendingJsInvocations();
+
+        ui.add(button);
+        assertStartsPlayer(media, clickHandlerCalls(button));
+    }
+
+    @Test
     void onClickWithoutPlay_isReported() {
         NativeButton button = new NativeButton();
         ui.add(button);
@@ -298,8 +316,13 @@ abstract class MediaTest extends ComponentTest {
         }
 
         media.playbackStateSignal();
+        String playbackStateKey = ElementListenerMap.getEventDataKey(
+                JsSnippets.of(Media.PlaybackStateJs.class).readPlaybackState());
         for (String eventType : PLAYBACK_STATE_EVENTS) {
-            assertEquals(1, listeners.getSnippetEntries(eventType).size(),
+            assertEquals(Set.of(playbackStateKey),
+                    listeners.getSnippetEntries(eventType).stream()
+                            .map(ElementListenerMap.SnippetEntry::key)
+                            .collect(Collectors.toSet()),
                     eventType + " should be sent with the playback state");
         }
     }
