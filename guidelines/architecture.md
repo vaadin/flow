@@ -41,9 +41,11 @@ build on top of them:
 - `@DomEvent` to map a DOM event to a server-side component event.
 - `@ClientCallable` to expose a server-side method to client-side code.
 
-An element's `nodeId` is not a stable identifier — it is `-1` until the node is
-attached. Use an attachment-independent identifier (e.g. a UUID) when you need
-one.
+An element's `nodeId` is assigned on attach and is `-1` before that, which is
+why the Code Style section of [`CONVENTIONS.md`](../CONVENTIONS.md#code-style)
+rules it out as a stable identifier. While the node is attached, the node id
+is how the framework itself identifies it on the wire (see
+[`wire-protocol.md`](wire-protocol.md)).
 
 ## Client-server communication
 
@@ -58,10 +60,9 @@ Values that would otherwise be sent again and again — DOM event settings
 shared by many state nodes, and what each `executeJs` invocation runs — are
 sent once through the shared constant pool and referenced by id.
 
-Always pass values to `executeJs()` as parameters, never concatenated into the
-expression string. See [Browser Integration](browser-integration.md) for the
-full rules on calling into the browser, and [Wire Protocol](wire-protocol.md)
-for what the response actually contains and what that means for new code.
+See [Browser Integration](browser-integration.md) for the patterns of calling
+into the browser, and [Wire Protocol](wire-protocol.md) for what the response
+actually contains and what that means for new code.
 
 Push uses a WebSocket-based connection (`PushConnection`,
 `AtmospherePushConnection`).
@@ -95,9 +96,10 @@ constructing implementations directly.
 
 ## Accessing the UI
 
-Prefer reaching the UI through the component (`getUI()`) or through an event
-that provides it (e.g. `AttachEvent`). `UI.getCurrent()` is a last resort for
-code that has no component instance available.
+`UI.getCurrent()` reads a thread local that is only set while a request or an
+`access` task for that UI runs. The component and its events always know their
+UI, which is why the Code Style section of
+[`CONVENTIONS.md`](../CONVENTIONS.md#code-style) asks to go through them.
 
 ## Session lock and current instances
 
@@ -106,12 +108,12 @@ The rules are in the Session Lock and Current Instances section of
 
 `UI.getCurrent()` is a promise to the code that reads it: the UI is safe to
 touch from this thread right now. Application code relies on that promise
-without checking it, and so does the framework — a signal effect, for example,
-treats a signal change made on a thread where its UI is current as a change
-made inside that UI's locked work, and handles it without going through
-`UI.access`. A current UI without the lock breaks that promise silently: the
-code mutates the state tree concurrently with the thread that does hold the
-lock, and nothing fails until the data is corrupted.
+without checking it. A current UI without the lock breaks that promise
+silently: the code mutates the state tree concurrently with the thread that
+does hold the lock, and nothing fails until the data is corrupted. Signal
+effects are the exception: they run inline only when their UI is current and
+its session is locked by this thread, and otherwise go through `UI.access`, so
+they stay correct even when the promise is broken.
 
 `UI.accessSynchronously` and `VaadinSession.accessSynchronously` show the shape
 to copy: lock the session, set the current instances with

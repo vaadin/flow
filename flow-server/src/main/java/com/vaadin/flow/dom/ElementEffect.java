@@ -372,8 +372,8 @@ public final class ElementEffect implements Serializable {
         errorHandler = uiErrorHandler;
 
         SerializableExecutor uiDispatcher = command -> {
-            if (UI.getCurrent() == ui) {
-                // Run immediately if on the same UI
+            if (ui.getInternals().isCurrentAndLocked()) {
+                // Run immediately if on the same UI with its session locked
                 command.run();
             } else {
                 // Guard against detach while waiting for the lock. Checked
@@ -388,11 +388,11 @@ public final class ElementEffect implements Serializable {
                 SignalEnvironment.getDefaultEffectDispatcher().execute(() -> {
                     try {
                         // In test environments, the effect dispatcher may run
-                        // tasks on the test thread where UI.getCurrent() is
-                        // already set. In that case run directly instead of
+                        // tasks on the test thread where the UI is current and
+                        // locked. In that case run directly instead of
                         // ui.access() which would only enqueue without
                         // executing.
-                        if (UI.getCurrent() == ui) {
+                        if (ui.getInternals().isCurrentAndLocked()) {
                             guarded.execute();
                         } else {
                             ui.access(guarded);
