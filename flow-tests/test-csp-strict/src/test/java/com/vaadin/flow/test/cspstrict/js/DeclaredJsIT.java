@@ -38,11 +38,11 @@ public class DeclaredJsIT extends AbstractCspStrictIT {
     }
 
     @BrowserTest
-    public void snippetInJson_runsAsAFunctionAtItsPath() {
+    public void snippetsInJson_runAsFunctionsAtTheirPaths() {
         open();
 
         waitUntil(ExpectedConditions.textToBe(By.id("options"),
-                "function in options"));
+                "function in options, second function"));
         assertNoCspViolations();
     }
 }

@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.js;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -85,7 +86,7 @@ import com.vaadin.flow.internal.JacksonUtils;
  * objects or arrays of them, is covered by the same call, so a component needs
  * no separate call per function and no ordering between calls.
  */
-public final class JsonWithSnippets {
+public final class JsonWithSnippets implements Serializable {
 
     /**
      * JavaScript that declares

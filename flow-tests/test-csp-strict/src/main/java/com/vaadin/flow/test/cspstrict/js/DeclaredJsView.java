@@ -45,10 +45,11 @@ public class DeclaredJsView extends Div {
         @JsExpression("this.textContent = $0;")
         void setStatus(String status);
 
-        @JsExpression(JsonWithSnippets.PUT_SNIPPETS + """
-                putSnippets($0, $1, $2);
-                this.textContent = $0.labels[0].format($0.title);
-                """)
+        @JsExpression(JsonWithSnippets.PUT_SNIPPETS
+                + """
+                        putSnippets($0, $1, $2);
+                        this.textContent = $0.labels[0].format($0.title) + $0.suffix('');
+                        """)
         void applyOptions(JsonNode options, ArrayNode snippetPaths,
                 JsSnippet... snippets);
     }
@@ -71,10 +72,12 @@ public class DeclaredJsView extends Div {
         Span options = new Span("waiting");
         options.setId("options");
         add(options);
+        LabelSnippets labels = JsSnippets.of(LabelSnippets.class);
         ObjectNode json = JsonNodeFactory.instance.objectNode();
         json.put("title", "options");
+        json.putPOJO("suffix", labels.prefixed(", second function"));
         json.putArray("labels").addObject().putPOJO("format",
-                JsSnippets.of(LabelSnippets.class).prefixed("function in "));
+                labels.prefixed("function in "));
         JsonWithSnippets split = JsonWithSnippets.extract(json);
         options.getElement().executeJs(StatusJs.class).applyOptions(
                 split.getJson(), split.getSnippetPaths(), split.getSnippets());
