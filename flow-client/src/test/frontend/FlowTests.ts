@@ -1113,6 +1113,21 @@ describe('Flow', () => {
       expect(routerPopstates).to.deep.equal([secondUrl]);
     });
 
+    it('should stay on the active entry when the UI stops while a navigation is postponed', async () => {
+      const { container, navigation } = await navigateInHistory(-1);
+
+      container.serverPaused();
+      // Stops before Flow's move back to the active entry has finished
+      $wnd.Vaadin.Flow.clients.foobar.events.dispatchEvent(new CustomEvent('vaadin-ui-terminated'));
+      expect((await navigation).cancel).to.be.true;
+      expect(window.location.pathname).to.equal(activeUrl);
+      expect(routerPopstates).to.deep.equal([secondUrl]);
+
+      // History calls are no longer held
+      window.history.replaceState(ownState, '', '/postponed-after-stop');
+      expect(window.location.pathname).to.equal('/postponed-after-stop');
+    });
+
     it('should redirect from the target entry after a postponed navigation proceeds', async () => {
       const { container, navigation, targetUrl } = await navigateInHistory(-1);
       await postpone(container);
