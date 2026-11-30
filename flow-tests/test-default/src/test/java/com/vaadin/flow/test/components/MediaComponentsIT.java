@@ -124,10 +124,17 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         waitForText("audio-state", "PAUSED");
         Assertions.assertFalse(audio.isPlaying());
 
+        // the browser considers a paused player at the end ended, and the
+        // server learns it from the seeked event
+        $("button").id("seek-audio-past-end").click();
+        waitForText("audio-state", "ENDED");
+        Assertions.assertFalse(audio.isPlaying());
+
+        // moving away from the end makes it a paused player again
         $("button").id("seek-audio-to-end").click();
-        waitUntil(driver -> audio.getPropertyDouble("currentTime") > 2.5);
-        Assertions.assertEquals("PAUSED", $("span").id("audio-state").getText(),
-                "A paused player should stay paused when moved");
+        waitForText("audio-state", "PAUSED");
+        double position = audio.getPropertyDouble("currentTime");
+        Assertions.assertTrue(position > 2.5 && position < 3, "" + position);
         $("button").id("play-audio").click(5, 5);
         waitForText("audio-state", "ENDED");
         Assertions.assertEquals("", $("span").id("audio-error").getText(),

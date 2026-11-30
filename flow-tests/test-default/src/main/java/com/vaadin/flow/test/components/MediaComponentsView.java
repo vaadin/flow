@@ -81,6 +81,10 @@ public class MediaComponentsView extends Div {
                 event -> playback.seek(Duration
                         .ofMillis(SAMPLE_COUNT * 1000L / SAMPLE_RATE - 200)));
         seekToEnd.setId("seek-audio-to-end");
+        // past the end, which the browser clamps to the end
+        NativeButton seekPastEnd = new NativeButton("Seek past end",
+                event -> playback.seek(Duration.ofMinutes(1)));
+        seekPastEnd.setId("seek-audio-past-end");
 
         // None of the sources can be played, so the browser has to end up
         // reporting that it found nothing to play
@@ -97,7 +101,7 @@ public class MediaComponentsView extends Div {
         video.addSource("there-is-no-such-file.mp4", "video/mp4");
 
         add(audio, playback, audioState, audioError, play, pause, seekToEnd,
-                video);
+                seekPastEnd, video);
     }
 
     /**
