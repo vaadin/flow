@@ -328,8 +328,9 @@ class LaunchTest {
      * a HotswapAgent launch, so code that hot reloads from the IDE also hot
      * reloads under the dev loop. jdk.internal.loader is the one a failure was
      * traced to: HotswapAgent's ProxyPlugin regenerates the JDK proxy class of
-     * a redefined interface through it, and without it a method added to such
-     * an interface throws AbstractMethodError on the proxy until a restart.
+     * a redefined interface through it. Without it, a method added to such an
+     * interface by an apply --no-restart throws AbstractMethodError on the
+     * proxy until a manual restart; a plain apply restarts the app instead.
      */
     @ParameterizedTest
     @ValueSource(strings = { "java.base/sun.nio.ch", "java.base/java.lang",

@@ -92,10 +92,13 @@ final class Launch {
     /**
      * The packages opened to HotswapAgent and its plugins.
      * {@code jdk.internal.loader} is for its ProxyPlugin, which clears the
-     * JDK's proxy class cache after an interface is redefined: without it the
+     * JDK's proxy class cache after an interface is redefined. A plain apply
+     * restarts the application when a proxied interface changes shape anyway,
+     * but {@code apply --no-restart} keeps the redefine: without this open the
      * plugin fails, the stale proxy class stays, and calling a method added to
      * the interface - for example through an {@code executeJs(Class)} proxy -
-     * throws {@code AbstractMethodError} until the application is restarted.
+     * throws {@code AbstractMethodError}. A later apply then sees no structural
+     * change left to escalate, so the error stays until a manual restart.
      * <p>
      * The list includes every package the Vaadin IntelliJ and VS Code plugins
      * open when they launch an application with HotswapAgent, so that the same
