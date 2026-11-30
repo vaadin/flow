@@ -20,16 +20,26 @@ import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.SerializationUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -42,7 +52,9 @@ import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.function.SerializableConsumer;
+import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 
@@ -54,6 +66,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 class JsDefinitionProxyTest {
 
@@ -134,9 +149,33 @@ class JsDefinitionProxyTest {
         JavaScriptResult<List<T>> readVariable();
     }
 
-    @JsDefinition
-    interface UndeclaredJs extends JsInvokers {
+    // Does not extend JsInvokers, so a method without @JsExpression declares
+    // nothing even when a definition mixes it in
+    interface UndeclaredMixin {
         void undeclared();
+    }
+
+    @JsDefinition
+    interface UndeclaredJs extends JsInvokers, UndeclaredMixin {
+    }
+
+    @JsDefinition
+    interface UndeclaredSnippetsJs extends JsSnippets {
+        JsFunction undeclared();
+    }
+
+    // Calls the method of the same name on the element
+    @JsDefinition
+    interface ShorthandJs extends JsInvokers {
+        void showPopover(String source);
+
+        PendingJavaScriptResult checkVisibility(String... options);
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface ShorthandFallbacks extends JsInvokers {
+        void focus();
     }
 
     @JsDefinition
@@ -303,6 +342,130 @@ class JsDefinitionProxyTest {
         @JsExpression("console.log($executionContext);")
         @JsWithExecutionContext
         JsFunction createLogger();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", defaultExport = "grid")
+    @JsDefinitionImport(from = "./grid.js", namespace = "gridModule", exports = {
+            "init", "refresh" })
+    @JsDefinitionImport(from = "@vaadin/tooltip", exports = "Tooltip")
+    interface ImportingJs extends JsInvokers {
+        @JsExpression("grid.init(this, Tooltip)")
+        void init();
+    }
+
+    @JsDefinitionImport(from = "./grid.js", namespace = "inherited")
+    interface ImportingParentJs extends JsInvokers {
+        @JsExpression("inherited.refresh(this)")
+        void refresh();
+    }
+
+    @JsDefinition
+    interface ImportingChildJs extends ImportingParentJs {
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./list.js", namespace = "inherited")
+    interface ImportingOtherModuleJs extends JsInvokers {
+        @JsExpression("inherited.refresh(this)")
+        void refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", namespace = "grid")
+    interface ImportingElementMethodJs extends JsInvokers {
+        void refresh(String value);
+    }
+
+    @JsDefinition
+    interface ElementMethodJs extends JsInvokers {
+        void refresh(String value);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", namespace = "grid")
+    interface ImportOnlyInheritingJs extends ImportingParentJs {
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js")
+    interface ImportWithoutNamesOnlyInheritingJs extends ImportingParentJs {
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js")
+    interface ImportWithoutNamesJs extends JsInvokers {
+        @JsExpression("this.refresh()")
+        void refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", defaultExport = "this")
+    interface ImportOfReservedWordJs extends JsInvokers {
+        @JsExpression("this.refresh()")
+        void refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", exports = "grid-connector")
+    interface ImportOfNonIdentifierJs extends JsInvokers {
+        @JsExpression("this.refresh()")
+        void refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", namespace = "$0")
+    interface ImportOfArgumentNameJs extends JsInvokers {
+        @JsExpression("this.refresh($0)")
+        void refresh(String value);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", namespace = "$executionContext")
+    interface ImportOfExecutionContextNameJs extends JsInvokers {
+        @JsExpression("this.refresh()")
+        void refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", defaultExport = "grid", namespace = "grid")
+    interface ImportOfNameTwiceJs extends JsInvokers {
+        @JsExpression("grid.refresh()")
+        void refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", exports = "refresh")
+    @JsDefinitionImport(from = "./list.js", exports = "refresh")
+    interface ImportOfNameFromTwoModulesJs extends JsInvokers {
+        @JsExpression("refresh()")
+        void refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", namespace = "grid")
+    interface ImportingSnippetsJs extends JsSnippets {
+        @JsExpression("grid.refresh()")
+        JsFunction refresh();
+    }
+
+    @JsDefinition
+    interface InheritingImportSnippetsJs
+            extends JsSnippets, ImportingSnippetsParentJs {
+    }
+
+    @JsDefinitionImport(from = "./grid.js", namespace = "grid")
+    interface ImportingSnippetsParentJs {
+        @JsExpression("grid.refresh()")
+        JsFunction refresh();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    @JsDefinitionImport(from = "./grid.js", namespace = "grid")
+    interface ImportingFallbacks extends JsInvokers {
+        @JsExpression("grid.refresh()")
+        void refresh();
     }
 
     private final List<JsCall> calls = new ArrayList<>();
@@ -589,6 +752,56 @@ class JsDefinitionProxyTest {
     }
 
     @Test
+    void createSnippets_methodWithoutExpression_throws() {
+        // Snippets are not called on the element, so there is no shorthand
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .createSnippets(UndeclaredSnippetsJs.class));
+
+        assertTrue(exception.getMessage().contains("undeclared"),
+                exception.getMessage());
+        assertFalse(exception.getMessage().contains("JsInvokers"),
+                "a snippet can only be declared with @JsExpression: "
+                        + exception.getMessage());
+    }
+
+    @Test
+    void create_methodsWithoutExpression_runAsCallsOfTheElementMethod() {
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            ShorthandJs shorthand = JsDefinitionProxy.create(ShorthandJs.class,
+                    call -> {
+                        calls.add(call);
+                        return result;
+                    });
+
+            shorthand.showPopover("menu");
+
+            assertEquals(List.of(new JsCall(ShorthandJs.class, "showPopover",
+                    List.of("menu"))), calls);
+            // Checked against the bundle like any declared JavaScript
+            assertEquals(Set.of(
+                    JsCall.functionId("return this.showPopover($0);", 1, false),
+                    JsCall.functionId("return this.checkVisibility(...$0);", 1,
+                            true)),
+                    captureCheckedIds(bundleUtils, ShorthandJs.class));
+        }
+    }
+
+    @Test
+    void create_stringFallbackMethodWithoutExpression_throws() {
+        // A string is matched by the text of the declared expression
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> proxy(ShorthandFallbacks.class));
+
+        assertTrue(exception.getMessage().contains("focus"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains("@JsStringFallback"),
+                exception.getMessage());
+    }
+
+    @Test
     void create_methodWithAnotherReturnType_throws() {
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
@@ -661,7 +874,7 @@ class JsDefinitionProxyTest {
         // Including a proxy that is not a snippet, such as the definition
         for (Object other : Arrays.asList(null, JsFunction.of("return 1"),
                 templates)) {
-            assertNotEquals(label, other,
+            assertNotEquals((Object) label, other,
                     "a snippet should not be equal to " + other);
         }
         assertTrue(label.toString().contains("TemplateSnippet"),
@@ -838,5 +1051,138 @@ class JsDefinitionProxyTest {
 
         assertTrue(exception.getMessage().contains("@JsWithExecutionContext"),
                 exception.getMessage());
+    }
+
+    @Test
+    void createAndCreateSnippets_checkEveryFunctionIsBundled()
+            throws NoSuchMethodException {
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            JsDefinitionProxy.create(GreeterJs.class, call -> null);
+            JsDefinitionProxy.createSnippets(TemplateJs.class);
+
+            assertEquals(
+                    Set.of(JsCall.functionId("window.alert($0)", 1, false),
+                            JsCall.functionId("return this.value;", 0, false)),
+                    captureCheckedIds(bundleUtils, GreeterJs.class));
+            assertEquals(
+                    Set.of(JsCall.functionId(
+                            TemplateJs.class.getMethod("label", String.class)),
+                            JsCall.functionId(TemplateJs.class.getMethod("echo",
+                                    Object.class)),
+                            JsCall.functionId(TemplateJs.class.getMethod("join",
+                                    String[].class))),
+                    captureCheckedIds(bundleUtils, TemplateJs.class));
+        }
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    public interface FocusFallbacks extends JsInvokers {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
+    @Test
+    void create_stringFallback_checksTheIdsTheCallSends()
+            throws NoSuchMethodException {
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            JsDefinitionProxy.create(FocusFallbacks.class, call -> null);
+
+            // The build registers the function under the identifier of a
+            // string fallback, not under that of its JavaScript
+            Method focus = FocusFallbacks.class.getMethod("focus");
+            String fallbackId = JsStringFallbacks
+                    .functionId(FocusFallbacks.class, focus);
+            assertNotEquals(JsCall.functionId(focus), fallbackId);
+            assertEquals(Set.of(fallbackId),
+                    captureCheckedIds(bundleUtils, FocusFallbacks.class));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<String> captureCheckedIds(
+            MockedStatic<BundleUtils> bundleUtils, Class<?> definition) {
+        ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
+                .forClass(Supplier.class);
+        bundleUtils.verify(() -> BundleUtils
+                .checkJsFunctionsBundled(eq(definition), ids.capture()));
+        return Set.copyOf(ids.getValue().get());
+    }
+
+    @Test
+    void checkDefinition_importsMergedAndInherited_pass() {
+        assertEquals(JsDefinitionProxy.Kind.CALLS,
+                JsDefinitionProxy.checkDefinition(ImportingJs.class));
+        assertEquals(JsDefinitionProxy.Kind.CALLS,
+                JsDefinitionProxy.checkDefinition(ImportingChildJs.class));
+    }
+
+    static Stream<Arguments> refusedImports() {
+        return Stream.of(Arguments.of(ImportWithoutNamesJs.class, "@JsModule"),
+                // Declares no method of its own to find the import through
+                Arguments.of(ImportWithoutNamesOnlyInheritingJs.class,
+                        "@JsModule"),
+                // The inherited method gets the imports of its own interface
+                Arguments.of(ImportOnlyInheritingJs.class,
+                        "declares no method of its own"),
+                Arguments.of(ImportOfReservedWordJs.class, "'this'"),
+                Arguments.of(ImportOfNonIdentifierJs.class, "'grid-connector'"),
+                Arguments.of(ImportOfArgumentNameJs.class, "'$0'"),
+                Arguments.of(ImportOfExecutionContextNameJs.class,
+                        "'$executionContext'"),
+                Arguments.of(ImportOfNameTwiceJs.class,
+                        "'grid' more than once"),
+                Arguments.of(ImportOfNameFromTwoModulesJs.class,
+                        "'refresh' more than once"),
+                Arguments.of(ImportingSnippetsJs.class, "JsInvokers"),
+                Arguments.of(InheritingImportSnippetsJs.class,
+                        ImportingSnippetsParentJs.class.getName()),
+                Arguments.of(ImportingFallbacks.class, "@JsStringFallback"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refusedImports")
+    void checkDefinition_importThatCanNotBeGenerated_throws(Class<?> definition,
+            String expectedInMessage) {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> JsDefinitionProxy.checkDefinition(definition));
+
+        assertTrue(exception.getMessage().contains("@JsDefinitionImport"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains(expectedInMessage),
+                exception.getMessage());
+    }
+
+    @Test
+    void elementMethodWithImports_isAnotherFunctionOfTheElementMethod()
+            throws NoSuchMethodException {
+        assertEquals(JsDefinitionProxy.Kind.CALLS, JsDefinitionProxy
+                .checkDefinition(ImportingElementMethodJs.class));
+        Method importing = ImportingElementMethodJs.class.getMethod("refresh",
+                String.class);
+        assertEquals("return this.refresh($0);",
+                JsCall.declaredExpression(importing));
+        assertNotEquals(JsCall.functionId(
+                ElementMethodJs.class.getMethod("refresh", String.class)),
+                JsCall.functionId(importing));
+    }
+
+    @Test
+    void functionId_imports_tellApartTheSameJavaScript()
+            throws NoSuchMethodException {
+        String importing = JsCall
+                .functionId(ImportingParentJs.class.getMethod("refresh"));
+        String plain = JsCall.functionId("inherited.refresh(this)", 0, false);
+        assertNotEquals(plain, importing);
+        assertNotEquals(
+                JsCall.functionId(
+                        ImportingOtherModuleJs.class.getMethod("refresh")),
+                importing);
+        // Called through the child, the method still has its parent's imports
+        assertEquals(importing,
+                JsCall.functionId(ImportingChildJs.class.getMethod("refresh")));
     }
 }
