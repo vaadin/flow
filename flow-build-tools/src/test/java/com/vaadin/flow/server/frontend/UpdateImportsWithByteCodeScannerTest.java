@@ -19,6 +19,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -427,6 +428,9 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     // connector-folder/index.ts
     @JsDefinitionImport(from = "./connector-helper", exports = "format")
     @JsDefinitionImport(from = "./connector-folder", exports = "folder")
+    // Copied from a jar, but not named as it is: the generated function is
+    // left out, so the chunk does not import it either
+    @JsDefinitionImport(from = "./jar-addon", exports = "addon")
     public interface ConnectorJs extends JsModuleInvokers {
         void initLazy(String id);
     }
@@ -465,6 +469,10 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 "./root-connector.js")) {
             createExpectedImport(frontendDirectory, nodeModulesPath, module);
         }
+        File jarResources = new File(
+                new File(frontendDirectory, FrontendUtils.GENERATED),
+                FrontendUtils.JAR_RESOURCES_FOLDER);
+        Files.writeString(new File(jarResources, "jar-addon.js").toPath(), "");
 
         Class<?>[] testClasses = { ConnectorJs.class, ProjectJs.class,
                 ConnectorView.class, RootConnectorJs.class,
@@ -509,8 +517,9 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         output.forEach((file, lines) -> {
             // Importing a missing file would fail the build
             assertFalse(
-                    lines.stream().anyMatch(
-                            line -> line.contains("missing-helper.js")),
+                    lines.stream()
+                            .anyMatch(line -> line.contains("missing-helper.js")
+                                    || line.contains("jar-addon")),
                     file.getName());
             // The imports of a definition that runs on an element still load
             // on its first call
