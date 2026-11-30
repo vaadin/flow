@@ -35,7 +35,6 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -143,8 +142,7 @@ public class PwaRegistry implements Serializable {
         }
         long start = System.currentTimeMillis();
 
-        Optional<ResourceProvider> resourceProvider = getResourceProvider(
-                servletContext);
+        ResourceProvider resourceProvider = getResourceProvider(servletContext);
         URL logo = findIcon(servletContext, resourceProvider);
         baseImageUrl = logo != null ? logo
                 : BootstrapHandler.class.getResource("default-logo.png");
@@ -188,12 +186,15 @@ public class PwaRegistry implements Serializable {
         return resourceUrl;
     }
 
-    private static Optional<ResourceProvider> getResourceProvider(
+    /**
+     * Gets the resource provider of the application, or {@code null} when there
+     * is none.
+     */
+    private static ResourceProvider getResourceProvider(
             ServletContext servletContext) {
-        return Optional
-                .ofNullable(new VaadinServletContext(servletContext)
-                        .getAttribute(Lookup.class))
-                .map(lookup -> lookup.lookup(ResourceProvider.class));
+        Lookup lookup = new VaadinServletContext(servletContext)
+                .getAttribute(Lookup.class);
+        return lookup == null ? null : lookup.lookup(ResourceProvider.class);
     }
 
     /**
@@ -202,14 +203,13 @@ public class PwaRegistry implements Serializable {
      * development and production show the same icons.
      */
     private URL findIcon(ServletContext servletContext,
-            Optional<ResourceProvider> resourceProvider)
-            throws MalformedURLException {
+            ResourceProvider resourceProvider) throws MalformedURLException {
         String iconPath = pwaConfiguration.getIconPath();
         // The class loader is only for when there is no resource provider, not
         // a fallback for what the provider does not find
         URL icon = PwaIconLocator.find(iconPath,
-                path -> resourceProvider.isPresent()
-                        ? resourceProvider.get().getApplicationResource(path)
+                path -> resourceProvider != null
+                        ? resourceProvider.getApplicationResource(path)
                         : PwaRegistry.class.getClassLoader().getResource(path));
         if (icon != null) {
             return icon;
@@ -229,16 +229,16 @@ public class PwaRegistry implements Serializable {
         return null;
     }
 
-    private List<PwaIcon> initializeIcons(
-            Optional<ResourceProvider> optionalResourceProvider) {
+    private List<PwaIcon> initializeIcons(ResourceProvider resourceProvider) {
         for (PwaIcon icon : getIconTemplates(pwaConfiguration.getIconPath())) {
             icon.setRegistry(this);
             // Try to find a pre-generated image
             String iconPath = Constants.VAADIN_WEBAPP_RESOURCES
                     + Constants.VAADIN_PWA_ICONS
                     + icon.getRelHref().substring(1);
-            optionalResourceProvider.ifPresent(
-                    provider -> tryLoadGeneratedIcon(provider, icon, iconPath));
+            if (resourceProvider != null) {
+                tryLoadGeneratedIcon(resourceProvider, icon, iconPath);
+            }
             if (icon.isAvailable()) {
                 icons.add(icon);
             }

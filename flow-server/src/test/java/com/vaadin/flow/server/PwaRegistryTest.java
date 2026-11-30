@@ -189,9 +189,10 @@ class PwaRegistryTest {
             throws IOException {
         // The resource provider finds nothing, so the default icon path is
         // missing, as in most applications that have no icon of their own
+        ResourceProvider resourceProvider = mock(ResourceProvider.class);
         Lookup lookup = mock(Lookup.class);
         when(lookup.lookup(ResourceProvider.class))
-                .thenReturn(mock(ResourceProvider.class));
+                .thenReturn(resourceProvider);
         Logger logger = mock(Logger.class);
         PwaRegistry registry;
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
