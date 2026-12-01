@@ -140,8 +140,9 @@ then say what is different about it. See `guidelines/design.md`.
 
 ## Nullability
 
-Apply `@NullMarked` (JSpecify) at the package level and annotate only what
-genuinely may be null with `@Nullable`.
+Apply `@NullMarked` (JSpecify) at the package level for a new package, and
+on the class for a new class in a package that is not null-marked yet.
+Annotate only what genuinely may be null with `@Nullable`.
 
 Return an empty collection, array, map or stream — never `null` — when there
 are no values.
@@ -169,8 +170,8 @@ See `guidelines/design.md`.
 Adding `@Nullable` or `@NullMarked` to existing public API can break Kotlin
 code, which treats JSpecify annotations as strict. Mark such a change as
 breaking even though Java callers without NullAway compile unchanged: a `!` in
-the commit and pull request title and a `> [!WARNING]` block in the
-description, as the skill linked from the Commit & PR Hygiene section
+the commit and pull request title and a ⚠️ Breaking change entry in the
+description's risks, as the skill linked from the Commit & PR Hygiene section
 describes. See `guidelines/design.md`.
 
 Do not introduce a wildcard such as `? extends @Nullable T` into a parameter
