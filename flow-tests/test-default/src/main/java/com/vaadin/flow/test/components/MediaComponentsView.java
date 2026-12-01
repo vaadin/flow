@@ -88,9 +88,10 @@ public class MediaComponentsView extends Div {
 
         // A player of its own, started as soon as the view opens, before the
         // visitor has interacted with the page, so the browser refuses to play
-        // the sound
+        // the sound. Disabled, since the refusal is reported also then.
         Audio autoplayed = new Audio();
         autoplayed.setId("autoplayed-audio");
+        autoplayed.getElement().setEnabled(false);
         autoplayed.addSource(
                 "data:audio/wav;base64,"
                         + Base64.getEncoder().encodeToString(createSilentWav()),

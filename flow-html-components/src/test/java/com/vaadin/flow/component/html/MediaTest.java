@@ -217,11 +217,11 @@ abstract class MediaTest extends ComponentTest {
         List<PendingJavaScriptInvocation> unobserved = ui
                 .dumpPendingJsInvocations();
         assertEquals(
-                new JsCall(Media.PlaybackJs.class, "play",
+                new JsCall(Media.StartPlaybackJs.class, "play",
                         List.of(media.getElement())),
                 unobserved.get(0).getInvocation().getJsCall());
-        // run through the page, whose answers get through also while the
-        // player is disabled
+        // run through the page rather than the player, whose answers Flow
+        // drops while the player is disabled; the browser test covers that
         assertSame(ui.getElement().getNode(), unobserved.get(0).getOwner());
         unobserved.get(0).complete(JacksonUtils.readTree("""
                 {"name": "NotAllowedError", "message": "needs a gesture"}"""));
@@ -235,7 +235,7 @@ abstract class MediaTest extends ComponentTest {
         assertEquals(3, plays.size());
         for (PendingJavaScriptInvocation play : plays) {
             assertEquals(
-                    new JsCall(Media.PlaybackJs.class, "play",
+                    new JsCall(Media.StartPlaybackJs.class, "play",
                             List.of(media.getElement())),
                     play.getInvocation().getJsCall());
         }
@@ -264,11 +264,14 @@ abstract class MediaTest extends ComponentTest {
         assertEquals(List.of(), ui.dumpPendingJsInvocations());
 
         ui.add(media);
-        ui.dumpPendingJsInvocations().stream()
-                .map(invocation -> invocation.getInvocation().getJsCall())
-                .filter(call -> call != null
-                        && call.methodName().equals("play"))
-                .findFirst().orElseThrow();
+        assertEquals(
+                List.of(new JsCall(Media.StartPlaybackJs.class, "play",
+                        List.of(media.getElement()))),
+                ui.dumpPendingJsInvocations().stream().map(
+                        invocation -> invocation.getInvocation().getJsCall())
+                        .filter(call -> call != null
+                                && call.methodName().equals("play"))
+                        .toList());
 
         media.load();
         media.play();

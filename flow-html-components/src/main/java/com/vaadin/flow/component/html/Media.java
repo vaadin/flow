@@ -632,7 +632,7 @@ public abstract class Media extends HtmlComponent
 
     private void startPlayback(UI ui,
             @Nullable SerializableConsumer<PlaybackError> onError) {
-        ui.getPage().executeJs(PlaybackJs.class).play(getElement())
+        ui.getPage().executeJs(StartPlaybackJs.class).play(getElement())
                 .then(PlayResult.class, result -> {
                     if (result == null) {
                         return;
@@ -819,11 +819,14 @@ public abstract class Media extends HtmlComponent
     }
 
     /**
-     * The playback operations of a media component, as JavaScript definitions
-     * for {@link Element#executeJs(Class)}.
+     * How a media component starts the playback from the server, as a
+     * JavaScript definition for
+     * {@link com.vaadin.flow.component.page.Page#executeJs(Class)}. It runs
+     * through the page rather than the element so that the answer gets through
+     * also while the player is disabled.
      */
     @JsDefinition
-    public interface PlaybackJs extends JsInvokers {
+    public interface StartPlaybackJs extends JsInvokers {
 
         /**
          * Starts the playback of a player. An interrupted request, which the
@@ -841,6 +844,14 @@ public abstract class Media extends HtmlComponent
          */
         @JsExpression("return $0.play().then(() => null, e => e.name === 'AbortError' ? null : { name: e.name, message: e.message });")
         PendingJavaScriptResult play(Element media);
+    }
+
+    /**
+     * The playback operations of a media component, as JavaScript definitions
+     * for {@link Element#executeJs(Class)}.
+     */
+    @JsDefinition
+    public interface PlaybackJs extends JsInvokers {
 
         /**
          * Pauses the playback.
