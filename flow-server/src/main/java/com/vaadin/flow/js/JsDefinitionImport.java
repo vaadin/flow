@@ -96,14 +96,16 @@ import com.vaadin.flow.component.dependency.JsModule;
  * The annotation applies to an interface whose methods are called through a
  * definition that extends {@link JsInvokers} or {@link JsModuleInvokers}, the
  * definition itself or an interface it extends. On a class, it stops the build,
- * with an error that names the class. The functions of a {@link JsSnippets}
- * interface are not asynchronous and can not wait for a module to load, and an
- * interface annotated with {@link JsStringFallback} stands in for JavaScript
- * that names nothing of a module, so both are refused, as is an annotation that
- * names nothing. The imports are given only to the methods the annotated
- * interface declares itself, so an interface that declares no method of its
- * own, such as a definition that only inherits its methods, is refused too:
- * annotate the interface that declares the methods instead.
+ * with an error that names the class. An optimized production build checks only
+ * the classes the application reaches, as it does for definitions. The
+ * functions of a {@link JsSnippets} interface are not asynchronous and can not
+ * wait for a module to load, and an interface annotated with
+ * {@link JsStringFallback} stands in for JavaScript that names nothing of a
+ * module, so both are refused, as is an annotation that names nothing. The
+ * imports are given only to the methods the annotated interface declares
+ * itself, so an interface that declares no method of its own, such as a
+ * definition that only inherits its methods, is refused too: annotate the
+ * interface that declares the methods instead.
  *
  * @see JsDefinition
  * @see JsInvokers
