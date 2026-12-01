@@ -1660,7 +1660,7 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
-    void importOnATypeThatIsNotADefinition_isReported() {
+    void importOnATypeThatIsNotADefinition_failsTheBuild() {
         ClassFinder classFinder = mock(ClassFinder.class);
         when(classFinder.getAnnotatedClasses(JsDefinitionImport.class))
                 .thenReturn(Set.of(NotADefinition.class, ImportingJs.class,
@@ -1674,6 +1674,7 @@ class TaskGenerateJsDefinitionsTest {
                 null).withFrontendDirectory(frontendFolder)
                 .withProductionMode(false);
         Logger logger = mock(Logger.class);
+        ExecutionFailedException exception;
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito
                 .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
             loggerFactory
@@ -1681,25 +1682,26 @@ class TaskGenerateJsDefinitionsTest {
                             .getLogger(TaskGenerateJsDefinitions.class))
                     .thenReturn(logger);
 
-            TaskGenerateJsDefinitions.Rendered rendered = new TaskGenerateJsDefinitions(
-                    reportingOptions).render();
-            // Logged where the file is written, not each time it is rendered
-            Mockito.verifyNoInteractions(logger);
+            // As the check of a bundle renders it, which leaves failing to
+            // the task that writes the file
+            new TaskGenerateJsDefinitions(reportingOptions).render();
 
-            rendered.issues().log();
+            exception = assertThrows(ExecutionFailedException.class,
+                    new TaskGenerateJsDefinitions(reportingOptions)::execute);
         }
 
         // One entry listing both, sorted. An interface is reported by the
         // definitions it is wrong for.
-        verify(logger).error(String.join(System.lineSeparator(),
-                "Ignoring @JsDefinitionImport on these classes"
+        assertEquals(String.join(System.lineSeparator(),
+                "Can not use @JsDefinitionImport on these classes"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
                         + " definition that extends JsInvokers or"
                         + " JsModuleInvokers, or an interface it extends.",
                 " - " + NotADefinition.class.getName(),
-                " - " + TwiceNotADefinition.class.getName()));
-        verify(logger, times(1)).error(anyString());
+                " - " + TwiceNotADefinition.class.getName()),
+                exception.getMessage());
+        verify(logger, never()).error(anyString());
     }
 
     @Test
@@ -1878,7 +1880,7 @@ class TaskGenerateJsDefinitionsTest {
         }
 
         ExecutionFailedException exception = assertThrows(
-                ExecutionFailedException.class, issues::failOnMissingModules);
+                ExecutionFailedException.class, issues::failOnBuildErrors);
         assertEquals(String.join(System.lineSeparator(),
                 "Can not find the modules that these JavaScript definitions"
                         + " import:",
@@ -1887,20 +1889,18 @@ class TaskGenerateJsDefinitionsTest {
                         + " be found, as no file b",
                 " - c.MissingJs (methods init, start): the module './a.js'"
                         + " that it imports with @JsDefinitionImport can not"
-                        + " be found, as no file a"),
-                exception.getMessage());
-        verify(logger).error(String.join(System.lineSeparator(),
-                "Leaving the JavaScript of this definition out of the bundle,"
-                        + " so calling it fails:",
-                " - b.WrongJs: declares 'class' as a name"));
-        verify(logger).error(String.join(System.lineSeparator(),
-                "Ignoring @JsDefinitionImport on this class"
+                        + " be found, as no file a",
+                "Can not use @JsDefinitionImport on this class"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
                         + " definition that extends JsInvokers or"
                         + " JsModuleInvokers, or an interface it extends.",
-                " - d.ImportOnClass"));
-        verify(logger, times(2)).error(anyString());
+                " - d.ImportOnClass"), exception.getMessage());
+        verify(logger).error(String.join(System.lineSeparator(),
+                "Leaving the JavaScript of this definition out of the bundle,"
+                        + " so calling it fails:",
+                " - b.WrongJs: declares 'class' as a name"));
+        verify(logger, times(1)).error(anyString());
     }
 
     @Test

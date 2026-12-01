@@ -43,7 +43,9 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -294,20 +296,20 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
     /**
      * What is wrong in what the classes declare, which is an error: the
-     * definitions left out because what they declare is wrong, the functions
-     * whose imports name a module that can not be found, which stop the build,
-     * and the classes with a {@link JsDefinitionImport} that no definition can
-     * extend. Then the functions kept although they import an npm package that
-     * the project does not declare, which is told only at debug level: the
-     * package may be installed as a dependency of another one, or the module
-     * may be a Vite alias, and if it is neither, the frontend build stops on
-     * it.
+     * definitions left out because what they declare is wrong, and, stopping
+     * the build, the functions whose imports name a module that can not be
+     * found and the classes with a {@link JsDefinitionImport} that no
+     * definition can extend. Then the functions kept although they import an
+     * npm package that the project does not declare, which is told only at
+     * debug level: the package may be installed as a dependency of another one,
+     * or the module may be a Vite alias, and if it is neither, the frontend
+     * build stops on it.
      * <p>
      * What is left out is logged as one error listing each definition, sorted
-     * by name, the misplaced imports as another listing each class, and the
-     * modules that can not be found as one listing each definition, so that a
-     * build with many mistakes stays readable. A module is listed once for
-     * every definition importing it, naming the methods.
+     * by name, and the build stops with one message listing the modules that
+     * can not be found by definition and the misplaced imports by class, so
+     * that a build with many mistakes stays readable. A module is listed once
+     * for every definition importing it, naming the methods.
      */
     record Issues(List<InvalidDefinition> invalid, List<ImportIssue> unresolved,
             List<String> misplacedImports,
@@ -330,9 +332,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         }
 
         /**
-         * Logs what is wrong, except the modules that can not be found, which
-         * {@link #failOnMissingModules()} and {@link #logMissingModules()}
-         * tell.
+         * Logs what is wrong, except what stops the build, which
+         * {@link #failOnBuildErrors()} and {@link #logMissingModules()} tell.
          */
         void log() {
             Logger logger = getLogger();
@@ -347,13 +348,6 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                             .map(definition -> definition.definition() + ": "
                                     + withoutName(definition))
                             .toList());
-            logList(logger,
-                    misplacedImports.size() == 1
-                            ? "Ignoring @JsDefinitionImport on this class"
-                                    + MISPLACED_IMPORT_ADVICE
-                            : "Ignoring @JsDefinitionImport on these classes"
-                                    + MISPLACED_IMPORT_ADVICE,
-                    misplacedImports.stream().sorted().toList());
             if (logger.isDebugEnabled()) {
                 groupByMethods(undeclaredPackages).forEach((issue,
                         methods) -> logger.debug(String.format(
@@ -375,14 +369,20 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         /**
          * Stops the build when a module that a function imports can not be
          * found, as for a missing {@code @JsModule} file, with a message that
-         * names the definitions, their methods and the modules.
+         * names the definitions, their methods and the modules, or when a class
+         * has a {@link JsDefinitionImport}, with a message that names the
+         * classes and says where the annotation goes.
          *
          * @throws ExecutionFailedException
-         *             when a module can not be found
+         *             when a module can not be found or a class has the
+         *             annotation
          */
-        void failOnMissingModules() throws ExecutionFailedException {
-            String message = describeMissingModules();
-            if (message != null) {
+        void failOnBuildErrors() throws ExecutionFailedException {
+            String message = Stream
+                    .of(describeMissingModules(), describeMisplacedImports())
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.joining(System.lineSeparator()));
+            if (!message.isEmpty()) {
                 throw new ExecutionFailedException(message);
             }
         }
@@ -390,7 +390,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         /**
          * Logs the modules that the functions import and that can not be found,
          * for a caller that can not stop a build, with the same message
-         * {@link #failOnMissingModules()} stops it with.
+         * {@link #failOnBuildErrors()} stops it with.
          */
         void logMissingModules() {
             String message = describeMissingModules();
@@ -424,6 +424,16 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     : "Can not find the modules that these JavaScript"
                             + " definitions import:",
                     items);
+        }
+
+        private @Nullable String describeMisplacedImports() {
+            return describeList(
+                    misplacedImports.size() == 1
+                            ? "Can not use @JsDefinitionImport on this class"
+                                    + MISPLACED_IMPORT_ADVICE
+                            : "Can not use @JsDefinitionImport on these classes"
+                                    + MISPLACED_IMPORT_ADVICE,
+                    misplacedImports.stream().sorted().toList());
         }
 
         // One entry rather than one per item, and none when there is none
@@ -475,7 +485,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     public void execute() throws ExecutionFailedException {
         Rendered rendered = render();
         rendered.issues().log();
-        rendered.issues().failOnMissingModules();
+        rendered.issues().failOnBuildErrors();
         File functionIdsFile = new File(getGeneratedFile().getParentFile(),
                 FUNCTION_IDS_FILE_NAME);
         try {
@@ -661,11 +671,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     /**
      * The binary names of the classes annotated with
      * {@link JsDefinitionImport}, which no definition can extend, so their
-     * imports are never used, sorted. Logged rather than failing the build,
-     * which would break every application that has the class on its class path,
-     * an add-on its developer can not fix among them. A mistake on an interface
-     * is reported by the definitions that extend it, as for any other mistake
-     * in what a definition declares.
+     * imports are never used, sorted. They stop the build, as a missing
+     * {@code @JsModule} file does, also when the class comes from a jar. A
+     * mistake on an interface is reported by the definitions that extend it, as
+     * for any other mistake in what a definition declares.
      */
     private static List<String> findMisplacedImports(ClassFinder classFinder) {
         Set<Class<?>> annotated = new LinkedHashSet<>(
