@@ -229,7 +229,17 @@ function statsExtracterPlugin(): PluginOption {
         const lines = content.split('\n');
         const staticImports = lines
           .filter((line) => line.startsWith('import '))
-          .map((line) => line.substring(line.indexOf("'") + 1, line.lastIndexOf("'")))
+          .map((line) => {
+            // The modules of JavaScript definitions are imported by an escaped
+            // string in double quotes, which reads as JSON
+            const single = line.indexOf("'");
+            const double = line.indexOf('"');
+            if (double >= 0 && (single < 0 || double < single)) {
+              const literal = line.substring(double).match(/^"(?:[^"\\]|\\.)*"/);
+              return literal ? JSON.parse(literal[0]) : '';
+            }
+            return line.substring(single + 1, line.lastIndexOf("'"));
+          })
           .map((line) => (line.includes('?') ? line.substring(0, line.lastIndexOf('?')) : line));
         const dynamicImports = lines
           .filter((line) => line.includes('import('))

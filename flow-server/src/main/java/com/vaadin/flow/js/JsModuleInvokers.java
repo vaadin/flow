@@ -112,9 +112,9 @@ import com.vaadin.flow.dom.Element;
  * the bundle and of the chunks. Each call of such a method throws an
  * {@link IllegalStateException}; see {@link Page#executeModuleJs(Class)}.</li>
  * <li>The browser waits for the chunks it needs before it runs the calls of a
- * response, for as long as it waits for a {@link JsModule}. If a chunk takes
- * longer than the <code>maxMessageSuspendTimeout</code> setting, the calls run
- * without it.</li>
+ * response, as it waits for a {@link JsModule}. If a chunk takes longer than
+ * the <code>maxMessageSuspendTimeout</code> setting, a newer message from the
+ * server can be handled before the calls of the response that waits.</li>
  * </ul>
  * A {@link JsModule} on the interface only loads a module for its side effects,
  * when the application starts. The calls do not get anything from it.
