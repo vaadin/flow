@@ -167,10 +167,6 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             + " extends JsInvokers or JsModuleInvokers, or an interface it"
             + " extends.";
 
-    // For a caller that renders what another one has logged already
-    private static final Consumer<InvalidDefinition> IGNORE_ERRORS = invalid -> {
-    };
-
     // A name as nameOf renders it, with the interface it names in the group
     private static final Pattern DEFINITION_NAME = Pattern.compile(
             "^window\\.Vaadin\\.Flow\\.jsDefinitionNames\\[\"[^\"]*\"\\] = \"([^\"/]+)\\.[^.\"/]+/\\d+\";$",
@@ -1091,9 +1087,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     /**
      * The JavaScript definitions of the given ones whose JavaScript the
      * generated file does not carry, which is the JavaScript a browser can run
-     * of them. A definition with a method whose imports name a module that can
-     * not be found is among them, as a build stops on it. Logs why a definition
-     * is left out and which modules can not be found.
+     * of them. Logs why a definition is left out and which modules can not be
+     * found. A definition with a method whose imports name a module that can
+     * not be found is told by that error, which a build stops with, rather than
+     * returned, as a restart does not apply it until the module is there.
      *
      * @param options
      *            where the file is, not <code>null</code>
@@ -1112,7 +1109,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             List<RenderedFunction> functions = renderFunctions(definition, true,
                     importResolver, invalid::add);
             rendered.addAll(functions);
-            if (!isInGeneratedFile(definition, generated, functions)) {
+            if (!importsMissingModule(functions)
+                    && !isInGeneratedFile(definition, generated, functions)) {
                 missing.add(definition);
             }
         }
@@ -1157,10 +1155,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * the file with nothing calling it, until a build renders the file again.
      * <p>
      * A method whose imports name a module that can not be found is not
-     * written, as the frontend build would stop on the import, and its
-     * definition is among those returned, as a build stops on it until the
-     * module is there. Logs why a definition is left out and which modules can
-     * not be found.
+     * written, as the frontend dev server would stop on the import. Logs why a
+     * definition is left out and which modules can not be found. A definition
+     * with such a method is told by that error, which a build stops with,
+     * rather than returned.
      * <p>
      * Goes through the same write as {@link #execute()}, which leaves the file
      * alone when its content would not change and writes it atomically
@@ -1189,7 +1187,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 List.of());
         issues.log();
         issues.logMissingModules();
-        String content = withMissingEntries(generated, definitions,
+        String content = withMissingEntries(generated, functions,
                 importResolver);
 
         TaskGenerateJsDefinitions task = new TaskGenerateJsDefinitions(options);
@@ -1199,17 +1197,21 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             getLogger().debug("Could not write {}", task.getGeneratedFile(), e);
             // The file is as it was, so only what it was already missing is
             // missing now
-            return definitions.stream()
-                    .filter(definition -> !isInGeneratedFile(definition,
-                            generated, functions.get(definition)))
-                    .toList();
+            return functions.entrySet().stream()
+                    .filter(entry -> !importsMissingModule(entry.getValue())
+                            && !isInGeneratedFile(entry.getKey(), generated,
+                                    entry.getValue()))
+                    .map(Map.Entry::getKey).toList();
         }
-        // Everything asked for went into the content that was written, except
-        // what imports a module that can not be found
-        return definitions.stream()
-                .filter(definition -> functions.get(definition).stream()
-                        .anyMatch(function -> function.unresolved() != null))
-                .toList();
+        // Everything asked for went into the content that was written
+        return List.of();
+    }
+
+    // Whether a build stops on what the given functions import
+    private static boolean importsMissingModule(
+            List<RenderedFunction> functions) {
+        return functions.stream()
+                .anyMatch(function -> function.unresolved() != null);
     }
 
     /**
@@ -1230,8 +1232,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      */
     private static boolean isInGeneratedFile(Class<?> definition,
             String generated, List<RenderedFunction> functions) {
-        if (generated == null || functions.stream()
-                .anyMatch(function -> function.unresolved() != null)) {
+        if (generated == null) {
             return false;
         }
         // The functions of the filters and event data are found on their
@@ -1253,9 +1254,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * The given content with the functions of the given definitions that it
-     * does not hold yet put in front of what closes the file, or the whole file
-     * rendered when there is nothing to add to.
+     * The given content with the given functions, by the definition that
+     * declares them, that it does not hold yet put in front of what closes the
+     * file, or the whole file rendered when there is nothing to add to.
      * <p>
      * Only the functions that are not in the content are added, so editing one
      * method of an interface does not write the others a second time. Nothing
@@ -1268,22 +1269,20 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * as the frontend dev server would stop on the import.
      */
     private static String withMissingEntries(String generated,
-            Collection<Class<?>> definitions, ImportResolver importResolver) {
+            Map<Class<?>, List<RenderedFunction>> functions,
+            ImportResolver importResolver) {
+        Collection<Class<?>> definitions = functions.keySet();
         if (generated == null || generated.isBlank()) {
             return render(
                     definitions.stream()
-                            .filter(definition -> renderFunctions(definition,
-                                    true, importResolver, IGNORE_ERRORS)
-                                    .stream()
-                                    .allMatch(function -> function
-                                            .unresolved() == null))
+                            .filter(definition -> !importsMissingModule(
+                                    functions.get(definition)))
                             .toList(),
                     List.of(), true, importResolver).content();
         }
         List<String> missing = new ArrayList<>(definitions.stream()
                 .sorted(Comparator.comparing(Class::getName))
-                .flatMap(definition -> renderFunctions(definition, true,
-                        importResolver, IGNORE_ERRORS).stream()
+                .flatMap(definition -> functions.get(definition).stream()
                         .filter(function -> function.unresolved() == null)
                         .map(RenderedFunction::text))
                 .filter(function -> !generated.contains(function))

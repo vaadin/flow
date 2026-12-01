@@ -86,8 +86,8 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * <p>
  * A method whose imports name a module that can not be found is not written to
  * the file, as the frontend dev server would stop on the import. The module is
- * logged with the error a build stops on, and the definition is reported as not
- * applied, since a restart runs that build.
+ * logged with the error a build stops with, rather than reported as a change a
+ * restart applies: the restart stops on it too, until the module is there.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  * 

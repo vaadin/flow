@@ -1772,6 +1772,10 @@ class TaskGenerateJsDefinitionsTest {
                 ExecutionFailedException.class,
                 new TaskGenerateJsDefinitions(importingOptions)::execute);
 
+        assertTrue(exception.getMessage().startsWith(
+                "Can not find the module that this JavaScript definition"
+                        + " imports:"),
+                exception.getMessage());
         assertTrue(
                 exception.getMessage()
                         .contains(MissingThisModuleJs.class.getName()
@@ -1934,11 +1938,14 @@ class TaskGenerateJsDefinitionsTest {
         }
     }
 
-    @Test
-    void hotswapOfDefinitionImportingAModuleNotFound_reportedUntilItIsThere()
-            throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void hotswapOfDefinitionImportingAModuleNotFound_loggedAndNotWritten(
+            boolean fileWritten) throws Exception {
         Files.writeString(new File(frontendFolder, "mixin.js").toPath(), "");
-        task.execute();
+        if (fileWritten) {
+            task.execute();
+        }
         File generated = new File(new File(frontendFolder, GENERATED),
                 JS_DEFINITIONS_FILE_NAME);
         String missingId = JsCall
@@ -1951,13 +1958,14 @@ class TaskGenerateJsDefinitionsTest {
                             .getLogger(TaskGenerateJsDefinitions.class))
                     .thenReturn(logger);
 
-            // As a hotswap without the dev server does
-            assertEquals(List.of(MissingModuleJs.class),
+            // Told by the error rather than as a change a restart applies,
+            // as the build of the restart stops on it too: as a hotswap
+            // without the dev server does
+            assertEquals(List.of(),
                     TaskGenerateJsDefinitions.findMissingFromGeneratedFile(
                             options, List.of(MissingModuleJs.class)));
-            // As a hotswap with the dev server does, as a restart runs the
-            // build that stops on it
-            assertEquals(List.of(MissingModuleJs.class),
+            // and as a hotswap with the dev server does
+            assertEquals(List.of(),
                     TaskGenerateJsDefinitions.updateJsDefinitions(options,
                             List.of(MissingModuleJs.class)));
         }
@@ -1969,14 +1977,11 @@ class TaskGenerateJsDefinitionsTest {
         String content = Files.readString(generated.toPath());
         assertFalse(content.contains(missingId),
                 "the dev server would fail on the import: " + content);
-        assertTrue(
-                content.contains(JsCall
-                        .functionId(FoundImportMixin.class.getMethod("run"))),
-                content);
+        assertFalse(content.contains("missing.js"), content);
 
         Files.writeString(new File(frontendFolder, "missing.js").toPath(), "");
-        assertEquals(List.of(), TaskGenerateJsDefinitions
-                .updateJsDefinitions(options, List.of(MissingModuleJs.class)));
+        TaskGenerateJsDefinitions.updateJsDefinitions(options,
+                List.of(MissingModuleJs.class));
         assertTrue(Files.readString(generated.toPath()).contains(missingId));
     }
 }

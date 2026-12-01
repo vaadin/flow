@@ -1307,6 +1307,38 @@ class BundleValidationTest {
                 "an unchanged file imported both ways should not make the bundle be rebuilt");
     }
 
+    @ParameterizedTest
+    @MethodSource("modes")
+    void definitionImportingAMissingModule_bundleRebuild(Mode mode)
+            throws IOException, NoSuchMethodException {
+        setupMode(mode);
+        doReturn(Set.of(MissingModuleJs.class)).when(finder)
+                .getAnnotatedClasses(JsDefinition.class);
+        doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
+        ObjectNode stats = getBasicStats();
+        stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY);
+        setupFrontendUtilsMock(stats);
+
+        Logger logger = Mockito.spy(Logger.class);
+        boolean needsBuild;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BundleValidationUtil.class))
+                    .thenReturn(logger);
+            needsBuild = BundleValidationUtil.needsBuild(options, depScanner,
+                    mode);
+        }
+
+        // So that the build runs and stops on the module, rather than an
+        // existing bundle running without the function
+        assertTrue(needsBuild);
+        Mockito.verify(logger).info(
+                Mockito.contains("the bundle does not carry"),
+                Mockito.eq(MissingModuleJs.class.getName()));
+    }
+
     static Stream<Arguments> reachedDefinitions() {
         // The bundle carries the function of AlsoBundledJs only, so it is
         // rebuilt only when BundledJs is reached
@@ -3326,6 +3358,13 @@ class BundleValidationTest {
     @JsDefinitionImport(from = "./definition-probe", namespace = "probe")
     interface UnhashedImportsJs extends JsInvokers {
         @JsExpression("probe.apply(this, styles)")
+        void apply();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./definition-missing.js", namespace = "missing")
+    interface MissingModuleJs extends JsInvokers {
+        @JsExpression("missing.apply(this)")
         void apply();
     }
 

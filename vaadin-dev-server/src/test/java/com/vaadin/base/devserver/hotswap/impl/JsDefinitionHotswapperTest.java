@@ -353,9 +353,8 @@ class JsDefinitionHotswapperTest {
 
         classesChanged(MissingModuleGreeterJs.class);
 
-        assertEquals(List.of(MissingModuleGreeterJs.class.getName()),
-                hotswapper.reported,
-                "a restart runs the build that stops on the module");
+        assertTrue(hotswapper.reported.isEmpty(),
+                "a restart stops on the module too: " + hotswapper.reported);
         String functionId = JsCall.functionId(MissingModuleGreeterJs.class
                 .getMethod("showGreeting", String.class));
         assertFalse(readGeneratedDefinitions().contains(functionId),
