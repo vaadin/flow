@@ -25,9 +25,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -35,7 +37,9 @@ import tools.jackson.databind.node.ObjectNode;
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.trigger.internal.TriggerTestUtil;
 import com.vaadin.flow.dom.DebouncePhase;
+import com.vaadin.flow.dom.DisabledUpdateMode;
 import com.vaadin.flow.dom.DomEvent;
+import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.ElementUtil;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration.InitializerJs;
@@ -43,7 +47,10 @@ import com.vaadin.flow.internal.ConstantPoolKey;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.change.MapPutChange;
+import com.vaadin.flow.internal.change.NodeChange;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
+import com.vaadin.flow.internal.nodefeature.ElementPropertyMap;
+import com.vaadin.flow.internal.nodefeature.PropertyChangeDeniedException;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsSnippets;
@@ -66,10 +73,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 abstract class MediaTest extends ComponentTest {
 
-    private static final String REPORT_PLAYBACK_STATE_EVENT = "vaadin-report-playback-state";
+    private static final String REPORT_STATE_EVENT = "vaadin-report-media-state";
 
     private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
-            "pause", "ended", "emptied", "seeked", REPORT_PLAYBACK_STATE_EVENT);
+            "pause", "ended", "emptied", "seeked", REPORT_STATE_EVENT);
+
+    private static final Media.PlayerStateJs STATE_JS = JsSnippets
+            .of(Media.PlayerStateJs.class);
+
+    private static final DomEventData<Double> CURRENT_TIME = STATE_JS
+            .readCurrentTime();
+
+    private static final DomEventData<String> DURATION = STATE_JS
+            .readDuration();
 
     private MockUI ui;
 
@@ -98,6 +114,11 @@ abstract class MediaTest extends ComponentTest {
         addProperty("muted", boolean.class, false, true, false, false);
         addProperty("preload", Media.Preload.class, null,
                 Media.Preload.METADATA, false, true);
+        // a property, kept when set back to the default like muted
+        addProperty("volume", double.class, 1.0, 0.5, false, false);
+        // a server-side setting rather than a property of the element; covered
+        // by its own test below
+        whitelistProperty("timeUpdateInterval");
     }
 
     @Test
@@ -336,11 +357,13 @@ abstract class MediaTest extends ComponentTest {
 
         Duration negative = Duration.ofMillis(-1);
         MediaBinding binding = Media.onClick(button);
-        assertThrows(IllegalArgumentException.class,
-                () -> binding.play(media, negative));
-        assertThrows(IllegalArgumentException.class,
-                () -> binding.play(media, negative, errors::add));
-        // a binding without any play is reported as a mistake
+        for (Executable call : List.<Executable> of(
+                () -> binding.play(media, negative),
+                () -> binding.play(media, negative, errors::add))) {
+            assertTrue(assertThrows(IllegalArgumentException.class, call)
+                    .getMessage().startsWith("from must not be negative"));
+        }
+        // use the binding, so that it is not reported as unused
         binding.play(media);
         ui.dumpPendingJsInvocations();
     }
@@ -585,7 +608,7 @@ abstract class MediaTest extends ComponentTest {
 
         media.playbackStateSignal();
         String playbackStateKey = ElementListenerMap.getEventDataKey(
-                JsSnippets.of(Media.PlaybackStateJs.class).readPlaybackState());
+                JsSnippets.of(Media.PlayerStateJs.class).readPlaybackState());
         for (String eventType : PLAYBACK_STATE_EVENTS) {
             assertEquals(Set.of(playbackStateKey),
                     listeners.getSnippetEntries(eventType).stream()
@@ -600,7 +623,29 @@ abstract class MediaTest extends ComponentTest {
         Media media = createMedia();
         media.playbackStateSignal();
 
-        Map<String, Integer> debounces = new HashMap<>();
+        Map<String, Integer> expected = new HashMap<>();
+        PLAYBACK_STATE_EVENTS.forEach(eventType -> expected.put(eventType,
+                eventType.equals("seeked") ? 100 : 0));
+        assertEquals(expected, listenerDelays(media));
+    }
+
+    /*
+     * The debounce or throttle timeout of the listener for each event type that
+     * has changed since the last call, 0 for one that sends right away.
+     */
+    private static Map<String, Integer> listenerDelays(Media media) {
+        Map<String, Integer> delays = new HashMap<>();
+        listenerSettings(media).forEach((eventType, settings) -> delays
+                .put(eventType, settings.path(0).path(0).asInt(0)));
+        return delays;
+    }
+
+    /*
+     * The debounce settings of the listener for each event type that has
+     * changed since the last call: a timeout followed by the phases.
+     */
+    private static Map<String, JsonNode> listenerSettings(Media media) {
+        Map<String, JsonNode> all = new HashMap<>();
         media.getElement().getNode().getFeature(ElementListenerMap.class)
                 .collectChanges(change -> {
                     MapPutChange put = (MapPutChange) change;
@@ -608,15 +653,273 @@ abstract class MediaTest extends ComponentTest {
                     ((ConstantPoolKey) put.getValue()).export(constants);
                     JsonNode settings = constants
                             .get(JacksonUtils.getKeys(constants).get(0));
-                    debounces.put(put.getKey(),
-                            settings.path(ElementListenerMap.ALWAYS_TRUE_FILTER)
-                                    .path(0).path(0).asInt(0));
+                    all.put(put.getKey(), settings
+                            .path(ElementListenerMap.ALWAYS_TRUE_FILTER));
                 });
+        return all;
+    }
 
-        Map<String, Integer> expected = new HashMap<>();
-        PLAYBACK_STATE_EVENTS.forEach(eventType -> expected.put(eventType,
-                eventType.equals("seeked") ? 100 : 0));
-        assertEquals(expected, debounces);
+    @Test
+    void currentTimeSignal_followsThePosition_throttledWhilePlaying() {
+        // once a second by default
+        Media byDefault = createMedia();
+        assertEquals(Duration.ofSeconds(1), byDefault.getTimeUpdateInterval());
+        byDefault.currentTimeSignal();
+        assertEquals("[[1000,\"leading\",\"intermediate\"]]",
+                listenerSettings(byDefault).get("timeupdate").toString());
+
+        Media media = createMedia();
+        ui.add(media);
+        ui.dumpPendingJsInvocations();
+        media.setTimeUpdateInterval(Duration.ofMillis(500));
+        assertEquals(Map.of(), listenerDelays(media),
+                "Nothing should be listened to before the signal is asked for");
+
+        Signal<Media.Position> time = media.currentTimeSignal();
+        assertEquals(new Media.Position.Unknown(), time.peek());
+        assertSame(time, media.currentTimeSignal());
+        assertReportRequested(media, "PAUSED");
+        assertEquals(new Media.Position.Unknown(), time.peek());
+        Map<String, JsonNode> settings = listenerSettings(media);
+        // throttled, so that the position is sent also while playing on
+        assertEquals("[[500,\"leading\",\"intermediate\"]]",
+                settings.get("timeupdate").toString());
+        assertEquals("[[100,\"trailing\"]]", settings.get("seeked").toString());
+        for (String eventType : List.of("pause", "ended", "emptied",
+                REPORT_STATE_EVENT)) {
+            assertEquals(0, settings.get(eventType).path(0).path(0).asInt(0),
+                    eventType);
+        }
+
+        fire(media, "timeupdate", CURRENT_TIME, 1.25);
+        assertEquals(new Media.Position.Known(Duration.ofMillis(1250)),
+                time.peek());
+        for (String eventType : List.of("pause", "ended", "emptied", "seeked",
+                REPORT_STATE_EVENT)) {
+            fire(media, eventType, CURRENT_TIME, 7.5);
+            assertEquals(new Media.Position.Known(Duration.ofMillis(7500)),
+                    time.peek(), "after " + eventType);
+            fire(media, "timeupdate", CURRENT_TIME, 0.0);
+        }
+
+        media.setTimeUpdateInterval(Duration.ofSeconds(2));
+        assertEquals(2000, listenerDelays(media).get("timeupdate"));
+        assertEquals(Duration.ofSeconds(2), media.getTimeUpdateInterval());
+
+        // a position before the beginning is the beginning
+        fire(media, "timeupdate", CURRENT_TIME, -1.0);
+        assertEquals(new Media.Position.Known(Duration.ZERO), time.peek());
+        fire(media, "timeupdate", CURRENT_TIME, 3.0);
+        ui.remove(media);
+        assertEquals(new Media.Position.Unknown(), time.peek());
+
+        Duration tooShort = Duration.ofNanos(1);
+        assertThrows(IllegalArgumentException.class,
+                () -> media.setTimeUpdateInterval(tooShort));
+        // an interval too long to count in milliseconds is just long
+        media.setTimeUpdateInterval(Duration.ofSeconds(Long.MAX_VALUE));
+        assertEquals(Integer.MAX_VALUE,
+                listenerDelays(media).get("timeupdate"));
+    }
+
+    @Test
+    void severalSignals_askThePlayerOncePerAttach() {
+        Media media = createMedia();
+        media.playbackStateSignal();
+        media.currentTimeSignal();
+        media.durationSignal();
+
+        ui.add(media);
+        assertReportRequested(media, "PAUSED");
+        ui.remove(media);
+        ui.add(media);
+        assertReportRequested(media, "PAUSED");
+
+        // also after moving to another UI before a request was sent, which
+        // drops the request
+        Media moving = createMedia();
+        ui.add(moving);
+        ui.dumpPendingJsInvocations();
+        moving.playbackStateSignal();
+        moving.getElement().removeFromTree();
+        MockUI otherUi = new MockUI(
+                new AlwaysLockedVaadinSession(new MockVaadinServletService()));
+        otherUi.add(moving);
+        assertEquals(
+                new JsCall(Media.PlaybackJs.class, "reportState", List.of()),
+                otherUi.onlyScheduledJsCall());
+        assertEquals(List.of(), ui.dumpPendingJsInvocations());
+
+        // also when asked for at once on a player that is already attached
+        Media other = createMedia();
+        ui.add(other);
+        ui.dumpPendingJsInvocations();
+        other.playbackStateSignal();
+        other.currentTimeSignal();
+        other.durationSignal();
+        assertReportRequested(other, "PAUSED");
+    }
+
+    @Test
+    void durationSignal_unknownUntilKnown_liveForALiveStream() {
+        Media media = createMedia();
+        ui.add(media);
+        ui.dumpPendingJsInvocations();
+
+        Signal<Media.Length> duration = media.durationSignal();
+        assertSame(duration, media.durationSignal());
+        assertEquals(new Media.Length.Unknown(), duration.peek());
+        // once metadata has loaded, nothing else tells the length
+        assertReportRequested(media, "PAUSED");
+        for (String eventType : List.of("durationchange", "emptied",
+                REPORT_STATE_EVENT)) {
+            fire(media, eventType, DURATION, "90.5");
+            assertEquals(new Media.Length.Known(Duration.ofMillis(90_500)),
+                    duration.peek(), "after " + eventType);
+            fire(media, eventType, DURATION, "Infinity");
+            assertEquals(new Media.Length.Live(), duration.peek(),
+                    "after " + eventType);
+            fire(media, eventType, DURATION, "NaN");
+            assertEquals(new Media.Length.Unknown(), duration.peek(),
+                    "after " + eventType);
+            fire(media, eventType, DURATION, "90.5");
+            fire(media, eventType, DURATION, "not a number");
+            assertEquals(new Media.Length.Unknown(), duration.peek(),
+                    "after " + eventType);
+        }
+
+        fire(media, "durationchange", DURATION, "3");
+        ui.remove(media);
+        assertEquals(new Media.Length.Unknown(), duration.peek());
+    }
+
+    @Test
+    void mutedAndVolumeSignals_followTheServerAndTheVisitor()
+            throws PropertyChangeDeniedException {
+        Media media = createMedia();
+        media.setMuted(true);
+        media.setVolume(0.5);
+        ElementPropertyMap properties = media.getElement().getNode()
+                .getFeature(ElementPropertyMap.class);
+        // the browser may only send them once the signals are asked for
+        assertThrows(PropertyChangeDeniedException.class,
+                () -> properties.deferredUpdateFromClient("muted", false));
+        assertThrows(PropertyChangeDeniedException.class,
+                () -> properties.deferredUpdateFromClient("volume", 1.0));
+
+        Signal<Boolean> muted = media.mutedSignal();
+        Signal<Double> volume = media.volumeSignal();
+        // sent right away: a debounced or throttled event loses the property
+        // values the client buffers for it
+        assertEquals(0, listenerDelays(media).get("volumechange"));
+        assertSame(muted, media.mutedSignal());
+        assertSame(volume, media.volumeSignal());
+        assertEquals(true, muted.peek());
+        assertEquals(0.5, volume.peek());
+
+        // the visitor unmutes and turns the volume up through the controls
+        properties.deferredUpdateFromClient("muted", false).run();
+        properties.deferredUpdateFromClient("volume", 0.75).run();
+        assertEquals(false, muted.peek());
+        assertEquals(0.75, volume.peek());
+        assertFalse(media.isMuted());
+        assertEquals(0.75, media.getVolume());
+
+        // a value out of range from the browser stays within the range
+        properties.deferredUpdateFromClient("volume", 7.0).run();
+        assertEquals(1.0, volume.peek());
+        assertEquals(1.0, media.getVolume());
+        properties.deferredUpdateFromClient("volume", -0.5).run();
+        assertEquals(0.0, volume.peek());
+        properties.deferredUpdateFromClient("volume", "not a number").run();
+        assertEquals(1.0, volume.peek());
+        assertEquals(1.0, media.getVolume());
+
+        ElementListenerMap listeners = media.getElement().getNode()
+                .getFeature(ElementListenerMap.class);
+        // sent on volumechange, and on the event that asks the player for its
+        // state
+        for (String eventType : List.of("volumechange", REPORT_STATE_EVENT)) {
+            for (String property : List.of("muted", "volume")) {
+                assertTrue(
+                        listeners.getExpressions(eventType).stream().anyMatch(
+                                expression -> expression.contains(property)),
+                        eventType + " should send " + property);
+            }
+        }
+        // also behind a modal dialog and while the player is disabled, since
+        // the visitor can still use the controls then
+        for (String property : List.of("muted", "volume")) {
+            assertTrue(listeners.hasAllowInertForProperty(property), property);
+            assertEquals(DisabledUpdateMode.ALWAYS,
+                    listeners.getPropertySynchronizationMode(property),
+                    property);
+        }
+
+        // what the browser sent is not sent back, where it could overwrite a
+        // newer change by the visitor
+        ui.add(media);
+        ui.dumpPendingJsInvocations();
+        ui.getInternals().getStateTree().collectChanges(change -> {
+        });
+        properties.deferredUpdateFromClient("muted", true).run();
+        properties.deferredUpdateFromClient("volume", 0.25).run();
+        List<NodeChange> changes = new ArrayList<>();
+        properties.collectChanges(changes::add);
+        assertEquals(List.of(), changes);
+
+        // which the server can undo
+        media.setMuted(false);
+        media.setVolume(0.5);
+        assertEquals(false, muted.peek());
+        assertEquals(0.5, volume.peek());
+        properties.collectChanges(changes::add);
+        Map<String, Object> sent = new HashMap<>();
+        for (NodeChange change : changes) {
+            MapPutChange put = (MapPutChange) change;
+            sent.put(put.getKey(), put.getValue());
+        }
+        assertEquals(Map.of("muted", false, "volume", 0.5), sent);
+        ui.remove(media);
+    }
+
+    @Test
+    void volumeSignalOnly_alsoSyncsMuted()
+            throws PropertyChangeDeniedException {
+        Media media = createMedia();
+        media.volumeSignal();
+
+        media.getElement().getNode().getFeature(ElementPropertyMap.class)
+                .deferredUpdateFromClient("muted", true).run();
+        assertTrue(media.isMuted());
+    }
+
+    @Test
+    void mutedAndVolumeSignals_askedForWhileAttached_askThePlayer() {
+        Media media = createMedia();
+        ui.add(media);
+        ui.dumpPendingJsInvocations();
+
+        // the visitor may have changed the sound before
+        media.mutedSignal();
+        assertEquals(
+                new JsCall(Media.PlaybackJs.class, "reportState", List.of()),
+                ui.onlyScheduledJsCall());
+        media.volumeSignal();
+        assertEquals(
+                new JsCall(Media.PlaybackJs.class, "reportState", List.of()),
+                ui.onlyScheduledJsCall());
+    }
+
+    @Test
+    void setVolume_outsideZeroToOne_throws() {
+        Media media = createMedia();
+        for (double volume : new double[] { -0.1, 1.1, Double.NaN }) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> media.setVolume(volume), "volume " + volume);
+        }
+        media.setVolume(0);
+        assertEquals(0.0, media.getVolume());
     }
 
     @Test
@@ -680,9 +983,10 @@ abstract class MediaTest extends ComponentTest {
     }
 
     private void assertReportRequested(Media media, String reported) {
-        assertEquals(new JsCall(Media.PlaybackJs.class, "reportPlaybackState",
-                List.of()), ui.onlyScheduledJsCall());
-        fireWithPlaybackState(media, REPORT_PLAYBACK_STATE_EVENT, reported);
+        assertEquals(
+                new JsCall(Media.PlaybackJs.class, "reportState", List.of()),
+                ui.onlyScheduledJsCall());
+        fireWithPlaybackState(media, REPORT_STATE_EVENT, reported);
     }
 
     /*
@@ -736,12 +1040,18 @@ abstract class MediaTest extends ComponentTest {
 
     private static void fireWithPlaybackState(Media media, String eventType,
             String reported) {
-        String key = ElementListenerMap.getEventDataKey(
-                JsSnippets.of(Media.PlaybackStateJs.class).readPlaybackState());
-        ObjectNode eventData = JacksonUtils.createObjectNode().put(key,
+        fire(media, eventType,
+                JsSnippets.of(Media.PlayerStateJs.class).readPlaybackState(),
                 reported);
+    }
+
+    private static void fire(Media media, String eventType,
+            DomEventData<?> data, @Nullable Object reported) {
+        String key = ElementListenerMap.getEventDataKey(data);
+        ObjectNode eventData = JacksonUtils.createObjectNode();
+        eventData.set(key, JacksonUtils.getMapper().valueToTree(reported));
         if (eventType.equals("seeked")) {
-            // seeked is debounced, so the client sends it when it settles
+            // debounced, so the client sends it when it settles
             eventData.put(JsonConstants.EVENT_DATA_PHASE,
                     DebouncePhase.TRAILING.getIdentifier());
         }

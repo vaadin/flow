@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.LongPredicate;
 
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Assertions;
@@ -276,6 +277,68 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
     // The view's video has sources that do not exist, on purpose
     private static boolean isMissingVideoSource(String message) {
         return message.contains("there-is-no-such-file");
+    }
+
+    @BrowserTest
+    public void timeAndDurationSignals_followThePlayer() {
+        open();
+        AudioElement audio = $(AudioElement.class).id("playback-audio");
+        waitForText("audio-duration",
+                String.valueOf(SAMPLE_COUNT * 1000L / SAMPLE_RATE));
+
+        // the position is sent while playing, once per second by default
+        $("button").id("play-audio").click(5, 5);
+        waitForMillis("audio-time", "at least 900", millis -> millis >= 900);
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
+
+        // pausing ends with the position at the pause
+        $("button").id("pause-audio").click();
+        waitForText("audio-state", "PAUSED");
+        long position = Math
+                .round(audio.getPropertyDouble("currentTime") * 1000);
+        waitForMillis("audio-time", position + " ms",
+                millis -> Math.abs(millis - position) <= 1);
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
+    }
+
+    @BrowserTest
+    public void mutedAndVolumeSignals_followTheServerAndTheVisitor() {
+        open();
+        AudioElement audio = $(AudioElement.class).id("playback-audio");
+        waitForText("audio-volume", "1.0");
+        waitForText("audio-muted", "false");
+
+        $("button").id("half-volume").click();
+        waitForText("audio-volume", "0.5");
+        Assertions.assertEquals(0.5, audio.getPropertyDouble("volume"));
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
+
+        // as the visitor would through the browser's controls
+        executeScript("arguments[0].muted = true; arguments[0].volume = 0.25;",
+                audio);
+        waitForText("audio-muted", "true");
+        waitForText("audio-volume", "0.25");
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
+
+        // the server knows of the visitor's change, so it can undo it
+        $("button").id("unmute-audio").click();
+        waitForText("audio-muted", "false");
+        Assertions.assertFalse(audio.getPropertyBoolean("muted"));
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
+    }
+
+    private void waitForMillis(String id, String expected,
+            LongPredicate condition) {
+        try {
+            waitUntil(driver -> {
+                String text = $("span").id(id).getText();
+                return text.matches("\\d+")
+                        && condition.test(Long.parseLong(text));
+            });
+        } catch (TimeoutException e) {
+            Assertions.fail("Expected " + expected + " in #" + id + " but was '"
+                    + $("span").id(id).getText() + "'", e);
+        }
     }
 
     private void waitForText(String id, String expected) {
