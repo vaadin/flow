@@ -80,6 +80,10 @@ build on bender.vaadin.com, for `main` and each maintenance branch that has the
 dev loop. Any Maven command that names one of them, `spotless:apply` included,
 needs `-Pdevloop-nightly`; the Formatter workflow passes it.
 
+The Chrome installed on the bender agents is too old for Vaadin, so the nightly
+build passes `-Dtest.chrome.version=stable`: Selenium Manager then downloads the
+current Chrome for Testing and its driver for the browser ITs.
+
 ## Running
 
 From the repository root, after one `mvn install -DskipTests`:

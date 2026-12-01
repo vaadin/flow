@@ -44,6 +44,14 @@ public abstract class AbstractBrowserIT extends BrowserTestBase
             .parseInt(System.getProperty("serverPort", "8888"));
 
     /**
+     * System property naming the Chrome version to run, such as {@code stable}.
+     * When it is set, Selenium Manager downloads that Chrome for Testing and
+     * its driver instead of using the Chrome installed on the machine, for
+     * build agents whose Chrome is too old for Vaadin.
+     */
+    public static final String CHROME_VERSION_PROPERTY = "test.chrome.version";
+
+    /**
      * Supplies the local Chrome driver used by TestBench. The same headless
      * options as the JUnit 4 {@code ChromeBrowserTest} are applied so the tests
      * run reliably in CI and other headless/container environments.
@@ -53,6 +61,10 @@ public abstract class AbstractBrowserIT extends BrowserTestBase
     @Override
     public WebDriver createDriver() {
         ChromeOptions options = new ChromeOptions();
+        String chromeVersion = System.getProperty(CHROME_VERSION_PROPERTY);
+        if (chromeVersion != null && !chromeVersion.isBlank()) {
+            options.setBrowserVersion(chromeVersion);
+        }
         options.addArguments("--headless=new", "--disable-gpu",
                 "--disable-backgrounding-occluded-windows");
         // Required when running in CI/containers that disable the Chrome
