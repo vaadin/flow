@@ -2156,11 +2156,7 @@ public class Element extends Node<Element> {
      * interface is refused rather than partly run in the browser.
      * <p>
      * The interface is checked when the implementation is handed out, so one
-     * that can not work says so here rather than at the first call. The
-     * exception is a method whose JavaScript the build left out because a
-     * module it imports with {@link com.vaadin.flow.js.JsDefinitionImport} can
-     * not be found: each call of it throws an {@link IllegalStateException}
-     * that names the module, while the other methods keep working.
+     * that can not work says so here rather than at the first call.
      *
      * @param <T>
      *            the JavaScript definition type
