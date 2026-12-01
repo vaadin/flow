@@ -343,18 +343,20 @@ public abstract class SignalTree implements Serializable {
          */
         AtomicReference<@Nullable Registration> current = new AtomicReference<>();
         current.set(transaction.runAfterFinalize(() -> runWithLock(() -> {
-            Registration finalizeTask = current.get();
-            if (finalizeTask != null) {
+            if (current.get() != null) {
                 Registration registration = observe(nodeId, observer, true);
                 // The observer may have been removed while it was notified
-                if (!current.compareAndSet(finalizeTask, registration)) {
+                if (current.get() == null) {
                     registration.remove();
+                } else {
+                    current.set(registration);
                 }
             }
         })));
         return wrapWithLock(() -> {
-            Registration registration = current.getAndSet(null);
+            Registration registration = current.get();
             if (registration != null) {
+                current.set(null);
                 registration.remove();
             }
         })::run;
