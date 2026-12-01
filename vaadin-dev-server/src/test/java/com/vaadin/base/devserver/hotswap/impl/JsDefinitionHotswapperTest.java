@@ -39,9 +39,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.flow.di.Lookup;
-import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.FrontendUtils;
-import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.ReflectionCache;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
@@ -209,7 +207,7 @@ class JsDefinitionHotswapperTest {
         frontendFolder = FrontendUtils
                 .getProjectFrontendDir(deploymentConfiguration);
         // What the importing definitions import from the project, as a module
-        // that can not be found is left out
+        // that can not be found is not written
         Files.createDirectories(frontendFolder.toPath());
         for (String module : List.of("greeting.js", "scroll.js",
                 "smooth-scroll.js")) {
@@ -349,50 +347,19 @@ class JsDefinitionHotswapperTest {
     }
 
     @Test
-    void definitionImportingAModuleNotFound_leftOutAndListedForTheServer()
+    void definitionImportingAModuleNotFound_notWrittenAndReported()
             throws IOException, NoSuchMethodException {
         withFrontendDevServer();
 
         classesChanged(MissingModuleGreeterJs.class);
 
-        assertTrue(hotswapper.reported.isEmpty(),
-                hotswapper.reported::toString);
+        assertEquals(List.of(MissingModuleGreeterJs.class.getName()),
+                hotswapper.reported,
+                "a restart runs the build that stops on the module");
         String functionId = JsCall.functionId(MissingModuleGreeterJs.class
                 .getMethod("showGreeting", String.class));
         assertFalse(readGeneratedDefinitions().contains(functionId),
                 "the dev server would fail on the import");
-        String ids = Files.readString(new File(
-                FrontendUtils.getFrontendGeneratedFolder(frontendFolder),
-                FrontendUtils.JS_DEFINITION_IDS_FILE_NAME).toPath());
-        assertEquals("./missing-greeting.js",
-                JacksonUtils.readTree(ids)
-                        .get(BundleUtils.JS_DEFINITION_UNRESOLVED_IMPORTS_KEY)
-                        .get(functionId).asString(),
-                ids);
-    }
-
-    @Test
-    void definitionImportingAModuleNotFound_devBundle_listKeptAsBuilt()
-            throws IOException {
-        // What the bundle the browser runs was built with: a file that the
-        // definition renders no lines into, as its only method is left out
-        writeGeneratedDefinitionsFor(GreeterJs.class);
-        File idsFile = new File(
-                FrontendUtils.getFrontendGeneratedFolder(frontendFolder),
-                FrontendUtils.JS_DEFINITION_IDS_FILE_NAME);
-        Files.createDirectories(idsFile.getParentFile().toPath());
-        String built = """
-                {"functionIds": [], "unresolvedImports": {"f00d": "./elsewhere.js"}}
-                """;
-        Files.writeString(idsFile.toPath(), built);
-
-        classesChanged(MissingModuleGreeterJs.class);
-
-        assertEquals(List.of(MissingModuleGreeterJs.class.getName()),
-                hotswapper.reported,
-                "only a build can change what the bundle carries");
-        assertEquals(built, Files.readString(idsFile.toPath()),
-                "the server tells calls apart by what the bundle left out");
     }
 
     @Test
