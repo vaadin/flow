@@ -464,7 +464,12 @@ class VaadinSessionTest {
         session.unlock();
         mockService.fireSessionDestroy(session);
 
-        assertEquals(VaadinSessionState.CLOSED, session.getState());
+        session.lock();
+        try {
+            assertEquals(VaadinSessionState.CLOSED, session.getState());
+        } finally {
+            session.unlock();
+        }
         assertTrue(uiService.getUIs(session).isEmpty());
         assertFalse(uiService.getSessions().contains(session));
     }

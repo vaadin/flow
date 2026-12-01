@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.server;
 
+import java.io.Serializable;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -41,7 +42,7 @@ import com.vaadin.flow.component.UI;
  * One instance is owned by each {@link VaadinService}, see
  * {@link VaadinService#getSessionUIService()}.
  */
-public class SessionUIService {
+public class SessionUIService implements Serializable {
 
     private final ConcurrentHashMap<VaadinSession, CopyOnWriteArrayList<UI>> uisBySession = new ConcurrentHashMap<>();
 
