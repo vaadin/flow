@@ -34,11 +34,12 @@
        -DskipTests, which is how CI gets it into the local repository before the
        IT jobs - which build no test module at all - resolve it. Declaring it in
        both places would put the same project in one reactor twice. -->
-  <!-- Pull request validation runs Jetty only: a restart there takes seconds,
-       so its whole suite fits in one IT shard. The other fixtures restart
-       through a server of their own, which takes up to two minutes a time, and
-       run in the nightly build with -Pdevloop-nightly. -->
+  <!-- Pull request validation runs the two shapes, Spring Boot and Jetty: a
+       restart takes seconds on both, so their suites fit in one IT shard. The
+       other fixtures restart through a server of their own, which takes up to
+       two minutes a time, and run in the nightly build with -Pdevloop-nightly. -->
   <modules>
+    <module>test-devloop-spring</module>
     <module>test-devloop-jetty</module>
   </modules>
 
@@ -93,7 +94,6 @@
     <profile>
       <id>devloop-nightly</id>
       <modules>
-        <module>test-devloop-spring</module>
         <module>test-devloop-cargo</module>
         <module>test-devloop-tomee</module>
         <module>test-devloop-jbosseap</module>

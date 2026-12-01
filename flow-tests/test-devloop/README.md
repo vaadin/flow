@@ -71,12 +71,14 @@ the missing file. Run spotless from the repository root instead, e.g.
 
 ## Where they run
 
-Pull request validation runs `test-devloop-jetty` only, the one fixture listed
-in this aggregator's `<modules>`. A restart on Jetty takes seconds, so its whole
-suite fits in one IT shard. The other fixtures restart through a server of their
-own - up to two minutes a time on JBoss EAP - so they are in the
-`devloop-nightly` profile and run in the nightly build on bender.vaadin.com, for
-`main` and each maintenance branch that has the dev loop.
+Pull request validation runs `test-devloop-spring` and `test-devloop-jetty`,
+the two fixtures listed in this aggregator's `<modules>`: one of each shape, and
+a restart takes seconds on both, so their suites fit in one IT shard. The other
+fixtures restart through a server of their own - up to two minutes a time on
+JBoss EAP - so they are in the `devloop-nightly` profile and run in the nightly
+build on bender.vaadin.com, for `main` and each maintenance branch that has the
+dev loop. Any Maven command that names one of them, `spotless:apply` included,
+needs `-Pdevloop-nightly`; the Formatter workflow passes it.
 
 ## Running
 
