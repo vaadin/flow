@@ -439,6 +439,8 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     @JsDefinitionImport(from = "@vaadin/test-pkg/missing-connector", exports = "missingPkg")
     // No file of that name: the package exports it from another file
     @JsDefinitionImport(from = "@vaadin/exports-pkg/exported", exports = "exported")
+    // A quote, which ended the string in the generated chunk
+    @JsDefinitionImport(from = "./it's-connector.js", exports = "quoted")
     // A file the package holds, but does not export
     @JsDefinitionImport(from = "@vaadin/exports-pkg/dist/exported.js", exports = "hidden")
     public interface ConnectorJs extends JsModuleInvokers {
@@ -476,7 +478,8 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         createExpectedLazyImports();
         for (String module : List.of("./connector.js", "./connector-helper.ts",
                 "./connector-folder/index.ts", "./project.js",
-                "@vaadin/test-pkg/pkg-connector.ts", "./root-connector.js")) {
+                "./it's-connector.js", "@vaadin/test-pkg/pkg-connector.ts",
+                "./root-connector.js")) {
             createExpectedImport(frontendDirectory, nodeModulesPath, module);
         }
         File exportsPackage = new File(nodeModulesPath, "@vaadin/exports-pkg");
@@ -530,10 +533,17 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/connector.js\"] = $jsDefinitionModule_2;",
                 connectorChunk);
         assertOnce(
-                "import * as $jsDefinitionModule_3 from \"Frontend/generated/jar-resources/jar-exact.js\";",
+                "import * as $jsDefinitionModule_4 from \"Frontend/generated/jar-resources/jar-exact.js\";",
                 connectorChunk);
         assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/generated/jar-resources/jar-exact.js\"] = $jsDefinitionModule_3;",
+                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/generated/jar-resources/jar-exact.js\"] = $jsDefinitionModule_4;",
+                connectorChunk);
+        // Written as the generated functions write the key they look up
+        assertOnce(
+                "import * as $jsDefinitionModule_3 from \"Frontend/it's-connector.js\";",
+                connectorChunk);
+        assertOnce(
+                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/it's-connector.js\"] = $jsDefinitionModule_3;",
                 connectorChunk);
         // Found the way the bundler finds it, in node_modules
         assertTrue(connectorChunk.stream().anyMatch(line -> line

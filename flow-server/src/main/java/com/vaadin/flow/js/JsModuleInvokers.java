@@ -79,17 +79,18 @@ import com.vaadin.flow.dom.Element;
  * <code>&#64;JsExpression("if ($0) this.initLazy($0)")</code>.
  * <p>
  * The modules that the interface imports are loaded with the views that use the
- * interface, like a {@link JsModule} of a component. In production mode, the
- * build puts them into the chunk of each route that reaches the interface. For
- * a route that is loaded when the application starts, and in development mode,
- * they are loaded when the application starts. So a call does not wait for its
- * modules, and it runs before the calls made after it in the same round trip.
- * Connector code needs this: it sets up an element that the calls after it use.
+ * interface, like a {@link JsModule} of a component. In a production build that
+ * optimizes the bundle, the build puts them into the chunk of each route that
+ * reaches the interface, and a route that is loaded when the application starts
+ * loads them then. So a call does not wait for its modules, and it runs before
+ * the calls made after it in the same round trip. Connector code needs this: it
+ * sets up an element that the calls after it use.
  * <p>
  * In development mode, and in a production build that does not optimize the
  * bundle, the build does not tell the views apart. Then it loads the modules of
  * every such interface on the class path when the application starts, also
- * those that no view uses, so their top-level code runs then.
+ * those that no view uses, so their top-level code runs then. A call does not
+ * wait for its modules there either.
  * <p>
  * Some cases are different:
  * <ul>
