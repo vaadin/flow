@@ -172,16 +172,10 @@ Flow's own state inconsistent. Nothing fails at the point of the mistake; the
 symptom shows up later, somewhere else, and only for applications that use the
 pattern.
 
-The fix depends on what the `catch` is for:
-
-- Undoing or restoring something before the exception propagates belongs in a
-  `finally` block, with a flag set at the end of the `try` block when the
-  cleanup is needed only on failure. That also covers an `Error`.
-- Handling the exception — logging it, reporting it to the `ErrorHandler`,
-  rejecting a client-side promise — catches `Exception`. Java's precise rethrow
-  lets the block `throw e` again without a `throws` clause when the `try`
-  block declares no checked exception, so the change does not leak into the
-  method signature.
+For cleanup that is needed only on failure, set a flag at the end of the `try`
+block and check it in the `finally` block; unlike a `catch`, that also runs for
+an `Error`. Precise rethrow is what makes catching `Exception` cheap: the
+change does not leak into the method signature.
 
 The rule is limited to application code because that is the only code whose
 exceptions Flow cannot know. Flow's own code and a library such as a parser
