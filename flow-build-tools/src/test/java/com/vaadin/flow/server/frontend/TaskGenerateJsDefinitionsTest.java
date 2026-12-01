@@ -1972,12 +1972,18 @@ class TaskGenerateJsDefinitionsTest {
                     TaskGenerateJsDefinitions.updateJsDefinitions(options,
                             List.of(MissingModuleJs.class)));
         }
-        verify(logger, times(2)).error(argThat((String message) -> message
-                .contains(MissingModuleJs.class.getName()
-                        + " (methods init, start)")
+        verify(logger).error(argThat((String message) -> message.contains(
+                MissingModuleJs.class.getName() + " (methods init, start)")
                 && message.contains("'./missing.js'")
-                && message.contains("After you add the module, restart the"
-                        + " application or change the definition again")));
+                && message.endsWith("After you add the module, restart the"
+                        + " application, so that the bundle is built with its"
+                        + " JavaScript.")));
+        verify(logger).error(argThat((String message) -> message.contains(
+                MissingModuleJs.class.getName() + " (methods init, start)")
+                && message.contains("'./missing.js'")
+                && message.endsWith("After you add the module, restart the"
+                        + " application or change the definition again, so"
+                        + " that its JavaScript is written.")));
         verify(logger, times(2)).error(anyString());
         String content = Files.readString(generated.toPath());
         assertFalse(content.contains(missingId),

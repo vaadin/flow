@@ -169,9 +169,17 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             + " extends JsInvokers or JsModuleInvokers, or an interface it"
             + " extends.";
 
-    private static final String MISSING_MODULE_HOTSWAP_ADVICE = "After you"
+    // What to do once a missing module is added, as nothing writes the
+    // JavaScript of the definition when it appears
+    private static final String MISSING_MODULE_WRITE_ADVICE = "After you"
             + " add the module, restart the application or change the"
             + " definition again, so that its JavaScript is written.";
+
+    // Without the dev server, only a build puts the JavaScript into what the
+    // browser runs
+    private static final String MISSING_MODULE_BUILD_ADVICE = "After you"
+            + " add the module, restart the application, so that the bundle"
+            + " is built with its JavaScript.";
 
     // A name as nameOf renders it, with the interface it names in the group
     private static final Pattern DEFINITION_NAME = Pattern.compile(
@@ -337,7 +345,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
         /**
          * Logs what is wrong, except what stops the build, which
-         * {@link #failOnBuildErrors()} and {@link #logMissingModules()} tell.
+         * {@link #failOnBuildErrors()} and {@link #logMissingModules(String)}
+         * tell.
          */
         void log() {
             Logger logger = getLogger();
@@ -393,16 +402,18 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
         /**
          * Logs the modules that the functions import and that can not be found,
-         * for a caller that updates the generated file while the application
-         * runs and can not stop a build, with the message
-         * {@link #failOnBuildErrors()} stops it with and what to do once the
-         * module is there: nothing writes the functions when it appears.
+         * for a caller that handles a change while the application runs and can
+         * not stop a build, with the message {@link #failOnBuildErrors()} stops
+         * it with and the given advice on what to do once the module is there,
+         * as nothing applies the functions when it appears.
+         *
+         * @param advice
+         *            what to do once the module is there, not <code>null</code>
          */
-        void logMissingModules() {
+        void logMissingModules(String advice) {
             String message = describeMissingModules();
             if (message != null) {
-                getLogger().error(message + System.lineSeparator()
-                        + MISSING_MODULE_HOTSWAP_ADVICE);
+                getLogger().error(message + System.lineSeparator() + advice);
             }
         }
 
@@ -1106,7 +1117,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * of them. Logs why a definition is left out and which modules can not be
      * found. A definition with a method whose imports name a module that can
      * not be found is told by that error, which a build stops with, rather than
-     * returned, as a restart does not apply it until the module is there.
+     * returned, as a restart does not apply it until the module is there. The
+     * error says to restart once the module is added, as only a build puts its
+     * JavaScript into the bundle.
      *
      * @param options
      *            where the file is, not <code>null</code>
@@ -1132,7 +1145,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         }
         Issues issues = Issues.of(invalid, rendered, List.of());
         issues.log();
-        issues.logMissingModules();
+        issues.logMissingModules(MISSING_MODULE_BUILD_ADVICE);
         return missing;
     }
 
@@ -1174,7 +1187,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * written, as the frontend dev server would stop on the import. Logs why a
      * definition is left out and which modules can not be found. A definition
      * with such a method is told by that error, which a build stops with,
-     * rather than returned.
+     * rather than returned. The error says to restart or change the definition
+     * again once the module is added, as nothing writes it when the module
+     * appears.
      * <p>
      * Goes through the same write as {@link #execute()}, which leaves the file
      * alone when its content would not change and writes it atomically
@@ -1202,7 +1217,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 functions.values().stream().flatMap(List::stream).toList(),
                 List.of());
         issues.log();
-        issues.logMissingModules();
+        issues.logMissingModules(MISSING_MODULE_WRITE_ADVICE);
         String content = withMissingEntries(generated, functions,
                 importResolver);
 
