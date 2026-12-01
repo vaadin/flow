@@ -80,9 +80,7 @@ import com.vaadin.flow.dom.Element;
  * starts, and gives the calls nothing.
  * <p>
  * When the build can not find the file of the module that is <code>this</code>,
- * every method that the interface declares is left out of the bundle and each
- * call of one throws an {@link IllegalStateException}; see
- * {@link Page#executeModuleJs(Class)}.
+ * the build fails; see {@link Page#executeModuleJs(Class)}.
  *
  * @see JsDefinition
  * @see JsDefinitionImport
