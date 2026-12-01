@@ -96,7 +96,10 @@ permissions:
   contents: read
   pull-requests: read
 
-engine: claude
+engine:
+  id: claude
+  env:
+    ANTHROPIC_API_KEY: ${{ secrets.FLOW_ANTHROPIC_API_KEY }}
 
 tools:
   github:
