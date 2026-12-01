@@ -171,9 +171,8 @@ class FrontendModuleResolver {
 
     /**
      * Tells why the file that the given path names can not be found, before
-     * anything is copied, so that a build can leave out what imports it rather
-     * than fail in the frontend build, which does not say what declared the
-     * import.
+     * anything is copied, so that a build can fail naming what declared the
+     * import, which the frontend build does not say when it fails on it.
      * <p>
      * Only a path starting with {@code ./} is checked. It names a frontend file
      * of a jar, which the path has to name as it is, or a file of the frontend
