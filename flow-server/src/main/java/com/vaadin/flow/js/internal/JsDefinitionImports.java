@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.js.JsModuleInvokers;
 
 /**
  * Reads the {@link JsDefinitionImport} annotations of an interface into the
@@ -43,6 +44,14 @@ public final class JsDefinitionImports implements Serializable {
      * imported name would hide.
      */
     public static final String EXECUTION_CONTEXT = "$executionContext";
+
+    /**
+     * What the {@link Binding} of an import that names nothing is named: the
+     * whole module, which the JavaScript of a {@link JsModuleInvokers}
+     * definition sees as <code>this</code>. No import that names something can
+     * use the name, as it is a reserved word.
+     */
+    public static final String THIS = "this";
 
     /**
      * A name an expression is given from a module.
@@ -80,7 +89,8 @@ public final class JsDefinitionImports implements Serializable {
      * Gets the modules the given interface declares imports from, ordered by
      * module, so that the same declarations always give the same function. Only
      * the annotations of the type itself count, as annotations on an interface
-     * are not inherited.
+     * are not inherited. An annotation that names nothing gives the whole
+     * module as {@link #THIS}.
      *
      * @param type
      *            the interface, not <code>null</code>
@@ -90,9 +100,12 @@ public final class JsDefinitionImports implements Serializable {
         Map<String, List<Binding>> byModule = new TreeMap<>();
         for (JsDefinitionImport annotation : type
                 .getDeclaredAnnotationsByType(JsDefinitionImport.class)) {
+            List<Binding> bindings = collectBindings(annotation);
             byModule.computeIfAbsent(annotation.from(),
                     from -> new ArrayList<>())
-                    .addAll(collectBindings(annotation));
+                    .addAll(bindings.isEmpty()
+                            ? List.of(new Binding(THIS, null))
+                            : bindings);
         }
         return byModule.entrySet().stream()
                 .map(entry -> new ModuleImport(entry.getKey(),

@@ -635,7 +635,8 @@ abstract class AbstractUpdateImports implements Runnable {
     // yet while this constructor runs
     private FrontendModuleResolver getModuleResolver() {
         if (moduleResolver == null) {
-            moduleResolver = new FrontendModuleResolver(options, getLogger());
+            moduleResolver = new FrontendModuleResolver(options, getLogger(),
+                    () -> null);
         }
         return moduleResolver;
     }

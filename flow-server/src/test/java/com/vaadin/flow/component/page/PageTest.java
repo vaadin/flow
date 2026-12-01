@@ -38,9 +38,11 @@ import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinSession;
@@ -80,6 +82,25 @@ class PageTest {
                 new JsCall(TestPageJs.class, "showGreeting", List.of("Hello")),
                 invocation.getJsCall());
         assertEquals(Arrays.asList("Hello", null), invocation.getParameters(),
+                "the arguments should be followed by nothing to run the function on");
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./connector.js")
+    interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(String id);
+    }
+
+    @Test
+    void executeModuleJs_methodWithoutExpression_scheduledOnNothingInParticular() {
+        MockUI mockUI = new MockUI();
+
+        mockUI.getPage().executeModuleJs(ConnectorJs.class).initLazy("grid");
+
+        JavaScriptInvocation invocation = mockUI.onlyScheduledInvocation();
+        assertEquals(new JsCall(ConnectorJs.class, "initLazy", List.of("grid")),
+                invocation.getJsCall());
+        assertEquals(Arrays.asList("grid", null), invocation.getParameters(),
                 "the arguments should be followed by nothing to run the function on");
     }
 

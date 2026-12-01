@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
@@ -307,6 +309,12 @@ class JsDefinitionProxyTest {
         void log(String message);
     }
 
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js")
+    interface ModuleAndElementJs extends JsModuleInvokers, JsInvokers {
+        void refresh();
+    }
+
     // Not found by the build, so its JavaScript would not be in the bundle
     interface UnannotatedJs extends JsInvokers {
         @JsExpression("console.log($0);")
@@ -461,11 +469,80 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js")
+    @JsDefinitionImport(from = "./grid-connector.js", exports = "refresh")
+    @JsDefinitionImport(from = "@vaadin/tooltip", exports = "Tooltip")
+    interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(Element grid);
+
+        @JsExpression("refresh(this, Tooltip)")
+        void refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js", exports = "refresh")
+    @JsDefinitionImport(from = "@vaadin/tooltip", exports = "Tooltip")
+    interface ElementConnectorJs extends JsInvokers {
+        void initLazy(Element grid);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js", exports = "refresh")
+    interface ModuleWithoutThisJs extends JsModuleInvokers {
+        void initLazy(Element grid);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js")
+    @JsDefinitionImport(from = "./list-connector.js")
+    interface ModuleWithTwoThisJs extends JsModuleInvokers {
+        void initLazy(Element grid);
+    }
+
+    @JsDefinition
     @JsStringFallback
     @JsDefinitionImport(from = "./grid.js", namespace = "grid")
     interface ImportingFallbacks extends JsInvokers {
         @JsExpression("grid.refresh()")
         void refresh();
+    }
+
+    // Only extended, and without the import of the module it calls
+    interface ModuleParentWithoutThisJs extends JsModuleInvokers {
+        void initLazy(Element grid);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js")
+    interface ModuleChildOfParentWithoutThisJs
+            extends ModuleParentWithoutThisJs {
+        void refresh();
+    }
+
+    // Only extended, with the import of the module its methods call
+    @JsDefinitionImport(from = "./list-connector.js")
+    interface ModuleParentJs extends JsModuleInvokers {
+        void initLazy(Element grid);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid-connector.js")
+    interface ModuleChildJs extends ModuleParentJs {
+        void refresh();
+    }
+
+    // Repeats the import of the parent, but declares no method to give it to
+    @JsDefinition
+    @JsDefinitionImport(from = "./list-connector.js")
+    interface ModuleOnlyInheritingJs extends ModuleParentJs {
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    @JsDefinitionImport(from = "./grid-connector.js")
+    interface ModuleFallbacksJs extends JsModuleInvokers {
+        @JsExpression("this.initLazy($0)")
+        void initLazy(Element grid);
     }
 
     private final List<JsCall> calls = new ArrayList<>();
@@ -680,9 +757,11 @@ class JsDefinitionProxyTest {
                 IllegalArgumentException.class, () -> proxy(Serializable.class),
                 "an interface the build does not collect should be refused");
 
-        assertTrue(exception.getMessage().contains("neither"),
+        assertTrue(exception.getMessage().contains("none of"),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("JsInvokers"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains("JsModuleInvokers"),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("JsSnippets"),
                 exception.getMessage());
@@ -725,15 +804,31 @@ class JsDefinitionProxyTest {
         assertFalse(JsDefinitionProxy.isDefinition(Serializable.class));
     }
 
-    @Test
-    void checkDefinition_interfaceExtendingBothMarkers_throws() {
+    @ParameterizedTest
+    @ValueSource(classes = { BothKindsJs.class, ModuleAndElementJs.class })
+    void checkDefinition_interfaceExtendingTwoMarkers_throws(
+            Class<?> definition) {
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> JsDefinitionProxy.checkDefinition(BothKindsJs.class));
+                () -> JsDefinitionProxy.checkDefinition(definition));
 
-        assertTrue(exception.getMessage().contains("BothKindsJs"),
+        assertTrue(exception.getMessage().contains(definition.getName()),
                 exception.getMessage());
-        assertTrue(exception.getMessage().contains("both"),
+        assertTrue(exception.getMessage().contains("more than one marker"),
+                exception.getMessage());
+    }
+
+    @Test
+    void checkDefinition_moduleInvokersWithStringFallback_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(ModuleFallbacksJs.class));
+
+        // The combination is refused, not the import that binds this
+        assertTrue(exception.getMessage().contains(
+                "extends JsModuleInvokers and is annotated with @JsStringFallback"),
+                exception.getMessage());
+        assertFalse(exception.getMessage().contains("@JsDefinitionImport"),
                 exception.getMessage());
     }
 
@@ -1077,6 +1172,82 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./missing.js", namespace = "missing")
+    interface MissingModuleJs extends ImportingParentJs {
+        @JsExpression("missing.init(this)")
+        void init();
+    }
+
+    @Test
+    void create_methodLeftOutForAModuleNotFound_failsEveryCallOfItOnly()
+            throws NoSuchMethodException {
+        String init = JsCall
+                .functionId(MissingModuleJs.class.getMethod("init"));
+        String showGreeting = JsCall.functionId(
+                GreeterJs.class.getMethod("showGreeting", String.class));
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            // The list is looked at only for an interface that imports
+            // modules, so the method of one that imports none still runs
+            bundleUtils.when(BundleUtils::getUnresolvedJsImports).thenReturn(
+                    Map.of(init, "./missing.js", showGreeting, "./missing.js"));
+            proxy(GreeterJs.class).showGreeting("Hello");
+            assertEquals(List.of(new JsCall(GreeterJs.class, "showGreeting",
+                    List.of("Hello"))), calls);
+            calls.clear();
+
+            MissingModuleJs definition = proxy(MissingModuleJs.class);
+
+            for (int call = 0; call < 2; call++) {
+                IllegalStateException exception = assertThrows(
+                        IllegalStateException.class, definition::init);
+                assertTrue(
+                        exception.getMessage().contains(
+                                MissingModuleJs.class.getName() + ".init"),
+                        exception.getMessage());
+                assertTrue(exception.getMessage().contains("'./missing.js'"),
+                        exception.getMessage());
+            }
+            assertEquals(List.of(), calls, "nothing should be run");
+
+            // Inherited, with imports of the interface declaring it
+            definition.refresh();
+        }
+        assertEquals(List
+                .of(new JsCall(MissingModuleJs.class, "refresh", List.of())),
+                calls);
+    }
+
+    @Test
+    void createModuleInvokers_moduleNotFound_failsEveryCallOfTheInterface()
+            throws NoSuchMethodException {
+        Element grid = new Element("vaadin-grid");
+        Method refresh = ModuleChildJs.class.getMethod("refresh");
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            bundleUtils.when(BundleUtils::getUnresolvedJsImports).thenReturn(
+                    Map.of(JsCall.functionId(refresh), "./grid-connector.js"));
+            ModuleChildJs connector = JsDefinitionProxy
+                    .createModuleInvokers(ModuleChildJs.class, call -> {
+                        calls.add(call);
+                        return result;
+                    });
+
+            IllegalStateException exception = assertThrows(
+                    IllegalStateException.class, connector::refresh);
+            assertTrue(exception.getMessage().contains("'./grid-connector.js'"),
+                    exception.getMessage());
+            assertEquals(List.of(), calls, "nothing should be run");
+
+            // Inherited from an interface whose module is found
+            connector.initLazy(grid);
+        }
+        assertEquals(List
+                .of(new JsCall(ModuleChildJs.class, "initLazy", List.of(grid))),
+                calls);
+    }
+
+    @JsDefinition
     @JsStringFallback
     public interface FocusFallbacks extends JsInvokers {
         @JsExpression("this.focus()")
@@ -1117,6 +1288,8 @@ class JsDefinitionProxyTest {
                 JsDefinitionProxy.checkDefinition(ImportingJs.class));
         assertEquals(JsDefinitionProxy.Kind.CALLS,
                 JsDefinitionProxy.checkDefinition(ImportingChildJs.class));
+        assertEquals(JsDefinitionProxy.Kind.MODULE_CALLS,
+                JsDefinitionProxy.checkDefinition(ModuleChildJs.class));
     }
 
     static Stream<Arguments> refusedImports() {
@@ -1126,6 +1299,8 @@ class JsDefinitionProxyTest {
                         "@JsModule"),
                 // The inherited method gets the imports of its own interface
                 Arguments.of(ImportOnlyInheritingJs.class,
+                        "declares no method of its own"),
+                Arguments.of(ModuleOnlyInheritingJs.class,
                         "declares no method of its own"),
                 Arguments.of(ImportOfReservedWordJs.class, "'this'"),
                 Arguments.of(ImportOfNonIdentifierJs.class, "'grid-connector'"),
@@ -1139,7 +1314,15 @@ class JsDefinitionProxyTest {
                 Arguments.of(ImportingSnippetsJs.class, "JsInvokers"),
                 Arguments.of(InheritingImportSnippetsJs.class,
                         ImportingSnippetsParentJs.class.getName()),
-                Arguments.of(ImportingFallbacks.class, "@JsStringFallback"));
+                Arguments.of(ImportingFallbacks.class, "@JsStringFallback"),
+                Arguments.of(ModuleWithoutThisJs.class, "imports no module"),
+                // Imports are not inherited, so the inherited method would
+                // run with no module as this
+                Arguments.of(ModuleChildOfParentWithoutThisJs.class,
+                        ModuleParentWithoutThisJs.class.getName()
+                                + ", which imports no module"),
+                Arguments.of(ModuleWithTwoThisJs.class,
+                        "\"./grid-connector.js\", \"./list-connector.js\""));
     }
 
     @ParameterizedTest
@@ -1168,6 +1351,72 @@ class JsDefinitionProxyTest {
         assertNotEquals(JsCall.functionId(
                 ElementMethodJs.class.getMethod("refresh", String.class)),
                 JsCall.functionId(importing));
+    }
+
+    @Test
+    void createModuleInvokers_callOfAnExport_runsItAsACallOnTheModule()
+            throws NoSuchMethodException {
+        Element grid = new Element("vaadin-grid");
+        ConnectorJs connector = JsDefinitionProxy
+                .createModuleInvokers(ConnectorJs.class, call -> {
+                    calls.add(call);
+                    return result;
+                });
+
+        connector.initLazy(grid);
+
+        assertEquals(List
+                .of(new JsCall(ConnectorJs.class, "initLazy", List.of(grid))),
+                calls);
+        Method initLazy = ConnectorJs.class.getMethod("initLazy",
+                Element.class);
+        assertEquals("return this.initLazy($0);",
+                JsCall.declaredExpression(initLazy));
+        // The same JavaScript with the same names, run on an element, is
+        // another function
+        assertNotEquals(JsCall.functionId(
+                ElementConnectorJs.class.getMethod("initLazy", Element.class)),
+                JsCall.functionId(initLazy));
+    }
+
+    @Test
+    void create_moduleDefinition_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> proxy(ConnectorJs.class));
+
+        assertTrue(
+                exception.getMessage()
+                        .contains(ConnectorJs.class.getName()
+                                + " does not extend JsInvokers"),
+                exception.getMessage());
+    }
+
+    @Test
+    void createModuleInvokers_inheritedMethod_runsOnTheModuleOfItsInterface()
+            throws NoSuchMethodException {
+        Element grid = new Element("vaadin-grid");
+        ModuleChildJs connector = JsDefinitionProxy
+                .createModuleInvokers(ModuleChildJs.class, call -> {
+                    calls.add(call);
+                    return result;
+                });
+
+        connector.initLazy(grid);
+        connector.refresh();
+
+        assertEquals(2, calls.size());
+        String inherited = JsCall.functionId(
+                ModuleParentJs.class.getMethod("initLazy", Element.class));
+        String own = JsCall
+                .functionId(ModuleChildJs.class.getMethod("refresh"));
+        // Run on ./list-connector.js, which the parent imports, and on
+        // ./grid-connector.js, which the child imports
+        assertEquals(inherited, calls.get(0).getFunctionId());
+        assertEquals(own, calls.get(1).getFunctionId());
+        assertNotEquals(
+                JsCall.functionId(
+                        ConnectorJs.class.getMethod("initLazy", Element.class)),
+                inherited);
     }
 
     @Test
