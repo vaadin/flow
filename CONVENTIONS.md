@@ -182,8 +182,9 @@ split overloads to give them different nullness. See `guidelines/design.md`.
 
 When a generic parameter of an existing method needs a nullable type argument,
 annotate the type argument (`SerializableFunction<UI, @Nullable
-Registration>`) if callers usually pass a lambda. If they pass a variable of
-the unannotated type, or overrides declare it, as with `Signal<String>` in
+Registration>`) if callers usually pass a lambda. If they usually pass a
+variable of the unannotated type, or the annotation would change another part
+of the signature, as with `Signal<String>` and the returned binding type in
 `Element.bindText`, use `@NullUnmarked` on the method, with a short comment
 saying which value may be null and why the type argument is not annotated. See
 `guidelines/design.md`.
