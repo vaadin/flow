@@ -782,41 +782,20 @@ public final class BundleValidationUtil {
 
     /**
      * Gets the path that a generated import line imports: the first string in
-     * it, in single or double quotes, with its escapes undone, as the imports
-     * of JavaScript definition modules are written with escapes.
+     * it. One in single quotes is written as it is, and one in double quotes is
+     * an import of a JavaScript definition module, written with escapes.
      *
      * @param line
      *            an import line of the generated imports, not <code>null</code>
      * @return the imported path, not <code>null</code>
      */
     static String findImportedPath(String line) {
-        int start = -1;
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (c == '\'' || c == '"') {
-                start = i;
-                break;
-            }
+        int single = line.indexOf('\'');
+        int dbl = line.indexOf('"');
+        if (dbl >= 0 && (single < 0 || dbl < single)) {
+            return TaskGenerateJsDefinitions.unquote(line, dbl);
         }
-        if (start < 0) {
-            return line;
-        }
-        char quote = line.charAt(start);
-        StringBuilder path = new StringBuilder();
-        for (int i = start + 1; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (c == quote) {
-                break;
-            }
-            if (c == '\\' && i + 1 < line.length()) {
-                char escaped = line.charAt(++i);
-                path.append(escaped == 'n' ? '\n'
-                        : escaped == 'r' ? '\r' : escaped);
-            } else {
-                path.append(c);
-            }
-        }
-        return path.toString();
+        return line.substring(single + 1, line.indexOf('\'', single + 1));
     }
 
     public static boolean frontendImportsFound(JsonNode statsJson,

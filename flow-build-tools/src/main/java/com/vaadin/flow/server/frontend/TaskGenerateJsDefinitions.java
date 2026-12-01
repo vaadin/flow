@@ -1738,6 +1738,34 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 .replace("\n", "\\n").replace("\r", "\\r") + "\"";
     }
 
+    /**
+     * Reads a string literal that {@link #quote(String)} wrote, from the given
+     * position of its opening quote to its closing one.
+     *
+     * @param text
+     *            the text that holds the literal, not <code>null</code>
+     * @param start
+     *            the index of the opening double quote
+     * @return the value of the literal, not <code>null</code>
+     */
+    static String unquote(String text, int start) {
+        StringBuilder value = new StringBuilder();
+        for (int i = start + 1; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '"') {
+                break;
+            }
+            if (c == '\\' && i + 1 < text.length()) {
+                char escaped = text.charAt(++i);
+                value.append(escaped == 'n' ? '\n'
+                        : escaped == 'r' ? '\r' : escaped);
+            } else {
+                value.append(c);
+            }
+        }
+        return value.toString();
+    }
+
     @Override
     protected File getGeneratedFile() {
         File frontendGeneratedDirectory = new File(
