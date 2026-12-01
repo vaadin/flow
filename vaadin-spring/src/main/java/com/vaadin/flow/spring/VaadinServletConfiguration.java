@@ -114,10 +114,9 @@ public class VaadinServletConfiguration {
      * application excluded and the requests a static resource handler answers.
      * <p>
      * When the default forwarding controller is used and the servlet context
-     * has no servlet under the name it forwards to, which is the case when the
-     * application registers the Vaadin servlet itself, the mapping handles no
-     * requests, so that the {@link DispatcherServlet} treats requests it has no
-     * other handler for as not found.
+     * has no servlet registered under the name it forwards to, the mapping
+     * handles no requests, so that the {@link DispatcherServlet} treats
+     * requests it has no other handler for as not found.
      *
      * @since 24.0
      */
