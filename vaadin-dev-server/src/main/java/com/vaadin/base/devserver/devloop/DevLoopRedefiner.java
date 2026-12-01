@@ -35,6 +35,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -69,8 +70,8 @@ import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ThemeUtils;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinitionProxy;
-import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
+import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.theme.Theme;
 
@@ -1402,7 +1403,7 @@ final class DevLoopRedefiner {
             signatures.add(
                     "f:" + field.getName() + ":" + field.getType().getName());
         }
-        java.util.Collections.sort(signatures);
+        signatures.sort(Comparator.naturalOrder());
         return String.join(";", signatures);
     }
 
@@ -1462,15 +1463,34 @@ final class DevLoopRedefiner {
         // edited expression or a method added or removed only reaches the
         // browser through a restart that regenerates the file and rebuilds the
         // bundle. What identifies a function is what it runs, so that is what
-        // the fingerprint is made of: renaming a method changes nothing the
-        // browser has, and editing what it declares changes everything. Any
+        // the fingerprint is made of: renaming a method annotated with
+        // @JsExpression changes nothing the browser has, and editing what it
+        // declares changes everything. Renaming a method without the
+        // annotation edits what it declares, as it calls the method of the
+        // same name on the element. Any
         // interface counts, not only a definition: an interface that is only
         // extended by one does not need @JsDefinition, and its methods are
         // generated as part of every definition that extends it.
         if (type.isInterface()) {
             for (Method method : ReflectTools.getCurrentPublicMethods(type)) {
-                if (method.isAnnotationPresent(JsExpression.class)) {
+                if (JsCall.declaredExpression(method) != null) {
                     imports.add("jsdefinition:" + fingerprintOf(method));
+                }
+            }
+            // A fallback interface also puts the filters and event data it
+            // lists into the bundle, and its calls are generated apart from
+            // other calls, so marking or unmarking it changes their functions
+            JsStringFallback fallback = type
+                    .getAnnotation(JsStringFallback.class);
+            if (fallback != null) {
+                imports.add("jsstringfallback");
+                for (String filter : fallback.filters()) {
+                    imports.add("eventfilter:"
+                            + BundledEventData.getFunctionId(filter));
+                }
+                for (String eventData : fallback.eventData()) {
+                    imports.add("eventdata:"
+                            + BundledEventData.getFunctionId(eventData));
                 }
             }
         }
@@ -1508,7 +1528,7 @@ final class DevLoopRedefiner {
             imports.add("theme:" + theme.value() + ":" + theme.variant() + ":"
                     + theme.themeClass().getName());
         }
-        java.util.Collections.sort(imports);
+        imports.sort(Comparator.naturalOrder());
         return String.join(";", imports);
     }
 
@@ -1614,7 +1634,7 @@ final class DevLoopRedefiner {
         // Sorted because the order the compiler reports them in is the order
         // they were written in, and moving one along the clause is not a
         // change to what the class is.
-        java.util.Collections.sort(interfaces);
+        interfaces.sort(Comparator.naturalOrder());
         names.addAll(interfaces);
         return String.join(";", names);
     }
@@ -1680,7 +1700,7 @@ final class DevLoopRedefiner {
                 }
                 interfaces.add("implements:" + implemented);
             }
-            java.util.Collections.sort(interfaces);
+            interfaces.sort(Comparator.naturalOrder());
             names.addAll(interfaces);
             return String.join(";", names);
         } catch (RuntimeException e) {
