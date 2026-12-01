@@ -41,8 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies that the media components produce a player the browser can really
  * use: an audio file served by a download handler is decoded, a player can be
- * started by a click and paused and moved from the server, and a video whose
- * formats are all unavailable ends up reporting that it found nothing to play.
+ * started, paused and moved from the server, and a video whose formats are all
+ * unavailable ends up reporting that it found nothing to play.
  */
 @TestFor(MediaComponentsView.class)
 public class MediaComponentsIT extends AbstractStreamResourceIT {
@@ -110,13 +110,14 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
     }
 
     @BrowserTest
-    public void audioPlayBoundToClick_pauseAndSeekFromServer_driveThePlayer() {
+    public void playPauseAndSeekFromServer_driveThePlayer() {
         open();
         AudioElement audio = $(AudioElement.class).id("playback-audio");
         waitForText("audio-state", "PAUSED");
 
         // click(x, y) is a real click, unlike click(), which the browser does
-        // not take as an interaction that may start a player with sound
+        // not take as an interaction that lets the server start a player with
+        // sound
         $("button").id("play-audio").click(5, 5);
         waitForText("audio-state", "PLAYING");
         assertTrue(audio.isPlaying());
@@ -139,7 +140,7 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         $("button").id("play-audio").click(5, 5);
         waitForText("audio-state", "ENDED");
         Assertions.assertEquals("", $("span").id("audio-error").getText(),
-                "No play request from a click should have been refused");
+                "No play request after a click should have been refused");
         checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
     }
 
@@ -161,60 +162,12 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
     }
 
     @BrowserTest
-    public void playInterruptedByPause_isNotReportedAsAnError() {
+    public void serverPlay_beforeAnyInteraction_isRefused() {
         open();
-        waitForText("audio-state", "PAUSED");
-        // a real click first, so that the page may play sound from then on
-        $("button").id("pause-audio").click(5, 5);
-
-        // pausing before the play request has settled makes the browser
-        // reject it with an AbortError; load() makes the player wait for data
-        // again, as otherwise the request settles before the pause
-        executeScript("""
-                const [button, audio] = arguments;
-                const play = audio.play;
-                audio.play = function () {
-                    const request = play.call(this);
-                    request.catch(e => window.playRejection = e.name);
-                    // a promise of its own, which stays unhandled unless the
-                    // player code handles the rejection
-                    return request.then(value => value);
-                };
-                audio.load();
-                button.click();
-                audio.pause();
-                """, $("button").id("play-audio"),
-                $(AudioElement.class).id("playback-audio"));
-        // a round trip after the rejection has been sent to the server
-        $("button").id("pause-audio").click();
-
-        waitForText("audio-state", "PAUSED");
-        Assertions.assertEquals("AbortError",
-                executeScript("return window.playRejection"),
-                "The browser should have interrupted the play request");
-        Assertions.assertEquals("", $("span").id("audio-error").getText(),
-                "An interrupted play request should not be an error");
-        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
-    }
-
-    @BrowserTest
-    public void serverPlay_refusedBeforeAnyInteraction_startsAfterOne() {
-        open();
-        AudioElement audio = $(AudioElement.class).id("playback-audio");
         // the view starts a player before any interaction, which the
         // browser's default autoplay policy refuses: the test browser is not
         // started with a policy that allows sound without a gesture
         waitForText("autoplay-error", "NOT_ALLOWED");
-        waitForText("audio-state", "PAUSED");
-
-        // once the visitor has interacted with the page, Chrome lets the
-        // server start the sound too
-        $("button").id("pause-audio").click(5, 5);
-        $("button").id("server-play-audio").click();
-        waitForText("audio-state", "PLAYING");
-        assertTrue(audio.isPlaying());
-        Assertions.assertEquals("",
-                $("span").id("server-play-error").getText());
         checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
     }
 
@@ -242,21 +195,8 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         Assertions.assertEquals("AbortError",
                 executeScript("return window.playRejection"),
                 "The browser should have interrupted the play request");
-        Assertions.assertEquals("", $("span").id("server-play-error").getText(),
+        Assertions.assertEquals("", $("span").id("audio-error").getText(),
                 "An interrupted play request should not be an error");
-        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
-    }
-
-    @BrowserTest
-    public void playFromBoundToClick_startsAtThePosition() {
-        open();
-        AudioElement audio = $(AudioElement.class).id("playback-audio");
-        waitForText("audio-state", "PAUSED");
-
-        $("button").id("play-audio-from-two-seconds").click(5, 5);
-        waitForText("audio-state", "PLAYING");
-        double position = audio.getPropertyDouble("currentTime");
-        assertTrue(position >= 2, "Started at " + position);
         checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
     }
 
@@ -265,8 +205,9 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         open();
         AudioElement audio = $(AudioElement.class).id("playback-audio");
         waitForText("audio-state", "PAUSED");
-        $("button").id("play-audio-from-two-seconds").click(5, 5);
+        $("button").id("play-audio").click(5, 5);
         waitForText("audio-state", "PLAYING");
+        waitUntil(driver -> audio.getPropertyDouble("currentTime") > 0);
 
         $("button").id("reload-audio").click();
         waitForText("audio-state", "PAUSED");

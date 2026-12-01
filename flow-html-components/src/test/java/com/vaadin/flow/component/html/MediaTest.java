@@ -15,8 +15,6 @@
  */
 package com.vaadin.flow.component.html;
 
-import java.lang.ref.Reference;
-import java.lang.ref.WeakReference;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,18 +28,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
-import com.vaadin.flow.component.trigger.internal.TriggerTestUtil;
 import com.vaadin.flow.dom.DebouncePhase;
 import com.vaadin.flow.dom.DisabledUpdateMode;
 import com.vaadin.flow.dom.DomEvent;
 import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.ElementUtil;
-import com.vaadin.flow.dom.JsFunction;
-import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration.InitializerJs;
 import com.vaadin.flow.internal.ConstantPoolKey;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.JacksonUtils;
@@ -50,7 +44,6 @@ import com.vaadin.flow.internal.change.NodeChange;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
 import com.vaadin.flow.internal.nodefeature.ElementPropertyMap;
 import com.vaadin.flow.internal.nodefeature.PropertyChangeDeniedException;
-import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.server.MockVaadinServletService;
@@ -58,7 +51,6 @@ import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.tests.util.AlwaysLockedVaadinSession;
 import com.vaadin.tests.util.MockUI;
-import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -245,11 +237,11 @@ abstract class MediaTest extends ComponentTest {
         unobserved.get(1)
                 .completeExceptionally(JacksonUtils.createNode("failed"));
 
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 5; i++) {
             media.play(errors::add);
         }
         List<PendingJavaScriptInvocation> plays = ui.dumpPendingJsInvocations();
-        assertEquals(3, plays.size());
+        assertEquals(5, plays.size());
         for (PendingJavaScriptInvocation play : plays) {
             assertEquals(
                     new JsCall(Media.StartPlaybackJs.class, "play",
@@ -257,21 +249,30 @@ abstract class MediaTest extends ComponentTest {
                     play.getInvocation().getJsCall());
         }
         // the browser answers null for a playback that started or that pause()
-        // interrupted; the mapping of the other error names is shared with the
-        // click binding and tested there
+        // interrupted
         plays.get(0).complete(JacksonUtils.nullNode());
         // an error without a message gets an empty one
         plays.get(1).complete(JacksonUtils.readTree("""
                 {"name": "NotAllowedError"}"""));
-        plays.get(2).completeExceptionally(
+        plays.get(2).complete(JacksonUtils.readTree("""
+                {"name": "NotSupportedError", "message": "no source"}"""));
+        plays.get(3).complete(JacksonUtils.readTree("""
+                {"name": "SecurityError", "message": "other"}"""));
+        plays.get(4).completeExceptionally(
                 JacksonUtils.createNode("bridge failed"));
 
-        assertEquals(2, errors.size(), "Errors were: " + errors);
-        assertEquals(new Media.PlaybackError(
-                Media.PlaybackErrorCode.NOT_ALLOWED, ""), errors.get(0));
-        assertEquals(Media.PlaybackErrorCode.UNKNOWN, errors.get(1).code());
-        assertTrue(errors.get(1).message().contains("bridge failed"),
-                errors.get(1).message());
+        assertEquals(4, errors.size(), "Errors were: " + errors);
+        assertEquals(List.of(
+                new Media.PlaybackError(Media.PlaybackErrorCode.NOT_ALLOWED,
+                        ""),
+                new Media.PlaybackError(Media.PlaybackErrorCode.NOT_SUPPORTED,
+                        "no source"),
+                new Media.PlaybackError(Media.PlaybackErrorCode.UNKNOWN,
+                        "other")),
+                errors.subList(0, 3));
+        assertEquals(Media.PlaybackErrorCode.UNKNOWN, errors.get(3).code());
+        assertTrue(errors.get(3).message().contains("bridge failed"),
+                errors.get(3).message());
     }
 
     @Test
@@ -324,270 +325,6 @@ abstract class MediaTest extends ComponentTest {
                 calls.stream().map(invocation -> invocation.getInvocation()
                         .getJsCall().methodName()).toList());
         assertSame(ui.getElement().getNode(), calls.get(1).getOwner());
-    }
-
-    @Test
-    void onClickPlayFrom_setsThePositionInTheClickHandler() {
-        Media media = createMedia();
-        NativeButton button = new NativeButton();
-        ui.add(button, media);
-
-        Media.onClick(button).play(media, Duration.ofMillis(12_500));
-        JsFunction action = onlyInstalledAction(clickHandlerCalls(button));
-        assertEquals("playFrom",
-                TriggerTestUtil.snippetOf(MediaBinding.PlayJs.class, action));
-        assertEquals(List.of(media.getElement(), 12.5), action.getCaptures());
-
-        List<Media.PlaybackError> errors = new ArrayList<>();
-        Media.onClick(button).play(media, Duration.ofSeconds(3), errors::add);
-        List<JsCall> calls = clickHandlerCalls(button);
-        JsFunction reported = (JsFunction) onlyInstalledAction(calls)
-                .getCaptures().get(0);
-        assertEquals("playFrom",
-                TriggerTestUtil.snippetOf(MediaBinding.PlayJs.class, reported));
-        assertEquals(List.of(media.getElement(), 3.0), reported.getCaptures());
-        returnChannel(calls).invoke(outcome("""
-                {"ok": false, "error": {"name": "NotAllowedError",
-                                        "message": "denied"}}"""));
-        assertEquals(
-                List.of(new Media.PlaybackError(
-                        Media.PlaybackErrorCode.NOT_ALLOWED, "denied")),
-                errors);
-
-        Duration negative = Duration.ofMillis(-1);
-        MediaBinding binding = Media.onClick(button);
-        assertThrows(IllegalArgumentException.class,
-                () -> binding.play(media, negative));
-        assertThrows(IllegalArgumentException.class,
-                () -> binding.play(media, negative, errors::add));
-        // a binding without any play is reported as a mistake
-        binding.play(media);
-        ui.dumpPendingJsInvocations();
-    }
-
-    @Test
-    void onClickPlay_startsThePlayerInTheClickHandler_whileItIsAttached() {
-        Media media = createMedia();
-        NativeButton button = new NativeButton();
-        ui.add(button);
-
-        Media.onClick(button).play(media);
-        assertEquals(List.of(), clickHandlerCalls(button),
-                "Nothing should be wired before the player is attached");
-
-        ui.add(media);
-        assertStartsPlayer(media, clickHandlerCalls(button));
-
-        ui.remove(media);
-        assertEquals(List.of("dispose"),
-                clickHandlerCalls(button).stream().map(JsCall::methodName)
-                        .toList(),
-                "A detached player should not be started by a click");
-
-        // a reattached player has a new DOM node, which the click has to start
-        ui.add(media);
-        assertStartsPlayer(media, clickHandlerCalls(button));
-    }
-
-    @Test
-    void onClickPlay_buttonDetached_playerDoesNotKeepTheButton()
-            throws InterruptedException {
-        Media media = createMedia();
-        ui.add(media);
-
-        WeakReference<NativeButton> removedButton = bindAndRemoveButton(media);
-
-        assertTrue(TestUtil.isGarbageCollected(removedButton));
-        Reference.reachabilityFence(media);
-    }
-
-    @Test
-    void onClickPlay_buttonAttachedAgain_followsThePlayerAgain() {
-        Media media = createMedia();
-        NativeButton button = new NativeButton();
-        ui.add(button, media);
-        Media.onClick(button).play(media);
-        ui.dumpPendingJsInvocations();
-
-        ui.remove(button);
-        ui.remove(media);
-        ui.add(media);
-        // what a detached button keeps is not sent, so only the garbage
-        // collection test can tell whether the player still refers to it
-        ui.dumpPendingJsInvocations();
-
-        ui.add(button);
-        assertStartsPlayer(media, clickHandlerCalls(button));
-
-        ui.remove(media);
-        assertEquals(List.of("dispose"), clickHandlerCalls(button).stream()
-                .map(JsCall::methodName).toList());
-        ui.add(media);
-        assertStartsPlayer(media, clickHandlerCalls(button));
-    }
-
-    @Test
-    void onClickPlay_boundBeforeAttach_buttonAttachedFirst_startsThePlayerOnceItIsAttached() {
-        Media media = createMedia();
-        NativeButton button = new NativeButton();
-        Media.onClick(button).play(media);
-
-        ui.add(button);
-        assertEquals(List.of(), installedHandlers(clickHandlerCalls(button)),
-                "Nothing should be wired before the player is attached");
-        ui.add(media);
-        assertStartsPlayer(media, clickHandlerCalls(button));
-    }
-
-    @Test
-    void onClickPlay_boundBeforeAttach_playerAttachedFirst_startsThePlayer() {
-        Media media = createMedia();
-        NativeButton button = new NativeButton();
-        Media.onClick(button).play(media);
-
-        ui.add(media);
-        ui.add(button);
-        assertStartsPlayer(media, clickHandlerCalls(button));
-    }
-
-    @Test
-    void onClickPlay_buttonAttachedAgainWhilePlayerIsAway_startsThePlayerOnceItIsBack() {
-        Media media = createMedia();
-        NativeButton button = new NativeButton();
-        ui.add(button, media);
-        Media.onClick(button).play(media);
-        ui.dumpPendingJsInvocations();
-
-        ui.remove(button);
-        ui.remove(media);
-        ui.add(button);
-        assertEquals(List.of(), installedHandlers(clickHandlerCalls(button)));
-
-        ui.add(media);
-        assertStartsPlayer(media, clickHandlerCalls(button));
-    }
-
-    @Test
-    void onClickPlay_boundToDetachedPlayer_buttonRemoved_playerDoesNotKeepTheButton()
-            throws InterruptedException {
-        Media media = createMedia();
-
-        WeakReference<NativeButton> removedButton = bindAndRemoveButton(media);
-
-        assertTrue(TestUtil.isGarbageCollected(removedButton));
-        Reference.reachabilityFence(media);
-    }
-
-    /*
-     * Binds a new button to the player, then removes the button. Only the
-     * returned reference refers to the button once this returns.
-     */
-    private WeakReference<NativeButton> bindAndRemoveButton(Media media) {
-        NativeButton button = new NativeButton();
-        ui.add(button);
-        Media.onClick(button).play(media);
-        ui.dumpPendingJsInvocations();
-
-        ui.remove(button);
-        ui.dumpPendingJsInvocations();
-        ui.getInternals().getStateTree().collectChanges(change -> {
-        });
-        return new WeakReference<>(button);
-    }
-
-    @Test
-    void onClickPlay_playerAndButtonDetachedThenAttachedTogether_installsOneHandler() {
-        Media media = createMedia();
-        NativeButton button = new NativeButton();
-        ui.add(button, media);
-        Media.onClick(button).play(media);
-        ui.dumpPendingJsInvocations();
-
-        // attach listeners run in tree order, so try both orders
-        for (boolean buttonFirst : List.of(true, false)) {
-            media.removeFromParent();
-            button.removeFromParent();
-            ui.dumpPendingJsInvocations();
-            ui.add(buttonFirst ? new Div(button, media)
-                    : new Div(media, button));
-            assertStartsPlayer(media, clickHandlerCalls(button));
-        }
-    }
-
-    @Test
-    void onClickWithoutPlay_isReported() {
-        NativeButton button = new NativeButton();
-        ui.add(button);
-
-        Media.onClick(button);
-
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
-                () -> ui.dumpPendingJsInvocations());
-        assertTrue(
-                exception.getMessage().contains(
-                        "ClickTrigger was created but no action was assigned"),
-                exception.getMessage());
-    }
-
-    @Test
-    void onClickPlay_twoPlayers_eachKeepsItsOwnClickHandler() {
-        Media first = createMedia();
-        Media second = createMedia();
-        NativeButton button = new NativeButton();
-        ui.add(button, first, second);
-
-        MediaBinding binding = Media.onClick(button);
-        binding.play(first);
-        binding.play(second);
-        assertEquals(2, clickHandlerCalls(button).size());
-
-        ui.remove(first);
-        assertEquals(List.of("dispose"),
-                clickHandlerCalls(button).stream().map(JsCall::methodName)
-                        .toList(),
-                "Only the handler of the detached player should be removed");
-
-        ui.add(first);
-        assertStartsPlayer(first, clickHandlerCalls(button));
-    }
-
-    @Test
-    void onClickPlay_reportsWhatTheBrowserRefused() {
-        Media media = createMedia();
-        NativeButton button = new NativeButton();
-        ui.add(button, media);
-        List<Media.PlaybackError> errors = new ArrayList<>();
-
-        Media.onClick(button).play(media, errors::add);
-        ReturnChannelRegistration channel = returnChannel(
-                clickHandlerCalls(button));
-        // reattaching the player reinstalls the click handler, which keeps
-        // reporting through the same channel instead of adding one each time
-        ui.remove(media);
-        ui.add(media);
-        assertSame(channel, returnChannel(clickHandlerCalls(button)));
-
-        channel.invoke(outcome("""
-                {"ok": true}"""));
-        channel.invoke(outcome("""
-                {"ok": false, "error": {"name": "NotAllowedError",
-                                        "message": "denied"}}"""));
-        channel.invoke(outcome("""
-                {"ok": false, "error": {"name": "NotSupportedError",
-                                        "message": "no source"}}"""));
-        channel.invoke(outcome("""
-                {"ok": false, "error": {"name": "SecurityError",
-                                        "message": "other"}}"""));
-
-        assertEquals(List.of(
-                new Media.PlaybackError(Media.PlaybackErrorCode.NOT_ALLOWED,
-                        "denied"),
-                new Media.PlaybackError(Media.PlaybackErrorCode.NOT_SUPPORTED,
-                        "no source"),
-                new Media.PlaybackError(Media.PlaybackErrorCode.UNKNOWN,
-                        "other")),
-                errors);
     }
 
     @Test
@@ -984,55 +721,6 @@ abstract class MediaTest extends ComponentTest {
                 new JsCall(Media.PlaybackJs.class, "reportState", List.of()),
                 ui.onlyScheduledJsCall());
         fireWithPlaybackState(media, REPORT_STATE_EVENT, reported);
-    }
-
-    /*
-     * The calls that install or remove click handlers on the button since the
-     * last call.
-     */
-    private List<JsCall> clickHandlerCalls(NativeButton button) {
-        List<JsCall> calls = new ArrayList<>();
-        for (PendingJavaScriptInvocation invocation : ui
-                .dumpPendingJsInvocations()) {
-            JsCall call = invocation.getInvocation().getJsCall();
-            if (call != null && call.definitionType() == InitializerJs.class) {
-                assertSame(button.getElement().getNode(), invocation.getOwner(),
-                        "The click handler should be on the button");
-                calls.add(call);
-            }
-        }
-        return calls;
-    }
-
-    private static JsFunction onlyInstalledAction(List<JsCall> calls) {
-        List<JsCall> installs = calls.stream()
-                .filter(call -> call.methodName().equals("init")).toList();
-        assertEquals(1, installs.size(), "Expected one click handler");
-        JsFunction install = (JsFunction) installs.get(0).arguments().get(1);
-        return (JsFunction) install.getCaptures().get(0);
-    }
-
-    private static List<JsCall> installedHandlers(List<JsCall> calls) {
-        return calls.stream().filter(call -> call.methodName().equals("init"))
-                .toList();
-    }
-
-    private static void assertStartsPlayer(Media media, List<JsCall> calls) {
-        JsFunction action = onlyInstalledAction(calls);
-        assertEquals("play",
-                TriggerTestUtil.snippetOf(MediaBinding.PlayJs.class, action));
-        assertSame(media.getElement(), action.getCaptures().get(0));
-    }
-
-    private static ReturnChannelRegistration returnChannel(List<JsCall> calls) {
-        return onlyInstalledAction(calls).getCaptures().stream()
-                .filter(ReturnChannelRegistration.class::isInstance)
-                .map(ReturnChannelRegistration.class::cast).findFirst()
-                .orElseThrow();
-    }
-
-    private static ArrayNode outcome(String json) {
-        return JacksonUtils.createArrayNode().add(JacksonUtils.readTree(json));
     }
 
     private static void fireWithPlaybackState(Media media, String eventType,
