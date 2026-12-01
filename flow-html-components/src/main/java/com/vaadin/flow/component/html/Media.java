@@ -243,8 +243,9 @@ public abstract class Media extends HtmlComponent
 
     /**
      * Why the browser refused to start the playback, as reported to the
-     * callback of {@link Media#play(SerializableConsumer)} and
-     * {@link MediaBinding#play(Media, SerializableConsumer)}.
+     * callback of {@link Media#play(SerializableConsumer)},
+     * {@link MediaBinding#play(Media, SerializableConsumer)} and
+     * {@link MediaBinding#play(Media, Duration, SerializableConsumer)}.
      */
     public enum PlaybackErrorCode {
         /**
@@ -272,8 +273,9 @@ public abstract class Media extends HtmlComponent
 
     /**
      * The reason why the browser refused to start the playback, as reported to
-     * the callback of {@link Media#play(SerializableConsumer)} and
-     * {@link MediaBinding#play(Media, SerializableConsumer)}.
+     * the callback of {@link Media#play(SerializableConsumer)},
+     * {@link MediaBinding#play(Media, SerializableConsumer)} and
+     * {@link MediaBinding#play(Media, Duration, SerializableConsumer)}.
      *
      * @param code
      *            the reason, not <code>null</code>
