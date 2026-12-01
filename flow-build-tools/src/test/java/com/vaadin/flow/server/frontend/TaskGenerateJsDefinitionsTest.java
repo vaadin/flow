@@ -1975,7 +1975,9 @@ class TaskGenerateJsDefinitionsTest {
         verify(logger, times(2)).error(argThat((String message) -> message
                 .contains(MissingModuleJs.class.getName()
                         + " (methods init, start)")
-                && message.contains("'./missing.js'")));
+                && message.contains("'./missing.js'")
+                && message.contains("After you add the module, restart the"
+                        + " application or change the definition again")));
         verify(logger, times(2)).error(anyString());
         String content = Files.readString(generated.toPath());
         assertFalse(content.contains(missingId),

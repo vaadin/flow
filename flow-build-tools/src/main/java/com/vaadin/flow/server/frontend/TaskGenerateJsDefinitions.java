@@ -169,6 +169,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             + " extends JsInvokers or JsModuleInvokers, or an interface it"
             + " extends.";
 
+    private static final String MISSING_MODULE_HOTSWAP_ADVICE = "After you"
+            + " add the module, restart the application or change the"
+            + " definition again, so that its JavaScript is written.";
+
     // A name as nameOf renders it, with the interface it names in the group
     private static final Pattern DEFINITION_NAME = Pattern.compile(
             "^window\\.Vaadin\\.Flow\\.jsDefinitionNames\\[\"[^\"]*\"\\] = \"([^\"/]+)\\.[^.\"/]+/\\d+\";$",
@@ -389,13 +393,16 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
         /**
          * Logs the modules that the functions import and that can not be found,
-         * for a caller that can not stop a build, with the same message
-         * {@link #failOnBuildErrors()} stops it with.
+         * for a caller that updates the generated file while the application
+         * runs and can not stop a build, with the message
+         * {@link #failOnBuildErrors()} stops it with and what to do once the
+         * module is there: nothing writes the functions when it appears.
          */
         void logMissingModules() {
             String message = describeMissingModules();
             if (message != null) {
-                getLogger().error(message);
+                getLogger().error(message + System.lineSeparator()
+                        + MISSING_MODULE_HOTSWAP_ADVICE);
             }
         }
 
