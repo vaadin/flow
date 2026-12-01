@@ -58,6 +58,7 @@ import com.vaadin.flow.dom.Element;
  * @see Element#executeJs(Class)
  * @see Page#executeJs(Class)
  * @see JsSnippets
+ * @since 25.4
  */
 public interface JsInvokers extends Serializable {
 }
