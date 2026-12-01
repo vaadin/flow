@@ -224,6 +224,7 @@
                  live, so nothing else may push to the browser on its own. -->
             <server-arg>-Dvaadin.frontend.hotdeploy=false</server-arg>
             <server-arg>-Dvaadin.contentSecurityPolicy=${vaadin.contentSecurityPolicy}</server-arg>
+            <server-arg>-Dvaadin.devmode.hostsAllowed=${vaadin.devmode.hostsAllowed}</server-arg>
           </server-args>
         </configuration>
         <executions>

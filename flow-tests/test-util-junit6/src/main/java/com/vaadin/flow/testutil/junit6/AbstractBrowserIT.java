@@ -15,12 +15,18 @@
  */
 package com.vaadin.flow.testutil.junit6;
 
+import java.net.MalformedURLException;
+import java.net.URI;
+
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.remote.RemoteWebDriver;
 
 import com.vaadin.testbench.BrowserTestBase;
 import com.vaadin.testbench.DriverSupplier;
+import com.vaadin.testbench.IPAddress;
+import com.vaadin.testbench.Parameters;
 
 /**
  * Base class for the integration tests that run on the JUnit Platform.
@@ -30,6 +36,12 @@ import com.vaadin.testbench.DriverSupplier;
  * {@link BrowserTestBase}, supplies a headless Chrome driver and adds the
  * navigation helpers {@link #open(String)} and {@link #getRootURL()}. Tests
  * annotate methods with {@link com.vaadin.testbench.BrowserTest @BrowserTest}.
+ * <p>
+ * With {@code -Dtest.use.hub=true}, as on bender.vaadin.com, the browser runs
+ * on the Selenium hub named by
+ * {@code -Dcom.vaadin.testbench.Parameters.hubHostname} instead, the same as
+ * the JUnit 4 tests, and the application is opened through this machine's site
+ * local address.
  */
 public abstract class AbstractBrowserIT extends BrowserTestBase
         implements DriverSupplier {
@@ -44,14 +56,32 @@ public abstract class AbstractBrowserIT extends BrowserTestBase
             .parseInt(System.getProperty("serverPort", "8888"));
 
     /**
-     * Supplies the local Chrome driver used by TestBench. The same headless
-     * options as the JUnit 4 {@code ChromeBrowserTest} are applied so the tests
-     * run reliably in CI and other headless/container environments.
+     * Whether the browser runs on the Selenium hub, from the
+     * {@code test.use.hub} system property that the JUnit 4 tests read too.
+     */
+    public static final boolean USE_HUB = Boolean.getBoolean("test.use.hub");
+
+    /**
+     * Supplies the Chrome driver used by TestBench: a remote one on the hub
+     * when {@link #USE_HUB} is set, a local one otherwise. The same headless
+     * options as the JUnit 4 {@code ChromeBrowserTest} are applied to the local
+     * driver so the tests run reliably in CI and other headless/container
+     * environments.
      *
      * @return a configured Chrome {@link WebDriver}
      */
     @Override
     public WebDriver createDriver() {
+        if (USE_HUB) {
+            String hub = "http://" + Parameters.getHubHostname() + ":"
+                    + Parameters.getHubPort() + "/wd/hub";
+            try {
+                return new RemoteWebDriver(URI.create(hub).toURL(),
+                        new ChromeOptions());
+            } catch (MalformedURLException e) {
+                throw new IllegalStateException("invalid hub URL " + hub, e);
+            }
+        }
         ChromeOptions options = new ChromeOptions();
         options.addArguments("--headless=new", "--disable-gpu",
                 "--disable-backgrounding-occluded-windows");
@@ -86,6 +116,18 @@ public abstract class AbstractBrowserIT extends BrowserTestBase
      * @return the URL to the root
      */
     protected String getRootURL() {
-        return "http://localhost:" + SERVER_PORT;
+        return "http://" + getDeploymentHostname() + ":" + SERVER_PORT;
+    }
+
+    /**
+     * Returns the host name the browser opens the application on: this
+     * machine's site local address when the browser runs on the hub, as
+     * {@code localhost} there is the hub itself, and {@code localhost}
+     * otherwise.
+     *
+     * @return the host name of the application for the browser
+     */
+    protected String getDeploymentHostname() {
+        return USE_HUB ? IPAddress.findSiteLocalAddress() : "localhost";
     }
 }
