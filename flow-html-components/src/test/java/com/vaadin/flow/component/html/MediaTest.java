@@ -210,7 +210,8 @@ abstract class MediaTest extends ComponentTest {
         ui.dumpPendingJsInvocations();
         List<Media.PlaybackError> errors = new ArrayList<>();
 
-        // without a callback, a refusal or a failure is only logged
+        // without a callback, a refusal or a failure is only logged, which
+        // this checks only as far as that answering does not throw
         media.play();
         media.play();
         List<PendingJavaScriptInvocation> unobserved = ui
@@ -226,6 +227,11 @@ abstract class MediaTest extends ComponentTest {
             media.play(errors::add);
         }
         List<PendingJavaScriptInvocation> plays = ui.dumpPendingJsInvocations();
+        assertEquals(5, plays.size());
+        for (PendingJavaScriptInvocation play : plays) {
+            assertEquals(new JsCall(Media.PlaybackJs.class, "play", List.of()),
+                    play.getInvocation().getJsCall());
+        }
         // the browser answers null for a playback that started or that pause()
         // interrupted
         plays.get(0).complete(JacksonUtils.nullNode());
