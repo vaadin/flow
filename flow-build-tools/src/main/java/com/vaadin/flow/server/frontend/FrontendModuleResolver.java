@@ -16,6 +16,9 @@
 package com.vaadin.flow.server.frontend;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -24,8 +27,11 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
+import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 
 import static com.vaadin.flow.internal.FrontendUtils.FRONTEND_FOLDER_ALIAS;
@@ -252,6 +258,64 @@ class FrontendModuleResolver {
             packagesFound = true;
         }
         return packages;
+    }
+
+    /**
+     * Checks whether the given path names a subpath that an installed npm
+     * package exports through the <code>exports</code> field of its
+     * package.json, such as <code>@scope/pkg/connector</code> for an entry
+     * <code>"./connector"</code> or <code>"./*"</code>. Such a subpath resolves
+     * in the bundler, although no file has its name.
+     *
+     * @param nodeModulesFolder
+     *            the node_modules folder of the project, not <code>null</code>
+     * @param modulePath
+     *            the path as it is declared, not <code>null</code>
+     * @return <code>true</code> if the package exports the subpath,
+     *         <code>false</code> otherwise
+     */
+    static boolean isExportedSubpath(File nodeModulesFolder,
+            String modulePath) {
+        String path = stripQuery(modulePath);
+        String packageName = getPackageName(path);
+        if (path.length() <= packageName.length() + 1) {
+            return false;
+        }
+        String subpath = "." + path.substring(packageName.length());
+        File packageJson = new File(new File(nodeModulesFolder, packageName),
+                Constants.PACKAGE_JSON);
+        if (!packageJson.isFile()) {
+            return false;
+        }
+        JsonNode exports;
+        try {
+            exports = JacksonUtils.readTree(Files
+                    .readString(packageJson.toPath(), StandardCharsets.UTF_8))
+                    .get("exports");
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+        if (exports == null || !exports.isObject()) {
+            return false;
+        }
+        for (String key : JacksonUtils.getKeys(exports)) {
+            if (!exports.get(key).isNull() && matchesExportKey(key, subpath)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // An exact key, or a pattern with one * that stands for any text
+    private static boolean matchesExportKey(String key, String subpath) {
+        int star = key.indexOf('*');
+        if (star < 0) {
+            return key.equals(subpath);
+        }
+        String prefix = key.substring(0, star);
+        String suffix = key.substring(star + 1);
+        return subpath.length() >= prefix.length() + suffix.length()
+                && subpath.startsWith(prefix) && subpath.endsWith(suffix);
     }
 
     private static String getPackageName(String path) {

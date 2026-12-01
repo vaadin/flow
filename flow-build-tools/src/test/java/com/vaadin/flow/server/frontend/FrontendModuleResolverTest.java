@@ -108,6 +108,30 @@ class FrontendModuleResolverTest {
         assertEquals(packageName, resolver.findUndeclaredPackage(module));
     }
 
+    @ParameterizedTest
+    @CsvSource({ "@scope/pkg/connector, true", "@scope/pkg/parts/grid, true",
+            "@scope/pkg/connector?inline, true", "@scope/pkg/hidden, false",
+            "@scope/pkg/other, false", "@scope/pkg, false",
+            "plain/connector, true", "absent/connector, false" })
+    void isExportedSubpath_matchesTheExportsOfThePackage(String path,
+            boolean exported) throws IOException {
+        File nodeModules = new File(frontendFolder, "node_modules");
+        File scoped = new File(nodeModules, "@scope/pkg");
+        scoped.mkdirs();
+        Files.writeString(new File(scoped, "package.json").toPath(),
+                "{\"exports\": {\".\": \"./index.js\","
+                        + " \"./connector\": {\"import\": \"./dist/connector.js\"},"
+                        + " \"./parts/*\": \"./dist/parts/*.js\","
+                        + " \"./hidden\": null}}");
+        File plain = new File(nodeModules, "plain");
+        plain.mkdirs();
+        Files.writeString(new File(plain, "package.json").toPath(),
+                "{\"exports\": {\"./*\": \"./src/*.js\"}}");
+
+        assertEquals(exported,
+                FrontendModuleResolver.isExportedSubpath(nodeModules, path));
+    }
+
     @Test
     void packagesNotKnown_noPackageIsUndeclared() {
         assertNull(createResolver(null).findUndeclaredPackage("undeclared"));

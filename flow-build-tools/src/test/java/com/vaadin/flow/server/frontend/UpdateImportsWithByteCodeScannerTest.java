@@ -437,6 +437,8 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     // Files of an npm package, one found as pkg-connector.ts and one missing
     @JsDefinitionImport(from = "@vaadin/test-pkg/pkg-connector", exports = "pkg")
     @JsDefinitionImport(from = "@vaadin/test-pkg/missing-connector", exports = "missingPkg")
+    // No file of that name: the package exports it from another file
+    @JsDefinitionImport(from = "@vaadin/test-pkg/exported", exports = "exported")
     public interface ConnectorJs extends JsModuleInvokers {
         void initLazy(String id);
     }
@@ -475,6 +477,11 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 "@vaadin/test-pkg/pkg-connector.ts", "./root-connector.js")) {
             createExpectedImport(frontendDirectory, nodeModulesPath, module);
         }
+        Files.writeString(
+                new File(nodeModulesPath, "@vaadin/test-pkg/package.json")
+                        .toPath(),
+                "{\"exports\": {\"./exported\": \"./dist/exported.js\","
+                        + " \"./missing-connector\": null}}");
         Class<?>[] testClasses = { ConnectorJs.class, ProjectJs.class,
                 ConnectorView.class, RootConnectorJs.class,
                 RootConnectorView.class, OtherView.class, UI.class };
@@ -532,6 +539,10 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 String.join("\n", connectorChunk));
         assertTrue(connectorChunk.stream().anyMatch(line -> line.startsWith(
                 "window.Vaadin.Flow.jsDefinitionModules['@vaadin/test-pkg/pkg-connector'] = ")),
+                String.join("\n", connectorChunk));
+        // Exported by the package, which is how the bundler resolves it
+        assertTrue(connectorChunk.stream().anyMatch(line -> line.startsWith(
+                "window.Vaadin.Flow.jsDefinitionModules['@vaadin/test-pkg/exported'] = ")),
                 String.join("\n", connectorChunk));
         List<String> mainLines = output
                 .get(FrontendUtils.getFlowGeneratedImports(frontendDirectory));

@@ -173,14 +173,15 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final String IMPORT_UNREGISTERED_MODULE = "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) { const warned = (window.Vaadin.Flow.jsDefinitionModuleWarnings = window.Vaadin.Flow.jsDefinitionModuleWarnings || {}); if (!Object.hasOwn(warned, key)) { warned[key] = true; console.warn(`Loading ${key} for a call, %s. That call runs after the calls that follow it.`); } return load().then((module) => ("
             + MODULE_REGISTRY + "[key] = module)); };";
 
-    // Why a module is not registered. Development registers every module it
-    // finds when the application starts, so one is missing after a class
-    // changed while it runs, which a restart picks up, or when the build can
-    // not find or check the path, such as a package that was not installed
-    // yet or a path reached through an alias. A ./ file that the build does not
-    // find never gets
-    // here: its methods are left out and their calls fail on the server.
-    private static final String UNREGISTERED_IN_PRODUCTION = "since no view shown so far loaded it";
+    // Why a module is not registered. In production, no view that reaches
+    // its definition was shown, or the build could not find or check the
+    // path. Development registers every module it finds when the application
+    // starts, so one is missing after a class changed while it runs, which a
+    // restart picks up, or for the same paths. Those are a package that was
+    // not installed yet or a path that only an alias resolves. A ./ file that
+    // the build does not find never gets here: its methods are left out and
+    // their calls fail on the server.
+    private static final String UNREGISTERED_IN_PRODUCTION = "since no view shown so far loaded it, or the build could not find the path, for example one that only an alias resolves";
 
     private static final String UNREGISTERED_IN_DEVELOPMENT = "since it was not registered when the application started. A restart registers it after a hotswap; otherwise the build could not find or check the path, for example one reached through an alias";
 
