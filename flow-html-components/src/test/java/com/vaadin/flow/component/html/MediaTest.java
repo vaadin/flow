@@ -272,9 +272,10 @@ abstract class MediaTest extends ComponentTest {
                         .toList());
 
         media.load();
+        media.seek(Duration.ofSeconds(2));
         media.play();
         media.pause();
-        assertEquals(List.of("load", "play", "pause"),
+        assertEquals(List.of("load", "seek", "play", "pause"),
                 ui.dumpPendingJsInvocations().stream()
                         .map(invocation -> invocation.getInvocation()
                                 .getJsCall().methodName())
@@ -283,10 +284,11 @@ abstract class MediaTest extends ComponentTest {
         // waits with the other calls while the player is hidden
         media.setVisible(false);
         media.load();
+        media.seek(Duration.ofSeconds(2));
         media.play();
         assertEquals(List.of(), ui.dumpPendingJsInvocations());
         media.setVisible(true);
-        assertEquals(List.of("load", "play"),
+        assertEquals(List.of("load", "seek", "play"),
                 ui.dumpPendingJsInvocations().stream()
                         .map(invocation -> invocation.getInvocation())
                         .filter(invocation -> invocation.getJsCall() != null)
@@ -298,13 +300,14 @@ abstract class MediaTest extends ComponentTest {
         media.getElement().setEnabled(false);
         ui.dumpPendingJsInvocations();
         media.load();
+        media.seek(Duration.ofSeconds(2));
         media.play();
         media.pause();
         List<PendingJavaScriptInvocation> calls = ui.dumpPendingJsInvocations();
-        assertEquals(List.of("load", "play", "pause"),
+        assertEquals(List.of("load", "seek", "play", "pause"),
                 calls.stream().map(invocation -> invocation.getInvocation()
                         .getJsCall().methodName()).toList());
-        assertSame(ui.getElement().getNode(), calls.get(1).getOwner());
+        assertSame(ui.getElement().getNode(), calls.get(2).getOwner());
     }
 
     @Test

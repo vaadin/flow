@@ -542,8 +542,10 @@ public abstract class Media extends HtmlComponent
      *
      * To start from a position, such as for a chapter list, call
      * {@link #seek(Duration)} right before this method. The browser receives
-     * both in the same response and applies them together, so the player does
-     * not play from its old position first:
+     * both in the same response, in the order they were made, so the player
+     * does not play from its old position first. The exception is a player that
+     * is disabled and hidden, as described in
+     * {@link #play(SerializableConsumer)}:
      *
      * <pre>{@code
      * NativeButton chapter = new NativeButton("Chapter 2", event -> {

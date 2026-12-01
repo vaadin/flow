@@ -213,7 +213,10 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
                 """, audio);
 
         $("button").id("play-audio-from-two-seconds").click(5, 5);
-        waitForText("audio-state", "PLAYING");
+        // not the PLAYING state, which lasts only until the audio ends a
+        // second later
+        waitUntil(driver -> executeScript(
+                "return window.positionAtPlay") != null);
         double position = ((Number) executeScript(
                 "return window.positionAtPlay")).doubleValue();
         assertTrue(position >= 2, "Started at " + position);
