@@ -176,9 +176,9 @@ Undoing state and handling the exception are the two reasons a `catch` exists
 here. For cleanup that is needed only on failure, set a flag at the end of the
 `try` block and check it in the `finally` block; unlike a `catch (Exception
 e)`, that also runs for an `Error`. Catching `Exception` and rethrowing it with
-`throw e` is cheap thanks to precise rethrow: as long as the `try` block
-declares no checked exception, the change does not leak into the method
-signature.
+`throw e` is cheap thanks to precise rethrow: `throw e` rethrows only the checked
+exceptions that the code in the `try` block can throw, so the method signature
+stays as it was.
 
 The rule is limited to application code because that is the only code whose
 exceptions Flow cannot know. Flow's own code and a library such as a parser
