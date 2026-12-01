@@ -34,6 +34,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -993,6 +994,19 @@ class BundleValidationTest {
                 depScanner, mode);
         assertFalse(needsBuild,
                 "All imports in stats, no compilation required");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+            "import 'Frontend/a.js';|Frontend/a.js",
+            "import { injectGlobalCss } from 'Frontend/b.js';|Frontend/b.js",
+            // How the modules of JavaScript definitions are imported
+            "import * as $m from \"Frontend/c.js\";|Frontend/c.js",
+            "import * as $m from \"Frontend/it's.js\";|Frontend/it's.js",
+            "import * as $m from \"Frontend/a\\\"b\\\\c.js\";|Frontend/a\"b\\c.js" })
+    void findImportedPath_eitherQuote_pathWithoutEscapes(String line,
+            String path) {
+        assertEquals(path, BundleValidationUtil.findImportedPath(line));
     }
 
     @ParameterizedTest

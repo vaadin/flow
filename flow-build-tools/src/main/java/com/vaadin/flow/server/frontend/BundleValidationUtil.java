@@ -780,6 +780,45 @@ public final class BundleValidationUtil {
         return exporterTagExtractor.apply(factory);
     }
 
+    /**
+     * Gets the path that a generated import line imports: the first string in
+     * it, in single or double quotes, with its escapes undone, as the imports
+     * of JavaScript definition modules are written with escapes.
+     *
+     * @param line
+     *            an import line of the generated imports, not <code>null</code>
+     * @return the imported path, not <code>null</code>
+     */
+    static String findImportedPath(String line) {
+        int start = -1;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '\'' || c == '"') {
+                start = i;
+                break;
+            }
+        }
+        if (start < 0) {
+            return line;
+        }
+        char quote = line.charAt(start);
+        StringBuilder path = new StringBuilder();
+        for (int i = start + 1; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == quote) {
+                break;
+            }
+            if (c == '\\' && i + 1 < line.length()) {
+                char escaped = line.charAt(++i);
+                path.append(escaped == 'n' ? '\n'
+                        : escaped == 'r' ? '\r' : escaped);
+            } else {
+                path.append(c);
+            }
+        }
+        return path.toString();
+    }
+
     public static boolean frontendImportsFound(JsonNode statsJson,
             Options options) throws IOException {
 
@@ -789,8 +828,7 @@ public final class BundleValidationUtil {
         generateMainImports.run();
         final List<String> imports = generateMainImports.getLines().stream()
                 .filter(line -> line.startsWith("import"))
-                .map(line -> line.substring(line.indexOf('\'') + 1,
-                        line.lastIndexOf('\'')))
+                .map(BundleValidationUtil::findImportedPath)
                 .map(importString -> importString.contains("?")
                         ? importString.substring(0,
                                 importString.lastIndexOf("?"))
