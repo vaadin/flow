@@ -65,6 +65,7 @@ import com.vaadin.flow.component.webshare.WebShareSupport;
 import com.vaadin.flow.di.Instantiator;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.ElementUtil;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.dom.impl.BasicElementStateProvider;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.ActiveStyleSheetTracker;
@@ -84,6 +85,8 @@ import com.vaadin.flow.internal.streams.ActiveTransfer;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.router.AfterNavigationListener;
 import com.vaadin.flow.router.BeforeEnterListener;
 import com.vaadin.flow.router.BeforeLeaveEvent.ContinueNavigationAction;
@@ -105,6 +108,7 @@ import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.server.communication.PushConnection;
 import com.vaadin.flow.shared.Registration;
 import com.vaadin.flow.shared.communication.PushMode;
+import com.vaadin.flow.shared.ui.Dependency;
 import com.vaadin.flow.shared.ui.LoadMode;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.local.ValueSignal;
@@ -120,6 +124,12 @@ import com.vaadin.flow.signals.local.ValueSignal;
  * @since 1.0
  */
 public class UIInternals implements Serializable {
+
+    private static final ChunkJs CHUNK_JS = JsSnippets.of(ChunkJs.class);
+
+    // One entry per chunk id, which is per component class name in development
+    // mode.
+    private static final Map<String, Dependency> chunkDependencies = new ConcurrentHashMap<>();
 
     private static final Pattern APP_ID_REPLACE_PATTERN = Pattern
             .compile("-\\d+$");
@@ -148,24 +158,32 @@ public class UIInternals implements Serializable {
          * @since 25.0
          */
         public JavaScriptInvocation(String expression, Object... parameters) {
-            this((JsCall) null, expression, parameters);
+            this(expression, parameters, (JsCall) null);
         }
 
         /**
          * Creates a new invocation for the given call, whose expression and
-         * parameters the caller has already resolved.
+         * parameters the caller has already resolved. Use
+         * {@link #JavaScriptInvocation(String, Object...)} for plain
+         * JavaScript.
          *
          * @param jsCall
-         *            the call that this invocation performs, or
-         *            <code>null</code> if the invocation is plain JavaScript
+         *            the call that this invocation performs, not
+         *            <code>null</code>
          * @param expression
          *            the expression to invoke
          * @param parameters
          *            a list of parameters to use when invoking the script
          * @since 25.4
          */
-        public JavaScriptInvocation(@Nullable JsCall jsCall, String expression,
+        public JavaScriptInvocation(JsCall jsCall, String expression,
                 Object... parameters) {
+            this(expression, parameters,
+                    Objects.requireNonNull(jsCall, "jsCall"));
+        }
+
+        private JavaScriptInvocation(String expression, Object[] parameters,
+                @Nullable JsCall jsCall) {
             /*
              * To ensure attached elements are actually attached, the parameters
              * won't be serialized until the phase the UIDL message is created.
@@ -1344,6 +1362,20 @@ public class UIInternals implements Serializable {
         return session;
     }
 
+    /**
+     * Checks whether the current thread may use the related UI directly: the UI
+     * is the current UI and the current thread holds the lock of its session.
+     * <p>
+     * The current UI alone is not enough, as code that sets the current UI
+     * without locking the session would otherwise use the UI without the lock.
+     *
+     * @return {@code true} if the related UI is the current UI and its session
+     *         is locked by the current thread, {@code false} otherwise
+     */
+    public boolean isCurrentAndLocked() {
+        return UI.getCurrent() == ui && session != null && session.hasLock();
+    }
+
     private static Logger getLogger() {
         return LoggerFactory.getLogger(UIInternals.class.getName());
     }
@@ -1457,8 +1489,11 @@ public class UIInternals implements Serializable {
         } else {
             chunkIds.add(BundleUtils.getChunkId(componentClass));
         }
-        chunkIds.forEach(chunkId -> ui.getPage().addDynamicImport(
-                "return window.Vaadin.Flow.loadOnDemand('" + chunkId + "');"));
+        // What Page.addDynamicImport(JsFunction) adds, created once per chunk
+        // rather than every time a response attaches a component of it
+        chunkIds.forEach(chunkId -> dependencyList
+                .add(chunkDependencies.computeIfAbsent(chunkId,
+                        id -> new Dependency(CHUNK_JS.loadChunk(id)))));
     }
 
     private static void collectProductionChunkIds(
@@ -1483,7 +1518,12 @@ public class UIInternals implements Serializable {
         // the imports of a @Uses target are only loaded through its own chunk
         for (Uses uses : AnnotationReader.getAnnotationsFor(componentClass,
                 Uses.class)) {
-            collectProductionChunkIds(uses.value(), chunkIds, visited);
+            // Only components have chunks of their own
+            if (Component.class.isAssignableFrom(uses.value())) {
+                collectProductionChunkIds(
+                        uses.value().asSubclass(Component.class), chunkIds,
+                        visited);
+            }
         }
     }
 
@@ -1501,11 +1541,11 @@ public class UIInternals implements Serializable {
         // absence is not a problem
         jsDeps.addAll(dependencies.getJavaScripts().stream().filter(
                 js -> !FrontendDependencyUrlResolver.isRuntimeJavaScript(js))
-                .map(JavaScript::value).collect(Collectors.toList()));
+                .map(JavaScript::value).toList());
         jsDeps.addAll(dependencies.getJsModules().stream().map(JsModule::value)
                 .filter(src -> !FrontendDependencyUrlResolver
                         .isRuntimeDependencyUrl(src))
-                .collect(Collectors.toList()));
+                .toList());
 
         if (!jsDeps.isEmpty()) {
             maybeWarnAboutDependencies(componentClass, jsDeps);
@@ -2162,7 +2202,7 @@ public class UIInternals implements Serializable {
      * without making the UI inert.
      *
      * @return {@code true} if a component with modality is defined
-     * @since 25.4
+     * @since 25.3.5
      */
     public boolean hasModalityComponent() {
         return modalityStack != null && !modalityStack.isEmpty();
@@ -2174,7 +2214,7 @@ public class UIInternals implements Serializable {
      * set first.
      *
      * @return the components with modality, never {@code null}
-     * @since 25.4
+     * @since 25.3.5
      */
     public List<Component> getModalityComponents() {
         if (!hasModalityComponent()) {
@@ -2197,7 +2237,7 @@ public class UIInternals implements Serializable {
      *
      * @return the most recently set component with modality, or {@code null} if
      *         there is none
-     * @since 25.4
+     * @since 25.3.5
      */
     public Component getActiveModalityComponent() {
         if (!hasModalityComponent()) {
@@ -2258,7 +2298,7 @@ public class UIInternals implements Serializable {
      *            the child component to change modality for
      * @param mode
      *            the modality mode, not {@code null}
-     * @since 25.4
+     * @since 25.3.5
      */
     public void setChildModal(Component child, ModalityMode mode) {
         setModality(child, Objects.requireNonNull(mode));
@@ -2451,7 +2491,7 @@ public class UIInternals implements Serializable {
      * @since 25.4
      */
     @JsDefinition
-    public interface TitleJs extends Serializable {
+    public interface TitleJs extends JsInvokers {
 
         /**
          * What setting the title does, shared by the plain call and the one
@@ -2489,5 +2529,29 @@ public class UIInternals implements Serializable {
         @JsExpression("if(window.Vaadin.Flow.navigation) { window.addEventListener('vaadin-navigated', function(event) {"
                 + SET_TITLE + "}, {once:true}); }  else { " + SET_TITLE + " }")
         PendingJavaScriptResult setTitleAfterNavigation(String title);
+    }
+
+    /**
+     * How the chunk of a component is loaded, as a JavaScript definition for
+     * {@link JsSnippets#of(Class)}, so that loading it compiles nothing in the
+     * browser.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     * 
+     * @since 25.4
+     */
+    @JsDefinition
+    public interface ChunkJs extends JsSnippets {
+
+        /**
+         * Declares the function that loads a chunk, for
+         * {@link Page#addDynamicImport(JsFunction)}.
+         *
+         * @param chunkId
+         *            the id of the chunk to load
+         * @return the function, which returns the promise of the chunk
+         */
+        @JsExpression("return window.Vaadin.Flow.loadOnDemand($0);")
+        JsFunction loadChunk(String chunkId);
     }
 }

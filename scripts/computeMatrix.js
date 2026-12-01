@@ -20,7 +20,15 @@ const globalExclusions = [
   'flow-tests/vaadin-spring-tests/test-plain-spring-boot-reload-time',
   'flow-tests/vaadin-spring-tests/test-spring-boot-reload-time',
   'flow-tests/vaadin-spring-tests/test-spring-boot-multimodule-reload-time',
-  'flow-tests/test-devloop/test-devloop-support'
+  'flow-tests/test-devloop/test-devloop-support',
+  // Only in the reactor with -Pdevloop-nightly; a restart on these servers
+  // takes up to two minutes, so they run in the nightly build
+  'flow-tests/test-devloop/test-devloop-cargo',
+  'flow-tests/test-devloop/test-devloop-tomee',
+  'flow-tests/test-devloop/test-devloop-jbosseap',
+  'flow-tests/test-devloop/test-devloop-liberty',
+  'flow-tests/test-devloop/test-devloop-payara',
+  'flow-tests/test-devloop/test-devloop-payara-micro'
 ];
 // Set modules or tests weights and fixed slice position for better distribution
 //  weight: it's time in half-minutes, default 1 = 30secs
@@ -36,10 +44,10 @@ const globalExclusions = [
 //  Tests that need shared modules, check validation.yml to see how they are generated before running ITs
 // Containers 4, 5 & 6:
 //  Spring tests, they need also spring shared modules to be generated in validation.yml
-// Containers 7, 9, 10, 11 & 12:
-//  Dev loop fixtures, they need their devloop-shared modules to be installed in
-//  validation.yml. Each runs its ITs with javac and a Maven-compile subset,
-//  so at most two share a container.
+// Container 7:
+//  The Spring Boot and Jetty dev loop fixtures, they need their devloop-shared
+//  modules to be installed in validation.yml. The other fixtures run in the
+//  nightly build.
 // Container 6:
 //  Live Reload Multimodule test needs being executed in the same container.
 //  Also holds a subset of the lighter spring-security tests offloaded from
@@ -143,18 +151,6 @@ const moduleWeights = {
   'flow-tests/test-devloop/test-devloop-spring/devloop-app': { pos: 7, weight: 10 },
   'flow-tests/test-devloop/test-devloop-jetty/devloop-shared': { pos: 7 },
   'flow-tests/test-devloop/test-devloop-jetty/devloop-app': { pos: 7, weight: 13 },
-  'flow-tests/test-devloop/test-devloop-cargo/devloop-shared': { pos: 11 },
-  'flow-tests/test-devloop/test-devloop-cargo/devloop-app': { pos: 11, weight: 15 },
-  'flow-tests/test-devloop/test-devloop-tomee/devloop-shared': { pos: 9 },
-  'flow-tests/test-devloop/test-devloop-tomee/devloop-app': { pos: 9, weight: 15 },
-  'flow-tests/test-devloop/test-devloop-liberty/devloop-shared': { pos: 9 },
-  'flow-tests/test-devloop/test-devloop-liberty/devloop-app': { pos: 9, weight: 15 },
-  'flow-tests/test-devloop/test-devloop-payara-micro/devloop-shared': { pos: 10 },
-  'flow-tests/test-devloop/test-devloop-payara-micro/devloop-app': { pos: 10, weight: 15 },
-  'flow-tests/test-devloop/test-devloop-payara/devloop-shared': { pos: 10 },
-  'flow-tests/test-devloop/test-devloop-payara/devloop-app': { pos: 10, weight: 17 },
-  'flow-tests/test-devloop/test-devloop-jbosseap/devloop-shared': { pos: 12 },
-  'flow-tests/test-devloop/test-devloop-jbosseap/devloop-app': { pos: 12, weight: 19 },
   'flow-tests/test-redeployment': { weight: 13 },
   'flow-tests/test-pwa': { weight: 10 },
   'flow-tests/test-frontend/vite-pwa-disabled-offline': { weight: 7 },
@@ -490,6 +486,33 @@ function getQuarkusTestsMatrix() {
 }
 
 /**
+ * The modules the slow-tests job in validation.yml runs with -Pslow-tests:
+ * every module of the reactor, except the global exclusions, whose tests
+ * refer to one of the categories in the slowTestGroups property of pom.xml
+ * or flow-tests/pom.xml, which the slow-tests profiles select. Read from the
+ * sources so that a module is picked up as soon as it gets its first test in
+ * one of those categories.
+ */
+function getSlowTestModules() {
+  const regexGroups = /<slowTestGroups>([\s\S]*?)<\/slowTestGroups>/;
+  const categories = ['pom.xml', 'flow-tests/pom.xml'].flatMap(pom => {
+    const content = fs.readFileSync(pom).toString().replace(regexComment, '');
+    const groups = regexGroups.exec(content);
+    if (!groups) {
+      throw new Error(`${pom}: no slowTestGroups property`);
+    }
+    return groups[1].split(',').map(c => c.trim()).filter(Boolean);
+  });
+  return [...new Set(grep(getModulesRecursive(''), globalExclusions))]
+    .filter(module => fs.existsSync(module + '/src/test/java'))
+    .filter(module => getFiles([], module + '/src/test/java', /\.java$/)
+      .some(file => {
+        const content = fs.readFileSync(file).toString();
+        return categories.some(category => content.includes(category));
+      }));
+}
+
+/**
  * Compute module weights by parsing mvn outputs
  */
 function computeResultWeights(suite, prefix, weights) {
@@ -686,6 +709,8 @@ async function main() {
     console.log(json);
   } else if (action == 'quarkus-tests') {
     console.log(objectToString(getQuarkusTestsMatrix()));
+  } else if (action == 'slow-tests') {
+    console.log(getSlowTestModules().join(','));
   } else if (action == 'clean-success') {
     const xmlSucceed = getFiles([], '.', /(surefire|failsafe)-reports\//)
       .filter(f => !fs.readFileSync(f).toString().match(/<stackTrace>/));
@@ -703,6 +728,7 @@ Actions
   unit-tests         outputs the JSON matrix for unit-tests
   it-tests           outputs the JSON matrix for it-tests
   quarkus-tests      outputs the JSON matrix for the quarkus-tests job
+  slow-tests         outputs the comma separated modules for the slow-tests job
   test-results       process test-results and outputs a matrix with weights
   clean-success      remove success xml test files to reduce uploaded artifact
 
@@ -718,7 +744,8 @@ Keys
   }
 }
 
-main();
+if (require.main === module) {
+  main();
+}
 
-
-
+module.exports = { getSlowTestModules };

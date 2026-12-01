@@ -67,7 +67,7 @@ tunable options, and validate in the compact constructor.
 Do not introduce an interface and an abstract class as a pair speculatively.
 Ship a single class named `Xyz` unless you can demonstrate today a useful
 implementation that does not extend the abstract class. See
-`guidelines/design.md` for the full rule set.
+`guidelines/design.md` for the reasoning and the related cases.
 
 Use a sealed interface with record subtypes for values that are "one of N
 things", and design for exhaustive `switch` expressions — do not add `default:`
@@ -134,9 +134,9 @@ method beside it returning the same thing is one accessor too many.
 
 A second way to do what an existing method already does is an overload of that
 method, not a new name. An overload is found by everyone who already calls the
-method, while a separate name has to be discovered on its own. Spell out the
-difference between the overloads in the Javadoc of both. See
-`guidelines/design.md`.
+method, while a separate name has to be discovered on its own. Open the
+Javadoc of each overload with the same sentence about what the method does, and
+then say what is different about it. See `guidelines/design.md`.
 
 ## Nullability
 
@@ -200,15 +200,71 @@ Make `toString()` cheap, free of side effects and unable to throw. Read a
 signal with `peek()` in it, never `get()`.
 
 Start `toString()` with `getClass().getSimpleName()` rather than a literal
-class name, and follow the `SimpleName[…]` shape. Keep `super.toString()` when
-the identity hash is what tells instances apart.
+class name, and follow the `SimpleName[…]` shape; `ToStringBuilder` in
+`com.vaadin.flow.internal` builds that shape. Keep `super.toString()` when the
+identity hash is what tells instances apart.
 
 Never put a password, token or other credential in `toString()`.
+
+## Session Lock and Current Instances
+
+Run application code — listeners, callbacks, handlers, signal effects — with a
+current `UI` only while holding the lock of that UI's session. Code that sets
+the current `UI` for locked work restores the previous current instances
+before any application code runs without the lock, instead of leaving them
+for `CurrentInstance.clearAll()` at the end of the request. See
+`guidelines/architecture.md`.
+
+Keep the locked session current for as long as the lock is held: code that
+locks a session sets it as the current `VaadinSession` if it is not already,
+and restores the previous current instances in a `finally` block right after
+`unlock()`. Deadlock detection
+(`VaadinService.verifyNoOtherSessionLocked`) finds the other locked session
+only through `VaadinSession.getCurrent()`. See `guidelines/architecture.md`.
+
+Lock a session, or go through `access`, before touching its state, also when
+it is the current `VaadinSession`. A current session does not mean the lock is
+held: it stays current during request phases that run without the lock. See
+`guidelines/architecture.md`.
+
+Run a callback in the same lock state every time it fires. Do not acquire the
+session lock only to fire an event: a callback that can fire for a request
+that never touched a session, such as `RequestEndedEvent` listeners and
+`VaadinRequestInterceptor.requestEnd`, is fired without the lock and without a
+current `UI`, and its code reaches the session through its parameters.
+
+State in the Javadoc of every new listener or callback API whether it runs
+with the session lock held.
+
+## Calling Application Code
+
+Do not catch `RuntimeException` around a call into application code —
+listeners, callbacks, handlers, overridable methods, lambdas and beans the
+application provides. Application code can throw a checked exception it does
+not declare, for example through a "sneaky throw", Lombok's `@SneakyThrows`
+or Kotlin code, and that exception skips the `catch` block. Put cleanup
+or state restoration in a `finally` block, and catch `Exception` when the
+exception is handled, such as by passing it to the `ErrorHandler`; a `catch
+(Exception e)` block can still `throw e`, and the method has to declare only the
+checked exceptions that the code in the `try` block can throw. Catching `RuntimeException` around
+Flow's own code or a library with known exceptions is fine, unless that call
+runs application code before it returns and passes on what it throws, such as
+attaching or detaching a component, which runs `onAttach`, `onDetach` and the
+listeners. See `guidelines/architecture.md`.
 
 ## Client-Side JavaScript
 
 Never concatenate values into an `executeJs` expression string. Pass them as
 parameters and reference them positionally (`$0`, `$1`, …).
+
+Do not send JavaScript as a string from Flow's own code, and do not compile a
+string in `flow-client`, because a Content Security Policy without
+`unsafe-eval` blocks both. The forbiddenapis signatures in
+`forbidden-apis/string-javascript.txt` report the server APIs, and the ESLint
+rules `no-eval` and `@typescript-eslint/no-implied-eval` report `eval` and
+`new Function`. Only the code that keeps a string API working suppresses them,
+with `@SuppressForbidden` or an inline disable comment that names that API. A
+new API that takes JavaScript as a string gets a signature in the same file.
 
 Never build JSON by string concatenation. Use Jackson for construction.
 
@@ -218,9 +274,17 @@ server bug.
 
 Put non-trivial JavaScript in its own file rather than inlining it in a Java
 string, and prefer TypeScript for new files. See
-`guidelines/browser-integration.md` for which of the two homes to use.
+`guidelines/browser-integration.md` for which of the three homes to use.
 
-Keep client-side global state and helper functions under `window.Vaadin.Flow`.
+Prefer declared JavaScript — an interface annotated with `@JsDefinition` —
+over an expression string for new framework code. It runs under a content
+security policy without `unsafe-eval`, sends no JavaScript code over the wire
+at runtime, since the code ships in the frontend bundle, and keeps Java names
+off the wire. See `guidelines/wire-protocol.md`.
+
+Keep client-side global state and helper functions under `window.Vaadin.Flow`,
+unless only `@JsDefinitionImport` definitions use them: such a module exports
+them and sets no global.
 
 Make `init(element)` installers idempotent. Track installations per element
 with a `WeakMap` and dispose the previous listeners before attaching new ones.
@@ -246,6 +310,13 @@ client has to look up by a hash of the content it runs, so renaming changes
 nothing the browser holds, and keep readable identifiers for development-only
 debug output.
 
+Look up a registry entry keyed by a server-sent id with `Object.hasOwn()` —
+the shared `hasOwnJsProperty` helper in `WidgetUtil.ts` — never with a plain
+property or `in` check. An id of `constructor` or `__proto__` otherwise
+resolves through the prototype chain instead of missing, so a lookup written
+for only the ids the server declares silently returns an inherited value for
+one it did not.
+
 Send a payload that repeats through the constant pool the client already
 caches, and keep the message shape the same for a new path and the existing one
 instead of adding a second cache beside it. Put arriving constants in the pool
@@ -264,11 +335,19 @@ changed class itself, such as regenerating a file the build generates from Java
 or updating what the browser already holds. Hotswapping through JRebel or
 HotswapAgent is the main way a developer sees a change without a restart, and
 it replaces only the class — the hotswapper does the rest and pushes it to the
-browser with an HMR event.
+browser with an HMR event. A hotswapper re-runs the real generator at the
+narrowest granularity that generator offers, and never derives the file
+content itself. See `guidelines/frontend-hotswap.md`.
 
 Keep reading and patching a generated file inside the task that generates it. A
 caller that reacts to a change asks the task to bring the file up to date; it
 does not parse the format itself.
+
+Write a whole generated file under the frontend generated folder through
+`writeIfChanged`, never with `Files.writeString` or a writer of your own. It
+leaves a file with unchanged content alone, so no frontend recompile starts,
+and it writes atomically, so Vite never reads a truncated file. See
+`guidelines/frontend-hotswap.md`.
 
 ## Build & Dependencies
 
@@ -296,6 +375,10 @@ list drifts the moment someone adds a module and forgets it. Read the
 `validation.run` property, so a new module is picked up without being listed
 anywhere else. See `scripts/computeMatrix.js` and `scripts/previewModule.js`.
 
+A workflow job that publishes to a target shared with the rest of the organization (uploading an analysis, deploying a preview or a snapshot, posting to Slack, opening a pull request in another repository) carries `github.repository == 'vaadin/flow'` in its `if:` condition, so a copy of the repository never publishes in this one's name. When the secret such a job needs can be missing from the run's own secret store, as in Dependabot-triggered runs, bind the secret to the job `env` and skip the steps with a notice instead of failing, because a job-level `if:` cannot read the `secrets` context.
+
+A workflow job whose effects stay inside the repository that runs it is gated on a repository variable rather than on a repository name, `if: vars.<NAME> == 'true'`, which the Actions service evaluates before any runner is involved, so an unset variable costs nothing. A name is a second copy of the list of repositories allowed to run the job and drifts away from the credentials that actually enable it, while a variable lives in the settings of the repository it governs, beside the secrets that job needs, and lets a fork run the same workflow on its own credentials. Do not gate on the secret instead: a job-level `if:` cannot read the `secrets` context, and probing it from an earlier job makes the real job wait for a second runner before it can start. See `cherry-pick.yml`.
+
 Extract a shared utility instead of copying a class or method between modules.
 When two modules need the same logic, move it to the module they both depend
 on.
@@ -307,6 +390,149 @@ message that names what is missing.
 Follow the existing implementations when you add one to an extension point,
 including one that is in review at the same time, instead of introducing a
 second shape for the same thing.
+
+Give every published runtime jar a stable JPMS module name, written to its
+manifest as `Automatic-Module-Name`. The same rule applies to the Flow,
+component and platform jars, so the names stay consistent across repositories:
+
+- A jar with Java packages is named after its main package: the root package
+  its own code lives under (`flow-data` → `com.vaadin.flow.data`,
+  `vaadin-grid-flow` → `com.vaadin.flow.component.grid`, `vaadin-cdi` →
+  `com.vaadin.cdi`). When that root is a namespace that other jars use too,
+  such as `com.vaadin.flow` or `com.vaadin`, use the package of the jar's main
+  API instead (`flow-server` → `com.vaadin.flow.server`,
+  `flow-polymer-template` → `com.vaadin.flow.component.polymertemplate`).
+- A jar without Java packages, such as a resource-only jar or an aggregator, is
+  named `com.vaadin.` followed by its artifact ID without a leading `vaadin-`,
+  with dashes replaced by dots (`flow-client` → `com.vaadin.flow.client`,
+  `vaadin-core` → `com.vaadin.core`).
+- When the name would equal the name of another jar or a namespace root, add a
+  qualifier (the `vaadin` artifact → `com.vaadin.platform`).
+
+A name must be unique across all Vaadin jars. Name the jars that end up in an
+application's module graph, which includes Quarkus deployment jars, because
+Quarkus resolves them as modules when it builds the application. Test jars,
+build and test tooling, and jars that no module descriptor is expected to
+`requires` get no name, so they keep the one derived from their file name. In
+this repository, set the name with the `jpms.module.name` property in the
+module's `pom.xml`; the root pom writes the manifest entry and omits it when the
+property is empty. A released name can not change, because other modules
+`requires` it. The packages decide the name only when a jar is first named; when
+code later moves between jars, the jar keeps its name.
+
+## Dev Loop
+
+These cover `flow-devloop-daemon`, the in-app connector in `vaadin-dev-server`
+and the `vaadin-dev` CLI under
+`flow-plugins/flow-plugin-base/src/main/resources/vaadin-dev-cli/`. See
+`guidelines/dev-loop.md` for the reasoning, and
+`flow-devloop-daemon/README.md` for how each part is implemented.
+
+Keep the daemon on the JDK alone and never load an application class in the
+daemon JVM. Read class files, compile sources and redefine through the in-app
+connector instead, so the daemon starts in milliseconds and the application's
+classpath cannot leak into it. See `guidelines/dev-loop.md`.
+
+Keep state that has to outlive `mvn clean` — the handshake and its lock — in
+`<app>/.vaadin/`, not under `target/`, and list every per-run file there in the
+`.gitignore` that `install-dev-cli` installs, since the handshake carries the
+token that authorizes commands.
+
+Start the daemon in a session of its own (`setsid`), not with only SIGHUP
+ignored, so that a runner killing the process group of the command that spawned
+it does not take the daemon and the application with it. Report a handshake left
+behind by a dead daemon instead of reaping it silently. See
+`guidelines/dev-loop.md`.
+
+Keep the daemon an orchestrator and observer: it calls compilers, HotswapAgent,
+Flow's `Hotswapper`, the dev server and live reload, and replaces none of them.
+Checking what a page renders is the agent's job, so add no browser automation
+or UI-testing API to the loop. See `guidelines/dev-loop.md`.
+
+Expose agent-facing capabilities as `vaadin-dev` verbs and options over the
+daemon's RPC, not as an MCP server. Keep the default output terse, print full
+diagnostics only on failure, and make structured output the opt-in `--json`.
+Bind the RPC to loopback only and require the handshake token on every request.
+
+Let whoever launched the application own compiling and reloading it. Never
+compile, redefine or restart an application the daemon did not launch, and do
+not start a second HotswapAgent JVM beside one an IDE owns. See
+`guidelines/dev-loop.md`.
+
+Keep the daemon's lifecycle automatic and separate from the application's:
+`start`, `stop` and `restart` act on the application, the daemon ends on
+`shutdown`, the idle timeout or a stale-instance takeover, and shutting it down
+stops the application it launched. Decide whether a daemon or an application
+is alive from its process, never by probing a socket.
+
+Answer every daemon command with zero or more `> ` progress lines and exactly
+one `EXIT <code>`; `register`, the connector's own connection, is not a
+command. Derive the code of an `apply` from `TransactionEngine.Outcome`, never
+from parsed text. The exit codes are the contract agents act on — `0`, `1` and `4`
+for outcomes, `64`, `70` and `77` from the CLI — so do not change the meaning
+of one.
+
+Keep at most one transaction in flight. A new `apply` supersedes the running one
+rather than queueing behind it, and the superseded caller still gets a terminal
+answer.
+
+Make `apply` block until the transaction reaches a terminal outcome and gate
+that wait on what happened, never on a timer, so an agent never has to sleep or
+poll. When the application dies, fail the transaction in flight, report the
+application as stopped or crashed, and never relaunch it on the daemon's own
+initiative.
+
+Redefine all classes of a transaction in one `redefineClasses` call from the
+connector, then call `Hotswapper.onHotswap` with whether the redefinition
+really succeeded. Keep the daemon the only redefiner: never enable
+HotswapAgent's own file-watching delivery or a plugin that reloads on its own.
+Report the classification of an apply (`hmr`, `hot-reload`, `restart`) from
+what happened, not from what was predicted.
+
+Keep the daemon passive on the browser: a refresh goes through Flow's
+`BrowserLiveReload` channel from the connector, and `apply` never waits for a
+browser. Report only what the loop knows, such as whether a reload was sent.
+
+Where Flow already decides something — whether the dev bundle is stale, how a
+theme or a redefined class is refreshed — use Flow's own code path instead of a
+parallel tracker. Compile an apply's change-set with javac or the
+`compiler:compile` goal, never through Maven's `compile` phase, and never
+assume the daemon is the only process running Flow's frontend tasks in the
+project. See `guidelines/dev-loop.md`.
+
+Read a setting that steers the daemon or the application from the daemon's own
+system properties or environment, which are fixed when the daemon is spawned,
+and say wherever the setting is documented that changing it takes a `shutdown`
+first. A value that has to change between launches of a running daemon is a
+command option, like `start --jvm-args`. See `guidelines/dev-loop.md`.
+
+Make the loop the only thing that restarts, redeploys or reloads the
+application. When adding or changing a runtime, switch off its own watcher,
+scanner or auto-redeploy for the loop's run, and never run a plugin's `dev`
+goal. See `guidelines/dev-loop.md`.
+
+Do not work out from the poms what only Maven can decide — whether a profile is
+active, what a module inherits from a parent outside the checkout, a plugin's
+effective configuration. Read it from what the build recorded, such as the
+`model.properties` that `DevLoopBuildExtension` writes. A value read from a pom
+needs a fallback for when it is inherited instead. See
+`guidelines/dev-loop.md`.
+
+Report a change as live only when it is. When the running JVM cannot take a
+change, escalate to a restart or fail the apply with the phase and the reason,
+and when the loop cannot tell, restart rather than claim success. See
+`guidelines/dev-loop.md`.
+
+Change user-facing CLI behavior in the bash and PowerShell launchers and in the
+`vaadin-devloop` skill in the same pull request, and keep the usage text of the
+two launchers the same word for word.
+
+Write an end-to-end test of the loop once, in
+`flow-tests/test-devloop/test-devloop-support`, so that every fixture runs it,
+and put a test in a single fixture only when it is about that fixture's
+runtime. A fixture whose runtime genuinely cannot answer a shared IT excludes
+it in its pom, and checks the same thing another way in a test of its own where
+the runtime allows. See `guidelines/dev-loop.md`.
 
 ## Javadoc
 
@@ -415,6 +641,15 @@ instead of special-casing a missing file.
 
 If a reviewer has to ask why a check is there, it either needs a comment that
 says why, or it does not need to exist.
+
+Reach the UI through the component (`getUI()`) or through an event that
+provides it, such as `AttachEvent`. Use `UI.getCurrent()` only in code that
+has no component instance available. See `guidelines/architecture.md`.
+
+Do not use the `nodeId` of an element as a stable identifier that has to hold
+before attach or across a detach — it is `-1` until the node is attached. When
+you need one, use an identifier that does not depend on attachment, such as a
+UUID. See `guidelines/architecture.md`.
 
 ## Commit & PR Hygiene
 

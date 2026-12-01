@@ -4,7 +4,7 @@
   <parent>
     <groupId>com.vaadin</groupId>
     <artifactId>flow-tests</artifactId>
-    <version>25.4-SNAPSHOT</version>
+    <version>25.5-SNAPSHOT</version>
   </parent>
   <artifactId>flow-test-devloop</artifactId>
   <packaging>pom</packaging>
@@ -34,15 +34,13 @@
        -DskipTests, which is how CI gets it into the local repository before the
        IT jobs - which build no test module at all - resolve it. Declaring it in
        both places would put the same project in one reactor twice. -->
+  <!-- Pull request validation runs the two shapes, Spring Boot and Jetty: a
+       restart takes seconds on both, so their suites fit in one IT shard. The
+       other fixtures restart through a server of their own, which takes up to
+       two minutes a time, and run in the nightly build with -Pdevloop-nightly. -->
   <modules>
     <module>test-devloop-spring</module>
     <module>test-devloop-jetty</module>
-    <module>test-devloop-cargo</module>
-    <module>test-devloop-tomee</module>
-    <module>test-devloop-jbosseap</module>
-    <module>test-devloop-liberty</module>
-    <module>test-devloop-payara</module>
-    <module>test-devloop-payara-micro</module>
   </modules>
 
   <properties>
@@ -91,6 +89,19 @@
   </build>
 
   <profiles>
+    <!-- Every fixture, as the nightly build runs them:
+         mvn install -Pdevloop-nightly -f flow-tests/test-devloop/pom.xml -->
+    <profile>
+      <id>devloop-nightly</id>
+      <modules>
+        <module>test-devloop-cargo</module>
+        <module>test-devloop-tomee</module>
+        <module>test-devloop-jbosseap</module>
+        <module>test-devloop-liberty</module>
+        <module>test-devloop-payara</module>
+        <module>test-devloop-payara-micro</module>
+      </modules>
+    </profile>
     <!-- The whole suite compiled by Maven, and only that:
          mvn verify -Pdevloop-maven-compile -pl <fixture>/devloop-app
          Narrow it with -Ddevloop.maven-compile.its=**/DevLoopApplyIT.java. -->

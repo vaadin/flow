@@ -346,6 +346,8 @@ public interface PluginAdapterBase {
      * <p>
      * For Maven builds this is always `false`, because no caching of
      * `prepare-frontend` goal is supported.
+     *
+     * @return {@code true} if the task should always run
      */
     boolean isPrepareFrontendCacheDisabled();
 
@@ -385,6 +387,17 @@ public interface PluginAdapterBase {
      * @return {@code true} to exclude Vaadin web component npm packages.
      */
     boolean isNpmExcludeWebComponents();
+
+    /**
+     * Whether npm packages may be declared with an exotic version, such as a
+     * tarball URL or a git repository, rather than a registry version or a
+     * local path.
+     *
+     * @return {@code true} to allow exotic versions
+     */
+    default boolean isNpmAllowExoticVersions() {
+        return false;
+    }
 
     /**
      * Whether to ignore node/npm tool version checks or not.
