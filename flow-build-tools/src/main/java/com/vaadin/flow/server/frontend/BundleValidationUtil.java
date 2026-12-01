@@ -1082,9 +1082,11 @@ public final class BundleValidationUtil {
      * production mode, each of those functions also has to be registered under
      * a name that the application gives it, so that a message about a call does
      * not name a definition or method that was renamed. A bundle whose stats
-     * list the identifiers but no names is rebuilt there. A bundle whose stats
-     * do not list the identifiers is accepted only if it was built from the
-     * same generated file.
+     * list the identifiers but no names is rebuilt there. A function left out
+     * because a module it imports can not be found is not needed, but the stats
+     * have to list the same functions as left out, as the server tells a call
+     * of one by them. A bundle whose stats do not list the identifiers is
+     * accepted only if it was built from the same generated file.
      */
     private static boolean jsDefinitionsChanged(Options options,
             JsonNode statsJson) {
@@ -1093,6 +1095,10 @@ public final class BundleValidationUtil {
                 + FrontendUtils.JS_DEFINITIONS_FILE_NAME;
         TaskGenerateJsDefinitions.Rendered rendered = new TaskGenerateJsDefinitions(
                 options).render();
+        if (definitionImportsChanged(options, frontendHashes,
+                rendered.imports())) {
+            return true;
+        }
 
         JsonNode bundledIds = statsJson
                 .get(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
@@ -1114,6 +1120,18 @@ public final class BundleValidationUtil {
                 getLogger().info(
                         "Detected JavaScript that the bundle does not carry, declared by: {}",
                         String.join(", ", missingFrom));
+                return true;
+            }
+            // A function left out because a module it imports can not be
+            // found is not one the bundle has to carry, but the server tells
+            // a call of it by the stats, so they have to list what is left out
+            // now. Once the module is there, the function is needed and
+            // missing from the bundle, which the check above finds.
+            if (!BundleUtils.parseUnresolvedJsImports(statsJson.get(
+                    BundleUtils.JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY))
+                    .equals(rendered.unresolvedImports())) {
+                getLogger().info(
+                        "Detected a change in the JavaScript left out of the bundle because a module it imports can not be found");
                 return true;
             }
             // The identifier leaves out what a development bundle names a
@@ -1154,6 +1172,65 @@ public final class BundleValidationUtil {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Checks whether a frontend file that a JavaScript definition imports, of
+     * the project or of a jar, is not what the bundle was built with. The files
+     * are hashed in the stats under the same keys as the imports of the
+     * application. They stay in the hashes, as a file can also be one of those
+     * imports, which are checked later. An npm package is not hashed, as for
+     * those imports, and neither is a file the stats have no hash for under the
+     * path it is imported by.
+     */
+    private static boolean definitionImportsChanged(Options options,
+            JsonNode frontendHashes, List<String> imports) {
+        String resourcePath = "generated/jar-resources/";
+        List<String> faultyContent = new ArrayList<>();
+        for (String importPath : imports) {
+            if (!importPath.startsWith(FrontendUtils.FRONTEND_FOLDER_ALIAS)) {
+                continue;
+            }
+            String path = importPath;
+            boolean inJar = path.contains(resourcePath);
+            String key = inJar
+                    ? path.substring(
+                            path.indexOf(resourcePath) + resourcePath.length())
+                    : path.substring(
+                            FrontendUtils.FRONTEND_FOLDER_ALIAS.length());
+            if (!frontendHashes.has(key)) {
+                // A file the bundle hashes under another name, such as one
+                // imported without its extension, or does not hash at all.
+                // Whether the bundle carries the import at all is told by the
+                // identifiers of the functions, which hash the imports.
+                continue;
+            }
+            String content = inJar
+                    ? FrontendBuildUtils.getJarResourceString(key,
+                            options.getClassFinder())
+                    : readFrontendFile(
+                            new File(options.getFrontendDirectory(), key));
+            if (content == null) {
+                getLogger().info("No file found for '{}'", key);
+                return true;
+            }
+            compareFrontendHashes(frontendHashes, faultyContent, key, content);
+        }
+        if (!faultyContent.isEmpty()) {
+            logChangedFiles(faultyContent,
+                    "Detected changed content for frontend files that JavaScript definitions import:");
+            return true;
+        }
+        return false;
+    }
+
+    private static String readFrontendFile(File file) {
+        try {
+            return file.isFile() ? Files.readString(file.toPath()) : null;
+        } catch (IOException e) {
+            getLogger().debug("Could not read {}", file, e);
+            return null;
+        }
     }
 
     private static Map<String, String> getRemainingImports(
