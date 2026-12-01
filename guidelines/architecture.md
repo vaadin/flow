@@ -172,10 +172,13 @@ Flow's own state inconsistent. Nothing fails at the point of the mistake; the
 symptom shows up later, somewhere else, and only for applications that use the
 pattern.
 
-For cleanup that is needed only on failure, set a flag at the end of the `try`
-block and check it in the `finally` block; unlike a `catch`, that also runs for
-an `Error`. Precise rethrow is what makes catching `Exception` cheap: the
-change does not leak into the method signature.
+Undoing state and handling the exception are the two reasons a `catch` exists
+here. For cleanup that is needed only on failure, set a flag at the end of the
+`try` block and check it in the `finally` block; unlike a `catch (Exception
+e)`, that also runs for an `Error`. Catching `Exception` and rethrowing it with
+`throw e` is cheap thanks to precise rethrow: as long as the `try` block
+declares no checked exception, the change does not leak into the method
+signature.
 
 The rule is limited to application code because that is the only code whose
 exceptions Flow cannot know. Flow's own code and a library such as a parser
