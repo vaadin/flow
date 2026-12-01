@@ -41,6 +41,8 @@ import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.classworlds.ClassWorld;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.vaadin.flow.utils.FlowFileUtils;
 
@@ -216,6 +218,39 @@ class ReflectorTest {
         assertNotNull(
                 isolatedClassLoader.getResource("org/json/CookieList.class"));
         assertNotNull(isolatedClassLoader.loadClass("org.json.CookieList"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "classgraph", "classgraph-classpath",
+            "classgraph-vfs", "classgraph-base" })
+    void reflector_projectPinsClassGraphArtifact_usesPluginVersion(
+            String artifactId) throws Exception {
+        MavenProject project = new MavenProject();
+        project.setGroupId("com.vaadin.test");
+        project.setArtifactId("reflector-tests");
+        project.setBuild(new Build());
+        project.getBuild().setOutputDirectory(PROJECT_TARGET_FOLDER);
+        project.setArtifacts(Set.of(createArtifact("io.github.classgraph",
+                artifactId, "4.0.0", "compile", true)));
+
+        MojoExecution mojoExecution = new MojoExecution(new MojoDescriptor());
+        PluginDescriptor pluginDescriptor = new PluginDescriptor();
+        mojoExecution.getMojoDescriptor().setPluginDescriptor(pluginDescriptor);
+        pluginDescriptor
+                .setArtifacts(List.of(createArtifact("io.github.classgraph",
+                        artifactId, "5.0.2", "compile", true)));
+        pluginDescriptor.setClassRealm(
+                new ClassWorld("maven.api", null).newRealm("maven-plugin"));
+
+        Set<String> urlSet = Arrays
+                .stream(Reflector.of(project, mojoExecution, null)
+                        .getIsolatedClassLoader().getURLs())
+                .map(URL::toExternalForm).collect(Collectors.toSet());
+
+        assertEquals(Set.of(toURLExternalForm(PROJECT_TARGET_FOLDER),
+                toURLExternalForm(
+                        "io.github.classgraph-" + artifactId + "-5.0.2.jar")),
+                urlSet);
     }
 
     @Test
