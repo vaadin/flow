@@ -182,20 +182,19 @@ annotating existing classes in the Nullability section of
   overrides the other".
 - **An annotated type argument is not equivalent.**
   `SerializableFunction<UI, @Nullable Registration>` avoids the clash and
-  accepts lambdas, the usual argument, unchanged. Type arguments are
-  invariant, though, so a variable declared as
-  `SerializableFunction<UI, Registration>` no longer fits in Kotlin or under
-  NullAway. Overrides are less affected: a Java override that keeps the old
-  type argument still compiles and is called, as it does for
+  accepts lambdas, the usual argument, unchanged. Type arguments are invariant, though, so a variable
+  declared as `SerializableFunction<UI, Registration>` no longer fits in Kotlin
+  or under NullAway. Overrides are less affected: a Java override that keeps the
+  old type argument still compiles and is called, as it does for
   `Component.whenAttached`; only a Kotlin or null-marked Java override gets a
-  nullness mismatch. That rules the annotation out where the argument is
-  usually such a variable, or where it would change more than the parameter:
-  `Element.bindText(Signal<String>)` is called with signals declared
-  elsewhere, and `Signal<@Nullable String>` would also change the returned
-  binding type. `@NullUnmarked` is then the remaining choice. It turns off checking for every parameter and the return
-  type of the method, not just the one type argument, so it stays limited to
-  the methods that need it, and a comment on each says why, so the next
-  person does not "fix" it by annotating the type argument.
+  nullness mismatch. That rules the annotation out where the argument is usually
+  such a variable, or where it would change more than the parameter:
+  `Element.bindText(Signal<String>)` is called with signals declared elsewhere,
+  and `Signal<@Nullable String>` would also change the returned binding type.
+  `@NullUnmarked` is then the remaining choice. It turns off checking for every
+  parameter and the return type of the method, not just the one type argument,
+  so it stays limited to the methods that need it, and a comment on each says
+  why, so the next person does not "fix" it by annotating the type argument.
 - **Overloads keep their delegation.** If `getProperty(String)` delegates to
   `getProperty(String, String)`, a subclass may override either one and rely
   on the other going through it. Splitting the two to give them different

@@ -168,10 +168,10 @@ See `guidelines/design.md`.
 
 Adding `@Nullable` or `@NullMarked` to existing public API can break Kotlin
 code, which treats JSpecify annotations as strict. Mark such a change as
-breaking even though Java callers without NullAway compile unchanged: a `!` in the commit and
-pull request title and a `> [!WARNING]` block in the description, as the
-skill linked from the Commit & PR Hygiene section describes. See
-`guidelines/design.md`.
+breaking even though Java callers without NullAway compile unchanged: a `!` in
+the commit and pull request title and a `> [!WARNING]` block in the
+description, as the skill linked from the Commit & PR Hygiene section
+describes. See `guidelines/design.md`.
 
 Do not introduce a wildcard such as `? extends @Nullable T` into a parameter
 type of an existing overridable method: overrides with the old signature stop
