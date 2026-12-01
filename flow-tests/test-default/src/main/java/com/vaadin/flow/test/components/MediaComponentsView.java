@@ -24,7 +24,6 @@ import java.util.Base64;
 
 import com.vaadin.flow.component.html.Audio;
 import com.vaadin.flow.component.html.Div;
-import com.vaadin.flow.component.html.Media;
 import com.vaadin.flow.component.html.Media.Preload;
 import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.component.html.Span;
@@ -70,10 +69,9 @@ public class MediaComponentsView extends Div {
         audioState.setId("audio-state");
         Span audioError = new Span();
         audioError.setId("audio-error");
-        NativeButton play = new NativeButton("Play");
+        NativeButton play = new NativeButton("Play", event -> playback
+                .play(error -> audioError.setText(error.code().name())));
         play.setId("play-audio");
-        Media.onClick(play).play(playback,
-                error -> audioError.setText(error.code().name()));
         NativeButton pause = new NativeButton("Pause",
                 event -> playback.pause());
         pause.setId("pause-audio");
@@ -100,26 +98,16 @@ public class MediaComponentsView extends Div {
         autoplayError.setId("autoplay-error");
         autoplayed.play(error -> autoplayError.setText(error.code().name()));
 
-        Span serverPlayError = new Span();
-        serverPlayError.setId("server-play-error");
-        NativeButton serverPlay = new NativeButton("Play from the server",
-                event -> playback.play(
-                        error -> serverPlayError.setText(error.code().name())));
-        serverPlay.setId("server-play-audio");
         // load() makes the player wait for data, so the pause interrupts the
         // play request before it settles
         NativeButton serverPlayInterrupted = new NativeButton(
                 "Play and pause from the server", event -> {
                     playback.load();
-                    playback.play(error -> serverPlayError
-                            .setText(error.code().name()));
+                    playback.play(
+                            error -> audioError.setText(error.code().name()));
                     playback.pause();
                 });
         serverPlayInterrupted.setId("server-play-interrupted");
-        NativeButton playFromTwoSeconds = new NativeButton("Play from 0:02");
-        playFromTwoSeconds.setId("play-audio-from-two-seconds");
-        Media.onClick(playFromTwoSeconds).play(playback, Duration.ofSeconds(2),
-                error -> audioError.setText(error.code().name()));
         NativeButton reload = new NativeButton("Reload",
                 event -> playback.load());
         reload.setId("reload-audio");
@@ -139,8 +127,8 @@ public class MediaComponentsView extends Div {
         video.addSource("there-is-no-such-file.mp4", "video/mp4");
 
         add(audio, playback, audioState, audioError, play, pause, seekToEnd,
-                seekPastEnd, serverPlayError, serverPlay, serverPlayInterrupted,
-                playFromTwoSeconds, reload, autoplayed, autoplayError, video);
+                seekPastEnd, serverPlayInterrupted, reload, autoplayed,
+                autoplayError, video);
     }
 
     /**
