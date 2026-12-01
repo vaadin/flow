@@ -680,9 +680,12 @@ public final class VaadinSecurityConfigurer
      * response of the filter chain, also in development mode.
      * <p>
      * This replaces a Content Security Policy configured with
-     * {@code HttpSecurity.headers()} for the same filter chain. Only use it
-     * when the strict mode is enabled: otherwise the scripts of a Vaadin page
-     * have no nonce and the policy blocks them.
+     * {@code HttpSecurity.headers()} for the same filter chain. When the
+     * headers of Spring Security are disabled for the filter chain, only the
+     * policy is added and the default headers stay off.
+     * <p>
+     * Only use it when the strict mode is enabled: in the other modes Vaadin
+     * runs JavaScript in ways that the policy blocks.
      *
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)
@@ -740,6 +743,11 @@ public final class VaadinSecurityConfigurer
      *
      * It runs after the policy directives are set, so directives it sets
      * replace the policy.
+     * <p>
+     * These options can leave Vaadin pages without the protection of the strict
+     * mode, and nothing reports it: a Vaadin page of a request that the request
+     * matcher does not match is sent without any policy, and a report-only
+     * policy is not enforced.
      *
      * @param policyCustomizer
      *            changes the policy described in
@@ -838,10 +846,20 @@ public final class VaadinSecurityConfigurer
             ContentSecurityPolicy policy = StrictContentSecurityPolicy
                     .create("{nonce}");
             contentSecurityPolicyCustomizer.accept(policy);
-            http.headers(headers -> headers.contentSecurityPolicy(config -> {
-                config.policyDirectives(policy.toHeaderValue());
-                contentSecurityPolicyConfigCustomizer.customize(config);
-            }));
+            // HttpSecurity.headers() adds the configurer again when the
+            // application has disabled it, which would bring back the default
+            // headers: only the policy is asked for here
+            boolean headersDisabled = http
+                    .getConfigurer(HeadersConfigurer.class) == null;
+            http.headers(headers -> {
+                if (headersDisabled) {
+                    headers.defaultsDisabled();
+                }
+                headers.contentSecurityPolicy(config -> {
+                    config.policyDirectives(policy.toHeaderValue());
+                    contentSecurityPolicyConfigCustomizer.customize(config);
+                });
+            });
         }
         if (enableCsrfConfiguration) {
             http.csrf(this::customizeCsrf);

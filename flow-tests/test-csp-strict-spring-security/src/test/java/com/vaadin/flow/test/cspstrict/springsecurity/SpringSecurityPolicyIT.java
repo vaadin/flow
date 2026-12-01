@@ -32,9 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Checks which Content Security Policy a response carries when both Vaadin, in
- * the {@code strict} mode, and Spring Security are set to send one, and that
- * the other headers of Spring Security reach the bootstrap page.
+ * Checks which Content Security Policy a response carries when Vaadin runs in
+ * the {@code strict} mode and the policy is configured in Spring Security, and
+ * that the other headers of Spring Security reach the bootstrap page.
  */
 public class SpringSecurityPolicyIT {
 

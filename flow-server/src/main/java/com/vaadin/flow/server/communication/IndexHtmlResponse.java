@@ -128,13 +128,13 @@ public class IndexHtmlResponse {
      * the {@link ContentSecurityPolicyMode#STRICT} mode. An integration with a
      * security framework, such as the one for Spring Security in
      * {@code vaadin-spring}, can provide the nonce of the policy of that
-     * framework, which is then used instead. Scripts added by an
+     * framework, which is then used instead, in every mode. Scripts added by an
      * {@link IndexHtmlRequestListener} get the nonce automatically, but the
      * value can also be used for other content that needs it. A nonce created
      * by Vaadin is not put on the scripts in development mode.
      *
      * @return the nonce, or {@code null} if the mode is not
-     *         {@link ContentSecurityPolicyMode#STRICT}
+     *         {@link ContentSecurityPolicyMode#STRICT} and no nonce is provided
      * @since 25.4
      */
     public @Nullable String getContentSecurityPolicyNonce() {

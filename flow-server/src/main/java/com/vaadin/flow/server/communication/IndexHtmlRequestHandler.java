@@ -103,8 +103,11 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     public static final String LIVE_RELOAD_PORT_ATTR = "livereload.port";
     private static final String CONTENT_SECURITY_POLICY_HEADER = "Content-Security-Policy";
 
-    private transient @Nullable ContentSecurityPolicyNonceProvider contentSecurityPolicyNonceProvider;
-    private transient boolean contentSecurityPolicyNonceProviderLookedUp;
+    private static final ContentSecurityPolicyNonceProvider NO_NONCE_PROVIDER = request -> null;
+
+    // Null until looked up. A single volatile field, so that requests served
+    // at the same time never see a lookup that is half done
+    private transient volatile @Nullable ContentSecurityPolicyNonceProvider contentSecurityPolicyNonceProvider;
 
     // Not static: a SecureRandom in a static field would be created at build
     // time in native images that initialize classes at build time (Quarkus)
@@ -157,18 +160,16 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                     indexDocument);
         }
 
-        if (config
+        // A provided nonce is used in every mode: the policy that allows it is
+        // sent by its provider, which does not know the mode of Vaadin
+        String providedNonce = findProvidedContentSecurityPolicyNonce(request);
+        if (providedNonce != null) {
+            indexHtmlResponse.setContentSecurityPolicy(providedNonce, null);
+        } else if (config
                 .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT) {
-            String providedNonce = findProvidedContentSecurityPolicyNonce(
-                    request);
-            if (providedNonce != null) {
-                // The policy that allows the nonce is sent by its provider
-                indexHtmlResponse.setContentSecurityPolicy(providedNonce, null);
-            } else {
-                String nonce = createContentSecurityPolicyNonce();
-                indexHtmlResponse.setContentSecurityPolicy(nonce,
-                        StrictContentSecurityPolicy.create(nonce));
-            }
+            String nonce = createContentSecurityPolicyNonce();
+            indexHtmlResponse.setContentSecurityPolicy(nonce,
+                    StrictContentSecurityPolicy.create(nonce));
         }
 
         addInitialFlow(initialJson, indexDocument, request);
@@ -270,17 +271,16 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
         addCommercialBanner(service.getDeploymentConfiguration(),
                 indexDocument);
 
-        if (config
-                .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT) {
-            if (indexHtmlResponse.getContentSecurityPolicy() == null) {
-                // A policy with the nonce is sent by its provider, whatever
-                // the mode, so the scripts need the nonce to run
-                addNonceToScripts(indexHtmlResponse);
-            } else if (config.isProductionMode()) {
+        if (indexHtmlResponse.getContentSecurityPolicy() != null) {
+            if (config.isProductionMode()) {
                 // The dev server and dev tools need eval, so the policy of
                 // Vaadin is only sent in production mode
                 applyContentSecurityPolicy(indexHtmlResponse);
             }
+        } else if (indexHtmlResponse.getContentSecurityPolicyNonce() != null) {
+            // A policy with the nonce is sent by its provider, whatever the
+            // mode, so the scripts need the nonce to run
+            addNonceToScripts(indexHtmlResponse);
         }
 
         try {
@@ -317,7 +317,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                     InitParameters.CONTENT_SECURITY_POLICY));
         }
         addNonceToScripts(indexHtmlResponse);
-        // Created for the strict mode, which the caller checks
+        // The caller checks that there is one
         ContentSecurityPolicy policy = Objects
                 .requireNonNull(indexHtmlResponse.getContentSecurityPolicy());
         response.setHeader(CONTENT_SECURITY_POLICY_HEADER,
@@ -327,7 +327,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     // Done after the listeners have run so that every script in the page gets
     // the nonce, whichever code added it
     private static void addNonceToScripts(IndexHtmlResponse indexHtmlResponse) {
-        // Created for the strict mode, which the caller checks
+        // The caller checks that there is one
         String nonce = Objects.requireNonNull(
                 indexHtmlResponse.getContentSecurityPolicyNonce());
         indexHtmlResponse.getDocument().select(
@@ -338,14 +338,17 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     private @Nullable String findProvidedContentSecurityPolicyNonce(
             VaadinRequest request) {
         // Looked up once: a lookup can be a search for beans
-        if (!contentSecurityPolicyNonceProviderLookedUp) {
-            contentSecurityPolicyNonceProvider = request.getService()
-                    .getContext().getAttribute(Lookup.class)
-                    .lookup(ContentSecurityPolicyNonceProvider.class);
-            contentSecurityPolicyNonceProviderLookedUp = true;
-        }
         ContentSecurityPolicyNonceProvider provider = contentSecurityPolicyNonceProvider;
-        return provider == null ? null : provider.findNonce(request);
+        if (provider == null) {
+            provider = request.getService().getContext()
+                    .getAttribute(Lookup.class)
+                    .lookup(ContentSecurityPolicyNonceProvider.class);
+            if (provider == null) {
+                provider = NO_NONCE_PROVIDER;
+            }
+            contentSecurityPolicyNonceProvider = provider;
+        }
+        return provider.findNonce(request);
     }
 
     private void initializeFeatureFlags(Document indexDocument,

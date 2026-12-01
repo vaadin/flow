@@ -24,10 +24,12 @@ import com.vaadin.flow.server.VaadinRequest;
  * Provides the Content Security Policy nonce of a request when something other
  * than Vaadin sends the policy of the application, such as Spring Security.
  * <p>
- * In the strict mode, Vaadin asks the implementation it finds through
- * {@link Lookup} for the nonce of each index HTML request. When there is one,
- * Vaadin puts that nonce on the scripts of the page and sends no policy of its
- * own: the policy that allows the nonce is sent by whoever created it.
+ * Vaadin asks the implementation it finds through {@link Lookup} for the nonce
+ * of each index HTML request. When there is one, Vaadin puts that nonce on the
+ * scripts of the page and sends no policy of its own: the policy that allows
+ * the nonce is sent by whoever created it. This is done in every Content
+ * Security Policy mode of Vaadin, since a nonce on a script does nothing when
+ * no policy uses it, and a policy that uses it blocks a script without it.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  */

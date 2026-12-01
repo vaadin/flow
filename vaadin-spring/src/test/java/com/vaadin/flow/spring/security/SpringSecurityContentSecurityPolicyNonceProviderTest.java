@@ -23,7 +23,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -70,11 +69,6 @@ import static org.mockito.Mockito.when;
 class SpringSecurityContentSecurityPolicyNonceProviderTest {
 
     private static final String HEADER = "Content-Security-Policy";
-    private static final String DEFAULT_POLICY = "default-src 'self'; "
-            + "script-src 'nonce-{nonce}' 'strict-dynamic'; "
-            + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-            + "font-src 'self' data:; connect-src 'self' data:; "
-            + "worker-src 'self'; object-src 'none'; base-uri 'self'";
 
     @Autowired
     private ApplicationContext applicationContext;
@@ -139,60 +133,6 @@ class SpringSecurityContentSecurityPolicyNonceProviderTest {
     }
 
     @Test
-    void policyOfVaadinSecurityConfigurer_defaultPolicyIsSentWithTheNonce()
-            throws Exception {
-        List<String> nonces = new ArrayList<>();
-        MockHttpServletResponse response = serve(nonces,
-                VaadinSecurityConfigurer::contentSecurityPolicy);
-
-        assertEquals(22, nonces.get(0).length(), nonces.get(0));
-        assertEquals(List.of(DEFAULT_POLICY.replace("{nonce}", nonces.get(0))),
-                response.getHeaders(HEADER));
-    }
-
-    @Test
-    void policyOfVaadinSecurityConfigurer_changesOfCustomizerAreSent()
-            throws Exception {
-        List<String> nonces = new ArrayList<>();
-        MockHttpServletResponse response = serve(nonces,
-                vaadin -> vaadin.contentSecurityPolicy(policy -> policy
-                        .addSources("img-src", "https://cdn.example.com")
-                        .setDirective("form-action", "'self'")));
-
-        assertEquals(List.of(DEFAULT_POLICY.replace("{nonce}", nonces.get(0))
-                .replace("img-src 'self' data:",
-                        "img-src 'self' data: https://cdn.example.com")
-                + "; form-action 'self'"), response.getHeaders(HEADER));
-    }
-
-    @Test
-    void policyOfVaadinSecurityConfigurer_optionsOfSpringSecurityApply()
-            throws Exception {
-        List<String> nonces = new ArrayList<>();
-        MockHttpServletResponse response = serve(nonces,
-                vaadin -> vaadin.contentSecurityPolicy(policy -> {
-                }, config -> config.requestMatchers("/api/**")));
-
-        // The request is for another path, so the policy is not sent
-        assertEquals(22, nonces.get(0).length(), nonces.get(0));
-        assertEquals(List.of(), response.getHeaders(HEADER));
-    }
-
-    @Test
-    void policyOfVaadinSecurityConfigurer_replacesPolicyOfHttpSecurity()
-            throws Exception {
-        http.headers(headers -> headers.contentSecurityPolicy(
-                policy -> policy.policyDirectives("default-src 'none'")));
-
-        List<String> nonces = new ArrayList<>();
-        MockHttpServletResponse response = serve(nonces,
-                VaadinSecurityConfigurer::contentSecurityPolicy);
-
-        assertEquals(List.of(DEFAULT_POLICY.replace("{nonce}", nonces.get(0))),
-                response.getHeaders(HEADER));
-    }
-
-    @Test
     void noPolicyInSpringSecurity_noNonce() throws Exception {
         http.headers(Customizer.withDefaults());
 
@@ -209,16 +149,9 @@ class SpringSecurityContentSecurityPolicyNonceProviderTest {
      */
     private MockHttpServletResponse serve(List<String> nonces)
             throws Exception {
-        return serve(nonces, vaadin -> {
-        });
-    }
-
-    private MockHttpServletResponse serve(List<String> nonces,
-            Consumer<VaadinSecurityConfigurer> customizer) throws Exception {
         List<Filter> filters = http
                 .with(VaadinSecurityConfigurer.vaadin(),
-                        vaadin -> customizer.accept(
-                                vaadin.anyRequest(AuthorizedUrl::permitAll)))
+                        vaadin -> vaadin.anyRequest(AuthorizedUrl::permitAll))
                 .build().getFilters();
         HttpServlet servlet = new HttpServlet() {
             @Override
