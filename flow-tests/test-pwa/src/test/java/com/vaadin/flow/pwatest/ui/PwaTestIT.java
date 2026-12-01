@@ -189,6 +189,28 @@ public class PwaTestIT extends ChromeDeviceTest {
     }
 
     @Test
+    public void uidlRequestBypassesServiceWorker() {
+        open();
+        waitForServiceWorkerReady();
+        // Reload so that the page is controlled by the worker from the start
+        // and its UIDL requests would be dispatched to it.
+        executeScript("window.location.reload();");
+        waitUntil(driver -> Boolean.TRUE.equals(executeScript(
+                "return document.readyState === 'complete' && !!navigator.serviceWorker.controller")));
+        // An unload beacon cannot be observed from a page, so the UIDL
+        // request of the reloaded page, a POST request as well, stands in for
+        // it. The matched source is empty when the fetch handler served it.
+        String sourceTypes = waitUntil(driver -> (String) executeScript(
+                "const types = performance.getEntriesByType('resource')"
+                        + ".filter(e => e.name.includes('v-r=uidl'))"
+                        + ".map(e => e.workerMatchedSourceType);"
+                        + "return types.length ? JSON.stringify(types) : null;"));
+        Assert.assertEquals(
+                "UIDL requests should go to the network without the service worker",
+                "[\"network\"]", sourceTypes);
+    }
+
+    @Test
     public void testPwaResourcesOffline() {
         open();
         waitForServiceWorkerReady();
