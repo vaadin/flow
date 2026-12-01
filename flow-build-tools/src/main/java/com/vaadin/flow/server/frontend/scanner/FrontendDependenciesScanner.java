@@ -182,11 +182,13 @@ public interface FrontendDependenciesScanner extends Serializable {
     /**
      * Groups the given classes by the chunks of the application that reach
      * them, the same way the JavaScript modules of a class go into the chunks
-     * that reach it. A class that no chunk reaches is left out, and a class
-     * that several chunks reach is in each of them.
+     * that reach it. For a scanner that tells chunks apart, a class that no
+     * chunk reaches is left out, and a class that several chunks reach is in
+     * each of them.
      * <p>
-     * A scanner that does not tell chunks apart puts every given class into
-     * {@link ChunkInfo#GLOBAL}, as it does with the modules.
+     * A scanner that does not tell chunks apart, such as the one that scans the
+     * whole class path, puts every given class into {@link ChunkInfo#GLOBAL},
+     * whether a view reaches it or not, as it does with the modules.
      *
      * @param classNames
      *            the binary names of the classes, not <code>null</code>

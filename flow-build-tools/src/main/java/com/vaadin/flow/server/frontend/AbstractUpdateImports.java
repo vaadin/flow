@@ -237,6 +237,8 @@ abstract class AbstractUpdateImports implements Runnable {
                 .collectModuleImports(
                         classFinder.getAnnotatedClasses(JsDefinition.class));
         Map<ChunkInfo, List<String>> modules = new LinkedHashMap<>();
+        // The same modules are reached from many routes
+        Map<String, Boolean> found = new HashMap<>();
         options.getFrontendDependenciesScanner()
                 .groupByChunk(importsByDefinition.keySet())
                 .forEach((chunk, definitions) -> {
@@ -244,7 +246,8 @@ abstract class AbstractUpdateImports implements Runnable {
                     for (String definition : definitions) {
                         for (String from : importsByDefinition
                                 .get(definition)) {
-                            if (jsDefinitionModuleExists(from)) {
+                            if (found.computeIfAbsent(from,
+                                    this::jsDefinitionModuleExists)) {
                                 paths.add(getModuleResolver()
                                         .resolveImport(from));
                             } else {
@@ -308,10 +311,10 @@ abstract class AbstractUpdateImports implements Runnable {
         lines.add(registry + " = " + registry + " || {};");
         for (int i = 0; i < paths.size(); i++) {
             String variable = "$jsDefinitionModule_" + i;
-            lines.add(String.format("import * as %s from '%s';", variable,
-                    paths.get(i)));
-            lines.add(String.format("%s['%s'] = %s;", registry, paths.get(i),
-                    variable));
+            // Quoted as the generated functions quote the key they look up
+            String path = TaskGenerateJsDefinitions.quote(paths.get(i));
+            lines.add(String.format("import * as %s from %s;", variable, path));
+            lines.add(String.format("%s[%s] = %s;", registry, path, variable));
         }
         return lines;
     }

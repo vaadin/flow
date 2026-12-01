@@ -508,52 +508,52 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 .filter(entry -> entry.getKey().getName().contains("chunk-"))
                 .map(Map.Entry::getValue)
                 .filter(lines -> lines.stream().anyMatch(
-                        line -> line.contains("'Frontend/connector.js'")))
+                        line -> line.contains("\"Frontend/connector.js\"")))
                 .findAny().orElseThrow();
         // The imports of the definition, ordered by module
         assertOnce(
-                "import * as $jsDefinitionModule_0 from 'Frontend/connector-folder';",
+                "import * as $jsDefinitionModule_0 from \"Frontend/connector-folder\";",
                 connectorChunk);
         assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector-folder'] = $jsDefinitionModule_0;",
+                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/connector-folder\"] = $jsDefinitionModule_0;",
                 connectorChunk);
         assertOnce(
-                "import * as $jsDefinitionModule_1 from 'Frontend/connector-helper';",
+                "import * as $jsDefinitionModule_1 from \"Frontend/connector-helper\";",
                 connectorChunk);
         assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector-helper'] = $jsDefinitionModule_1;",
+                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/connector-helper\"] = $jsDefinitionModule_1;",
                 connectorChunk);
         assertOnce(
-                "import * as $jsDefinitionModule_2 from 'Frontend/connector.js';",
+                "import * as $jsDefinitionModule_2 from \"Frontend/connector.js\";",
                 connectorChunk);
         assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector.js'] = $jsDefinitionModule_2;",
+                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/connector.js\"] = $jsDefinitionModule_2;",
                 connectorChunk);
         assertOnce(
-                "import * as $jsDefinitionModule_3 from 'Frontend/generated/jar-resources/jar-exact.js';",
+                "import * as $jsDefinitionModule_3 from \"Frontend/generated/jar-resources/jar-exact.js\";",
                 connectorChunk);
         assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules['Frontend/generated/jar-resources/jar-exact.js'] = $jsDefinitionModule_3;",
+                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/generated/jar-resources/jar-exact.js\"] = $jsDefinitionModule_3;",
                 connectorChunk);
         // Found the way the bundler finds it, in node_modules
         assertTrue(connectorChunk.stream().anyMatch(line -> line
                 .startsWith("import * as $jsDefinitionModule_")
-                && line.endsWith(" from '@vaadin/test-pkg/pkg-connector';")),
+                && line.endsWith(" from \"@vaadin/test-pkg/pkg-connector\";")),
                 String.join("\n", connectorChunk));
         assertTrue(connectorChunk.stream().anyMatch(line -> line.startsWith(
-                "window.Vaadin.Flow.jsDefinitionModules['@vaadin/test-pkg/pkg-connector'] = ")),
+                "window.Vaadin.Flow.jsDefinitionModules[\"@vaadin/test-pkg/pkg-connector\"] = ")),
                 String.join("\n", connectorChunk));
         // Exported by the package, which is how the bundler resolves it
         assertTrue(connectorChunk.stream().anyMatch(line -> line.startsWith(
-                "window.Vaadin.Flow.jsDefinitionModules['@vaadin/exports-pkg/exported'] = ")),
+                "window.Vaadin.Flow.jsDefinitionModules[\"@vaadin/exports-pkg/exported\"] = ")),
                 String.join("\n", connectorChunk));
         List<String> mainLines = output
                 .get(FrontendUtils.getFlowGeneratedImports(frontendDirectory));
         assertOnce(
-                "import * as $jsDefinitionModule_0 from 'Frontend/root-connector.js';",
+                "import * as $jsDefinitionModule_0 from \"Frontend/root-connector.js\";",
                 mainLines);
         assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules['Frontend/root-connector.js'] = $jsDefinitionModule_0;",
+                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/root-connector.js\"] = $jsDefinitionModule_0;",
                 mainLines);
         output.forEach((file, lines) -> {
             // Importing a missing file would fail the build
@@ -575,7 +575,7 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 assertFalse(
                         lines.stream()
                                 .anyMatch(line -> line
-                                        .contains("'Frontend/connector.js'")),
+                                        .contains("\"Frontend/connector.js\"")),
                         file.getName());
             }
             // Not in a chunk, since the root route is loaded eagerly

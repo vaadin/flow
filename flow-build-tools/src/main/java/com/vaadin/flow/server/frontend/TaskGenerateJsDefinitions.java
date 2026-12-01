@@ -1730,7 +1730,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         return method.isVarArgs() && index == method.getParameterCount() - 1;
     }
 
-    private static String quote(String value) {
+    /**
+     * Writes the given value as a JavaScript string literal.
+     */
+    static String quote(String value) {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
                 .replace("\n", "\\n").replace("\r", "\\r") + "\"";
     }

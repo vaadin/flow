@@ -72,10 +72,10 @@ class UpdateImportsWithFullCPScannerTest extends AbstractUpdateImportsTest {
         List<String> mainLines = updater.getOutput()
                 .get(FrontendUtils.getFlowGeneratedImports(frontendDirectory));
         assertOnce(
-                "import * as $jsDefinitionModule_0 from 'Frontend/connector.js';",
+                "import * as $jsDefinitionModule_0 from \"Frontend/connector.js\";",
                 mainLines);
         assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules['Frontend/connector.js'] = $jsDefinitionModule_0;",
+                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/connector.js\"] = $jsDefinitionModule_0;",
                 mainLines);
     }
 }

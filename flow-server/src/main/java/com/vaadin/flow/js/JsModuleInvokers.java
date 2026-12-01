@@ -86,6 +86,11 @@ import com.vaadin.flow.dom.Element;
  * modules, and it runs before the calls made after it in the same round trip.
  * Connector code needs this: it sets up an element that the calls after it use.
  * <p>
+ * In development mode, and in a production build that does not optimize the
+ * bundle, the build does not tell the views apart. Then it loads the modules of
+ * every such interface on the class path when the application starts, also
+ * those that no view uses, so their top-level code runs then.
+ * <p>
  * Some cases are different:
  * <ul>
  * <li>A call made with {@link Element#executeJs(Class)} before the module call,
