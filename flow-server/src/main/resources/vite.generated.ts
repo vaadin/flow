@@ -230,13 +230,15 @@ function statsExtracterPlugin(): PluginOption {
         const staticImports = lines
           .filter((line) => line.startsWith('import '))
           .map((line) => {
-            // The modules of JavaScript definitions are imported by an escaped
-            // string in double quotes, which reads as JSON
+            // The modules of JavaScript definitions are imported by a string in
+            // double quotes, with the escapes that the build writes undone
             const single = line.indexOf("'");
             const double = line.indexOf('"');
             if (double >= 0 && (single < 0 || double < single)) {
-              const literal = line.substring(double).match(/^"(?:[^"\\]|\\.)*"/);
-              return literal ? JSON.parse(literal[0]) : '';
+              const literal = line.substring(double).match(/^"((?:[^"\\]|\\.)*)"/);
+              return literal
+                ? literal[1].replace(/\\(.)/g, (_, c) => (c === 'n' ? '\n' : c === 'r' ? '\r' : c))
+                : '';
             }
             return line.substring(single + 1, line.lastIndexOf("'"));
           })

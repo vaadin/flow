@@ -343,6 +343,29 @@ class FrontendModuleResolver {
                 : segments[0];
     }
 
+    /**
+     * Finds the file of the frontend folder that the bundler takes for the
+     * given path: the path as it is, with one of the extensions the bundler
+     * tries, or the index file of a folder of that name.
+     *
+     * @param frontendDirectory
+     *            the frontend folder, not <code>null</code>
+     * @param resource
+     *            the path relative to the frontend folder, not
+     *            <code>null</code>
+     * @return the path of the file relative to the frontend folder, or
+     *         <code>null</code> when there is none
+     */
+    static @Nullable String findFrontendFolderFile(File frontendDirectory,
+            String resource) {
+        if (resource.isEmpty()) {
+            return null;
+        }
+        return findCandidates(resource).stream().filter(
+                candidate -> new File(frontendDirectory, candidate).isFile())
+                .findFirst().orElse(null);
+    }
+
     private static List<String> findCandidates(String resource) {
         List<String> candidates = new ArrayList<>();
         candidates.add(resource);

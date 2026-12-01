@@ -1030,6 +1030,8 @@ class BundleValidationTest {
         FileUtils.forceMkdir(frontend);
         Files.writeString(new File(frontend, "bundled-connector.js").toPath(),
                 "export const initLazy = () => {};");
+        Files.writeString(new File(frontend, "bundled-helper.ts").toPath(),
+                "export const helper = () => {};");
         doReturn(Set.of(BundledConnectorJs.class)).when(finder)
                 .getAnnotatedClasses(JsDefinition.class);
         doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
@@ -1039,7 +1041,8 @@ class BundleValidationTest {
 
         ObjectNode stats = getBasicStats();
         ((ArrayNode) stats.get(BUNDLE_IMPORTS))
-                .add("Frontend/bundled-connector.js");
+                .add("Frontend/bundled-connector.js")
+                .add("Frontend/bundled-helper");
         ((ObjectNode) stats.get(FRONTEND_HASHES)).put("bundled-connector.js",
                 BundleValidationUtil
                         .calculateHash("export const initLazy = () => {};"));
@@ -3432,6 +3435,8 @@ class BundleValidationTest {
 
     @JsDefinition
     @JsDefinitionImport(from = "./bundled-connector.js")
+    // Found as bundled-helper.ts, as the bundler finds it
+    @JsDefinitionImport(from = "./bundled-helper", exports = "helper")
     interface BundledConnectorJs extends JsModuleInvokers {
         void initLazy(Element grid);
     }

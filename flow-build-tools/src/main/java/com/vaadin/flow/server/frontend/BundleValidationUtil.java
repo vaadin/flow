@@ -795,7 +795,7 @@ public final class BundleValidationUtil {
         if (dbl >= 0 && (single < 0 || dbl < single)) {
             return TaskGenerateJsDefinitions.unquote(line, dbl);
         }
-        return line.substring(single + 1, line.indexOf('\'', single + 1));
+        return line.substring(single + 1, line.lastIndexOf('\''));
     }
 
     public static boolean frontendImportsFound(JsonNode statsJson,
@@ -863,15 +863,30 @@ public final class BundleValidationUtil {
         for (String projectImport : projectImports) {
             File frontendFile = new File(options.getFrontendDirectory(),
                     projectImport);
+            String hashKey = projectImport;
             if (!frontendFile.exists()) {
-                getLogger().info("No file found for '{}'", projectImport);
-                return false;
+                // Imported without its extension, as the module of a
+                // JavaScript definition can be, which the bundler finds
+                String found = FrontendModuleResolver.findFrontendFolderFile(
+                        options.getFrontendDirectory(), projectImport);
+                if (found == null) {
+                    getLogger().info("No file found for '{}'", projectImport);
+                    return false;
+                }
+                if (!frontendHashes.has(found)) {
+                    // Hashed under another name or not at all. Whether the
+                    // bundle carries the module is told by the identifiers of
+                    // the functions, which hash the imports.
+                    continue;
+                }
+                frontendFile = new File(options.getFrontendDirectory(), found);
+                hashKey = found;
             }
             if (!frontendFile.isDirectory()) {
                 String frontendFileContent = Files
                         .readString(frontendFile.toPath());
-                compareFrontendHashes(frontendHashes, faultyContent,
-                        projectImport, frontendFileContent);
+                compareFrontendHashes(frontendHashes, faultyContent, hashKey,
+                        frontendFileContent);
             }
         }
 
