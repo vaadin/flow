@@ -188,6 +188,6 @@ exceptions Flow cannot know. Flow's own code and a library such as a parser
 that reports bad input with an unchecked exception have a known contract, and
 narrowing the `catch` to it keeps unexpected failures from being swallowed.
 That contract ends where the call hands control to the application: a Flow
-method that fires listeners, runs observers or access tasks, or calls an
-overridable method passes on whatever that code throws, so a `catch` around it
+method that fires listeners or calls an overridable method without handling
+what they throw passes it on, so a `catch` around it
 is a `catch` around application code.

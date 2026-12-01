@@ -221,8 +221,9 @@ exception is handled, such as by passing it to the `ErrorHandler`; a `catch
 (Exception e)` block can still `throw e` without a `throws` clause when the
 `try` block declares no checked exception. Catching `RuntimeException` around
 Flow's own code or a library with known exceptions is fine, unless that call
-runs application code before it returns — attaching or detaching a component
-fires listeners, and `VaadinSession.unlock()` runs pending access tasks. See
+runs application code before it returns and passes on what it throws, such as
+attaching or detaching a component, which runs `onAttach`, `onDetach` and the
+listeners. See
 `guidelines/architecture.md`.
 
 ## Client-Side JavaScript
