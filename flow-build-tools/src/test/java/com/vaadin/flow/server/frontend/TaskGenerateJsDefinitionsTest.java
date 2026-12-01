@@ -1760,6 +1760,9 @@ class TaskGenerateJsDefinitionsTest {
         assertTrue(message.contains(frontendFolder.getPath()), message);
         assertFalse(message.contains("mixin"), message);
         verify(logger, never()).error(anyString());
+        // Nor is a file written that the frontend build would stop on
+        assertFalse(new File(new File(frontendFolder, GENERATED),
+                JS_DEFINITIONS_FILE_NAME).exists());
     }
 
     @Test
