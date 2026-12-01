@@ -67,7 +67,10 @@ import com.vaadin.flow.component.dependency.JsModule;
  * different modules may run in either order. When a later call depends on what
  * this one does, make the later call from the result of this one, for example
  * by returning {@link com.vaadin.flow.component.page.PendingJavaScriptResult}
- * and making the next call in its handler.
+ * and making the next call in its handler. Code that a later call relies on,
+ * like the connector that a component sets up, is called through an interface
+ * that extends {@link JsModuleInvokers} instead, whose modules are loaded with
+ * the view.
  * <p>
  * {@link #from()} is resolved the way {@link JsModule#value()} is: a path
  * starting with <code>./</code> names a file in the frontend folder of the
