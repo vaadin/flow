@@ -181,6 +181,7 @@ public class DevModeInitializer implements Serializable {
      *            the configuration of the application, not <code>null</code>
      * @return the folder, not <code>null</code>
      * @see FrontendUtils#getServletResourceOutputDirectory(AbstractConfiguration)
+     * @since 25.4
      */
     public static File getServletResourceOutputDirectory(
             AbstractConfiguration configuration) {

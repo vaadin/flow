@@ -45,6 +45,7 @@ import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.TaskGenerateJsDefinitions;
+import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 
 /**
@@ -82,6 +83,11 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * generated as part of every definition that extends it. Redefining such an
  * interface is handled the same way: the definitions the generated file names
  * that extend it are written again or reported.
+ * <p>
+ * With the frontend dev server running, a method whose imports name a module
+ * that can not be found is left out of the file, as in a build, and listed for
+ * the server, so that calling it fails there with the reason, which is also
+ * logged.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  * 
@@ -126,6 +132,11 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
 
         List<Class<?>> missing;
         if (canReplaceInTheBrowser(service)) {
+            // Before the file the browser runs, so that a call made once the
+            // browser has it is already told apart on the server. Without the
+            // dev server the list stays what the bundle was built with.
+            TaskGenerateJsDefinitions.updateUnresolvedImports(options,
+                    definitions);
             // Writing the file again is what the browser runs afterwards, and
             // the write leaves the file alone when nothing it holds changed,
             // so what comes back is what could not be applied
@@ -235,14 +246,17 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
 
     /**
      * The least the generated file needs to be read and written: where the
-     * project is and where its frontend folder is. No class finder, since what
-     * the file has to hold is passed in rather than scanned for.
+     * project is and where its frontend folder is, and a class finder that only
+     * finds resources, which tell whether the module of an import is a frontend
+     * file of a jar. It finds no classes, since what the file has to hold is
+     * passed in rather than scanned for.
      */
     private static Options buildOptions(VaadinService service) {
         AbstractConfiguration configuration = service
                 .getDeploymentConfiguration();
         return new Options(service.getContext().getAttribute(Lookup.class),
-                null, configuration.getProjectFolder()).withFrontendDirectory(
+                new ClassFinder.DefaultClassFinder(service.getClassLoader()),
+                configuration.getProjectFolder()).withFrontendDirectory(
                         FrontendUtils.getProjectFrontendDir(configuration));
     }
 
