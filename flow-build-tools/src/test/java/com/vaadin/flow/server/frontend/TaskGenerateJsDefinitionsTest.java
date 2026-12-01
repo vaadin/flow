@@ -1624,7 +1624,7 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
-    void moduleDefinition_callsTheExportWithTheModuleAsThis()
+    void moduleDefinition_callsTheExportWithTheRegisteredModuleAsThis()
             throws NoSuchMethodException {
         String content = TaskGenerateJsDefinitions
                 .renderFileContent(List.of(ConnectorJs.class), false);
@@ -1634,25 +1634,56 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(ConnectorJs.class
                                 .getMethod("initLazy", String.class))
                         + "\"] = async function ($0) {",
-                "  const $modules = await Promise.all([import(\"./connector.js\"), import(\"./project.js\")]);",
+                // Awaits nothing when the modules are registered, so the
+                // export runs before the calls that follow
+                "  const $registered = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"], window.Vaadin.Flow.jsDefinitionModules[\"./project.js\"]];",
+                "  const $modules = $registered.every((module) => module) ? $registered : await Promise.all(["
+                        + "$registered[0] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./connector.js\", () => import(\"./connector.js\")), "
+                        + "$registered[1] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./project.js\", () => import(\"./project.js\"))]);",
                 "  return (async function (project) {", "{",
                 "return this.initLazy($0);", "}",
                 "  }).call($modules[0], $modules[1]);", "};");
         assertTrue(content.contains(function), content);
-
         // Importing only the module, as a connector typically does
-        content = TaskGenerateJsDefinitions
+        String onlyModule = TaskGenerateJsDefinitions
                 .renderFileContent(List.of(OnlyModuleConnectorJs.class), false);
-        function = String.join(System.lineSeparator(),
+        String onlyModuleFunction = String.join(System.lineSeparator(),
                 "window.Vaadin.Flow.jsDefinitions[\""
                         + JsCall.functionId(OnlyModuleConnectorJs.class
                                 .getMethod("initLazy", String.class))
                         + "\"] = async function ($0) {",
-                "  const $modules = await Promise.all([import(\"./connector.js\")]);",
+                "  const $registered = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"]];",
+                "  const $modules = $registered.every((module) => module) ? $registered : await Promise.all(["
+                        + "$registered[0] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./connector.js\", () => import(\"./connector.js\"))]);",
                 "  return (async function () {", "{",
                 "return this.initLazy($0);", "}", "  }).call($modules[0]);",
                 "};");
-        assertTrue(content.contains(function), content);
+        assertTrue(onlyModule.contains(onlyModuleFunction), onlyModule);
+        // What the function looks up and loads with has to be there, or every
+        // call fails
+        assertTrue(content.contains(
+                "window.Vaadin.Flow.jsDefinitionModules = window.Vaadin.Flow.jsDefinitionModules || {};"),
+                content);
+        assertTrue(content.contains(
+                "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) {"),
+                content);
+    }
+
+    @Test
+    void importUnregisteredModule_warningSaysWhyForTheMode() {
+        String production = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(ConnectorJs.class), false);
+        assertTrue(production.contains("no view shown so far"), production);
+        assertTrue(production.contains("the build could not find the path"),
+                production);
+        assertFalse(production.contains("A restart registers it"), production);
+
+        // Development registers every module it finds when the application
+        // starts, so no view is missing it
+        String development = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(ConnectorJs.class), true);
+        assertTrue(development.contains("A restart registers it"), development);
+        assertFalse(development.contains("no view shown so far"), development);
     }
 
     @Test
