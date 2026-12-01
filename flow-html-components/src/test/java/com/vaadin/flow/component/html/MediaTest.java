@@ -220,9 +220,6 @@ abstract class MediaTest extends ComponentTest {
                 new JsCall(Media.StartPlaybackJs.class, "play",
                         List.of(media.getElement())),
                 unobserved.get(0).getInvocation().getJsCall());
-        // run on the player, so that it waits with its other calls while the
-        // player is hidden
-        assertSame(media.getElement().getNode(), unobserved.get(0).getOwner());
         unobserved.get(0).complete(JacksonUtils.readTree("""
                 {"name": "NotAllowedError", "message": "needs a gesture"}"""));
         unobserved.get(1)
@@ -280,6 +277,19 @@ abstract class MediaTest extends ComponentTest {
                 ui.dumpPendingJsInvocations().stream()
                         .map(invocation -> invocation.getInvocation()
                                 .getJsCall().methodName())
+                        .toList());
+
+        // waits with the other calls while the player is hidden
+        media.setVisible(false);
+        media.load();
+        media.play();
+        assertEquals(List.of(), ui.dumpPendingJsInvocations());
+        media.setVisible(true);
+        assertEquals(List.of("load", "play"),
+                ui.dumpPendingJsInvocations().stream()
+                        .map(invocation -> invocation.getInvocation())
+                        .filter(invocation -> invocation.getJsCall() != null)
+                        .map(invocation -> invocation.getJsCall().methodName())
                         .toList());
 
         // through the page while the player is disabled, since Flow drops the

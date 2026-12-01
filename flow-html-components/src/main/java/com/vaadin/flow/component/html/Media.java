@@ -607,9 +607,13 @@ public abstract class Media extends HtmlComponent
      * with the reason, typically {@link PlaybackErrorCode#NOT_ALLOWED} for a
      * player with sound that the visitor has not started. A play request that
      * {@link #pause()} or a change of sources interrupts is not an error, and
-     * the callback does not run for it. A refusal is reported also for a player
-     * that is disabled when this method is called, but not for one that is
-     * disabled while the browser is still answering.
+     * the callback does not run for it.
+     * <p>
+     * A refusal is reported also for a player that is disabled when this method
+     * is called, but not for one that becomes disabled only later, before the
+     * browser has answered. For a player that is disabled when this method is
+     * called, the request is also sent while the player is hidden, without
+     * waiting for its other calls, such as {@link #load()}, that do wait.
      *
      * @param onError
      *            the callback to run, with the session lock held, if the
