@@ -670,6 +670,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         Collection<Class<?>> definitions = classFinder
                 .getAnnotatedClasses(JsDefinition.class);
         Collection<Class<?>> eventTypes = findDomEventTypes(classFinder);
+        Collection<Class<?>> misplacedImports = findMisplacedImports(
+                classFinder);
         if (options.isProductionMode() && options.isUseByteCodeScanner()) {
             // An optimized production bundle carries what the application can
             // reach, as it does for @JsModule, so that a library declaring
@@ -680,27 +682,32 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             Predicate<Class<?>> needed = createNeededFilter(classFinder);
             definitions = definitions.stream().filter(needed).toList();
             eventTypes = eventTypes.stream().filter(needed).toList();
+            // Like a definition, a class the application does not reach stops
+            // no build, so an unused part of an add-on can not break it
+            misplacedImports = misplacedImports.stream().filter(needed)
+                    .toList();
         }
         return render(definitions, eventTypes, !options.isProductionMode(),
-                createImportResolver(options, true),
-                findMisplacedImports(classFinder));
+                createImportResolver(options, true), misplacedImports.stream()
+                        .map(Class::getName).sorted().toList());
     }
 
     /**
-     * The binary names of the classes annotated with
-     * {@link JsDefinitionImport}, which no definition can extend, so their
-     * imports are never used, sorted. They stop the build, as a missing
-     * {@code @JsModule} file does, also when the class comes from a jar. A
-     * mistake on an interface is reported by the definitions that extend it, as
-     * for any other mistake in what a definition declares.
+     * The classes annotated with {@link JsDefinitionImport}, which no
+     * definition can extend, so their imports are never used. They stop the
+     * build, as a missing {@code @JsModule} file does, also when the class
+     * comes from a jar, but in an optimized production build only when the
+     * application reaches the class, as for a definition. A mistake on an
+     * interface is reported by the definitions that extend it, as for any other
+     * mistake in what a definition declares.
      */
-    private static List<String> findMisplacedImports(ClassFinder classFinder) {
+    private static List<Class<?>> findMisplacedImports(
+            ClassFinder classFinder) {
         Set<Class<?>> annotated = new LinkedHashSet<>(
                 classFinder.getAnnotatedClasses(JsDefinitionImport.class));
         annotated.addAll(classFinder
                 .getAnnotatedClasses(JsDefinitionImport.Container.class));
-        return annotated.stream().filter(type -> !type.isInterface())
-                .map(Class::getName).sorted().toList();
+        return annotated.stream().filter(type -> !type.isInterface()).toList();
     }
 
     /**
@@ -1287,7 +1294,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     /**
      * The given content with the given functions, by the definition that
      * declares them, that it does not hold yet put in front of what closes the
-     * file, or the whole file rendered when there is nothing to add to.
+     * file, or into an empty file when there is nothing to add to.
      * <p>
      * Only the functions that are not in the content are added, so editing one
      * method of an interface does not write the others a second time. Nothing
@@ -1296,21 +1303,16 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * than for everything an application declares.
      * <p>
      * A function whose imports name a module that can not be found is not
-     * added, nor, when the whole file is rendered, the definition declaring it,
-     * as the frontend dev server would stop on the import.
+     * added, as the frontend dev server would stop on the import, while the
+     * other functions of its definition are.
      */
-    private static String withMissingEntries(String generated,
+    private static String withMissingEntries(@Nullable String existing,
             Map<Class<?>, List<RenderedFunction>> functions,
             ImportResolver importResolver) {
         Collection<Class<?>> definitions = functions.keySet();
-        if (generated == null || generated.isBlank()) {
-            return render(
-                    definitions.stream()
-                            .filter(definition -> !importsMissingModule(
-                                    functions.get(definition)))
-                            .toList(),
-                    List.of(), true, importResolver).content();
-        }
+        String generated = existing == null || existing.isBlank()
+                ? render(List.of(), List.of(), true, importResolver).content()
+                : existing;
         List<String> missing = new ArrayList<>(definitions.stream()
                 .sorted(Comparator.comparing(Class::getName))
                 .flatMap(definition -> functions.get(definition).stream()

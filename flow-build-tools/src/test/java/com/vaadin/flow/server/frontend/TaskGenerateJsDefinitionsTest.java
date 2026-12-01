@@ -846,6 +846,26 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
+    void byteCodeScanner_importOnAClassNothingReaches_doesNotFailTheBuild() {
+        FrontendDependenciesScanner scanner = mock(
+                FrontendDependenciesScanner.class);
+        when(scanner.getClasses())
+                .thenReturn(Set.of(NotADefinition.class.getName()));
+        Options optimized = new Options(mock(Lookup.class),
+                new DefaultClassFinder(Set.of(NotADefinition.class,
+                        TwiceNotADefinition.class)),
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(true).useByteCodeScanner(true)
+                .withFrontendDependenciesScanner(scanner);
+
+        // An add-on class that the application does not use can not break
+        // its build, as for a definition
+        assertEquals(List.of(NotADefinition.class.getName()),
+                new TaskGenerateJsDefinitions(optimized).render().issues()
+                        .misplacedImports());
+    }
+
+    @Test
     void byteCodeScanner_developmentMode_rendersEveryDefinition() {
         FrontendDependenciesScanner scanner = mock(
                 FrontendDependenciesScanner.class);
@@ -1989,6 +2009,11 @@ class TaskGenerateJsDefinitionsTest {
         assertFalse(content.contains(missingId),
                 "the dev server would fail on the import: " + content);
         assertFalse(content.contains("missing.js"), content);
+        // Inherited with an import that is found, so written
+        assertTrue(
+                content.contains(JsCall
+                        .functionId(FoundImportMixin.class.getMethod("run"))),
+                content);
 
         Files.writeString(new File(frontendFolder, "missing.js").toPath(), "");
         TaskGenerateJsDefinitions.updateJsDefinitions(options,
