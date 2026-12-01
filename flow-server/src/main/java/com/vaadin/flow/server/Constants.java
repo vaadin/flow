@@ -76,6 +76,8 @@ public final class Constants implements Serializable {
      * The resource that lists the {@code @JsStringFallback} interfaces the
      * build found, one class name per entry of a JSON array, relative to
      * {@link #VAADIN_SERVLET_RESOURCES}.
+     * 
+     * @since 25.4
      */
     public static final String JS_STRING_FALLBACKS_FILE = Constants.VAADIN_CONFIGURATION
             + "js-string-fallbacks.json";

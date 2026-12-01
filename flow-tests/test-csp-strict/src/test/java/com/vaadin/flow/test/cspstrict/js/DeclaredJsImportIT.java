@@ -42,9 +42,30 @@ public class DeclaredJsImportIT extends AbstractCspStrictIT {
         run.click();
 
         waitUntil(ExpectedConditions.textToBe(By.id("status"),
-                "DESCRIBED IMPORTED true"));
+                "DESCRIBED IMPORTED true from add-on"));
         Assertions.assertEquals(Boolean.TRUE,
                 executeScript("return window.jsDefinitionImportLoaded"));
+        assertNoCspViolations();
+    }
+
+    @BrowserTest
+    public void moduleDefinition_callsTheExportsOfTheModuleLoadedWithTheView() {
+        open();
+
+        Assertions.assertEquals(Boolean.TRUE,
+                executeScript("return window.jsDefinitionModuleLoaded"),
+                "the module should be loaded with the view that calls it");
+        Assertions.assertNotEquals(Boolean.TRUE,
+                executeScript("return window.jsDefinitionConnectorLoaded"),
+                "the module of another view should not be loaded");
+
+        $(NativeButtonElement.class).id("run-module").click();
+        waitUntil(ExpectedConditions.textToBe(By.id("module-status"),
+                "initialized by export"));
+
+        $(NativeButtonElement.class).id("run-module-expression").click();
+        waitUntil(ExpectedConditions.textToBe(By.id("module-status"),
+                "initialized by expression from add-on"));
         assertNoCspViolations();
     }
 }

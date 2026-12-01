@@ -33,6 +33,8 @@ import com.vaadin.flow.server.VaadinSession;
  * that unlocking runs rely on it.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
+ * 
+ * @since 25.5
  */
 public final class SessionLockScope implements AutoCloseable {
 
