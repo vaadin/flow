@@ -18,14 +18,17 @@ package com.vaadin.flow.plugin.maven;
 import javax.inject.Inject;
 
 import java.io.File;
+import java.net.JarURLConnection;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.net.URLConnection;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import org.apache.maven.artifact.Artifact;
@@ -42,7 +45,7 @@ import org.codehaus.plexus.classworlds.ClassWorld;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import com.vaadin.flow.utils.FlowFileUtils;
 
@@ -221,8 +224,7 @@ class ReflectorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "classgraph", "classgraph-classpath",
-            "classgraph-vfs", "classgraph-base" })
+    @MethodSource("classGraphArtifactIds")
     void reflector_projectPinsClassGraphArtifact_usesPluginVersion(
             String artifactId) throws Exception {
         MavenProject project = new MavenProject();
@@ -251,6 +253,34 @@ class ReflectorTest {
                 toURLExternalForm(
                         "io.github.classgraph-" + artifactId + "-5.0.2.jar")),
                 urlSet);
+    }
+
+    /**
+     * Lists the ClassGraph artifacts that the plugin really depends on, from
+     * the Maven metadata of the jars on the classpath, so that a new or renamed
+     * ClassGraph module is tested without updating a copy of the list.
+     */
+    static Set<String> classGraphArtifactIds() throws Exception {
+        String prefix = "META-INF/maven/io.github.classgraph/";
+        Set<String> artifactIds = new TreeSet<>();
+        for (URL url : Collections.list(
+                ReflectorTest.class.getClassLoader().getResources(prefix))) {
+            JarURLConnection connection = (JarURLConnection) url
+                    .openConnection();
+            connection.setUseCaches(false);
+            try (var jar = connection.getJarFile()) {
+                jar.stream().map(entry -> entry.getName())
+                        .filter(name -> name.startsWith(prefix)
+                                && name.endsWith("/pom.properties"))
+                        .map(name -> name.substring(prefix.length(),
+                                name.indexOf('/', prefix.length())))
+                        .forEach(artifactIds::add);
+            }
+        }
+        assertTrue(artifactIds.contains("classgraph") && artifactIds.size() > 1,
+                "Expected the ClassGraph jars on the classpath, found "
+                        + artifactIds);
+        return artifactIds;
     }
 
     @Test
