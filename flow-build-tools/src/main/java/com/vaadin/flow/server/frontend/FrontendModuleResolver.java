@@ -261,31 +261,38 @@ class FrontendModuleResolver {
     }
 
     /**
-     * Checks whether the given path names a subpath that an installed npm
-     * package exports through the <code>exports</code> field of its
-     * package.json, such as <code>@scope/pkg/connector</code> for an entry
-     * <code>"./connector"</code> or <code>"./*"</code>. Such a subpath resolves
-     * in the bundler, although no file has its name.
+     * Tells whether an installed npm package exports the subpath that the given
+     * path names, such as <code>@scope/pkg/connector</code>, through the
+     * <code>exports</code> field of its package.json. When a package has that
+     * field, the bundler resolves a subpath only through it, whatever files the
+     * package holds: an exact key decides, and otherwise the matching pattern
+     * with the longest part before its <code>*</code>, where a
+     * <code>null</code> value hides the subpath.
      *
      * @param nodeModulesFolder
      *            the node_modules folder of the project, not <code>null</code>
      * @param modulePath
      *            the path as it is declared, not <code>null</code>
-     * @return <code>true</code> if the package exports the subpath,
-     *         <code>false</code> otherwise
+     * @return whether the package exports the subpath, or <code>null</code>
+     *         when the path names no subpath of an installed package whose
+     *         package.json has an <code>exports</code> object, so that the
+     *         files of the package decide
      */
-    static boolean isExportedSubpath(File nodeModulesFolder,
+    static @Nullable Boolean findSubpathExport(File nodeModulesFolder,
             String modulePath) {
         String path = stripQuery(modulePath);
+        if (path.startsWith(".") || path.startsWith("/")) {
+            return null;
+        }
         String packageName = getPackageName(path);
         if (path.length() <= packageName.length() + 1) {
-            return false;
+            return null;
         }
         String subpath = "." + path.substring(packageName.length());
         File packageJson = new File(new File(nodeModulesFolder, packageName),
                 Constants.PACKAGE_JSON);
         if (!packageJson.isFile()) {
-            return false;
+            return null;
         }
         JsonNode exports;
         try {
@@ -293,29 +300,40 @@ class FrontendModuleResolver {
                     .readString(packageJson.toPath(), StandardCharsets.UTF_8))
                     .get("exports");
         } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        if (exports == null || exports.isNull()) {
+            return null;
+        }
+        if (!exports.isObject()) {
+            // A string or an array is what the package itself resolves to
             return false;
         }
-        if (exports == null || !exports.isObject()) {
-            return false;
+        JsonNode exact = exports.get(subpath);
+        if (exact != null) {
+            return !exact.isNull();
         }
+        String bestKey = null;
         for (String key : JacksonUtils.getKeys(exports)) {
-            if (!exports.get(key).isNull() && matchesExportKey(key, subpath)) {
-                return true;
+            int star = key.indexOf('*');
+            if (star < 0 || key.indexOf('*', star + 1) >= 0) {
+                continue;
+            }
+            String prefix = key.substring(0, star);
+            String suffix = key.substring(star + 1);
+            boolean matches = subpath.length() > prefix.length()
+                    + suffix.length() && subpath.startsWith(prefix)
+                    && subpath.endsWith(suffix);
+            if (matches && (bestKey == null
+                    || prefix.length() > bestKey.indexOf('*')
+                    || (prefix.length() == bestKey.indexOf('*')
+                            && key.length() > bestKey.length()))) {
+                bestKey = key;
             }
         }
-        return false;
-    }
-
-    // An exact key, or a pattern with one * that stands for any text
-    private static boolean matchesExportKey(String key, String subpath) {
-        int star = key.indexOf('*');
-        if (star < 0) {
-            return key.equals(subpath);
-        }
-        String prefix = key.substring(0, star);
-        String suffix = key.substring(star + 1);
-        return subpath.length() >= prefix.length() + suffix.length()
-                && subpath.startsWith(prefix) && subpath.endsWith(suffix);
+        // Keys that are conditions rather than subpaths export only the
+        // package itself
+        return bestKey != null && !exports.get(bestKey).isNull();
     }
 
     private static String getPackageName(String path) {

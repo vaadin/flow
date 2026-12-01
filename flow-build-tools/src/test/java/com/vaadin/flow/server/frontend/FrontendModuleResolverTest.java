@@ -109,27 +109,42 @@ class FrontendModuleResolverTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "@scope/pkg/connector, true", "@scope/pkg/parts/grid, true",
-            "@scope/pkg/connector?inline, true", "@scope/pkg/hidden, false",
-            "@scope/pkg/other, false", "@scope/pkg, false",
-            "plain/connector, true", "absent/connector, false" })
-    void isExportedSubpath_matchesTheExportsOfThePackage(String path,
-            boolean exported) throws IOException {
+    @CsvSource(nullValues = "none", value = { "@scope/pkg/connector, true",
+            "@scope/pkg/connector?inline, true", "@scope/pkg/parts/grid, true",
+            // An exact key or a longer pattern hides what a pattern exports
+            "@scope/pkg/hidden, false", "@scope/pkg/parts/internal/x, false",
+            "@scope/pkg/feature/x.js, true", "@scope/pkg/feature/x, false",
+            "@scope/pkg/feature.js, true", "@scope/pkg/other, true",
+            // Only the package itself, or a file the package holds
+            "@scope/pkg, none", "conditions/connector, false",
+            "stringexports/index.js, false", "noexports/connector, none",
+            "absent/connector, none", "./connector.js, none" })
+    void findSubpathExport_resolvesAsTheBundlerDoes(String path,
+            Boolean exported) throws IOException {
         File nodeModules = new File(frontendFolder, "node_modules");
-        File scoped = new File(nodeModules, "@scope/pkg");
-        scoped.mkdirs();
-        Files.writeString(new File(scoped, "package.json").toPath(),
-                "{\"exports\": {\".\": \"./index.js\","
-                        + " \"./connector\": {\"import\": \"./dist/connector.js\"},"
-                        + " \"./parts/*\": \"./dist/parts/*.js\","
-                        + " \"./hidden\": null}}");
-        File plain = new File(nodeModules, "plain");
-        plain.mkdirs();
-        Files.writeString(new File(plain, "package.json").toPath(),
-                "{\"exports\": {\"./*\": \"./src/*.js\"}}");
+        writePackageJson(nodeModules, "@scope/pkg", "{\"exports\": {"
+                + "\".\": \"./index.js\","
+                + " \"./connector\": {\"import\": \"./dist/connector.js\"},"
+                + " \"./*\": \"./src/*.js\", \"./hidden\": null,"
+                + " \"./parts/*\": \"./dist/parts/*.js\","
+                + " \"./parts/internal/*\": null,"
+                + " \"./feature/*.js\": \"./dist/feature/*.js\","
+                + " \"./feature/*\": null}}");
+        writePackageJson(nodeModules, "conditions",
+                "{\"exports\": {\"import\": \"./index.js\"}}");
+        writePackageJson(nodeModules, "stringexports",
+                "{\"exports\": \"./index.js\"}");
+        writePackageJson(nodeModules, "noexports", "{\"main\": \"index.js\"}");
 
         assertEquals(exported,
-                FrontendModuleResolver.isExportedSubpath(nodeModules, path));
+                FrontendModuleResolver.findSubpathExport(nodeModules, path));
+    }
+
+    private static void writePackageJson(File nodeModules, String name,
+            String content) throws IOException {
+        File folder = new File(nodeModules, name);
+        folder.mkdirs();
+        Files.writeString(new File(folder, "package.json").toPath(), content);
     }
 
     @Test

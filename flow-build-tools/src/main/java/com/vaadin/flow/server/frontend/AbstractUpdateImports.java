@@ -269,21 +269,25 @@ abstract class AbstractUpdateImports implements Runnable {
      * {@link TaskGenerateJsDefinitions} checks it, which leaves out the
      * functions that import a file it does not find, so the two agree on which
      * files get a static import. Any other path is looked for as the bundler
-     * resolves it: as it is, with one of the extensions the bundler tries, as
-     * the index file of a folder, or as a subpath that an installed package
-     * exports in its package.json. A path that only a bundler alias resolves is
-     * not found, so a call loads its module.
+     * resolves it: a subpath of an installed package whose package.json has an
+     * <code>exports</code> field only through that field, and otherwise as it
+     * is, with one of the extensions the bundler tries, or as the index file of
+     * a folder. A path that only a bundler alias resolves is not found, so a
+     * call loads its module.
      */
     private boolean jsDefinitionModuleExists(String from) {
         String path = FrontendModuleResolver.stripQuery(from);
         if (path.startsWith("./")) {
             return getModuleResolver().findUnresolvableReason(from) == null;
         }
+        Boolean exported = FrontendModuleResolver
+                .findSubpathExport(options.getNodeModulesFolder(), path);
+        if (exported != null) {
+            return exported;
+        }
         return importedFileExists(path) || BUNDLER_EXTENSIONS.stream()
                 .anyMatch(extension -> importedFileExists(path + extension)
-                        || importedFileExists(path + "/index" + extension))
-                || FrontendModuleResolver.isExportedSubpath(
-                        options.getNodeModulesFolder(), path);
+                        || importedFileExists(path + "/index" + extension));
     }
 
     /**

@@ -1658,6 +1658,8 @@ class TaskGenerateJsDefinitionsTest {
         String production = TaskGenerateJsDefinitions
                 .renderFileContent(List.of(ConnectorJs.class), false);
         assertTrue(production.contains("no view shown so far"), production);
+        assertTrue(production.contains("the build could not find the path"),
+                production);
         assertFalse(production.contains("A restart registers it"), production);
 
         // Development registers every module it finds when the application
