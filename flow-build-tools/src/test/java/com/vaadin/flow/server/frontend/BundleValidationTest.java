@@ -1024,6 +1024,26 @@ class BundleValidationTest {
     @MethodSource("modes")
     void moduleOfModuleDefinitionInBundle_noBuildRequired(Mode mode)
             throws IOException, NoSuchMethodException {
+        assertFalse(
+                needsBuildForModuleDefinition(mode,
+                        "export const helper = () => {};"),
+                "a bundle that has the module of the definition should not be rebuilt");
+    }
+
+    @ParameterizedTest
+    @MethodSource("modes")
+    void moduleImportedWithoutExtensionChanged_buildRequired(Mode mode)
+            throws IOException, NoSuchMethodException {
+        assertTrue(
+                needsBuildForModuleDefinition(mode,
+                        "export const helper = () => 1;"),
+                "a changed module imported without its extension should make the bundle be rebuilt");
+    }
+
+    // The bundle has hashed bundled-helper.ts, which the definition imports
+    // without its extension, with the given content of the file
+    private boolean needsBuildForModuleDefinition(Mode mode,
+            String helperContent) throws IOException, NoSuchMethodException {
         setupMode(mode);
         createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
         File frontend = options.getFrontendDirectory();
@@ -1031,7 +1051,7 @@ class BundleValidationTest {
         Files.writeString(new File(frontend, "bundled-connector.js").toPath(),
                 "export const initLazy = () => {};");
         Files.writeString(new File(frontend, "bundled-helper.ts").toPath(),
-                "export const helper = () => {};");
+                helperContent);
         doReturn(Set.of(BundledConnectorJs.class)).when(finder)
                 .getAnnotatedClasses(JsDefinition.class);
         doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
@@ -1043,9 +1063,13 @@ class BundleValidationTest {
         ((ArrayNode) stats.get(BUNDLE_IMPORTS))
                 .add("Frontend/bundled-connector.js")
                 .add("Frontend/bundled-helper");
-        ((ObjectNode) stats.get(FRONTEND_HASHES)).put("bundled-connector.js",
-                BundleValidationUtil
-                        .calculateHash("export const initLazy = () => {};"));
+        // Hashed under the name of the file, as the bundle hashes its modules
+        ((ObjectNode) stats.get(FRONTEND_HASHES))
+                .put("bundled-connector.js",
+                        BundleValidationUtil.calculateHash(
+                                "export const initLazy = () => {};"))
+                .put("bundled-helper.ts", BundleValidationUtil
+                        .calculateHash("export const helper = () => {};"));
         String initLazy = JsCall.functionId(
                 BundledConnectorJs.class.getMethod("initLazy", Element.class));
         stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY)
@@ -1054,8 +1078,7 @@ class BundleValidationTest {
                 initLazy, BundledConnectorJs.class.getName() + ".initLazy/1");
         setupFrontendUtilsMock(stats);
 
-        assertFalse(BundleValidationUtil.needsBuild(options, depScanner, mode),
-                "a bundle that has the module of the definition should not be rebuilt");
+        return BundleValidationUtil.needsBuild(options, depScanner, mode);
     }
 
     @ParameterizedTest

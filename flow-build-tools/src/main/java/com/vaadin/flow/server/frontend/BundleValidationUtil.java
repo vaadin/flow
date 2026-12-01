@@ -873,12 +873,8 @@ public final class BundleValidationUtil {
                     getLogger().info("No file found for '{}'", projectImport);
                     return false;
                 }
-                if (!frontendHashes.has(found)) {
-                    // Hashed under another name or not at all. Whether the
-                    // bundle carries the module is told by the identifiers of
-                    // the functions, which hash the imports.
-                    continue;
-                }
+                // The bundle hashes it under the name of the file, and a file
+                // it does not hash counts as changed, as for any import
                 frontendFile = new File(options.getFrontendDirectory(), found);
                 hashKey = found;
             }

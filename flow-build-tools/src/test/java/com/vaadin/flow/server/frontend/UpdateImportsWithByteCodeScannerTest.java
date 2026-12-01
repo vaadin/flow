@@ -429,8 +429,8 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     // connector-folder/index.ts
     @JsDefinitionImport(from = "./connector-helper", exports = "format")
     @JsDefinitionImport(from = "./connector-folder", exports = "folder")
-    // jar-addon.js of a jar, not named as it is: the generated function is
-    // left out, so the chunk does not import it either
+    // jar-addon.js of a jar, not named as it is, so not found: the chunk
+    // does not import it, and TaskGenerateJsDefinitions stops the build
     @JsDefinitionImport(from = "./jar-addon", exports = "addon")
     // A file of a jar, named as it is
     @JsDefinitionImport(from = "./jar-exact.js", exports = "exact")
