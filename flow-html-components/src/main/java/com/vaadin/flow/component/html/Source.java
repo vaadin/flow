@@ -100,6 +100,10 @@ public class Source extends HtmlComponent {
 
     /**
      * Sets the URL of the media file.
+     * <p>
+     * A player that is already attached keeps playing its old source until
+     * {@link Media#load()} is called, because the browser picks a source only
+     * when the player is created or loaded.
      *
      * @param src
      *            the URL of the media file, or <code>null</code> to remove the
@@ -129,6 +133,10 @@ public class Source extends HtmlComponent {
      * its ancestors, is disabled. The browser fetches it as part of rendering
      * rather than as a user action, so blocking the request on the disabled
      * state would leave the player empty.
+     * <p>
+     * A player that is already attached keeps playing its old source until
+     * {@link Media#load()} is called, because the browser picks a source only
+     * when the player is created or loaded.
      *
      * @param downloadHandler
      *            the download handler that serves the media file, not
