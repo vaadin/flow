@@ -241,7 +241,8 @@ public abstract class Media extends HtmlComponent
          * to a player with sound that {@link Media#play()} starts without the
          * visitor having started it first, and it can also come from the
          * browser's autoplay settings or a policy of the page. Muting the
-         * player, or starting it from a click listener, lets it start.
+         * player, or starting it from a click listener, lets it start; Safari
+         * allows the latter only for a few seconds after the click.
          */
         NOT_ALLOWED,
 

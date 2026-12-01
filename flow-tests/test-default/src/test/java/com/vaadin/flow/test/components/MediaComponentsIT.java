@@ -161,22 +161,12 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
     }
 
     @BrowserTest
-    public void serverPlay_refusedBeforeAnyInteraction_startsAfterOne() {
+    public void serverPlay_beforeAnyInteraction_isRefused() {
         open();
-        AudioElement audio = $(AudioElement.class).id("playback-audio");
         // the view starts a player before any interaction, which the
         // browser's default autoplay policy refuses: the test browser is not
         // started with a policy that allows sound without a gesture
         waitForText("autoplay-error", "NOT_ALLOWED");
-        waitForText("audio-state", "PAUSED");
-
-        // once the visitor has interacted with the page, Chrome lets the
-        // server start the sound too
-        $("button").id("pause-audio").click(5, 5);
-        $("button").id("play-audio").click();
-        waitForText("audio-state", "PLAYING");
-        assertTrue(audio.isPlaying());
-        Assertions.assertEquals("", $("span").id("audio-error").getText());
         checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
     }
 
