@@ -139,6 +139,7 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         waitForText("audio-state", "ENDED");
         Assertions.assertEquals("", $("span").id("audio-error").getText(),
                 "No play request from a click should have been refused");
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
     }
 
     @BrowserTest
@@ -155,6 +156,7 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
 
         audio.pause();
         waitForText("audio-state", "PAUSED");
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
     }
 
     @BrowserTest
@@ -189,6 +191,7 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
                 "The browser should have interrupted the play request");
         Assertions.assertEquals("", $("span").id("audio-error").getText(),
                 "An interrupted play request should not be an error");
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
     }
 
     @BrowserTest
@@ -209,6 +212,7 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         assertTrue(audio.isPlaying());
         Assertions.assertEquals("",
                 $("span").id("server-play-error").getText());
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
     }
 
     @BrowserTest
@@ -235,6 +239,7 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
                 "The browser should have interrupted the play request");
         Assertions.assertEquals("", $("span").id("server-play-error").getText(),
                 "An interrupted play request should not be an error");
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
     }
 
     @BrowserTest
@@ -247,6 +252,7 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         waitForText("audio-state", "PLAYING");
         double position = audio.getPropertyDouble("currentTime");
         assertTrue(position >= 2, "Started at " + position);
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
     }
 
     @BrowserTest
@@ -260,6 +266,12 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         $("button").id("reload-audio").click();
         waitForText("audio-state", "PAUSED");
         Assertions.assertEquals(0, audio.getPropertyDouble("currentTime"));
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
+    }
+
+    // The view's video has sources that do not exist, on purpose
+    private static boolean isMissingVideoSource(String message) {
+        return message.contains("there-is-no-such-file");
     }
 
     private void waitForText(String id, String expected) {

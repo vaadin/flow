@@ -116,8 +116,8 @@ public final class MediaBinding implements Serializable {
      * @param media
      *            the player to start, not <code>null</code>
      * @param onError
-     *            the callback to run on the UI thread if the browser refuses to
-     *            start the playback, not <code>null</code>
+     *            the callback to run, with the session lock held, if the
+     *            browser refuses to start the playback, not <code>null</code>
      */
     public void play(Media media,
             SerializableConsumer<Media.PlaybackError> onError) {
@@ -139,8 +139,8 @@ public final class MediaBinding implements Serializable {
      *            the position to start from, counted from the beginning of the
      *            recording, not <code>null</code> nor negative
      * @param onError
-     *            the callback to run on the UI thread if the browser refuses to
-     *            start the playback, not <code>null</code>
+     *            the callback to run, with the session lock held, if the
+     *            browser refuses to start the playback, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the position is negative
      */

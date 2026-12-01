@@ -611,8 +611,8 @@ public abstract class Media extends HtmlComponent
      * the callback does not run for it.
      *
      * @param onError
-     *            the callback to run on the UI thread if the browser refuses to
-     *            start the playback, not <code>null</code>
+     *            the callback to run, with the session lock held, if the
+     *            browser refuses to start the playback, not <code>null</code>
      */
     public void play(SerializableConsumer<PlaybackError> onError) {
         Objects.requireNonNull(onError, "onError must not be null");
