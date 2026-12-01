@@ -904,16 +904,42 @@ describe('Flow', () => {
       window.history.replaceState(originalState, '', originalUrl);
     });
 
+    // A step that does not finish in time fails the case with the step and
+    // where the browser is, rather than with the anonymous timeout of the case
+    const STEP_TIMEOUT = 3000;
+
+    function stepFailure(step: string): Error {
+      return new Error(
+        `${step} did not finish within ${STEP_TIMEOUT} ms, at ${window.location.pathname} with history state ${JSON.stringify(window.history.state)}`
+      );
+    }
+
+    async function inTime<T>(promise: Promise<T>, step: string): Promise<T> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(stepFailure(step)), STEP_TIMEOUT);
+      });
+      try {
+        return await Promise.race([promise, timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function go(delta: number) {
       const done = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
       window.history.go(delta);
-      await done;
+      await inTime(done, `popstate of history.go(${delta}) from ${window.location.pathname}`);
     }
 
     // Flow keeps its own moves from every later popstate listener, so wait
     // for the URL instead
     async function waitForUrl(pathname: string) {
+      const deadline = Date.now() + STEP_TIMEOUT;
       while (window.location.pathname !== pathname) {
+        if (Date.now() > deadline) {
+          throw stepFailure(`Move to ${pathname}`);
+        }
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     }
@@ -924,7 +950,7 @@ describe('Flow', () => {
     }
 
     async function startFlow(flow: Flow): Promise<any> {
-      return flow.serverSideRoutes[0].action({ pathname: activeUrl, search: '' });
+      return inTime(flow.serverSideRoutes[0].action({ pathname: activeUrl, search: '' }), 'Flow start');
     }
 
     const commands = {
@@ -936,8 +962,9 @@ describe('Flow', () => {
     // The navigation is wrapped, so that awaiting this does not wait for it.
     async function navigateToCurrentUrl(container: any): Promise<{ navigation: Promise<any> }> {
       const sent = navigated;
-      const navigation = container.onBeforeEnter({ pathname: window.location.pathname, search: '' }, commands);
-      await sent;
+      const { pathname } = window.location;
+      const navigation = container.onBeforeEnter({ pathname, search: '' }, commands);
+      await inTime(sent, `ui-navigate to ${pathname}`);
       return { navigation };
     }
 
@@ -945,7 +972,7 @@ describe('Flow', () => {
     async function enterView(container: any) {
       const { navigation } = await navigateToCurrentUrl(container);
       container.serverConnected(false);
-      await navigation;
+      await inTime(navigation, 'Navigation to the active view');
       navigations = [];
     }
 
