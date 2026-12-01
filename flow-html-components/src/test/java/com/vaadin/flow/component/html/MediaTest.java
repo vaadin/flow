@@ -216,8 +216,13 @@ abstract class MediaTest extends ComponentTest {
         media.play();
         List<PendingJavaScriptInvocation> unobserved = ui
                 .dumpPendingJsInvocations();
-        assertEquals(new JsCall(Media.PlaybackJs.class, "play", List.of()),
+        assertEquals(
+                new JsCall(Media.PlaybackJs.class, "play",
+                        List.of(media.getElement())),
                 unobserved.get(0).getInvocation().getJsCall());
+        // run through the page, whose answers get through also while the
+        // player is disabled
+        assertSame(ui.getElement().getNode(), unobserved.get(0).getOwner());
         unobserved.get(0).complete(JacksonUtils.readTree("""
                 {"name": "NotAllowedError", "message": "needs a gesture"}"""));
         unobserved.get(1)
@@ -229,7 +234,9 @@ abstract class MediaTest extends ComponentTest {
         List<PendingJavaScriptInvocation> plays = ui.dumpPendingJsInvocations();
         assertEquals(3, plays.size());
         for (PendingJavaScriptInvocation play : plays) {
-            assertEquals(new JsCall(Media.PlaybackJs.class, "play", List.of()),
+            assertEquals(
+                    new JsCall(Media.PlaybackJs.class, "play",
+                            List.of(media.getElement())),
                     play.getInvocation().getJsCall());
         }
         // the browser answers null for a playback that started or that pause()
@@ -248,6 +255,29 @@ abstract class MediaTest extends ComponentTest {
         assertEquals(Media.PlaybackErrorCode.UNKNOWN, errors.get(1).code());
         assertTrue(errors.get(1).message().contains("bridge failed"),
                 errors.get(1).message());
+    }
+
+    @Test
+    void play_runsInOrderWithTheOtherCalls_andOnceAttached() {
+        Media media = createMedia();
+        media.play();
+        assertEquals(List.of(), ui.dumpPendingJsInvocations());
+
+        ui.add(media);
+        ui.dumpPendingJsInvocations().stream()
+                .map(invocation -> invocation.getInvocation().getJsCall())
+                .filter(call -> call != null
+                        && call.methodName().equals("play"))
+                .findFirst().orElseThrow();
+
+        media.load();
+        media.play();
+        media.pause();
+        assertEquals(List.of("load", "play", "pause"),
+                ui.dumpPendingJsInvocations().stream()
+                        .map(invocation -> invocation.getInvocation()
+                                .getJsCall().methodName())
+                        .toList());
     }
 
     @Test

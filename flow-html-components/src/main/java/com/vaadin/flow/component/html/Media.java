@@ -30,6 +30,7 @@ import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.HasAriaLabel;
 import com.vaadin.flow.component.HasComponents;
 import com.vaadin.flow.component.HtmlComponent;
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.dom.DisabledUpdateMode;
 import com.vaadin.flow.dom.DomEventData;
@@ -620,8 +621,19 @@ public abstract class Media extends HtmlComponent
 
     private void startPlayback(
             @Nullable SerializableConsumer<PlaybackError> onError) {
-        getElement().executeJs(PlaybackJs.class).play().then(PlayResult.class,
-                result -> {
+        // Run through the page rather than the element, because the answer
+        // of a disabled element is dropped while the player plays on. Queued
+        // the way the element's own calls are, so that the calls run in the
+        // order they were made, such as load() before play().
+        getElement().getNode()
+                .runWhenAttached(ui -> ui.beforeClientResponse(this,
+                        context -> startPlayback(ui, onError)));
+    }
+
+    private void startPlayback(UI ui,
+            @Nullable SerializableConsumer<PlaybackError> onError) {
+        ui.getPage().executeJs(PlaybackJs.class).play(getElement())
+                .then(PlayResult.class, result -> {
                     if (result == null) {
                         return;
                     }
@@ -814,17 +826,21 @@ public abstract class Media extends HtmlComponent
     public interface PlaybackJs extends JsInvokers {
 
         /**
-         * Starts the playback. An interrupted request, which the browser
-         * reports as an <code>AbortError</code> when the playback is paused or
-         * the source changes before it has started, is the expected outcome of
-         * those calls, not a failure.
+         * Starts the playback of a player. An interrupted request, which the
+         * browser reports as an <code>AbortError</code> when the playback is
+         * paused or the source changes before it has started, is the expected
+         * outcome of those calls, not a failure. Run through
+         * {@link com.vaadin.flow.component.page.Page#executeJs(Class)}, so that
+         * the answer gets through also while the player is disabled.
          *
+         * @param media
+         *            the media element to start
          * @return the pending result, which answers with <code>null</code> when
          *         the playback started or was interrupted, or else with the
          *         name and the message of the error
          */
-        @JsExpression("return this.play().then(() => null, e => e.name === 'AbortError' ? null : { name: e.name, message: e.message });")
-        PendingJavaScriptResult play();
+        @JsExpression("return $0.play().then(() => null, e => e.name === 'AbortError' ? null : { name: e.name, message: e.message });")
+        PendingJavaScriptResult play(Element media);
 
         /**
          * Pauses the playback.
