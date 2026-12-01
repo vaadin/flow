@@ -18,8 +18,6 @@ const globalExclusions = [
   'flow-tests/test-devloop/test-devloop-support',
   // Only in the reactor with -Pdevloop-nightly; a restart on these servers
   // takes up to two minutes, so they run in the nightly build
-  'flow-tests/test-devloop/test-devloop-spring/devloop-shared',
-  'flow-tests/test-devloop/test-devloop-spring/devloop-app',
   'flow-tests/test-devloop/test-devloop-cargo/devloop-shared',
   'flow-tests/test-devloop/test-devloop-cargo/devloop-app',
   'flow-tests/test-devloop/test-devloop-tomee/devloop-shared',
@@ -49,8 +47,9 @@ const globalExclusions = [
 // Containers 4, 5 & 6:
 //  Spring tests, they need also spring shared modules to be generated in validation.yml
 // Container 7:
-//  The Jetty dev loop fixture, it needs its devloop-shared module to be
-//  installed in validation.yml. The other fixtures run in the nightly build.
+//  The Spring Boot and Jetty dev loop fixtures, they need their devloop-shared
+//  modules to be installed in validation.yml. The other fixtures run in the
+//  nightly build.
 // Container 6:
 //  Live Reload Multimodule test needs being executed in the same container.
 //  Also holds a subset of the lighter spring-security tests offloaded from
@@ -150,6 +149,8 @@ const moduleWeights = {
   'flow-tests/test-commercial-banner/commercial-addon': { pos: 7},
   'flow-tests/test-commercial-banner/flow-application': { pos: 7},
   'flow-tests/test-commercial-banner/integration-test': { pos: 7},
+  'flow-tests/test-devloop/test-devloop-spring/devloop-shared': { pos: 7 },
+  'flow-tests/test-devloop/test-devloop-spring/devloop-app': { pos: 7, weight: 10 },
   'flow-tests/test-devloop/test-devloop-jetty/devloop-shared': { pos: 7 },
   'flow-tests/test-devloop/test-devloop-jetty/devloop-app': { pos: 7, weight: 13 },
   'flow-tests/test-redeployment': { weight: 13 },
