@@ -617,6 +617,11 @@ public class Page implements Serializable {
      * <li>Here, <code>this</code> is the module. With
      * {@link #executeJs(Class)}, <code>this</code> is not a particular
      * object.</li>
+     * <li>Here, the modules that the interface imports are loaded with the
+     * views that use the interface, like a {@link JsModule} of a component. So
+     * a call runs at once, before the calls made after it. With
+     * {@link #executeJs(Class)}, the modules are loaded by the first call,
+     * which then runs after the calls made after it.</li>
      * <li>Here, a method without {@link JsExpression} calls the function of the
      * module with the same name. {@link #executeJs(Class)} refuses such a
      * method.</li>
