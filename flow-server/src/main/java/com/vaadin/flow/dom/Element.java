@@ -65,7 +65,9 @@ import com.vaadin.flow.internal.DiscardAwareExecution;
 import com.vaadin.flow.internal.ExecutionContext;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JavaScriptSemantics;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.StateNode;
+import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.internal.nodefeature.ElementAttributeMap;
 import com.vaadin.flow.internal.nodefeature.SignalBindingFeature;
 import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
@@ -2063,13 +2065,23 @@ public class Element extends Node<Element> {
      * @since 25.0
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
-     *             Security Policy mode
+     *             Security Policy mode, unless the string is declared in an
+     *             interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}
      */
     public PendingJavaScriptResult executeJs(String expression,
             @Nullable Object @Nullable... parameters) {
-        ContentSecurityPolicyViolationReporter.reportStringJavaScript();
-        return scheduleExecuteJs(expression,
-                parameters == null ? new @Nullable Object[0] : parameters);
+        @Nullable
+        Object[] arguments = parameters == null ? new @Nullable Object[0]
+                : parameters;
+        JsCall fallback = JsStringFallbacks.findDeclaredCall(expression,
+                arguments);
+        if (fallback != null) {
+            return scheduleJsCall(fallback);
+        }
+        ContentSecurityPolicyViolationReporter.reportStringExecuteJs(expression,
+                arguments.length);
+        return scheduleExecuteJs(expression, arguments);
     }
 
     /**
@@ -2080,19 +2092,27 @@ public class Element extends Node<Element> {
      * arguments of the call as its parameters.
      * <p>
      * The interface is annotated with {@link JsDefinition}, which is what the
-     * build finds it by, extends {@link JsInvokers}, and each of its methods
-     * declares the JavaScript it runs with {@link JsExpression}:
+     * build finds it by, and extends {@link JsInvokers}. Each of its methods
+     * declares the JavaScript it runs with {@link JsExpression}, or leaves the
+     * annotation out to call the method of the same name on this element, with
+     * the arguments of the call:
      *
      * <pre>
      * &#64;JsDefinition
      * public interface GreeterJs extends JsInvokers {
      *     &#64;JsExpression("window.alert($0)")
      *     void showGreeting(String greeting);
+     *
+     *     // Runs return this.showPopover();
+     *     void showPopover();
      * }
      *
      * element.executeJs(GreeterJs.class).showGreeting("Hello");
      * </pre>
      *
+     * See {@link JsCall#declaredExpression(java.lang.reflect.Method)} for which
+     * methods call the element method and the JavaScript they run.
+     * <p>
      * The declared JavaScript runs the way an expression given to
      * {@link #executeJs(String, Object...)} does: in an <code>async</code>
      * JavaScript method, with this element available as <code>this</code> and
@@ -2105,12 +2125,17 @@ public class Element extends Node<Element> {
      * handlers already converted to that type.
      * <p>
      * What differs is that nothing about the JavaScript is decided at the call
-     * site: the build collects the declarations of every JavaScript definition
+     * site: the build collects the declarations of the JavaScript definitions
      * into the bundle, and the client runs the collected function after looking
-     * it up by an identifier of the JavaScript itself. No expression is sent
-     * and none is compiled in the browser, so the call works under a content
-     * security policy without <code>unsafe-eval</code>, and what declared the
-     * JavaScript in Java is not sent to a production browser either.
+     * it up by an identifier of the JavaScript itself. An optimized production
+     * build collects only the definitions it can reach from the entry points of
+     * the application; see {@link JsDefinition} for how to keep one that it
+     * does not reach. No expression is sent and none is compiled in the
+     * browser, so the call works under a content security policy without
+     * <code>unsafe-eval</code>, and what declared the JavaScript in Java is not
+     * sent to a production browser either. A method without
+     * {@link JsExpression} is the exception: the JavaScript it runs is a call
+     * of the method of the same name, so that name is in the bundle.
      * <p>
      * The scheduled invocation carries the call as a {@link JsCall}, so a
      * driver of the client side that can not run JavaScript can recognize it,
@@ -2131,7 +2156,11 @@ public class Element extends Node<Element> {
      * interface is refused rather than partly run in the browser.
      * <p>
      * The interface is checked when the implementation is handed out, so one
-     * that can not work says so here rather than at the first call.
+     * that can not work says so here rather than at the first call. The
+     * exception is a method whose JavaScript the build left out because a
+     * module it imports with {@link com.vaadin.flow.js.JsDefinitionImport} can
+     * not be found: each call of it throws an {@link IllegalStateException}
+     * that names the module, while the other methods keep working.
      *
      * @param <T>
      *            the JavaScript definition type
@@ -2141,14 +2170,18 @@ public class Element extends Node<Element> {
      *         JavaScript through, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsSnippets}, or has
-     *             a method that can not be answered
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, or has a method that
+     *             declares no JavaScript
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
         return JsDefinitionProxy.create(definitionType, this::scheduleJsCall);
     }
 
+    @SuppressForbidden
     private PendingJavaScriptResult scheduleExecuteJs(String expression,
             @Nullable Object[] parameters) {
 
@@ -2156,8 +2189,8 @@ public class Element extends Node<Element> {
         String wrappedExpression = "return (async function() { " + expression
                 + "}).apply($" + parameters.length + ")";
 
-        return scheduleJavaScriptInvocation(null, wrappedExpression,
-                withElementAsLastParameter(parameters));
+        return scheduleJavaScriptInvocation(new JavaScriptInvocation(
+                wrappedExpression, withElementAsLastParameter(parameters)));
     }
 
     /**
@@ -2169,8 +2202,8 @@ public class Element extends Node<Element> {
      * expression.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
-        return scheduleJavaScriptInvocation(call, call.getExpression(),
-                call.parametersFor(this));
+        return scheduleJavaScriptInvocation(new JavaScriptInvocation(call,
+                call.getExpression(), call.parametersFor(this)));
     }
 
     private @Nullable Object[] withElementAsLastParameter(
@@ -2199,6 +2232,7 @@ public class Element extends Node<Element> {
      * @since 25.4
      */
     @Deprecated
+    @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
             @Nullable Serializable @Nullable [] parameters) {
         return executeJs(expression, (Object[]) parameters);
@@ -2245,8 +2279,11 @@ public class Element extends Node<Element> {
      * @since 25.2
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
-     *             Security Policy mode
+     *             Security Policy mode, unless the string is declared in an
+     *             interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}
      */
+    @SuppressForbidden
     public Registration addJsInitializer(String expression,
             @Nullable Object @Nullable... parameters) {
         Objects.requireNonNull(expression, "Expression cannot be null");
@@ -2321,12 +2358,8 @@ public class Element extends Node<Element> {
     }
 
     private PendingJavaScriptResult scheduleJavaScriptInvocation(
-            @Nullable JsCall jsCall, String expression,
-            @Nullable Object[] parameters) {
+            JavaScriptInvocation invocation) {
         StateNode node = getNode();
-
-        JavaScriptInvocation invocation = new JavaScriptInvocation(jsCall,
-                expression, parameters);
 
         PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
                 node, invocation);
