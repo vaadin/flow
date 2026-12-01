@@ -175,7 +175,9 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
                 audio.play = function () {
                     const request = play.call(this);
                     request.catch(e => window.playRejection = e.name);
-                    return request;
+                    // a promise of its own, which stays unhandled unless the
+                    // player code handles the rejection
+                    return request.then(value => value);
                 };
                 audio.load();
                 button.click();
@@ -225,7 +227,9 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
                 audio.play = function () {
                     const request = play.call(this);
                     request.catch(e => window.playRejection = e.name);
-                    return request;
+                    // a promise of its own, which stays unhandled unless the
+                    // player code handles the rejection
+                    return request.then(value => value);
                 };
                 """, $(AudioElement.class).id("playback-audio"));
 
