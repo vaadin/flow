@@ -218,8 +218,10 @@ not declare, for example through a "sneaky throw", Lombok's `@SneakyThrows`
 or Kotlin code, and that exception skips the `catch` block. Put cleanup
 or state restoration in a `finally` block, and catch `Exception` when the
 exception is handled, such as by passing it to the `ErrorHandler`; a `catch
-(Exception e)` block can still `throw e` without declaring a checked
-exception. See `guidelines/architecture.md`.
+(Exception e)` block can still `throw e` without a `throws` clause when the
+`try` block declares no checked exception. Catching `RuntimeException` around
+Flow's own code or a library with known exceptions is fine. See
+`guidelines/architecture.md`.
 
 ## Client-Side JavaScript
 

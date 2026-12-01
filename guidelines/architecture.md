@@ -183,6 +183,7 @@ The fix depends on what the `catch` is for:
   block declares no checked exception, so the change does not leak into the
   method signature.
 
-Catching `RuntimeException` stays fine around Flow's own code or a library
-whose exceptions are known, such as a parser that reports bad input with an
-unchecked exception.
+The rule is limited to application code because that is the only code whose
+exceptions Flow cannot know. Flow's own code and a library such as a parser
+that reports bad input with an unchecked exception have a known contract, and
+narrowing the `catch` to it keeps unexpected failures from being swallowed.
