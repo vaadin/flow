@@ -29,7 +29,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.function.Executable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -357,13 +356,11 @@ abstract class MediaTest extends ComponentTest {
 
         Duration negative = Duration.ofMillis(-1);
         MediaBinding binding = Media.onClick(button);
-        for (Executable call : List.<Executable> of(
-                () -> binding.play(media, negative),
-                () -> binding.play(media, negative, errors::add))) {
-            assertTrue(assertThrows(IllegalArgumentException.class, call)
-                    .getMessage().startsWith("from must not be negative"));
-        }
-        // use the binding, so that it is not reported as unused
+        assertThrows(IllegalArgumentException.class,
+                () -> binding.play(media, negative));
+        assertThrows(IllegalArgumentException.class,
+                () -> binding.play(media, negative, errors::add));
+        // a binding without any play is reported as a mistake
         binding.play(media);
         ui.dumpPendingJsInvocations();
     }

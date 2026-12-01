@@ -1266,7 +1266,6 @@ public abstract class Media extends HtmlComponent
     }
 
     private static Duration toDuration(double seconds) {
-        // Also a NaN, which no comparison matches
         if (Double.isNaN(seconds) || seconds <= 0) {
             return Duration.ZERO;
         }
