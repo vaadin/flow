@@ -17,6 +17,7 @@ package com.vaadin.flow.polymer2lit;
 
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -57,7 +58,8 @@ public class ServerConverter {
      *             if the file cannot be read or written
      */
     public boolean convertFile(Path filePath) throws IOException {
-        String source = Files.readString(filePath);
+        String source = new String(Files.readAllBytes(filePath),
+                StandardCharsets.UTF_8);
         if (!source.contains("PolymerTemplate")) {
             return false;
         }
