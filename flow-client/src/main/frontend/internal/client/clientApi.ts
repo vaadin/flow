@@ -14,6 +14,7 @@
  * the License.
  */
 
+import type { ClientEvents } from './ClientEvents';
 import type { publishClient } from './publishClient';
 import type { ValueMap } from './ValueMap';
 
@@ -38,10 +39,13 @@ export interface ApplicationConfiguration {
  * What {@link publishClient} needs from the running engine to build
  * `window.Vaadin.Flow.clients[appId]`. The published keys are the ones the JSNI
  * blocks in ApplicationConnection.java define, so two of them (`getByNodeId`,
- * `addDomBindingListener`) differ from the engine method they call.
+ * `addDomBindingListener`) differ from the engine method they call. The one
+ * keys beyond them are `isTerminated` and `events`, which the GWT engine does
+ * not publish.
  */
 export interface ApplicationConnection {
   isActive(): boolean;
+  isTerminated(): boolean;
   getDomElementByNodeId(nodeId: number): Node | null;
   getNodeId(element: Element): number;
   addDomSetListener(nodeId: number, callback: () => void): void;
@@ -55,5 +59,6 @@ export interface ApplicationConnection {
   isHiddenByServer(nodeId: number): boolean;
   getElementStyleProperties(nodeId: number): Record<string, unknown>;
   getProfilingData(): number[];
+  getClientEvents(): ClientEvents;
   start(initialUidl: ValueMap | null): void;
 }

@@ -33,8 +33,39 @@ import com.vaadin.flow.dom.Element;
  * was obtained from is <code>this</code> — the same contract as
  * {@link Element#executeJs(String, Object...)}, except that the expression is a
  * constant of the interface instead of a string built at the call site.
+ * <p>
+ * A method that returns a {@link JsSnippet} is called through
+ * {@link JsSnippets#of(Class)} instead, and runs nothing when it is called. Its
+ * arguments are still <code>$0</code>, <code>$1</code>, &hellip;, but the
+ * expression is evaluated later by what the snippet is passed to, and
+ * <code>this</code> is whatever that invoker supplies. See
+ * {@link JsFunctionParameterNames} for the parameters it is called with.
+ * <p>
+ * A method of an interface that extends {@link JsInvokers} or
+ * {@link JsModuleInvokers} can leave the annotation out to call the method of
+ * the same name on <code>this</code>, the element or the module, with the
+ * arguments of the call, and answer with what it returns. The two methods below
+ * declare the same JavaScript:
+ *
+ * <pre>
+ * &#64;JsExpression("return this.showPopover($0);")
+ * void showPopover(JsonNode options);
+ *
+ * void showPopover(JsonNode options);
+ * </pre>
+ *
+ * The last argument of a variadic method is spread into the call. What counts
+ * is the interface that declares the method: a method that a definition
+ * inherits from an interface that extends neither {@link JsInvokers} nor
+ * {@link JsModuleInvokers}, and a method of a {@link JsSnippets} interface,
+ * need the annotation. So does a method of an interface annotated with
+ * {@link JsStringFallback}, which is matched by the JavaScript it declares, and
+ * a method called through
+ * {@link com.vaadin.flow.component.page.Page#executeJs(Class)}, which runs on
+ * no element.
  *
  * @see Element#executeJs(Class)
+ * @see JsSnippets#of(Class)
  * @since 25.4
  */
 @Documented

@@ -16,6 +16,7 @@ The more involved features have their own architecture notes next to the code:
 | Stateless authentication with JWT     | [`vaadin-spring/.../security/stateless/ARCHITECTURE.md`](../vaadin-spring/src/main/java/com/vaadin/flow/spring/security/stateless/ARCHITECTURE.md) |
 | npm dependency pinning                | [`flow-build-tools/ARCHITECTURE.md`](../flow-build-tools/ARCHITECTURE.md#npm-dependency-pinning) |
 | Tailwind CSS                          | [`flow-build-tools/ARCHITECTURE.md`](../flow-build-tools/ARCHITECTURE.md#tailwind-css) |
+| `vaadin-dev` dev loop daemon          | [`flow-devloop-daemon/README.md`](../flow-devloop-daemon/README.md), and the [Dev Loop](dev-loop.md) chapter |
 
 ## State management
 
@@ -40,9 +41,11 @@ build on top of them:
 - `@DomEvent` to map a DOM event to a server-side component event.
 - `@ClientCallable` to expose a server-side method to client-side code.
 
-An element's `nodeId` is not a stable identifier — it is `-1` until the node is
-attached. Use an attachment-independent identifier (e.g. a UUID) when you need
-one.
+An element's `nodeId` is assigned on attach and is `-1` before that, which is
+why the Code Style section of [`CONVENTIONS.md`](../CONVENTIONS.md#code-style)
+rules it out as a stable identifier. While the node is attached, the node id
+is how the framework itself identifies it on the wire (see
+[`wire-protocol.md`](wire-protocol.md)).
 
 ## Client-server communication
 
@@ -57,10 +60,9 @@ Values that would otherwise be sent again and again — DOM event settings
 shared by many state nodes, and what each `executeJs` invocation runs — are
 sent once through the shared constant pool and referenced by id.
 
-Always pass values to `executeJs()` as parameters, never concatenated into the
-expression string. See [Browser Integration](browser-integration.md) for the
-full rules on calling into the browser, and [Wire Protocol](wire-protocol.md)
-for what the response actually contains and what that means for new code.
+See [Browser Integration](browser-integration.md) for the patterns of calling
+into the browser, and [Wire Protocol](wire-protocol.md) for what the response
+actually contains and what that means for new code.
 
 Push uses a WebSocket-based connection (`PushConnection`,
 `AtmospherePushConnection`).
@@ -94,6 +96,95 @@ constructing implementations directly.
 
 ## Accessing the UI
 
-Prefer reaching the UI through the component (`getUI()`) or through an event
-that provides it (e.g. `AttachEvent`). `UI.getCurrent()` is a last resort for
-code that has no component instance available.
+`UI.getCurrent()` reads a thread local that is only set while a request or an
+`access` task for that UI runs. The component and its events always know their
+UI, which is why the Code Style section of
+[`CONVENTIONS.md`](../CONVENTIONS.md#code-style) asks to go through them.
+
+## Session lock and current instances
+
+The rules are in the Session Lock and Current Instances section of
+[`CONVENTIONS.md`](../CONVENTIONS.md#session-lock-and-current-instances).
+
+`UI.getCurrent()` is a promise to the code that reads it: the UI is safe to
+touch from this thread right now. Application code relies on that promise
+without checking it. A current UI without the lock breaks that promise
+silently: the code mutates the state tree concurrently with the thread that
+does hold the lock, and nothing fails until the data is corrupted. Signal
+effects are the exception: they run inline only when their UI is current and
+its session is locked by this thread, and otherwise go through `UI.access`, so
+they stay correct even when the promise is broken.
+
+`UI.accessSynchronously` and `VaadinSession.accessSynchronously` show the shape
+to copy: lock the session, set the current instances with
+`CurrentInstance.setCurrent`, run the work, then unlock and restore the
+previous instances with `CurrentInstance.restoreInstances` in a `finally`
+block. Restoring right after `unlock()` keeps the session current for as long
+as the lock is held. The window in between is harmless: the access tasks that
+`unlock()` runs set their own instances under the lock, and the lock clears the
+current UI while it fires `SessionLockReleasedEvent`, whose listeners run
+after the release. A request
+handler that sets the current UI while it holds the lock — to find the UI of a
+UIDL or heartbeat request, or to bootstrap a page — is no different: everything
+after it unlocks, from writing the response to the request end callbacks, runs
+without the lock, so a UI left current there would break the promise.
+
+The current `VaadinSession` is a weaker promise. It is set for the whole
+request, including phases that run without the lock, such as download and
+upload handlers that transfer data while other requests use the session. Being
+able to reach the session therefore says nothing about holding its lock.
+
+The opposite direction is a promise, though, because deadlock detection relies
+on it. Flow avoids deadlocks between sessions by refusing to lock a session
+while the thread holds the lock of another one
+(`VaadinService.verifyNoOtherSessionLocked`), and it finds that other session
+only through `VaadinSession.getCurrent()`. A thread that locks session A
+without making it current can go on to lock session B unchallenged, while
+another thread does the same in the opposite order, and both wait forever.
+The `access` methods avoid this by setting the session as current together
+with the UI; a direct call to `lock()` outside a request does not.
+
+Whether a callback runs with the lock is part of its contract, and a contract
+that depends on the request is no contract at all. A request end callback also
+fires for requests that never used a session, so taking the lock only to fire
+it would add lock contention to every request, and it would still have no lock
+to take for the sessionless ones. Code in such a callback that needs the UI or
+the session gets the lock through `access`.
+
+## Calling application code
+
+The rule is in the Calling Application Code section of
+[`CONVENTIONS.md`](../CONVENTIONS.md#calling-application-code).
+
+A `throws` clause is enforced only by the Java compiler, not by the JVM. Code
+that casts a checked exception to an unchecked type parameter and throws it —
+the "sneaky throw" pattern — throws an `IOException` from a method that
+declares nothing, and so do Lombok's `@SneakyThrows`, Kotlin, which has no
+checked exceptions, and a reflective call that unwraps an
+`InvocationTargetException`. Flow cannot know what the application does, so
+from Flow's side any `Exception` can come out of application code.
+
+A `catch (RuntimeException e)` block silently misses such an exception: the
+listener isolation that should route the failure to the `ErrorHandler` and go
+on with the next listener lets it escape instead, and the rollback or the
+restored field value that should run before rethrowing is skipped, leaving
+Flow's own state inconsistent. Nothing fails at the point of the mistake; the
+symptom shows up later, somewhere else, and only for applications that use the
+pattern.
+
+Undoing state and handling the exception are the two reasons a `catch` exists
+here. For cleanup that is needed only on failure, set a flag at the end of the
+`try` block and check it in the `finally` block; unlike a `catch (Exception
+e)`, that also runs for an `Error`. Catching `Exception` and rethrowing it with
+`throw e` is cheap thanks to precise rethrow: `throw e` rethrows only the checked
+exceptions that the code in the `try` block can throw, so the method signature
+stays as it was.
+
+The rule is limited to application code because that is the only code whose
+exceptions Flow cannot know. Flow's own code and a library such as a parser
+that reports bad input with an unchecked exception have a known contract, and
+narrowing the `catch` to it keeps unexpected failures from being swallowed.
+That contract ends where the call hands control to the application: a Flow
+method that fires listeners or calls an overridable method without handling
+what they throw passes it on, so a `catch` around it
+is a `catch` around application code.

@@ -38,6 +38,7 @@ import { PushConfiguration } from './communication/PushConfiguration';
 import { ReconnectConfiguration } from './communication/ReconnectConfiguration';
 import { Registry, TOKEN } from './Registry';
 import { RequestResponseTracker } from './communication/RequestResponseTracker';
+import { ClientEvents } from './ClientEvents';
 import { ResourceLoader } from './ResourceLoader';
 import { ServerConnector } from './communication/ServerConnector';
 import { ServerRpcQueue } from './communication/ServerRpcQueue';
@@ -69,11 +70,12 @@ export class DefaultRegistry extends Registry {
     this.set(TOKEN.ApplicationConfiguration, applicationConfiguration);
 
     // No constructor dependencies (resolve collaborators lazily via getters).
+    this.set(TOKEN.ClientEvents, new ClientEvents());
     this.set(TOKEN.ResourceLoader, new ResourceLoader(this, true));
     this.set(TOKEN.URIResolver, new URIResolver(this));
     this.set(TOKEN.DependencyLoader, new DependencyLoader(this));
     this.set(TOKEN.SystemErrorHandler, new SystemErrorHandler(this));
-    this.setResettable(TOKEN.UILifecycle, () => new UILifecycle());
+    this.setResettable(TOKEN.UILifecycle, () => new UILifecycle(this.getClientEvents()));
     this.set(TOKEN.StateTree, new StateTree(this));
     this.set(TOKEN.RequestResponseTracker, new RequestResponseTracker(this));
     this.set(TOKEN.MessageHandler, new MessageHandler(this));

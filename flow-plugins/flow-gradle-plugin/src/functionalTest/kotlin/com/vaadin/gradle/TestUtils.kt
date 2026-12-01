@@ -235,6 +235,17 @@ class TestProject(val gradleVersion: String = FlowPlugin.GRADLE_MINIMUM_SUPPORTE
      */
     val settingsFile: File get() = File(dir, "settings.gradle")
 
+    init {
+        // The nested builds share one TestKit daemon, which Gradle gives
+        // 512 MiB of heap by default. Generating the PWA splash screen icons
+        // (up to 2732x2048 pixels, four at a time) in production builds runs
+        // close to that limit and fails with OutOfMemoryError now and then.
+        // Setting org.gradle.jvmargs replaces Gradle's defaults, so keep its
+        // default metaspace limit.
+        newFile("gradle.properties",
+            "org.gradle.jvmargs=-Xmx1024m -XX:MaxMetaspaceSize=384m\n")
+    }
+
 
     private fun createGradleRunner(debug: Boolean): GradleRunner = GradleRunner.create()
         .withProjectDir(dir)
@@ -242,6 +253,17 @@ class TestProject(val gradleVersion: String = FlowPlugin.GRADLE_MINIMUM_SUPPORTE
         .withDebug(debug)
         .forwardOutput()   // a must, otherwise ./gradlew check freezes on windows!
         .withGradleVersion(gradleVersion)
+
+    /**
+     * The `--init-script` argument for the Maven Central mirror init script,
+     * which the `functionalTest` task passes on when the outer build was
+     * started with it. CI uses it to read Maven Central through a mirror.
+     */
+    private val initScriptArgs: List<String> =
+        (System.getProperty("functionalTest.initScripts") ?: "")
+            .split(File.pathSeparator)
+            .filter { it.isNotBlank() }
+            .flatMap { listOf("--init-script", it) }
 
     override fun toString(): String = "TestProject(dir=$dir)"
 
@@ -278,7 +300,7 @@ class TestProject(val gradleVersion: String = FlowPlugin.GRADLE_MINIMUM_SUPPORTE
 
         println("$dir/./gradlew ${args.joinToString(" ")}")
         val result: BuildResult = createGradleRunner(debug)
-            .withArguments(args.toList() + "--stacktrace" + "--info")
+            .withArguments(args.toList() + initScriptArgs + "--stacktrace" + "--info")
             .build()
 
         if (checkTasksSuccessful) {
@@ -298,7 +320,7 @@ class TestProject(val gradleVersion: String = FlowPlugin.GRADLE_MINIMUM_SUPPORTE
     fun buildAndFail(vararg args: String): BuildResult {
         println("$dir/./gradlew ${args.joinToString(" ")}")
         return createGradleRunner(false)
-                .withArguments(args.toList() + "--stacktrace" + "--info")
+                .withArguments(args.toList() + initScriptArgs + "--stacktrace" + "--info")
                 .buildAndFail()
     }
 
