@@ -170,8 +170,9 @@ annotating existing classes in the Nullability section of
   compiling. Null-marking a class breaks the other way round, because every
   unannotated type in it becomes non-null for Kotlin: a Kotlin caller passing
   `null` to such a parameter stops compiling, and so does a Kotlin override
-  that declares the parameter nullable. Return types only get stricter, which
-  callers do not notice. Java callers are unaffected unless they run NullAway,
+  that declares the parameter nullable. Return types only get stricter:
+  callers do not notice, but a Kotlin override declaring a nullable return
+  type stops compiling. Java callers are unaffected unless they run NullAway,
   which is why the change looks safe from the Java side.
 - **Wildcards clash with overrides.** Changing a parameter of a non-final
   method from `SerializableFunction<UI, Registration>` to
