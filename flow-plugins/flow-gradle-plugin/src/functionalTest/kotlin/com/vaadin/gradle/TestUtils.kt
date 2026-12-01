@@ -249,9 +249,9 @@ class TestProject(val gradleVersion: String = VaadinPlugin.GRADLE_MINIMUM_SUPPOR
         .withGradleVersion(gradleVersion)
 
     /**
-     * The `--init-script` arguments for the init scripts the outer build was
-     * started with, which the `functionalTest` task passes on. CI uses one to
-     * read Maven Central through a mirror.
+     * The `--init-script` argument for the Maven Central mirror init script,
+     * which the `functionalTest` task passes on when the outer build was
+     * started with it. CI uses it to read Maven Central through a mirror.
      */
     private val initScriptArgs: List<String> =
         (System.getProperty("functionalTest.initScripts") ?: "")
