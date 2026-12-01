@@ -1224,7 +1224,9 @@ class VaadinServiceTest {
     void whenInitialized_executorThrowsUndeclaredCheckedException_actionStillRuns()
             throws InterruptedException {
         // Application code can throw a checked exception it does not declare
+        AtomicBoolean executorUsed = new AtomicBoolean();
         Executor executor = command -> {
+            executorUsed.set(true);
             throw TestUtil.sneakyThrow(new IOException("executor failed"));
         };
         VaadinServiceInitListener initListener = event -> event
@@ -1236,6 +1238,8 @@ class VaadinServiceTest {
         service.init(new MockInstantiator(initListener));
 
         awaitAction(done);
+        assertTrue(executorUsed.get(),
+                "The action should have been handed to the executor first");
     }
 
     @Test

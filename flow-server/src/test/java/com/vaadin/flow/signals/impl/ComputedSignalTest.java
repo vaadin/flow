@@ -662,10 +662,10 @@ class ComputedSignalTest extends SignalTestBase {
         assertEquals(1, count.get());
 
         shouldThrow.set(true);
-        assertThrows(IOException.class, () -> cached.peek());
+        assertThrows(IOException.class, cached::peek);
         assertEquals(2, count.get());
 
-        assertThrows(IOException.class, () -> cached.peek());
+        assertThrows(IOException.class, cached::peek);
         assertEquals(2, count.get(), "Exception should be cached");
 
         shouldThrow.set(false);
