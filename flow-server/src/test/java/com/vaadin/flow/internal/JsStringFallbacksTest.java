@@ -565,10 +565,6 @@ class JsStringFallbacksTest {
     }
 
     /**
-     * Gives the service a class loader that finds the list the build writes,
-     * with the given content.
-     */
-    /**
      * Writes a list where development mode writes it in a Maven project.
      */
     private static void writeProjectList(File project, String json)
@@ -580,6 +576,10 @@ class JsStringFallbacksTest {
         Files.writeString(list.toPath(), json);
     }
 
+    /**
+     * Gives the service a class loader that finds the list the build writes,
+     * with the given content.
+     */
     private void listFallbacks(String json) throws IOException {
         File list = new File(resources, Constants.VAADIN_SERVLET_RESOURCES
                 + Constants.JS_STRING_FALLBACKS_FILE);
