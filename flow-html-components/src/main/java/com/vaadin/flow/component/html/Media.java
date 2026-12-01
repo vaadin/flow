@@ -607,7 +607,9 @@ public abstract class Media extends HtmlComponent
      * with the reason, typically {@link PlaybackErrorCode#NOT_ALLOWED} for a
      * player with sound that the visitor has not started. A play request that
      * {@link #pause()} or a change of sources interrupts is not an error, and
-     * the callback does not run for it.
+     * the callback does not run for it. A refusal is reported also for a player
+     * that is disabled when this method is called, but not for one that is
+     * disabled while the browser is still answering.
      *
      * @param onError
      *            the callback to run, with the session lock held, if the
@@ -629,7 +631,8 @@ public abstract class Media extends HtmlComponent
             // Through the page, because the answer to a call of a disabled
             // element is dropped while the player plays on. Queued the way the
             // element's own calls are, so that the calls run in the order they
-            // were made, such as load() before play().
+            // were made, such as load() before play(). Unlike those, it does
+            // not wait while the player is hidden.
             getElement().getNode()
                     .runWhenAttached(ui -> ui.beforeClientResponse(this,
                             context -> handlePlayResult(ui.getPage()
@@ -839,9 +842,7 @@ public abstract class Media extends HtmlComponent
          * Starts the playback of a player. An interrupted request, which the
          * browser reports as an <code>AbortError</code> when the playback is
          * paused or the source changes before it has started, is the expected
-         * outcome of those calls, not a failure. Run through
-         * {@link com.vaadin.flow.component.page.Page#executeJs(Class)}, so that
-         * the answer gets through also while the player is disabled.
+         * outcome of those calls, not a failure.
          *
          * @param media
          *            the media element to start
