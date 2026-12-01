@@ -926,6 +926,11 @@ describe('Flow', () => {
       }
     }
 
+    // The result of a navigation, once Flow has settled it
+    function navigationResult(navigation: Promise<any>): Promise<any> {
+      return inTime(navigation, `Navigation from ${window.location.pathname}`);
+    }
+
     async function go(delta: number) {
       const done = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
       window.history.go(delta);
@@ -972,7 +977,7 @@ describe('Flow', () => {
     async function enterView(container: any) {
       const { navigation } = await navigateToCurrentUrl(container);
       container.serverConnected(false);
-      await inTime(navigation, 'Navigation to the active view');
+      await navigationResult(navigation);
       navigations = [];
     }
 
@@ -1012,7 +1017,7 @@ describe('Flow', () => {
 
         await postpone(container);
         container.serverConnected(true);
-        expect((await navigation).cancel).to.be.true;
+        expect((await navigationResult(navigation)).cancel).to.be.true;
         expect(window.location.pathname).to.equal(activeUrl);
         expect(window.history.length).to.equal(historyLength);
         // Flow's own moves are not navigations
@@ -1030,7 +1035,7 @@ describe('Flow', () => {
         await postpone(container);
 
         container.serverConnected(false);
-        expect(await navigation).to.equal(container);
+        expect(await navigationResult(navigation)).to.equal(container);
         expect(window.location.pathname).to.equal(targetUrl);
         expect(window.history.state).to.include(ownState);
         expect(window.history.length).to.equal(historyLength);
@@ -1048,7 +1053,7 @@ describe('Flow', () => {
 
       container.serverPaused();
       container.serverConnected(false);
-      expect(await navigation).to.equal(container);
+      expect(await navigationResult(navigation)).to.equal(container);
       expect(window.location.pathname).to.equal(targetUrl);
       expect(routerPopstates).to.deep.equal([targetUrl]);
     });
@@ -1065,7 +1070,7 @@ describe('Flow', () => {
       window.history.replaceState(null, '', '/postponed-forwarded');
       window.dispatchEvent(new CustomEvent('vaadin-navigated'));
       expect(navigatedUrl).to.be.undefined;
-      expect(await navigation).to.equal(container);
+      expect(await navigationResult(navigation)).to.equal(container);
       expect(window.location.pathname).to.equal('/postponed-forwarded');
       expect(navigatedUrl).to.equal('/postponed-forwarded');
       window.removeEventListener('vaadin-navigated', onNavigated);
@@ -1103,7 +1108,7 @@ describe('Flow', () => {
       const { container, navigation } = await navigateBackTwice();
 
       container.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.location.pathname).to.equal(activeUrl);
       expect(routerPopstates).to.deep.equal([secondUrl, firstUrl]);
     });
@@ -1112,7 +1117,7 @@ describe('Flow', () => {
       const { container, navigation } = await navigateBackTwice();
 
       container.serverConnected(false);
-      expect(await navigation).to.equal(container);
+      expect(await navigationResult(navigation)).to.equal(container);
       expect(window.location.pathname).to.equal(firstUrl);
       await go(1);
       expect(window.location.pathname).to.equal(secondUrl);
@@ -1129,7 +1134,7 @@ describe('Flow', () => {
       window.history.replaceState(ownState, '', '/postponed-held');
       expect(window.location.pathname).to.equal(secondUrl);
       container.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.location.pathname).to.equal('/postponed-held');
 
       // The move arrives after all, which is still not a navigation
@@ -1146,7 +1151,7 @@ describe('Flow', () => {
       container.serverPaused();
       // Stops before Flow's move back to the active entry has finished
       $wnd.Vaadin.Flow.clients.foobar.events.dispatchEvent(new CustomEvent('vaadin-ui-terminated'));
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.location.pathname).to.equal(activeUrl);
       expect(routerPopstates).to.deep.equal([secondUrl]);
 
@@ -1160,7 +1165,7 @@ describe('Flow', () => {
       await postpone(container);
 
       container.serverConnected(false, { pathname: '/postponed-redirected', search: '' });
-      expect(await navigation).to.deep.equal({ redirect: '/postponed-redirected' });
+      expect(await navigationResult(navigation)).to.deep.equal({ redirect: '/postponed-redirected' });
       expect(window.location.pathname).to.equal(targetUrl);
     });
 
@@ -1174,7 +1179,7 @@ describe('Flow', () => {
 
       await postpone(container);
       container.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.location.pathname).to.equal(activeUrl);
     });
 
@@ -1193,7 +1198,7 @@ describe('Flow', () => {
       const { navigation } = await navigateToCurrentUrl(reloaded);
       await postpone(reloaded);
       reloaded.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(routerPopstates).to.deep.equal([secondUrl]);
       await go(-1);
       expect(window.location.pathname).to.equal(secondUrl);
@@ -1217,7 +1222,7 @@ describe('Flow', () => {
       expect(window.history.state).to.equal('application state');
 
       container.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.history.length).to.equal(historyLength);
       expect(routerPopstates).to.deep.equal([firstUrl]);
     });
@@ -1230,7 +1235,7 @@ describe('Flow', () => {
       await settle();
       expect(window.location.pathname).to.equal(activeUrl);
       container.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.location.pathname).to.equal(activeUrl);
       expect(routerPopstates).to.deep.equal([secondUrl, activeUrl]);
     });
