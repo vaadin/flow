@@ -337,9 +337,9 @@ public abstract class SignalTree implements Serializable {
         assert lock.isHeldByCurrentThread();
 
         /*
-         * The finalize task until the transaction has been finalized and then
-         * the observer in the tree, or null once removed. Only accessed while
-         * holding the tree lock.
+         * Holds the registration of the finalize task until the transaction has
+         * been finalized, then the registration of the observer in the tree,
+         * and null once removed. Only accessed while holding the tree lock.
          */
         AtomicReference<@Nullable Registration> current = new AtomicReference<>();
         current.set(transaction.runAfterFinalize(() -> runWithLock(() -> {
