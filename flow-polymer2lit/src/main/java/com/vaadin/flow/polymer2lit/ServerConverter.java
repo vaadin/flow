@@ -15,19 +15,14 @@
  */
 package com.vaadin.flow.polymer2lit;
 
-import java.io.FileInputStream;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Locale;
-import java.util.Map;
 
-import org.apache.commons.io.IOUtils;
-import org.apache.commons.text.StringSubstitutor;
 import org.jboss.forge.roaster.Roaster;
 import org.jboss.forge.roaster.model.Type;
 import org.jboss.forge.roaster.model.source.JavaClassSource;
@@ -62,7 +57,7 @@ public class ServerConverter {
      *             if the file cannot be read or written
      */
     public boolean convertFile(Path filePath) throws IOException {
-        String source = readFile(filePath);
+        String source = Files.readString(filePath);
         if (!source.contains("PolymerTemplate")) {
             return false;
         }
@@ -143,54 +138,40 @@ public class ServerConverter {
             for (String property : types.keySet()) {
                 Type<?> type = types.get(property);
 
-                Map<String, String> replacements = new HashMap<>();
-                replacements.put("property", property);
-                replacements.put("type", type.getName());
                 String defaultValue = getDefaultValue(type);
-                replacements.put("defaultValue", defaultValue);
 
                 if (setters.contains(property)) {
-                    replacements.put("methodName",
-                            "set" + capitalize(property));
+                    String methodName = "set" + capitalize(property);
 
-                    StringSubstitutor sub = new StringSubstitutor(replacements);
-
-                    body.append(sub.replace("@Override\n"));
-                    body.append(sub.replace(
-                            "public void ${methodName}(${type} ${property}) {\n"));
+                    body.append("@Override\n");
+                    body.append("public void " + methodName + "("
+                            + type.getName() + " " + property + ") {\n");
                     if (defaultValue == null) {
                         body.append(
                                 "/* FIXME Implement this method which could not be automatically generated*/\n");
                     } else {
-                        body.append(sub.replace(
-                                "getElement().setProperty(\"${property}\", ${property});\n"));
+                        body.append("getElement().setProperty(\"" + property
+                                + "\", " + property + ");\n");
                     }
-                    body.append(sub.replace("}\n"));
+                    body.append("}\n");
 
                 }
                 if (getters.contains(property)) {
 
-                    if (type.getName().equals("boolean")) {
-                        replacements.put("methodName",
-                                "is" + capitalize(property));
-                    } else {
-                        replacements.put("methodName",
-                                "get" + capitalize(property));
-                    }
+                    String methodName = (type.getName().equals("boolean") ? "is"
+                            : "get") + capitalize(property);
 
-                    StringSubstitutor sub = new StringSubstitutor(replacements);
-
-                    body.append(sub.replace("@Override\n"));
-                    body.append(
-                            sub.replace("public ${type} ${methodName}() {\n"));
+                    body.append("@Override\n");
+                    body.append("public " + type.getName() + " " + methodName
+                            + "() {\n");
                     if (defaultValue == null) {
                         body.append(
                                 "/* FIXME Implement this method which could not be automatically generated*/\n");
                     } else {
-                        body.append(sub.replace(
-                                "return getElement().getProperty(\"${property}\", ${defaultValue});\n"));
+                        body.append("return getElement().getProperty(\""
+                                + property + "\", " + defaultValue + ");\n");
                     }
-                    body.append(sub.replace("}\n"));
+                    body.append("}\n");
 
                 }
             }
@@ -230,11 +211,5 @@ public class ServerConverter {
         String name = methodName.replaceFirst("^(set|is|get)", "");
         return name.substring(0, 1).toLowerCase(Locale.ENGLISH)
                 + name.substring(1);
-    }
-
-    private String readFile(Path filePath) throws IOException {
-        try (FileInputStream stream = new FileInputStream(filePath.toFile())) {
-            return IOUtils.toString(stream, StandardCharsets.UTF_8);
-        }
     }
 }
