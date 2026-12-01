@@ -204,8 +204,8 @@ public abstract class Media extends HtmlComponent
      */
     public enum PlaybackState {
         /**
-         * The browser has not reported the state yet, or the component is not
-         * attached, so there is no player in the browser.
+         * The component is not attached, so there is no player in the browser,
+         * or the browser has not reported the state yet.
          * <p>
          * Whether the player is playing is not known then; it may already be,
          * such as an autoplaying player during the first round trip. A
