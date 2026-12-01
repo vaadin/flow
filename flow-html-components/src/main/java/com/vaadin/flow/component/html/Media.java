@@ -23,6 +23,7 @@ import java.util.stream.Stream;
 
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentUtil;
@@ -382,8 +383,9 @@ public abstract class Media extends HtmlComponent
      * a timeline, a volume slider. The controls are shown by default. Without
      * them, the visitor cannot start the playback through the player itself, so
      * hide them only when something else starts it: a button bound with
-     * {@link #onClick(Component)}, or {@link #setAutoplay(boolean) autoplay},
-     * such as for a muted background video.
+     * {@link #onClick(Component)}, {@link #play()} from the server, or
+     * {@link #setAutoplay(boolean) autoplay}, such as for a muted background
+     * video.
      * <p>
      * The controls are the browser's, so they do not look the same everywhere
      * and cannot be styled through the application theme.
@@ -608,14 +610,25 @@ public abstract class Media extends HtmlComponent
             @Nullable SerializableConsumer<PlaybackError> onError) {
         getElement().executeJs(PlaybackJs.class).play().then(PlayResult.class,
                 result -> {
-                    if (result != null && onError != null) {
-                        onError.accept(toPlaybackError(result.name(),
-                                result.message()));
+                    if (result == null) {
+                        return;
+                    }
+                    PlaybackError playbackError = toPlaybackError(result.name(),
+                            result.message());
+                    if (onError != null) {
+                        onError.accept(playbackError);
+                    } else {
+                        LoggerFactory.getLogger(Media.class).debug(
+                                "The browser refused to start the playback: {}",
+                                playbackError);
                     }
                 }, error -> {
                     if (onError != null) {
                         onError.accept(new PlaybackError(
                                 PlaybackErrorCode.UNKNOWN, error));
+                    } else {
+                        LoggerFactory.getLogger(Media.class).debug(
+                                "Starting the playback failed: {}", error);
                     }
                 });
     }
@@ -667,18 +680,20 @@ public abstract class Media extends HtmlComponent
      *             if the position is negative
      */
     public void seek(Duration position) {
-        getElement().executeJs(PlaybackJs.class).seek(toSeconds(position));
+        getElement().executeJs(PlaybackJs.class)
+                .seek(toSeconds(position, "position"));
     }
 
     /*
      * Converts a position to the seconds that currentTime takes, after checking
-     * that it is a position at all.
+     * that it is a position at all. The name is the one of the parameter the
+     * position was passed in, for the exception messages.
      */
-    static double toSeconds(Duration position) {
-        Objects.requireNonNull(position, "position must not be null");
+    static double toSeconds(Duration position, String name) {
+        Objects.requireNonNull(position, name + " must not be null");
         if (position.isNegative()) {
             throw new IllegalArgumentException(
-                    "position must not be negative: " + position);
+                    name + " must not be negative: " + position);
         }
         return position.getSeconds() + position.getNano() / 1e9;
     }
@@ -709,9 +724,9 @@ public abstract class Media extends HtmlComponent
     /**
      * Returns a read-only signal that tells whether the player is playing. It
      * follows what the player in the browser does, whether the playback was
-     * started by a click {@link #onClick(Component) bound} to it, by the
-     * visitor through the browser's controls, or by
-     * {@link #setAutoplay(boolean) autoplay}.
+     * started by a click {@link #onClick(Component) bound} to it, by
+     * {@link #play()} from the server, by the visitor through the browser's
+     * controls, or by {@link #setAutoplay(boolean) autoplay}.
      * <p>
      * The signal is {@link PlaybackState#UNKNOWN UNKNOWN} while the component
      * is not attached and until the browser has reported the state, which takes

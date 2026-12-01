@@ -196,7 +196,8 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         open();
         AudioElement audio = $(AudioElement.class).id("playback-audio");
         // the view starts a player before any interaction, which the
-        // browser's autoplay policy refuses
+        // browser's default autoplay policy refuses: the test browser is not
+        // started with a policy that allows sound without a gesture
         waitForText("autoplay-error", "NOT_ALLOWED");
         waitForText("audio-state", "PAUSED");
 

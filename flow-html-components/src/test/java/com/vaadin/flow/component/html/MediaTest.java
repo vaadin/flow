@@ -210,9 +210,17 @@ abstract class MediaTest extends ComponentTest {
         ui.dumpPendingJsInvocations();
         List<Media.PlaybackError> errors = new ArrayList<>();
 
+        // without a callback, a refusal or a failure is only logged
         media.play();
+        media.play();
+        List<PendingJavaScriptInvocation> unobserved = ui
+                .dumpPendingJsInvocations();
         assertEquals(new JsCall(Media.PlaybackJs.class, "play", List.of()),
-                ui.onlyScheduledJsCall());
+                unobserved.get(0).getInvocation().getJsCall());
+        unobserved.get(0).complete(JacksonUtils.readTree("""
+                {"name": "NotAllowedError", "message": "needs a gesture"}"""));
+        unobserved.get(1)
+                .completeExceptionally(JacksonUtils.createNode("failed"));
 
         for (int i = 0; i < 5; i++) {
             media.play(errors::add);
@@ -277,6 +285,7 @@ abstract class MediaTest extends ComponentTest {
                 () -> binding.play(media, negative));
         assertThrows(IllegalArgumentException.class,
                 () -> binding.play(media, negative, errors::add));
+        // a binding without any play is reported as a mistake
         binding.play(media);
         ui.dumpPendingJsInvocations();
     }
