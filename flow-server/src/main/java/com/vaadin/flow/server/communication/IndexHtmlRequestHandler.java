@@ -103,12 +103,6 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     public static final String LIVE_RELOAD_PORT_ATTR = "livereload.port";
     private static final String CONTENT_SECURITY_POLICY_HEADER = "Content-Security-Policy";
 
-    private static final ContentSecurityPolicyNonceProvider NO_NONCE_PROVIDER = request -> null;
-
-    // Null until looked up. A single volatile field, so that requests served
-    // at the same time never see a lookup that is half done
-    private transient volatile @Nullable ContentSecurityPolicyNonceProvider contentSecurityPolicyNonceProvider;
-
     // Not static: a SecureRandom in a static field would be created at build
     // time in native images that initialize classes at build time (Quarkus)
     private final SecureRandom nonceRandom = new SecureRandom();
@@ -337,18 +331,10 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
 
     private @Nullable String findProvidedContentSecurityPolicyNonce(
             VaadinRequest request) {
-        // Looked up once: a lookup can be a search for beans
-        ContentSecurityPolicyNonceProvider provider = contentSecurityPolicyNonceProvider;
-        if (provider == null) {
-            provider = request.getService().getContext()
-                    .getAttribute(Lookup.class)
-                    .lookup(ContentSecurityPolicyNonceProvider.class);
-            if (provider == null) {
-                provider = NO_NONCE_PROVIDER;
-            }
-            contentSecurityPolicyNonceProvider = provider;
-        }
-        return provider.findNonce(request);
+        ContentSecurityPolicyNonceProvider provider = request.getService()
+                .getContext().getAttribute(Lookup.class)
+                .lookup(ContentSecurityPolicyNonceProvider.class);
+        return provider == null ? null : provider.findNonce(request);
     }
 
     private void initializeFeatureFlags(Document indexDocument,
