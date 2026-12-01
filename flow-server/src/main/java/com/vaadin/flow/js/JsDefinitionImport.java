@@ -26,17 +26,17 @@ import com.vaadin.flow.component.dependency.JsModule;
 
 /**
  * Gives the {@link JsExpression JavaScript} of a {@link JsDefinition} that
- * extends {@link JsInvokers} names from a JavaScript module, so an expression
- * can call what the module exports without the module publishing it on
- * <code>window</code>.
+ * extends {@link JsInvokers} or {@link JsModuleInvokers} names from a
+ * JavaScript module, so an expression can call what the module exports without
+ * the module publishing it on <code>window</code>.
  *
  * <pre>
  * &#64;JsDefinition
- * &#64;JsDefinitionImport(from = "./gridConnector.js", namespace = "connector")
- * public interface GridConnectorJs extends JsInvokers {
+ * &#64;JsDefinitionImport(from = "./highlight.js", exports = "highlight")
+ * public interface HighlightJs extends JsInvokers {
  *
- *     &#64;JsExpression("connector.initLazy(this)")
- *     void initLazy();
+ *     &#64;JsExpression("highlight(this, $0)")
+ *     void highlight(String term);
  * }
  * </pre>
  *
@@ -47,7 +47,9 @@ import com.vaadin.flow.component.dependency.JsModule;
  * <code>import a, { c, d }, * as b from "./my.js"</code> would. Each attribute
  * is optional and they can be combined, but at least one name is needed: a
  * module that is only loaded for its side effects is declared with
- * {@link JsModule} instead.
+ * {@link JsModule} instead. The exception is an interface that extends
+ * {@link JsModuleInvokers}, whose one import without names is the module its
+ * JavaScript runs on as <code>this</code>.
  * <p>
  * The default export is reached through {@link #defaultExport()}, or as
  * <code>default</code> of the {@link #namespace()}. A named export keeps its
@@ -70,7 +72,13 @@ import com.vaadin.flow.component.dependency.JsModule;
  * {@link #from()} is resolved the way {@link JsModule#value()} is: a path
  * starting with <code>./</code> names a file in the frontend folder of the
  * project or in <code>META-INF/frontend</code> of a jar, and any other path
- * names an npm package or a file in one.
+ * names an npm package or a file in one. When the build can not find the file
+ * that a path starting with <code>./</code> names, it leaves the methods that
+ * the annotated interface declares out of the bundle and logs an error naming
+ * them, and the rest of the application keeps working. Each call of such a
+ * method then throws an {@link IllegalStateException} on the server, naming the
+ * module. An npm package is not looked for: when it is not installed, the
+ * frontend build fails on it.
  * <p>
  * The imports belong to the interface they are declared on. A method inherited
  * from another interface sees the imports of the interface that declares it,
@@ -88,19 +96,20 @@ import com.vaadin.flow.component.dependency.JsModule;
  * &hellip; instead.
  * <p>
  * The annotation applies to an interface whose methods are called through a
- * definition that extends {@link JsInvokers}, the definition itself or an
- * interface it extends, and is ignored, with an error in the log of the build,
- * on a class. The functions of a {@link JsSnippets} interface are not
- * asynchronous and can not wait for a module to load, and an interface
- * annotated with {@link JsStringFallback} stands in for JavaScript that names
- * nothing of a module, so both are refused, as is an annotation that names
- * nothing. The imports are given only to the methods the annotated interface
- * declares itself, so an interface that declares no method of its own, such as
- * a definition that only inherits its methods, is refused too: annotate the
- * interface that declares the methods instead.
+ * definition that extends {@link JsInvokers} or {@link JsModuleInvokers}, the
+ * definition itself or an interface it extends, and is ignored, with an error
+ * in the log of the build, on a class. The functions of a {@link JsSnippets}
+ * interface are not asynchronous and can not wait for a module to load, and an
+ * interface annotated with {@link JsStringFallback} stands in for JavaScript
+ * that names nothing of a module, so both are refused, as is an annotation that
+ * names nothing. The imports are given only to the methods the annotated
+ * interface declares itself, so an interface that declares no method of its
+ * own, such as a definition that only inherits its methods, is refused too:
+ * annotate the interface that declares the methods instead.
  *
  * @see JsDefinition
  * @see JsInvokers
+ * @see JsModuleInvokers
  * @see JsModule
  * @since 25.5
  */
