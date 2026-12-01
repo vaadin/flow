@@ -52,6 +52,8 @@ import com.vaadin.flow.shared.Registration;
 @NullMarked
 public final class MediaBinding implements Serializable {
 
+    private static final String MEDIA_NOT_NULL = "media must not be null";
+
     private final Component component;
 
     // Created up front so that an onClick(...) without a play(...) is
@@ -77,7 +79,7 @@ public final class MediaBinding implements Serializable {
      *            the player to start, not <code>null</code>
      */
     public void play(Media media) {
-        Objects.requireNonNull(media, "media must not be null");
+        Objects.requireNonNull(media, MEDIA_NOT_NULL);
         bind(media, new PlayAction(media, null));
     }
 
@@ -102,7 +104,7 @@ public final class MediaBinding implements Serializable {
      *             if the position is negative
      */
     public void play(Media media, Duration from) {
-        Objects.requireNonNull(media, "media must not be null");
+        Objects.requireNonNull(media, MEDIA_NOT_NULL);
         bind(media, new PlayAction(media, Media.toSeconds(from, "from")));
     }
 
@@ -121,7 +123,7 @@ public final class MediaBinding implements Serializable {
      */
     public void play(Media media,
             SerializableConsumer<Media.PlaybackError> onError) {
-        Objects.requireNonNull(media, "media must not be null");
+        Objects.requireNonNull(media, MEDIA_NOT_NULL);
         Objects.requireNonNull(onError, "onError must not be null");
         bind(media, new PlayAction(media, null, onError));
     }
@@ -146,7 +148,7 @@ public final class MediaBinding implements Serializable {
      */
     public void play(Media media, Duration from,
             SerializableConsumer<Media.PlaybackError> onError) {
-        Objects.requireNonNull(media, "media must not be null");
+        Objects.requireNonNull(media, MEDIA_NOT_NULL);
         Objects.requireNonNull(onError, "onError must not be null");
         bind(media,
                 new PlayAction(media, Media.toSeconds(from, "from"), onError));
