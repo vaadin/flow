@@ -164,29 +164,31 @@ needed.
 When annotating existing classes, put `@NullMarked` on each class you have
 audited. Add it at the package level (in `package-info.java`) only once every
 class in the package has been audited, because it opts the whole package in.
+See `guidelines/design.md`.
 
-Marking an existing public API as null-marked or `@Nullable` can break Kotlin
-code, which treats JSpecify annotations as strict: a `@Nullable` return type
-breaks callers, and a `@Nullable` parameter of an overridable method breaks
-Kotlin overrides that declare it non-null. List such a change as breaking in
-the pull request and the release notes. See `guidelines/design.md`.
+Adding `@Nullable` or `@NullMarked` to existing public API can break Kotlin
+code, which treats JSpecify annotations as strict. List such a change as
+breaking in the pull request and the release notes. See
+`guidelines/design.md`.
 
 Do not introduce a wildcard such as `? extends @Nullable T` into a parameter
 type of an existing overridable method: overrides with the old signature stop
-compiling. Annotate the type argument instead (`Function<UI, @Nullable
-Registration>`), noting that it no longer accepts a variable declared as
-`Function<UI, Registration>`.
+compiling. See `guidelines/design.md`.
 
 Keep the existing delegation between overloads when annotating them. Do not
-split overloads to give them different nullness.
+split overloads to give them different nullness. See `guidelines/design.md`.
 
-Annotate the specific type argument (`Signal<@Nullable String>`) rather than
-`@NullUnmarked` on a method, which turns off checking for all of its parameters
-and its return type. If `@NullUnmarked` is unavoidable, link one tracking issue
-instead of repeating the explanation on every method.
+When a generic parameter of an existing method needs a nullable type argument,
+annotate the type argument (`SerializableFunction<UI, @Nullable
+Registration>`) if callers usually pass a lambda. If they pass a variable of
+the unannotated type, or overrides declare it, as with `Signal<String>` in
+`Element.bindText`, use `@NullUnmarked` on the method and link one tracking
+issue instead of repeating the explanation on every method. See
+`guidelines/design.md`.
 
 Give the same parameter the same nullness across sibling methods: all
 `executeJs`-style varargs methods either accept a `null` array or reject it.
+See `guidelines/design.md`.
 
 ## `toString()`
 
