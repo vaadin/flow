@@ -223,38 +223,31 @@ abstract class MediaTest extends ComponentTest {
         unobserved.get(1)
                 .completeExceptionally(JacksonUtils.createNode("failed"));
 
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 3; i++) {
             media.play(errors::add);
         }
         List<PendingJavaScriptInvocation> plays = ui.dumpPendingJsInvocations();
-        assertEquals(5, plays.size());
+        assertEquals(3, plays.size());
         for (PendingJavaScriptInvocation play : plays) {
             assertEquals(new JsCall(Media.PlaybackJs.class, "play", List.of()),
                     play.getInvocation().getJsCall());
         }
         // the browser answers null for a playback that started or that pause()
-        // interrupted
+        // interrupted; the mapping of the other error names is shared with the
+        // click binding and tested there
         plays.get(0).complete(JacksonUtils.nullNode());
+        // an error without a message gets an empty one
         plays.get(1).complete(JacksonUtils.readTree("""
-                {"name": "NotAllowedError", "message": "needs a gesture"}"""));
-        plays.get(2).complete(JacksonUtils.readTree("""
-                {"name": "NotSupportedError", "message": "no source"}"""));
-        plays.get(3).complete(JacksonUtils.readTree("""
-                {"name": "SecurityError"}"""));
-        plays.get(4).completeExceptionally(
+                {"name": "NotAllowedError"}"""));
+        plays.get(2).completeExceptionally(
                 JacksonUtils.createNode("bridge failed"));
 
-        assertEquals(4, errors.size(), "Errors were: " + errors);
-        assertEquals(List.of(
-                new Media.PlaybackError(Media.PlaybackErrorCode.NOT_ALLOWED,
-                        "needs a gesture"),
-                new Media.PlaybackError(Media.PlaybackErrorCode.NOT_SUPPORTED,
-                        "no source"),
-                new Media.PlaybackError(Media.PlaybackErrorCode.UNKNOWN, "")),
-                errors.subList(0, 3));
-        assertEquals(Media.PlaybackErrorCode.UNKNOWN, errors.get(3).code());
-        assertTrue(errors.get(3).message().contains("bridge failed"),
-                errors.get(3).message());
+        assertEquals(2, errors.size(), "Errors were: " + errors);
+        assertEquals(new Media.PlaybackError(
+                Media.PlaybackErrorCode.NOT_ALLOWED, ""), errors.get(0));
+        assertEquals(Media.PlaybackErrorCode.UNKNOWN, errors.get(1).code());
+        assertTrue(errors.get(1).message().contains("bridge failed"),
+                errors.get(1).message());
     }
 
     @Test

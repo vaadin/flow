@@ -207,8 +207,10 @@ public abstract class Media extends HtmlComponent
          * The browser has not reported the state yet, or the component is not
          * attached, so there is no player in the browser.
          * <p>
-         * A player in this state is not playing, so a play/pause button usually
-         * treats it like {@link #PAUSED} and offers to play.
+         * Whether the player is playing is not known then; it may already be,
+         * such as an autoplaying player during the first round trip. A
+         * play/pause button usually treats this state like {@link #PAUSED} and
+         * offers to play, which is the right choice in most cases.
          */
         UNKNOWN,
 
@@ -329,6 +331,10 @@ public abstract class Media extends HtmlComponent
 
     /**
      * Adds a source for the media file at the given URL.
+     * <p>
+     * The browser picks one of the sources only when the player is created or
+     * {@link #load() loaded}, so a player that is already attached keeps
+     * playing its old source until {@link #load()} is called.
      *
      * @param src
      *            the URL of the media file
@@ -349,6 +355,10 @@ public abstract class Media extends HtmlComponent
      * Adds a source for the media file that the given download handler serves.
      * This is the version to use for a file the application produces itself,
      * rather than one that is served from a URL of its own.
+     * <p>
+     * The browser picks one of the sources only when the player is created or
+     * {@link #load() loaded}, so a player that is already attached keeps
+     * playing its old source until {@link #load()} is called.
      *
      * @param downloadHandler
      *            the download handler that serves the media file, not
