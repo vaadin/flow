@@ -196,6 +196,15 @@ jobs:
           ./scripts/computeMatrix.js set-version --version=999.99-SNAPSHOT
           cmd="mvn install -B -ntp -DskipTests  -pl \!flow-plugins/flow-gradle-plugin"
           eval $cmd -T 2C -q || eval $cmd
+      - name: Route Gradle through the Central mirror
+        # The matrix job that includes flow-gradle-plugin builds it through
+        # exec-maven-plugin, which runs Gradle without --init-script and with
+        # an empty Gradle home, so the plugin resolution goes to Central via
+        # the Plugin Portal and fails with 429. A script in ~/.gradle/init.d
+        # reaches that Gradle run as well.
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
       - name: Unit Test
         run: |
           echo Running TESTS: ${{ strategy.job-index }} ${{matrix.module}} ${{ matrix.args }}
