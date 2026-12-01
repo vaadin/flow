@@ -281,6 +281,13 @@ public class CachedSignal<T extends @Nullable Object>
                 }
             });
             if (dependencies == UsageTracker.NO_USAGE) {
+                if (holder[1] != null) {
+                    // A computation that failed before reading any signal
+                    // cannot be cached, but its exception is still what the
+                    // caller needs to see
+                    throw CachedSignal
+                            .<RuntimeException> rethrow((Exception) holder[1]);
+                }
                 throw new MissingSignalUsageException(
                         "A computing inner signal must read at least one other signal value.");
             }

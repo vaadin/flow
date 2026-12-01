@@ -46,6 +46,7 @@ import com.vaadin.tests.util.TestUtil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -175,6 +176,17 @@ class ComputedSignalTest extends SignalTestBase {
     void cached_constantCallback_throws() {
         Signal<String> signal = Signal.cached(() -> "const");
         assertThrows(MissingSignalUsageException.class, signal::peek);
+    }
+
+    @Test
+    void cached_throwsBeforeReadingSignal_exceptionRethrown() {
+        IOException failure = new IOException("Expected exception");
+        Signal<String> signal = Signal.cached(() -> {
+            throw TestUtil.sneakyThrow(failure);
+        });
+
+        IOException thrown = assertThrows(IOException.class, signal::peek);
+        assertSame(failure, thrown);
     }
 
     @Test
