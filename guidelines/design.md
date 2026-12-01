@@ -192,7 +192,8 @@ annotating existing classes in the Nullability section of
   change the returned binding type. `@NullUnmarked` is then the
   remaining choice. It turns off checking for every parameter and the return
   type of the method, not just the one type argument, so it stays limited to
-  the methods that need it, and one tracking issue records why.
+  the methods that need it, and a comment on each says why, so the next
+  person does not "fix" it by annotating the type argument.
 - **Overloads keep their delegation.** If `getProperty(String)` delegates to
   `getProperty(String, String)`, a subclass may override either one and rely
   on the other going through it. Splitting the two to give them different

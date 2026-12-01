@@ -182,8 +182,8 @@ When a generic parameter of an existing method needs a nullable type argument,
 annotate the type argument (`SerializableFunction<UI, @Nullable
 Registration>`) if callers usually pass a lambda. If they pass a variable of
 the unannotated type, or overrides declare it, as with `Signal<String>` in
-`Element.bindText`, use `@NullUnmarked` on the method and link one tracking
-issue instead of repeating the explanation on every method. See
+`Element.bindText`, use `@NullUnmarked` on the method, with a short comment
+saying which value may be null and why the type argument is not annotated. See
 `guidelines/design.md`.
 
 Give the same parameter the same nullness across sibling methods: all
