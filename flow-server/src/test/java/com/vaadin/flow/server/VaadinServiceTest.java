@@ -19,6 +19,7 @@ import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpSessionBindingEvent;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -79,6 +80,7 @@ import com.vaadin.flow.server.menu.AvailableViewInfo;
 import com.vaadin.flow.server.startup.ApplicationRouteRegistry;
 import com.vaadin.flow.theme.Theme;
 import com.vaadin.tests.util.MockDeploymentConfiguration;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -1216,6 +1218,24 @@ class VaadinServiceTest {
                 "A failing action should not prevent the service from being initialized");
         assertEquals(1, runs.get(),
                 "A failing action should not prevent other actions from running");
+    }
+
+    @Test
+    void whenInitialized_executorThrowsUndeclaredCheckedException_actionStillRuns()
+            throws InterruptedException {
+        // Application code can throw a checked exception it does not declare
+        Executor executor = command -> {
+            throw TestUtil.sneakyThrow(new IOException("executor failed"));
+        };
+        VaadinServiceInitListener initListener = event -> event
+                .setExecutor(executor);
+        MockVaadinServletService service = new MockVaadinServletService(false);
+
+        CountDownLatch done = new CountDownLatch(1);
+        service.whenInitialized(serviceReady -> done.countDown());
+        service.init(new MockInstantiator(initListener));
+
+        awaitAction(done);
     }
 
     @Test
