@@ -333,13 +333,16 @@ public abstract class Transaction implements Serializable {
 
             return op;
         } finally {
-            if (!committed) {
-                inner.rollback();
-            }
-            if (previousThreadLocal == null) {
-                currentTransaction.remove();
-            } else {
-                currentTransaction.set(previousThreadLocal);
+            try {
+                if (!committed) {
+                    inner.rollback();
+                }
+            } finally {
+                if (previousThreadLocal == null) {
+                    currentTransaction.remove();
+                } else {
+                    currentTransaction.set(previousThreadLocal);
+                }
             }
         }
     }

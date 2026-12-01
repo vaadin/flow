@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.signals.impl;
 
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.lang.ref.WeakReference;
@@ -40,6 +41,7 @@ import com.vaadin.flow.signals.local.ValueSignal;
 import com.vaadin.flow.signals.shared.AbstractSharedSignal;
 import com.vaadin.flow.signals.shared.SharedListSignal;
 import com.vaadin.flow.signals.shared.SharedValueSignal;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -648,7 +650,10 @@ class ComputedSignalTest extends SignalTestBase {
         Signal<Boolean> cached = Signal.cached(() -> {
             count.incrementAndGet();
             if (shouldThrow.get()) {
-                throw new RuntimeException("Expected exception");
+                // Application code can throw a checked exception it does not
+                // declare
+                throw TestUtil
+                        .sneakyThrow(new IOException("Expected exception"));
             } else {
                 return shouldThrow.get();
             }
@@ -657,10 +662,10 @@ class ComputedSignalTest extends SignalTestBase {
         assertEquals(1, count.get());
 
         shouldThrow.set(true);
-        assertThrows(RuntimeException.class, () -> cached.peek());
+        assertThrows(IOException.class, () -> cached.peek());
         assertEquals(2, count.get());
 
-        assertThrows(RuntimeException.class, () -> cached.peek());
+        assertThrows(IOException.class, () -> cached.peek());
         assertEquals(2, count.get(), "Exception should be cached");
 
         shouldThrow.set(false);

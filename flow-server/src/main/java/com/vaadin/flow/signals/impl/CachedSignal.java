@@ -40,12 +40,11 @@ import com.vaadin.flow.signals.shared.impl.SynchronousSignalTree;
  * typically a computed signal performing an expensive computation that should
  * be run again only if any of its dependencies has changed.
  * <p>
- * If a {@link RuntimeException} is thrown when getting the value of the inner
- * signal, then that exception will be re-thrown when accessing the value of
- * this signal. An {@link Signal#unboundEffect(EffectAction) effect} or outer
- * cached signal that uses the value from a cached signal will not be
- * invalidated if the computation is run again but produces the same value as
- * before.
+ * If an exception is thrown when getting the value of the inner signal, then
+ * that exception will be re-thrown when accessing the value of this signal. An
+ * {@link Signal#unboundEffect(EffectAction) effect} or outer cached signal that
+ * uses the value from a cached signal will not be invalidated if the
+ * computation is run again but produces the same value as before.
  *
  * @param <T>
  *            the value type
@@ -59,7 +58,7 @@ public class CachedSignal<T extends @Nullable Object>
      * Hilla clients.
      */
     private record CacheState(@Nullable Object value,
-            @Nullable RuntimeException exception,
+            @Nullable Exception exception,
             Usage dependencies) implements Serializable {
     }
 
@@ -275,7 +274,9 @@ public class CachedSignal<T extends @Nullable Object>
             Usage dependencies = UsageTracker.track(() -> {
                 try {
                     holder[0] = inner.get();
-                } catch (RuntimeException e) {
+                } catch (Exception e) {
+                    // Also a checked exception that the inner signal throws
+                    // without declaring it, so that it is cached as well
                     holder[1] = e;
                 }
             });
@@ -286,7 +287,7 @@ public class CachedSignal<T extends @Nullable Object>
             @Nullable
             Object value = holder[0];
             @Nullable
-            RuntimeException exception = (RuntimeException) holder[1];
+            Exception exception = (Exception) holder[1];
 
             state = new CacheState(value, exception, dependencies);
 
@@ -317,6 +318,16 @@ public class CachedSignal<T extends @Nullable Object>
         return (CacheState) pojoNode.getPojo();
     }
 
+    /*
+     * Rethrows a cached exception as it was thrown, also when it is a checked
+     * exception that the inner signal threw without declaring it.
+     */
+    @SuppressWarnings("unchecked")
+    private static <E extends Exception> E rethrow(Exception exception)
+            throws E {
+        throw (E) exception;
+    }
+
     private static class CachedPOJONode extends POJONode
             implements Serializable {
 
@@ -330,7 +341,7 @@ public class CachedSignal<T extends @Nullable Object>
         CacheState state = getValidState(data);
 
         if (state.exception != null) {
-            throw state.exception;
+            throw CachedSignal.<RuntimeException> rethrow(state.exception);
         }
 
         @SuppressWarnings("unchecked")
