@@ -150,3 +150,39 @@ fires for requests that never used a session, so taking the lock only to fire
 it would add lock contention to every request, and it would still have no lock
 to take for the sessionless ones. Code in such a callback that needs the UI or
 the session gets the lock through `access`.
+
+## Calling application code
+
+The rule is in the Calling Application Code section of
+[`CONVENTIONS.md`](../CONVENTIONS.md#calling-application-code).
+
+A `throws` clause is enforced only by the Java compiler, not by the JVM. Code
+that casts a checked exception to an unchecked type parameter and throws it —
+the "sneaky throw" pattern — throws an `IOException` from a method that
+declares nothing, and so do Lombok's `@SneakyThrows`, Kotlin, which has no
+checked exceptions, and a reflective call that unwraps an
+`InvocationTargetException`. Flow cannot know what the application does, so
+from Flow's side any `Exception` can come out of application code.
+
+A `catch (RuntimeException e)` block silently misses such an exception: the
+listener isolation that should route the failure to the `ErrorHandler` and go
+on with the next listener lets it escape instead, and the rollback or the
+restored field value that should run before rethrowing is skipped, leaving
+Flow's own state inconsistent. Nothing fails at the point of the mistake; the
+symptom shows up later, somewhere else, and only for applications that use the
+pattern.
+
+The fix depends on what the `catch` is for:
+
+- Undoing or restoring something before the exception propagates belongs in a
+  `finally` block, with a flag set at the end of the `try` block when the
+  cleanup is needed only on failure. That also covers an `Error`.
+- Handling the exception — logging it, reporting it to the `ErrorHandler`,
+  rejecting a client-side promise — catches `Exception`. Java's precise rethrow
+  lets the block `throw e` again without a `throws` clause when the `try`
+  block declares no checked exception, so the change does not leak into the
+  method signature.
+
+Catching `RuntimeException` stays fine around Flow's own code or a library
+whose exceptions are known, such as a parser that reports bad input with an
+unchecked exception.

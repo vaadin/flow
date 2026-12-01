@@ -209,6 +209,18 @@ current `UI`, and its code reaches the session through its parameters.
 State in the Javadoc of every new listener or callback API whether it runs
 with the session lock held.
 
+## Calling Application Code
+
+Do not catch `RuntimeException` around a call into application code —
+listeners, callbacks, handlers, overridable methods, lambdas and beans the
+application provides. Application code can throw a checked exception it does
+not declare, for example through a "sneaky throw", Lombok's `@SneakyThrows`
+or Kotlin code, and that exception skips the `catch` block. Put cleanup
+or state restoration in a `finally` block, and catch `Exception` when the
+exception is handled, such as by passing it to the `ErrorHandler`; a `catch
+(Exception e)` block can still `throw e` without declaring a checked
+exception. See `guidelines/architecture.md`.
+
 ## Client-Side JavaScript
 
 Never concatenate values into an `executeJs` expression string. Pass them as
