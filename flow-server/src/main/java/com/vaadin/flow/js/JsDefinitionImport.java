@@ -76,12 +76,10 @@ import com.vaadin.flow.component.dependency.JsModule;
  * starting with <code>./</code> names a file in the frontend folder of the
  * project or in <code>META-INF/frontend</code> of a jar, and any other path
  * names an npm package or a file in one. When the build can not find the file
- * that a path starting with <code>./</code> names, it leaves the methods that
- * the annotated interface declares out of the bundle and logs an error naming
- * them, and the rest of the application keeps working. Each call of such a
- * method then throws an {@link IllegalStateException} on the server, naming the
- * module. An npm package is not looked for: when it is not installed, the
- * frontend build fails on it.
+ * that a path starting with <code>./</code> names, it fails, as for a missing
+ * {@link JsModule} file, with an error naming the annotated interface, the
+ * methods that use the import and the module. An npm package is not looked for:
+ * when it is not installed, the frontend build fails on it.
  * <p>
  * The imports belong to the interface they are declared on. A method inherited
  * from another interface sees the imports of the interface that declares it,
@@ -100,15 +98,17 @@ import com.vaadin.flow.component.dependency.JsModule;
  * <p>
  * The annotation applies to an interface whose methods are called through a
  * definition that extends {@link JsInvokers} or {@link JsModuleInvokers}, the
- * definition itself or an interface it extends, and is ignored, with an error
- * in the log of the build, on a class. The functions of a {@link JsSnippets}
- * interface are not asynchronous and can not wait for a module to load, and an
- * interface annotated with {@link JsStringFallback} stands in for JavaScript
- * that names nothing of a module, so both are refused, as is an annotation that
- * names nothing. The imports are given only to the methods the annotated
- * interface declares itself, so an interface that declares no method of its
- * own, such as a definition that only inherits its methods, is refused too:
- * annotate the interface that declares the methods instead.
+ * definition itself or an interface it extends. On a class, it stops the build,
+ * with an error that names the class. An optimized production build checks only
+ * the classes the application reaches, as it does for definitions. The
+ * functions of a {@link JsSnippets} interface are not asynchronous and can not
+ * wait for a module to load, and an interface annotated with
+ * {@link JsStringFallback} stands in for JavaScript that names nothing of a
+ * module, so both are refused, as is an annotation that names nothing. The
+ * imports are given only to the methods the annotated interface declares
+ * itself, so an interface that declares no method of its own, such as a
+ * definition that only inherits its methods, is refused too: annotate the
+ * interface that declares the methods instead.
  *
  * @see JsDefinition
  * @see JsInvokers

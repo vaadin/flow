@@ -1372,36 +1372,34 @@ class BundleValidationTest {
 
     @ParameterizedTest
     @MethodSource("modes")
-    void definitionImportingAMissingModule_rebuildOnlyWhenWhatIsLeftOutChanges(
-            Mode mode) throws IOException, NoSuchMethodException {
+    void definitionImportingAMissingModule_bundleRebuild(Mode mode)
+            throws IOException, NoSuchMethodException {
         setupMode(mode);
         doReturn(Set.of(MissingModuleJs.class)).when(finder)
                 .getAnnotatedClasses(JsDefinition.class);
         doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
-        String apply = JsCall
-                .functionId(MissingModuleJs.class.getMethod("apply"));
         ObjectNode stats = getBasicStats();
         stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
         stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY);
-        stats.putObject(BundleUtils.JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY)
-                .put(apply, "./definition-missing.js");
         setupFrontendUtilsMock(stats);
 
-        assertFalse(BundleValidationUtil.needsBuild(options, depScanner, mode),
-                "a function left out of the bundle as it was before should not make it be rebuilt");
+        Logger logger = Mockito.spy(Logger.class);
+        boolean needsBuild;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BundleValidationUtil.class))
+                    .thenReturn(logger);
+            needsBuild = BundleValidationUtil.needsBuild(options, depScanner,
+                    mode);
+        }
 
-        stats.remove(BundleUtils.JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY);
-        setupFrontendUtilsMock(stats);
-        assertTrue(BundleValidationUtil.needsBuild(options, depScanner, mode),
-                "the stats should list a function that is left out now");
-
-        // Stats that list nothing left out, as there is nothing now
-        File frontend = options.getFrontendDirectory();
-        FileUtils.forceMkdir(frontend);
-        Files.writeString(new File(frontend, "definition-missing.js").toPath(),
-                "export const apply = () => {};");
-        assertTrue(BundleValidationUtil.needsBuild(options, depScanner, mode),
-                "a module that is found now should make the bundle carry the function");
+        // So that the build runs and stops on the module, rather than an
+        // existing bundle running without the function
+        assertTrue(needsBuild);
+        Mockito.verify(logger).info(
+                Mockito.contains("the bundle does not carry"),
+                Mockito.eq(MissingModuleJs.class.getName()));
     }
 
     static Stream<Arguments> reachedDefinitions() {

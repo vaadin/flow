@@ -709,11 +709,7 @@ class TaskGenerateJsDefinitionsTest {
                             + TaskGenerateJsDefinitions.FUNCTION_IDS_KEY + ",",
                     BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY
                             + ": jsDefinitionIds."
-                            + TaskGenerateJsDefinitions.NAMES_KEY + ",",
-                    BundleUtils.JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY
-                            + ": jsDefinitionIds."
-                            + TaskGenerateJsDefinitions.UNRESOLVED_IMPORTS_KEY
-                            + ",")) {
+                            + TaskGenerateJsDefinitions.NAMES_KEY + ",")) {
                 assertTrue(content.contains(line),
                         "vite.generated.ts should write " + line);
             }
@@ -847,6 +843,26 @@ class TaskGenerateJsDefinitionsTest {
                         .containsAll(collectDeclaredIds(MprPushStateJs.class)),
                 "Flow's own definitions are carried whether reached or not: "
                         + functionIds);
+    }
+
+    @Test
+    void byteCodeScanner_importOnAClassNothingReaches_doesNotFailTheBuild() {
+        FrontendDependenciesScanner scanner = mock(
+                FrontendDependenciesScanner.class);
+        when(scanner.getClasses())
+                .thenReturn(Set.of(NotADefinition.class.getName()));
+        Options optimized = new Options(mock(Lookup.class),
+                new DefaultClassFinder(Set.of(NotADefinition.class,
+                        TwiceNotADefinition.class)),
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(true).useByteCodeScanner(true)
+                .withFrontendDependenciesScanner(scanner);
+
+        // An add-on class that the application does not use can not break
+        // its build, as for a definition
+        assertEquals(List.of(NotADefinition.class.getName()),
+                new TaskGenerateJsDefinitions(optimized).render().issues()
+                        .misplacedImports());
     }
 
     @Test
@@ -1695,7 +1711,7 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
-    void importOnATypeThatIsNotADefinition_isReported() {
+    void importOnATypeThatIsNotADefinition_failsTheBuild() {
         ClassFinder classFinder = mock(ClassFinder.class);
         when(classFinder.getAnnotatedClasses(JsDefinitionImport.class))
                 .thenReturn(Set.of(NotADefinition.class, ImportingJs.class,
@@ -1709,6 +1725,7 @@ class TaskGenerateJsDefinitionsTest {
                 null).withFrontendDirectory(frontendFolder)
                 .withProductionMode(false);
         Logger logger = mock(Logger.class);
+        ExecutionFailedException exception;
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito
                 .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
             loggerFactory
@@ -1716,25 +1733,26 @@ class TaskGenerateJsDefinitionsTest {
                             .getLogger(TaskGenerateJsDefinitions.class))
                     .thenReturn(logger);
 
-            TaskGenerateJsDefinitions.Rendered rendered = new TaskGenerateJsDefinitions(
-                    reportingOptions).render();
-            // Logged where the file is written, not each time it is rendered
-            Mockito.verifyNoInteractions(logger);
+            // As the check of a bundle renders it, which leaves failing to
+            // the task that writes the file
+            new TaskGenerateJsDefinitions(reportingOptions).render();
 
-            rendered.issues().log();
+            exception = assertThrows(ExecutionFailedException.class,
+                    new TaskGenerateJsDefinitions(reportingOptions)::execute);
         }
 
         // One entry listing both, sorted. An interface is reported by the
         // definitions it is wrong for.
-        verify(logger).error(String.join(System.lineSeparator(),
-                "Ignoring @JsDefinitionImport on these classes"
+        assertEquals(String.join(System.lineSeparator(),
+                "Can not use @JsDefinitionImport on these classes"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
                         + " definition that extends JsInvokers or"
                         + " JsModuleInvokers, or an interface it extends.",
                 " - " + NotADefinition.class.getName(),
-                " - " + TwiceNotADefinition.class.getName()));
-        verify(logger, times(1)).error(anyString());
+                " - " + TwiceNotADefinition.class.getName()),
+                exception.getMessage());
+        verify(logger, never()).error(anyString());
     }
 
     @Test
@@ -1757,22 +1775,18 @@ class TaskGenerateJsDefinitionsTest {
                 options, List.of(ImportingJs.class)).isEmpty());
     }
 
-    @Test
-    void moduleNotFound_leavesOutTheMethodsOfTheInterfaceImportingIt()
-            throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void moduleNotFound_failsTheBuildNamingTheInterfaceMethodsAndModule(
+            boolean productionMode) throws Exception {
         // Found as Vite finds it, with an extension it tries
         Files.writeString(new File(frontendFolder, "mixin.ts").toPath(), "");
         Options importingOptions = new Options(mock(Lookup.class),
                 new DefaultClassFinder(Set.of(MissingModuleJs.class)), null)
                 .withFrontendDirectory(frontendFolder)
-                .withProductionMode(false);
-        String missingId = JsCall
-                .functionId(MissingModuleJs.class.getMethod("init"));
-        String otherMissingId = JsCall
-                .functionId(MissingModuleJs.class.getMethod("start"));
-        String foundId = JsCall
-                .functionId(FoundImportMixin.class.getMethod("run"));
+                .withProductionMode(productionMode);
         Logger logger = mock(Logger.class);
+        ExecutionFailedException exception;
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito
                 .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
             loggerFactory
@@ -1780,83 +1794,51 @@ class TaskGenerateJsDefinitionsTest {
                             .getLogger(TaskGenerateJsDefinitions.class))
                     .thenReturn(logger);
 
-            // As the check of a bundle renders it, which leaves the logging
-            // to the task that writes the file
+            // As the check of a bundle renders it, which leaves failing to
+            // the task that writes the file
             new TaskGenerateJsDefinitions(importingOptions).render();
-            verify(logger, never()).error(anyString());
 
-            new TaskGenerateJsDefinitions(importingOptions).execute();
+            exception = assertThrows(ExecutionFailedException.class,
+                    new TaskGenerateJsDefinitions(importingOptions)::execute);
         }
 
-        File generatedFolder = new File(frontendFolder, GENERATED);
-        String content = Files.readString(
-                new File(generatedFolder, JS_DEFINITIONS_FILE_NAME).toPath());
-        assertFalse(content.contains(missingId),
-                "the method importing the missing module should be left out: "
-                        + content);
-        assertFalse(content.contains("missing.js"), content);
-        // Inherited with imports of its own, which are found
-        assertTrue(content.contains("[\"" + foundId + "\"]"), content);
-        assertTrue(content.contains("import(\"Frontend/mixin\")"), content);
-
-        JsonNode written = JacksonUtils.getMapper()
-                .readTree(new File(generatedFolder,
-                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME));
-        // By identifier, as the stats of a production bundle name no class
-        assertEquals(
-                Map.of(missingId, "./missing.js", otherMissingId,
-                        "./missing.js"),
-                JacksonUtils.getMapper().convertValue(written
-                        .get(TaskGenerateJsDefinitions.UNRESOLVED_IMPORTS_KEY),
-                        Map.class));
-        assertEquals(List.of(foundId), JacksonUtils
-                .<JsonNode> stream((ArrayNode) written
-                        .get(TaskGenerateJsDefinitions.FUNCTION_IDS_KEY))
-                .map(JsonNode::asString).toList());
         // Once for the definition and module, naming both methods
-        verify(logger).error(argThat((String message) -> message.contains(
-                MissingModuleJs.class.getName() + " (methods init, start)")
-                && message.contains("'./missing.js'")
-                && message.contains(frontendFolder.getPath())));
-        verify(logger, times(1)).error(anyString());
+        String message = exception.getMessage();
+        assertTrue(message.contains(
+                MissingModuleJs.class.getName() + " (methods init, start)"),
+                message);
+        assertTrue(message.contains("'./missing.js'"), message);
+        assertTrue(message.contains(frontendFolder.getPath()), message);
+        assertFalse(message.contains("mixin"), message);
+        verify(logger, never()).error(anyString());
+        // Nor is a file written that the frontend build would stop on
+        assertFalse(new File(new File(frontendFolder, GENERATED),
+                JS_DEFINITIONS_FILE_NAME).exists());
     }
 
     @Test
-    void moduleOfModuleDefinitionNotFound_leavesOutItsMethods()
-            throws Exception {
+    void moduleOfModuleDefinitionNotFound_failsTheBuild() {
         Options importingOptions = new Options(mock(Lookup.class),
                 new DefaultClassFinder(Set.of(MissingThisModuleJs.class)), null)
                 .withFrontendDirectory(frontendFolder)
                 .withProductionMode(false);
+
         // Runs this.initLazy(), with the module that is not found as this
-        String missingId = JsCall
-                .functionId(MissingThisModuleJs.class.getMethod("initLazy"));
-        Logger logger = mock(Logger.class);
-        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
-                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
-            loggerFactory
-                    .when(() -> LoggerFactory
-                            .getLogger(TaskGenerateJsDefinitions.class))
-                    .thenReturn(logger);
+        ExecutionFailedException exception = assertThrows(
+                ExecutionFailedException.class,
+                new TaskGenerateJsDefinitions(importingOptions)::execute);
 
-            new TaskGenerateJsDefinitions(importingOptions).execute();
-        }
-
-        File generatedFolder = new File(frontendFolder, GENERATED);
-        String content = Files.readString(
-                new File(generatedFolder, JS_DEFINITIONS_FILE_NAME).toPath());
-        assertFalse(content.contains(missingId), content);
-        assertFalse(content.contains("missing.js"), content);
-        JsonNode written = JacksonUtils.getMapper()
-                .readTree(new File(generatedFolder,
-                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME));
-        assertEquals(Map.of(missingId, "./missing.js"),
-                JacksonUtils.getMapper().convertValue(written
-                        .get(TaskGenerateJsDefinitions.UNRESOLVED_IMPORTS_KEY),
-                        Map.class));
-        verify(logger).error(argThat((String message) -> message
-                .contains(MissingThisModuleJs.class.getName())
-                && message.contains("'./missing.js'")));
+        assertTrue(exception.getMessage().startsWith(
+                "Can not find the module that this JavaScript definition"
+                        + " imports:"),
+                exception.getMessage());
+        assertTrue(
+                exception.getMessage()
+                        .contains(MissingThisModuleJs.class.getName()
+                                + " (method initLazy)"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains("'./missing.js'"),
+                exception.getMessage());
     }
 
     @ParameterizedTest
@@ -1903,7 +1885,7 @@ class TaskGenerateJsDefinitionsTest {
 
         // It may be installed with another package or be a Vite alias, and
         // if it is neither, the frontend build stops on it
-        assertEquals(Map.of(), rendered.unresolvedImports());
+        assertEquals(List.of(), rendered.issues().unresolved());
         for (Class<?> definition : List.of(DeclaredPackagesJs.class,
                 ProjectPackageJs.class, UndeclaredPackageJs.class)) {
             assertTrue(
@@ -1928,7 +1910,7 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
-    void issues_loggedAsOneEntryForEachKindSortedByName() {
+    void issues_toldAsOneEntryForEachKindSortedByName() {
         TaskGenerateJsDefinitions.Issues issues = new TaskGenerateJsDefinitions.Issues(
                 List.of(new TaskGenerateJsDefinitions.InvalidDefinition(
                         "b.WrongJs", "b.WrongJs declares 'class' as a name")),
@@ -1951,24 +1933,28 @@ class TaskGenerateJsDefinitionsTest {
             issues.log();
         }
 
-        verify(logger).error(String.join(System.lineSeparator(),
-                "Leaving the JavaScript of these definitions out of the bundle,"
-                        + " so calling them fails:",
+        ExecutionFailedException exception = assertThrows(
+                ExecutionFailedException.class, issues::failOnBuildErrors);
+        assertEquals(String.join(System.lineSeparator(),
+                "Can not find the modules that these JavaScript definitions"
+                        + " import:",
                 " - a.ExtendingJs (method run): the module './b.js' that"
                         + " a.Mixin imports with @JsDefinitionImport can not"
                         + " be found, as no file b",
-                " - b.WrongJs: declares 'class' as a name",
                 " - c.MissingJs (methods init, start): the module './a.js'"
                         + " that it imports with @JsDefinitionImport can not"
-                        + " be found, as no file a"));
-        verify(logger).error(String.join(System.lineSeparator(),
-                "Ignoring @JsDefinitionImport on this class"
+                        + " be found, as no file a",
+                "Can not use @JsDefinitionImport on this class"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
                         + " definition that extends JsInvokers or"
                         + " JsModuleInvokers, or an interface it extends.",
-                " - d.ImportOnClass"));
-        verify(logger, times(2)).error(anyString());
+                " - d.ImportOnClass"), exception.getMessage());
+        verify(logger).error(String.join(System.lineSeparator(),
+                "Leaving the JavaScript of this definition out of the bundle,"
+                        + " so calling it fails:",
+                " - b.WrongJs: declares 'class' as a name"));
+        verify(logger, times(1)).error(anyString());
     }
 
     @Test
@@ -1987,8 +1973,6 @@ class TaskGenerateJsDefinitionsTest {
                     .thenReturn(logger);
 
             // As a hotswap with the dev server does
-            TaskGenerateJsDefinitions.updateUnresolvedImports(options,
-                    List.of(InvalidNameJs.class));
             TaskGenerateJsDefinitions.updateJsDefinitions(options,
                     List.of(InvalidNameJs.class));
             verify(logger).error(
@@ -2008,24 +1992,18 @@ class TaskGenerateJsDefinitionsTest {
         }
     }
 
-    @Test
-    void updateUnresolvedImports_followsTheDefinitionsThatChanged()
-            throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void hotswapOfDefinitionImportingAModuleNotFound_loggedAndNotWritten(
+            boolean fileWritten) throws Exception {
         Files.writeString(new File(frontendFolder, "mixin.js").toPath(), "");
-        task.execute();
+        if (fileWritten) {
+            task.execute();
+        }
         File generated = new File(new File(frontendFolder, GENERATED),
                 JS_DEFINITIONS_FILE_NAME);
         String missingId = JsCall
                 .functionId(MissingModuleJs.class.getMethod("init"));
-        String otherMissingId = JsCall
-                .functionId(MissingModuleJs.class.getMethod("start"));
-        // Left out for a definition that does not change
-        File idsFile = new File(new File(frontendFolder, GENERATED),
-                TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME);
-        Files.writeString(idsFile.toPath(),
-                """
-                        {"functionIds": [], "unresolvedImports": {"f00d": "./elsewhere.js"}}
-                        """);
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito
                 .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
@@ -2034,56 +2012,43 @@ class TaskGenerateJsDefinitionsTest {
                             .getLogger(TaskGenerateJsDefinitions.class))
                     .thenReturn(logger);
 
-            // Without the dev server the list stays as the bundle was built,
-            // so a call would find nothing in the browser
-            assertEquals(List.of(MissingModuleJs.class),
+            // Told by the error rather than as a change a restart applies,
+            // as the build of the restart stops on it too: as a hotswap
+            // without the dev server does
+            assertEquals(List.of(),
                     TaskGenerateJsDefinitions.findMissingFromGeneratedFile(
                             options, List.of(MissingModuleJs.class)));
-            verify(logger).error(argThat((String message) -> message.contains(
-                    MissingModuleJs.class.getName() + " (methods init, start)")
-                    && message.contains("'./missing.js'")));
-            Mockito.clearInvocations(logger);
-
-            // As a hotswap of the definition does
-
-            TaskGenerateJsDefinitions.updateUnresolvedImports(options,
-                    List.of(MissingModuleJs.class));
+            // and as a hotswap with the dev server does
+            assertEquals(List.of(),
+                    TaskGenerateJsDefinitions.updateJsDefinitions(options,
+                            List.of(MissingModuleJs.class)));
         }
         verify(logger).error(argThat((String message) -> message.contains(
                 MissingModuleJs.class.getName() + " (methods init, start)")
-                && message.contains("'./missing.js'")));
-        verify(logger, times(1)).error(anyString());
-        TaskGenerateJsDefinitions.updateJsDefinitions(options,
-                List.of(MissingModuleJs.class));
-
-        assertEquals(
-                Map.of(missingId, "./missing.js", otherMissingId,
-                        "./missing.js", "f00d", "./elsewhere.js"),
-                readUnresolvedImports());
+                && message.contains("'./missing.js'")
+                && message.endsWith("After you add the module, restart the"
+                        + " application, so that the bundle is built with its"
+                        + " JavaScript.")));
+        verify(logger).error(argThat((String message) -> message.contains(
+                MissingModuleJs.class.getName() + " (methods init, start)")
+                && message.contains("'./missing.js'")
+                && message.endsWith("After you add the module, restart the"
+                        + " application or change the definition again, so"
+                        + " that its JavaScript is written.")));
+        verify(logger, times(2)).error(anyString());
         String content = Files.readString(generated.toPath());
-        assertFalse(content.contains(missingId), content);
-        assertTrue(content.contains(
-                JsCall.functionId(FoundImportMixin.class.getMethod("run"))));
-        // Not missing from the file: what is left out can not go into it
-        assertTrue(TaskGenerateJsDefinitions.findMissingFromGeneratedFile(
-                options, List.of(MissingModuleJs.class)).isEmpty());
+        assertFalse(content.contains(missingId),
+                "the dev server would fail on the import: " + content);
+        assertFalse(content.contains("missing.js"), content);
+        // Inherited with an import that is found, so written
+        assertTrue(
+                content.contains(JsCall
+                        .functionId(FoundImportMixin.class.getMethod("run"))),
+                content);
 
         Files.writeString(new File(frontendFolder, "missing.js").toPath(), "");
-        TaskGenerateJsDefinitions.updateUnresolvedImports(options,
-                List.of(MissingModuleJs.class));
         TaskGenerateJsDefinitions.updateJsDefinitions(options,
                 List.of(MissingModuleJs.class));
-
-        assertEquals(Map.of("f00d", "./elsewhere.js"), readUnresolvedImports());
         assertTrue(Files.readString(generated.toPath()).contains(missingId));
-    }
-
-    private Map<?, ?> readUnresolvedImports() throws IOException {
-        JsonNode unresolved = JacksonUtils.getMapper()
-                .readTree(new File(new File(frontendFolder, GENERATED),
-                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME))
-                .get(TaskGenerateJsDefinitions.UNRESOLVED_IMPORTS_KEY);
-        return unresolved == null ? Map.of()
-                : JacksonUtils.getMapper().convertValue(unresolved, Map.class);
     }
 }

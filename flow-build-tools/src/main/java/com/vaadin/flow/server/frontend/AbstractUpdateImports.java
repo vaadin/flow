@@ -224,9 +224,10 @@ abstract class AbstractUpdateImports implements Runnable {
      * definitions each chunk reaches import, as the generated files import
      * them, so that the chunk registers them when it loads and a call finds
      * them without waiting. A module that can not be found is left out, since
-     * importing it would fail the build. For a file of the project or of a jar,
-     * the generated functions that import it are left out too, so a call of one
-     * fails on the server; for anything else, a call loads it.
+     * importing it would fail the build here rather than where the build says
+     * which interface imports it. A file of the project or of a jar that can
+     * not be found stops the build in {@link TaskGenerateJsDefinitions}; for
+     * anything else, a call loads it.
      */
     private Map<ChunkInfo, List<String>> collectJsDefinitionModules() {
         ClassFinder classFinder = options.getClassFinder();
@@ -269,14 +270,13 @@ abstract class AbstractUpdateImports implements Runnable {
     /**
      * Checks whether the build can find a module that a JavaScript definition
      * imports. A file of the project or of a jar is checked the way
-     * {@link TaskGenerateJsDefinitions} checks it, which leaves out the
-     * functions that import a file it does not find, so the two agree on which
-     * files get a static import. Any other path is looked for as the bundler
-     * resolves it: a subpath of an installed package whose package.json has an
-     * <code>exports</code> field only through that field, and otherwise as it
-     * is, with one of the extensions the bundler tries, or as the index file of
-     * a folder. A path that only a bundler alias resolves is not found, so a
-     * call loads its module.
+     * {@link TaskGenerateJsDefinitions} checks it, which stops the build for a
+     * file it does not find, so the two agree on which files exist. Any other
+     * path is looked for as the bundler resolves it: a subpath of an installed
+     * package whose package.json has an <code>exports</code> field only through
+     * that field, and otherwise as it is, with one of the extensions the
+     * bundler tries, or as the index file of a folder. A path that only a
+     * bundler alias resolves is not found, so a call loads its module.
      */
     private boolean jsDefinitionModuleExists(String from) {
         String path = FrontendModuleResolver.stripQuery(from);

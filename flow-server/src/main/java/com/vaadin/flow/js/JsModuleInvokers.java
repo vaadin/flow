@@ -107,10 +107,6 @@ import com.vaadin.flow.dom.Element;
  * definition is reached only from one route, but is called while another route
  * is shown, for example from a listener that the first route added to the
  * UI.</li>
- * <li>When the build can not find the file of the module that is
- * <code>this</code>, every method that the interface declares is left out of
- * the bundle and of the chunks. Each call of such a method throws an
- * {@link IllegalStateException}; see {@link Page#executeModuleJs(Class)}.</li>
  * <li>The browser waits for the chunks it needs before it runs the calls of a
  * response, as it waits for a {@link JsModule}. If a chunk takes longer than
  * the <code>maxMessageSuspendTimeout</code> setting, a newer message from the
@@ -118,6 +114,9 @@ import com.vaadin.flow.dom.Element;
  * </ul>
  * A {@link JsModule} on the interface only loads a module for its side effects,
  * when the application starts. The calls do not get anything from it.
+ * <p>
+ * When the build can not find the file of the module that is <code>this</code>,
+ * the build fails; see {@link Page#executeModuleJs(Class)}.
  *
  * @see JsDefinition
  * @see JsDefinitionImport
