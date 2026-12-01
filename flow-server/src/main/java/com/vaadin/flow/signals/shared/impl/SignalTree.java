@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.jspecify.annotations.Nullable;
@@ -335,28 +336,28 @@ public abstract class SignalTree implements Serializable {
             Id nodeId, TransientListener observer) {
         assert lock.isHeldByCurrentThread();
 
-        DeferredObserver deferred = new DeferredObserver();
-        deferred.registration = transaction
-                .runAfterFinalize(() -> runWithLock(() -> {
-                    if (!deferred.removed) {
-                        deferred.registration = observe(nodeId, observer, true);
-                    }
-                }));
+        /*
+         * The finalize task until the transaction has been finalized and then
+         * the observer in the tree, or null once removed. Only accessed while
+         * holding the tree lock.
+         */
+        AtomicReference<@Nullable Registration> current = new AtomicReference<>();
+        current.set(transaction.runAfterFinalize(() -> runWithLock(() -> {
+            Registration finalizeTask = current.get();
+            if (finalizeTask != null) {
+                Registration registration = observe(nodeId, observer, true);
+                // The observer may have been removed while it was notified
+                if (!current.compareAndSet(finalizeTask, registration)) {
+                    registration.remove();
+                }
+            }
+        })));
         return wrapWithLock(() -> {
-            deferred.removed = true;
-            deferred.registration.remove();
+            Registration registration = current.getAndSet(null);
+            if (registration != null) {
+                registration.remove();
+            }
         })::run;
-    }
-
-    /*
-     * The current registration of a deferred observer: the finalize task until
-     * the transaction has been finalized and then the observer in the tree.
-     * Guarded by the tree lock.
-     */
-    private static class DeferredObserver implements Serializable {
-        private Registration registration = () -> {
-        };
-        private boolean removed = false;
     }
 
     /**

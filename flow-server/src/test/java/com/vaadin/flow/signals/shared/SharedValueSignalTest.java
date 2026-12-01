@@ -524,6 +524,29 @@ public class SharedValueSignalTest extends SignalTestBase {
     }
 
     @Test
+    void usageTracking_listenerRemovesItselfWhenNotifiedAfterTransactionEnds_notNotifiedAgain() {
+        SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
+        List<String> notified = new ArrayList<>();
+        List<Registration> registrations = new ArrayList<>();
+
+        Transaction.runInTransaction(() -> {
+            Usage usage = UsageTracker.track(signal::get);
+            Signal.runWithoutTransaction(() -> signal.set("hidden"));
+
+            registrations.add(usage.onNextChange(immediate -> {
+                notified.add(signal.peek());
+                registrations.get(0).remove();
+                return true;
+            }));
+        }, Transaction.Type.WRITE_THROUGH);
+        assertEquals(List.of("hidden"), notified);
+
+        signal.set("again");
+
+        assertEquals(List.of("hidden"), notified);
+    }
+
+    @Test
     void usageTracking_changingSignalValue_usageDetectsValueChange() {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
         AtomicInteger count = new AtomicInteger();

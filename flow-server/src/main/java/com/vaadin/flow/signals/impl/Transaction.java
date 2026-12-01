@@ -16,9 +16,8 @@
 package com.vaadin.flow.signals.impl;
 
 import java.io.Serializable;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -49,7 +48,7 @@ import com.vaadin.flow.signals.shared.impl.TreeRevision;
  * @since 25.1
  */
 public abstract class Transaction implements Serializable {
-    private transient @Nullable List<Runnable> finalizeTasks;
+    private transient @Nullable ArrayDeque<Runnable> finalizeTasks;
 
     /**
      * Creates a new transaction.
@@ -537,7 +536,7 @@ public abstract class Transaction implements Serializable {
         Objects.requireNonNull(task, "Task cannot be null");
         synchronized (this) {
             if (finalizeTasks == null) {
-                finalizeTasks = new ArrayList<>();
+                finalizeTasks = new ArrayDeque<>();
             }
             finalizeTasks.add(task);
         }
@@ -564,6 +563,8 @@ public abstract class Transaction implements Serializable {
      * <code>finally</code> block.
      */
     public void finalizeTransaction() {
+        assert currentTransaction.get() != this
+                : "Cannot finalize the current transaction";
         RuntimeException failure = null;
         Runnable task;
         while ((task = pollFinalizeTask()) != null) {
@@ -585,10 +586,7 @@ public abstract class Transaction implements Serializable {
     }
 
     private synchronized @Nullable Runnable pollFinalizeTask() {
-        if (finalizeTasks == null || finalizeTasks.isEmpty()) {
-            return null;
-        }
-        return finalizeTasks.remove(0);
+        return finalizeTasks != null ? finalizeTasks.poll() : null;
     }
 
     /**

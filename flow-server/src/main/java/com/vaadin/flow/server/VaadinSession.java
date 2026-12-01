@@ -780,7 +780,7 @@ public class VaadinSession implements HttpSessionBindingListener, Serializable {
         CurrentInstance.setCurrent(this);
         try {
             Transaction.runWithoutTransaction(transaction::finalizeTransaction);
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             getErrorHandler().error(new ErrorEvent(e));
         } finally {
             CurrentInstance.clearAll();

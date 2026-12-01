@@ -113,6 +113,21 @@ class TransactionTest extends SignalTestBase {
     }
 
     @Test
+    void finalizeTransaction_calledOnCurrentTransaction_throws() {
+        List<String> ran = new ArrayList<>();
+
+        Transaction.runInTransaction(() -> {
+            Transaction current = Transaction.getCurrent();
+            current.runAfterFinalize(() -> ran.add("task"));
+
+            assertThrows(AssertionError.class, current::finalizeTransaction);
+            assertEquals(List.of(), ran);
+        });
+
+        assertEquals(List.of("task"), ran);
+    }
+
+    @Test
     void runAfterFinalize_removedBeforeFinalize_notRun() {
         Transaction transaction = Transaction.createWriteThrough();
         List<String> ran = new ArrayList<>();
