@@ -17,33 +17,107 @@ package com.vaadin.flow.server.frontend;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.ComponentEvent;
+import com.vaadin.flow.component.DomEvent;
+import com.vaadin.flow.component.EventData;
+import com.vaadin.flow.component.internal.BundledEventData;
+import com.vaadin.flow.internal.BundleUtils;
+import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.JsStringFallbacks;
+import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.js.JsDefinitionProxy;
+import com.vaadin.flow.js.JsDefinitionProxy.Kind;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsDefinitionImports;
+import com.vaadin.flow.js.internal.JsDefinitionImports.ModuleImport;
+import com.vaadin.flow.js.internal.JsWithExecutionContext;
+import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
+import com.vaadin.flow.server.frontend.scanner.FrontendDependenciesScanner;
 
 import static com.vaadin.flow.internal.FrontendUtils.GENERATED;
 import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
 
 /**
  * Generates {@link FrontendUtils#JS_DEFINITIONS_FILE_NAME}, which registers the
- * JavaScript of every {@link JsDefinition} interface on the class path as an
- * ordinary function of the bundle.
+ * JavaScript of every {@link JsDefinition} interface on the class path, one
+ * that extends {@link JsInvokers}, {@link JsModuleInvokers} or
+ * {@link JsSnippets}, as an ordinary function of the bundle: in one registry
+ * for the methods that run their JavaScript when called, in another for those
+ * of them that are annotated with {@link JsWithExecutionContext} and take the
+ * execution context as their first parameter, and in a third for the methods
+ * that declare a {@link JsSnippet}, which the client turns into a function when
+ * it decodes the snippet. A method declared by an interface with
+ * {@link JsDefinitionImport imports} loads their modules the first time it is
+ * called, and its JavaScript gets what they export as parameters, or, for the
+ * module an interface that extends {@link JsModuleInvokers} calls, as
+ * <code>this</code>. A definition that does not pass
+ * {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an error
+ * in the log. So is a method whose imports name a file of the project or of a
+ * jar that can not be found, see
+ * {@link FrontendModuleResolver#findUnresolvableReason(String)}: the frontend
+ * build would otherwise stop without saying which interface declared the
+ * import. The identifiers of the functions left out that way are listed with
+ * the module, so that calling one fails on the server with the reason.
+ * <p>
+ * A production build that uses the bytecode scanner renders only the
+ * definitions and event types that the scanner reaches from the entry points of
+ * the application, together with those of Flow's own jar (the one that holds
+ * {@link JsDefinition}), the same way it collects {@code @JsModule}. A class
+ * that is only used through reflection is reached by naming it in {@code @Uses}
+ * on a class that is reached.
+ * <p>
+ * The snippet registry also holds the {@link EventData} values and the
+ * {@link DomEvent#filter()} of the {@link DomEvent} classes on the class path
+ * that the client would otherwise compile from a string, see
+ * {@link BundledEventData}, so that the server can send the identifier of a
+ * function instead of the value.
  * <p>
  * This is what lets the client run a server-initiated call without compiling
  * anything from a string: the server sends the identifier of the function to
@@ -56,20 +130,109 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * each function, so that a message about a call in the browser names it rather
  * than a hash. A production bundle carries the functions alone.
  * <p>
+ * Next to the file it writes the identifiers of the functions it registers,
+ * which the stats of a bundle list, so that a build can tell whether a bundle
+ * carries every function an application needs.
+ * <p>
  * For internal use only. May be renamed or removed in a future release.
  * 
  * @since 25.4
  */
 public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
+    // Snippets are evaluated by what they are passed to, which may need their
+    // value during an event dispatch, so they are kept apart from the async
+    // functions a call runs
+    private static final String SNIPPETS = "window.Vaadin.Flow.jsSnippets = window.Vaadin.Flow.jsSnippets || {};";
+
+    // What the declared JavaScript of a function that gets the execution
+    // context calls it by
+    private static final String EXECUTION_CONTEXT = JsDefinitionImports.EXECUTION_CONTEXT;
+
+    // A function that gets the execution context is kept apart from the
+    // others, so that being found here is what tells the client to pass it:
+    // nothing in a message can ask for the context to be given to a function
+    private static final String WITH_EXECUTION_CONTEXT = "window.Vaadin.Flow.jsDefinitionsWithExecutionContext = window.Vaadin.Flow.jsDefinitionsWithExecutionContext || {};";
+
     private static final List<String> HEADER = List.of("// @ts-nocheck",
             "window.Vaadin = window.Vaadin || {};",
             "window.Vaadin.Flow = window.Vaadin.Flow || {};",
-            "window.Vaadin.Flow.jsDefinitions = window.Vaadin.Flow.jsDefinitions || {};");
+            "window.Vaadin.Flow.jsDefinitions = window.Vaadin.Flow.jsDefinitions || {};",
+            SNIPPETS, WITH_EXECUTION_CONTEXT);
 
     // What a message about a call names it by, which is of no use to a browser
     // running the application and is left out of a production bundle
     private static final String NAMES = "window.Vaadin.Flow.jsDefinitionNames = window.Vaadin.Flow.jsDefinitionNames || {};";
+
+    private static final String MISPLACED_IMPORT_ADVICE = ", as the"
+            + " annotation works only on interfaces. Put it on the interface"
+            + " whose methods use the imported names: a definition that"
+            + " extends JsInvokers or JsModuleInvokers, or an interface it"
+            + " extends.";
+
+    // For a caller that renders what another one has logged already
+    private static final Consumer<InvalidDefinition> IGNORE_ERRORS = invalid -> {
+    };
+
+    // A name as nameOf renders it, with the interface it names in the group
+    private static final Pattern DEFINITION_NAME = Pattern.compile(
+            "^window\\.Vaadin\\.Flow\\.jsDefinitionNames\\[\"[^\"]*\"\\] = \"([^\"/]+)\\.[^.\"/]+/\\d+\";$",
+            Pattern.MULTILINE);
+
+    /**
+     * The file next to the generated one that lists the identifiers of the
+     * functions it registers, under {@value #FUNCTION_IDS_KEY}, which
+     * vite.generated.ts copies into the stats of a bundle. A file written for a
+     * development bundle also has the names the generated file registers, by
+     * identifier, under {@value #NAMES_KEY}. Like the bundle, a file written
+     * for production lists what a browser can run and nothing of what declared
+     * it.
+     */
+    static final String FUNCTION_IDS_FILE_NAME = FrontendUtils.JS_DEFINITION_IDS_FILE_NAME;
+
+    static final String FUNCTION_IDS_KEY = "functionIds";
+
+    static final String NAMES_KEY = "names";
+
+    /**
+     * The key of the paths of the modules that the functions import in the file
+     * next to the generated one, which vite.generated.ts hashes the frontend
+     * files of, as it does for the imports of the application, so that a build
+     * can tell whether the bundle carries what they are now.
+     */
+    static final String IMPORTS_KEY = "imports";
+
+    /**
+     * The key of the functions left out because a module they import can not be
+     * found, by identifier, each with the module as it is declared, in the file
+     * next to the generated one. vite.generated.ts copies it into the stats of
+     * a bundle, which name no Java class, and a development server reads it
+     * from the file.
+     */
+    static final String UNRESOLVED_IMPORTS_KEY = BundleUtils.JS_DEFINITION_UNRESOLVED_IMPORTS_KEY;
+
+    /**
+     * What turns the module of a {@link JsDefinitionImport} into the path the
+     * generated file imports it by, and tells why a module can not be found.
+     *
+     * @param toImport
+     *            gives the path to import a module by
+     * @param findUnresolvableReason
+     *            gives why a module can not be found, or <code>null</code> when
+     *            it can
+     * @param findUndeclaredPackage
+     *            gives the npm package of a module that the project does not
+     *            declare, or <code>null</code>
+     */
+    private record ImportResolver(UnaryOperator<String> toImport,
+            Function<String, @Nullable String> findUnresolvableReason,
+            Function<String, @Nullable String> findUndeclaredPackage) {
+    }
+
+    // The modules of imports are rendered as declared and taken to be there,
+    // which is enough for what has no files to resolve them against
+    private static final ImportResolver AS_DECLARED = new ImportResolver(
+            UnaryOperator.identity(), module -> null, module -> null);
 
     // Writing this file again while the application runs replaces it in the
     // browser that has it: everything above only writes into the registry, so
@@ -86,17 +249,496 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         this.options = options;
     }
 
+    /**
+     * The generated file and the identifiers of the functions it registers,
+     * each with what declares its JavaScript.
+     *
+     * @param content
+     *            the content of the generated file
+     * @param functionIds
+     *            the binary name of the class that declares the JavaScript of
+     *            each function the file registers, by the identifier of the
+     *            function, in the order of the file
+     * @param names
+     *            what a message about a call may name each function by, by its
+     *            identifier: one name per declaration, in the order of the
+     *            file, so the last is the one the file registers; empty when
+     *            the file registers no names
+     * @param imports
+     *            the paths of the modules that the functions import, as the
+     *            file imports them but without a query, sorted; empty when they
+     *            import nothing
+     * @param unresolvedImports
+     *            the module as it is declared by the identifier of each
+     *            function left out because the module can not be found, sorted
+     *            by identifier; empty when nothing is left out
+     * @param issues
+     *            what to log about the definitions and the modules that the
+     *            functions import, which a caller that writes the file logs, so
+     *            that a build rendering the file more than once logs it once
+     */
+    record Rendered(String content, Map<String, String> functionIds,
+            Map<String, List<String>> names, List<String> imports,
+            Map<String, String> unresolvedImports, Issues issues) {
+    }
+
+    /**
+     * One function the file registers: its identifier, the binary name of the
+     * class that declares its JavaScript, the name it registers for it or
+     * <code>null</code> when it registers none, what it is written as, the
+     * paths of the modules it imports, and why it is left out when a module it
+     * imports can not be found.
+     */
+    private record RenderedFunction(String id, String declaredBy, String name,
+            String text, List<String> imports, @Nullable ImportIssue unresolved,
+            List<ImportIssue> undeclaredPackages) {
+    }
+
+    /**
+     * Something to tell about a module that a method of a definition imports:
+     * the definition, the method, the interface that declares the import, the
+     * module as it is declared, and why the module can not be found or the npm
+     * package it names that the project does not declare.
+     */
+    record ImportIssue(String definition, String method, String importedBy,
+            String module, String detail) {
+    }
+
+    /**
+     * A definition left out because what it declares is wrong: its binary name
+     * and why.
+     */
+    record InvalidDefinition(String definition, String reason) {
+    }
+
+    /**
+     * What is wrong in what the classes declare, which is an error: the
+     * definitions left out because what they declare is wrong, the functions
+     * left out because a module they import can not be found, and the classes
+     * with a {@link JsDefinitionImport} that no definition can extend. Then the
+     * functions kept although they import an npm package that the project does
+     * not declare, which is told only at debug level: the package may be
+     * installed as a dependency of another one, or the module may be a Vite
+     * alias, and if it is neither, the frontend build stops on it.
+     * <p>
+     * What is left out is logged as one error listing each definition, sorted
+     * by name, and the misplaced imports as another listing each class, so that
+     * a build with many mistakes stays readable. A module is listed once for
+     * every definition importing it, naming the methods.
+     */
+    record Issues(List<InvalidDefinition> invalid, List<ImportIssue> unresolved,
+            List<String> misplacedImports,
+            List<ImportIssue> undeclaredPackages) {
+
+        private static Issues of(List<InvalidDefinition> invalid,
+                Collection<RenderedFunction> functions,
+                List<String> misplacedImports) {
+            List<ImportIssue> unresolved = new ArrayList<>();
+            List<ImportIssue> undeclaredPackages = new ArrayList<>();
+            for (RenderedFunction function : functions) {
+                if (function.unresolved() != null) {
+                    unresolved.add(function.unresolved());
+                }
+                undeclaredPackages.addAll(function.undeclaredPackages());
+            }
+            return new Issues(List.copyOf(invalid), List.copyOf(unresolved),
+                    List.copyOf(misplacedImports),
+                    List.copyOf(undeclaredPackages));
+        }
+
+        void log() {
+            Logger logger = getLogger();
+            List<Map.Entry<String, String>> leftOut = new ArrayList<>();
+            invalid.forEach(definition -> leftOut.add(Map.entry(
+                    definition.definition(),
+                    definition.definition() + ": " + withoutName(definition))));
+            groupByMethods(unresolved).forEach((issue, methods) -> leftOut
+                    .add(Map.entry(issue.definition(), String.format(
+                            "%s (%s): the module '%s' that %s imports with"
+                                    + " @JsDefinitionImport can not be found,"
+                                    + " as %s",
+                            issue.definition(), describeMethods(methods),
+                            issue.module(),
+                            issue.importedBy().equals(issue.definition()) ? "it"
+                                    : issue.importedBy(),
+                            issue.detail()))));
+            // Stable, so a definition keeps its items in the order above
+            leftOut.sort(Map.Entry.comparingByKey());
+            logList(logger, leftOut.size() == 1
+                    ? "Leaving the JavaScript of this definition out of the"
+                            + " bundle, so calling it fails:"
+                    : "Leaving the JavaScript of these definitions out of the"
+                            + " bundle, so calling them fails:",
+                    leftOut.stream().map(Map.Entry::getValue).toList());
+            logList(logger,
+                    misplacedImports.size() == 1
+                            ? "Ignoring @JsDefinitionImport on this class"
+                                    + MISPLACED_IMPORT_ADVICE
+                            : "Ignoring @JsDefinitionImport on these classes"
+                                    + MISPLACED_IMPORT_ADVICE,
+                    misplacedImports.stream().sorted().toList());
+            if (logger.isDebugEnabled()) {
+                groupByMethods(undeclaredPackages).forEach((issue,
+                        methods) -> logger.debug(String.format(
+                                "The module '%s' that %s imports with"
+                                        + " @JsDefinitionImport for %s (%s)"
+                                        + " names the npm package '%s', which"
+                                        + " is not a dependency of the project."
+                                        + " Keeping the JavaScript, as the"
+                                        + " package may be installed with"
+                                        + " another one or the module may be a"
+                                        + " Vite alias. If it is needed, add it"
+                                        + " with @NpmPackage or to package.json",
+                                issue.module(), issue.importedBy(),
+                                issue.definition(), describeMethods(methods),
+                                issue.detail())));
+            }
+        }
+
+        // One entry rather than one per item, and none when there is none
+        private static void logList(Logger logger, String heading,
+                List<String> items) {
+            if (items.isEmpty()) {
+                return;
+            }
+            StringBuilder message = new StringBuilder(heading);
+            items.forEach(item -> message.append(System.lineSeparator())
+                    .append(" - ").append(item));
+            logger.error(message.toString());
+        }
+
+        // The issues with no method, by the methods they are about
+        private static Map<ImportIssue, Set<String>> groupByMethods(
+                List<ImportIssue> issues) {
+            Map<ImportIssue, Set<String>> grouped = new LinkedHashMap<>();
+            issues.forEach(issue -> grouped.computeIfAbsent(
+                    new ImportIssue(issue.definition(), "", issue.importedBy(),
+                            issue.module(), issue.detail()),
+                    key -> new TreeSet<>()).add(issue.method()));
+            return grouped;
+        }
+
+        private static String describeMethods(Set<String> methods) {
+            return (methods.size() == 1 ? "method " : "methods ")
+                    + String.join(", ", methods);
+        }
+
+        // The item names the definition, which the reason mostly starts with
+        private static String withoutName(InvalidDefinition definition) {
+            String name = definition.definition() + " ";
+            return definition.reason().startsWith(name)
+                    ? definition.reason().substring(name.length())
+                    : definition.reason();
+        }
+    }
+
+    @Override
+    public void execute() throws ExecutionFailedException {
+        Rendered rendered = render();
+        rendered.issues().log();
+        File functionIdsFile = new File(getGeneratedFile().getParentFile(),
+                FUNCTION_IDS_FILE_NAME);
+        try {
+            writeIfChanged(getGeneratedFile(), rendered.content());
+            ObjectNode ids = JacksonUtils.createObjectNode();
+            ArrayNode functionIds = ids.putArray(FUNCTION_IDS_KEY);
+            rendered.functionIds().keySet().forEach(functionIds::add);
+            if (!rendered.names().isEmpty()) {
+                ObjectNode names = ids.putObject(NAMES_KEY);
+                rendered.names().forEach((id, declared) -> names.put(id,
+                        declared.get(declared.size() - 1)));
+            }
+            if (!rendered.imports().isEmpty()) {
+                ArrayNode imports = ids.putArray(IMPORTS_KEY);
+                rendered.imports().forEach(imports::add);
+            }
+            if (!rendered.unresolvedImports().isEmpty()) {
+                ObjectNode unresolved = ids.putObject(UNRESOLVED_IMPORTS_KEY);
+                rendered.unresolvedImports().forEach(unresolved::put);
+            }
+            writeIfChanged(functionIdsFile, JacksonUtils.toFileJson(ids));
+        } catch (IOException exception) {
+            throw new ExecutionFailedException("Error writing '"
+                    + getGeneratedFile() + "' or '" + functionIdsFile + "'",
+                    exception);
+        }
+        writeStringFallbacks();
+    }
+
+    /**
+     * Lists the {@link JsStringFallback} interfaces for the server, which reads
+     * the list instead of scanning for them, after checking that each of them
+     * can stand in for a string call. The interfaces are also definitions, so
+     * the file generated above already carries their functions.
+     */
+    private void writeStringFallbacks() throws ExecutionFailedException {
+        // Only a build that writes the stats file and the token file has a
+        // folder for what the server reads
+        File resourceOutputDirectory = options.getResourceOutputDirectory();
+        if (resourceOutputDirectory == null) {
+            return;
+        }
+        List<Class<?>> fallbacks = options.getClassFinder()
+                .getAnnotatedClasses(JsStringFallback.class).stream()
+                .sorted(Comparator.comparing(Class::getName)).toList();
+        try {
+            JsStringFallbacks.collectFallbacks(fallbacks);
+        } catch (IllegalArgumentException e) {
+            throw new ExecutionFailedException(e.getMessage(), e);
+        }
+        try {
+            writeStringFallbackNames(resourceOutputDirectory,
+                    fallbacks.stream().map(Class::getName).toList());
+        } catch (UncheckedIOException e) {
+            throw new ExecutionFailedException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Brings the list of {@link JsStringFallback} interfaces up to date after
+     * classes changed while the application runs, without scanning: a changed
+     * class is listed when it carries the annotation and left out when it does
+     * not any longer.
+     * <p>
+     * The list is not checked here, since no build is running that could fail;
+     * the server checks it when it reads it.
+     *
+     * @param resourceOutputDirectory
+     *            the folder the list is in, as the build writes it, not
+     *            <code>null</code>
+     * @param changedClasses
+     *            the classes that changed, not <code>null</code>
+     * @return whether one of the classes is or was listed, or is an interface
+     *         that a listed interface extends, so that the server has to read
+     *         the list again, even when only the methods of a listed interface
+     *         changed
+     * @throws UncheckedIOException
+     *             if the list can not be read or written
+     */
+    public static boolean updateStringFallbacks(File resourceOutputDirectory,
+            Collection<Class<?>> changedClasses) {
+        Set<String> names = new TreeSet<>(
+                readStringFallbackNames(resourceOutputDirectory));
+        boolean affected = false;
+        for (Class<?> changed : changedClasses) {
+            boolean listed = names.remove(changed.getName());
+            if (changed.isAnnotationPresent(JsStringFallback.class)) {
+                names.add(changed.getName());
+                listed = true;
+            }
+            affected |= listed;
+        }
+        if (affected) {
+            writeStringFallbackNames(resourceOutputDirectory,
+                    List.copyOf(names));
+            return true;
+        }
+        // A listed interface also stands in with what it inherits, so a
+        // change to an interface it extends changes what it declares
+        return changedClasses.stream().filter(Class::isInterface)
+                .anyMatch(changed -> names.stream()
+                        .anyMatch(name -> isSubtype(name, changed)));
+    }
+
+    private static boolean isSubtype(String name, Class<?> type) {
+        try {
+            return type.isAssignableFrom(
+                    Class.forName(name, false, type.getClassLoader()));
+        } catch (ClassNotFoundException | LinkageError e) {
+            // Not visible to the loader of the type, so it can not extend it
+            return false;
+        }
+    }
+
+    private static List<String> readStringFallbackNames(
+            File resourceOutputDirectory) {
+        File file = new File(resourceOutputDirectory,
+                Constants.JS_STRING_FALLBACKS_FILE);
+        if (!file.exists()) {
+            return List.of();
+        }
+        try {
+            return JacksonUtils.getMapper().readTree(file).valueStream()
+                    .map(JsonNode::asString).toList();
+        } catch (JacksonException e) {
+            throw new UncheckedIOException(
+                    new IOException("Could not read " + file, e));
+        }
+    }
+
+    private static void writeStringFallbackNames(File resourceOutputDirectory,
+            List<String> names) {
+        File file = new File(resourceOutputDirectory,
+                Constants.JS_STRING_FALLBACKS_FILE);
+        try {
+            if (names.isEmpty()) {
+                Files.deleteIfExists(file.toPath());
+                return;
+            }
+            ArrayNode list = JacksonUtils.createArrayNode();
+            names.forEach(list::add);
+            FileIOUtils.writeIfChanged(file, list.toPrettyString());
+        } catch (IOException e) {
+            throw new UncheckedIOException("Error writing " + file, e);
+        }
+    }
+
     @Override
     protected String getFileContent() {
+        return render().content();
+    }
+
+    /**
+     * Renders the file for the definitions and event types on the class path,
+     * or, for an optimized production bundle, for those of them the application
+     * can reach, those of Flow's own jar and the {@link JsStringFallback}
+     * interfaces.
+     *
+     * @return the content of the file and the functions it registers
+     */
+    Rendered render() {
         // Generating the file is scanning for what goes into it, which a
         // caller that writes it again while the application runs does not do:
         // it passes the definitions in, through updateJsDefinitions
         ClassFinder classFinder = Objects.requireNonNull(
                 options.getClassFinder(),
                 "Generating the file needs a class finder to scan for the JavaScript definitions with");
-        return renderFileContent(
-                classFinder.getAnnotatedClasses(JsDefinition.class),
-                !options.isProductionMode());
+        Collection<Class<?>> definitions = classFinder
+                .getAnnotatedClasses(JsDefinition.class);
+        Collection<Class<?>> eventTypes = findDomEventTypes(classFinder);
+        if (options.isProductionMode() && options.isUseByteCodeScanner()) {
+            // An optimized production bundle carries what the application can
+            // reach, as it does for @JsModule, so that a library declaring
+            // JavaScript the application does not use leaves the bundle as it
+            // is. Development keeps everything: the dev server calls
+            // definitions of its own that no entry point leads to, and a
+            // hotswapped class may start using any definition.
+            Predicate<Class<?>> needed = createNeededFilter(classFinder);
+            definitions = definitions.stream().filter(needed).toList();
+            eventTypes = eventTypes.stream().filter(needed).toList();
+        }
+        return render(definitions, eventTypes, !options.isProductionMode(),
+                createImportResolver(options, true),
+                findMisplacedImports(classFinder));
+    }
+
+    /**
+     * The binary names of the classes annotated with
+     * {@link JsDefinitionImport}, which no definition can extend, so their
+     * imports are never used, sorted. Logged rather than failing the build,
+     * which would break every application that has the class on its class path,
+     * an add-on its developer can not fix among them. A mistake on an interface
+     * is reported by the definitions that extend it, as for any other mistake
+     * in what a definition declares.
+     */
+    private static List<String> findMisplacedImports(ClassFinder classFinder) {
+        Set<Class<?>> annotated = new LinkedHashSet<>(
+                classFinder.getAnnotatedClasses(JsDefinitionImport.class));
+        annotated.addAll(classFinder
+                .getAnnotatedClasses(JsDefinitionImport.Container.class));
+        return annotated.stream().filter(type -> !type.isInterface())
+                .map(Class::getName).sorted().toList();
+    }
+
+    /**
+     * Resolves the module of a {@link JsDefinitionImport} to the path the
+     * generated file imports it by, and tells why it can not be found.
+     *
+     * @param scanPackages
+     *            whether the npm packages the project depends on include those
+     *            that a build writes into package.json later, rather than only
+     *            those in package.json, as when the application runs
+     */
+    private static ImportResolver createImportResolver(Options options,
+            boolean scanPackages) {
+        FrontendModuleResolver resolver = new FrontendModuleResolver(options,
+                getLogger(), () -> findDeclaredPackages(options, scanPackages));
+        return new ImportResolver(resolver::resolveImport,
+                resolver::findUnresolvableReason,
+                resolver::findUndeclaredPackage);
+    }
+
+    /**
+     * The names of the npm packages the project depends on: those in its
+     * package.json and, when scanning, those that the build adds to it later,
+     * which are the defaults of Flow and those the classes declare with
+     * {@code @NpmPackage}. What is installed is not looked at, as npm installs
+     * after this runs. A production build removes a package.json it created, so
+     * the next build starts without one.
+     *
+     * @return the names, or <code>null</code> when they can not be told
+     */
+    private static @Nullable Set<String> findDeclaredPackages(Options options,
+            boolean scan) {
+        File npmFolder = options.getNpmFolder();
+        File packageJson = npmFolder == null ? null
+                : new File(npmFolder, Constants.PACKAGE_JSON);
+        boolean hasPackageJson = packageJson != null && packageJson.isFile();
+        if (!hasPackageJson && !scan) {
+            return null;
+        }
+        try {
+            Set<String> packages = new HashSet<>();
+            if (hasPackageJson) {
+                JsonNode json = JacksonUtils.readTree(Files.readString(
+                        packageJson.toPath(), StandardCharsets.UTF_8));
+                for (String key : List.of(NodeUpdater.DEPENDENCIES,
+                        NodeUpdater.DEV_DEPENDENCIES)) {
+                    JsonNode dependencies = json.get(key);
+                    if (dependencies != null && dependencies.isObject()) {
+                        packages.addAll(JacksonUtils.getKeys(dependencies));
+                    }
+                }
+            }
+            if (scan) {
+                NodeUpdater packageUpdater = new TaskUpdatePackages(options);
+                packages.addAll(
+                        packageUpdater.getDefaultDependencies().keySet());
+                packages.addAll(
+                        packageUpdater.getDefaultDevDependencies().keySet());
+                FrontendDependenciesScanner scanner = options
+                        .getFrontendDependenciesScanner();
+                packages.addAll(scanner.getPackages().keySet());
+                packages.addAll(scanner.getDevPackages().keySet());
+            }
+            return packages;
+        } catch (IOException | RuntimeException e) {
+            getLogger().debug("Could not tell the npm packages of the project",
+                    e);
+            return null;
+        }
+    }
+
+    /**
+     * What an optimized bundle carries the JavaScript of: the classes the
+     * bytecode scanner reaches from the entry points of the application, every
+     * class of Flow's own jar, and every {@link JsStringFallback} interface.
+     * Flow calls some of its definitions from request handlers that no entry
+     * point leads to, and its own JavaScript is what the framework needs to
+     * work. A fallback interface is found by the string an add-on sends rather
+     * than through a class reference, and the server is told about all of them,
+     * so the bundle has to carry their functions too.
+     */
+    private Predicate<Class<?>> createNeededFilter(ClassFinder classFinder) {
+        Set<String> reached = options.getFrontendDependenciesScanner()
+                .getClasses();
+        URL flowLocation;
+        try {
+            flowLocation = findLocation(
+                    classFinder.loadClass(JsDefinition.class.getName()));
+        } catch (ClassNotFoundException e) {
+            // Nothing can declare a definition without the annotation
+            flowLocation = null;
+        }
+        URL flow = flowLocation;
+        return type -> reached.contains(type.getName())
+                || type.isAnnotationPresent(JsStringFallback.class)
+                || Objects.equals(flow, findLocation(type));
+    }
+
+    private static URL findLocation(Class<?> type) {
+        CodeSource codeSource = type.getProtectionDomain().getCodeSource();
+        return codeSource == null ? null : codeSource.getLocation();
     }
 
     /**
@@ -116,18 +758,310 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      */
     static String renderFileContent(Collection<Class<?>> definitions,
             boolean withNames) {
-        List<String> lines = new ArrayList<>(renderHeader(withNames));
+        return renderFileContent(definitions, List.of(), withNames);
+    }
+
+    /**
+     * Renders the file that registers the JavaScript of the given definition
+     * interfaces and the {@link EventData} values of the given event types that
+     * {@link BundledEventData} puts into the bundle.
+     *
+     * @param definitions
+     *            the JavaScript definitions to render, not <code>null</code>
+     * @param eventTypes
+     *            the classes annotated with {@link DomEvent} to render the
+     *            event data of, not <code>null</code>
+     * @param withNames
+     *            whether to register what a message about a call names it by,
+     *            which is for a development bundle
+     * @return the content of the generated file
+     */
+    static String renderFileContent(Collection<Class<?>> definitions,
+            Collection<Class<?>> eventTypes, boolean withNames) {
+        return render(definitions, eventTypes, withNames).content();
+    }
+
+    /**
+     * Renders the file that registers the JavaScript of the given definition
+     * interfaces and the {@link EventData} values of the given event types that
+     * {@link BundledEventData} puts into the bundle, together with the
+     * identifiers of the functions it registers.
+     *
+     * @param definitions
+     *            the JavaScript definitions to render, not <code>null</code>
+     * @param eventTypes
+     *            the classes annotated with {@link DomEvent} to render the
+     *            event data of, not <code>null</code>
+     * @param withNames
+     *            whether to register what a message about a call names it by,
+     *            which is for a development bundle
+     * @return the content of the file and the functions it registers
+     */
+    static Rendered render(Collection<Class<?>> definitions,
+            Collection<Class<?>> eventTypes, boolean withNames) {
+        return render(definitions, eventTypes, withNames, AS_DECLARED);
+    }
+
+    /**
+     * Renders the file that registers the JavaScript of the given definition
+     * interfaces and the {@link EventData} values of the given event types that
+     * {@link BundledEventData} puts into the bundle, together with the
+     * identifiers of the functions it registers.
+     *
+     * @param definitions
+     *            the JavaScript definitions to render, not <code>null</code>
+     * @param eventTypes
+     *            the classes annotated with {@link DomEvent} to render the
+     *            event data of, not <code>null</code>
+     * @param withNames
+     *            whether to register what a message about a call names it by,
+     *            which is for a development bundle
+     * @param importResolver
+     *            turns the module of a {@link JsDefinitionImport} into the path
+     *            the file imports it by and tells why it can not be found, not
+     *            <code>null</code>
+     * @return the content of the file and the functions it registers
+     */
+    static Rendered render(Collection<Class<?>> definitions,
+            Collection<Class<?>> eventTypes, boolean withNames,
+            ImportResolver importResolver) {
+        return render(definitions, eventTypes, withNames, importResolver,
+                List.of());
+    }
+
+    // With the given misplaced imports among what is wrong
+    private static Rendered render(Collection<Class<?>> definitions,
+            Collection<Class<?>> eventTypes, boolean withNames,
+            ImportResolver importResolver, List<String> misplacedImports) {
+        List<RenderedFunction> functions = new ArrayList<>();
+        List<InvalidDefinition> invalid = new ArrayList<>();
         definitions.stream().sorted(Comparator.comparing(Class::getName))
-                .forEach(definition -> lines
-                        .addAll(renderDefinitionLines(definition, withNames)));
+                .forEach(definition -> functions.addAll(renderFunctions(
+                        definition, withNames, importResolver, invalid::add)));
+        functions.addAll(
+                renderEventDataFunctions(eventTypes, definitions, withNames));
+
+        List<String> lines = new ArrayList<>(renderHeader(withNames));
+        Map<String, String> functionIds = new LinkedHashMap<>();
+        Map<String, List<String>> names = new LinkedHashMap<>();
+        Set<String> imports = new TreeSet<>();
+        Map<String, String> unresolvedImports = new TreeMap<>();
+        for (RenderedFunction function : functions) {
+            if (function.unresolved() != null) {
+                unresolvedImports.putIfAbsent(function.id(),
+                        function.unresolved().module());
+                continue;
+            }
+            // Without a query, such as ?inline, as the file names it
+            function.imports().stream().map(FrontendModuleResolver::stripQuery)
+                    .forEach(imports::add);
+            lines.addAll(Arrays
+                    .asList(function.text().split(System.lineSeparator())));
+            // The identifier is a hash of the JavaScript, so a function
+            // declared twice is one function, which the first one names
+            functionIds.putIfAbsent(function.id(), function.declaredBy());
+            if (function.name() != null) {
+                // The file assigns the name of each, so the last one is what
+                // a browser has, and any of them is right for the function
+                names.computeIfAbsent(function.id(), id -> new ArrayList<>())
+                        .add(function.name());
+            }
+        }
         lines.addAll(FOOTER);
-        return String.join(System.lineSeparator(), lines);
+        return new Rendered(String.join(System.lineSeparator(), lines),
+                functionIds, names, List.copyOf(imports),
+                Collections.unmodifiableMap(unresolvedImports),
+                Issues.of(invalid, functions, misplacedImports));
+    }
+
+    /**
+     * Renders one snippet per distinct {@link EventData} value and
+     * {@link DomEvent#filter()} of the given event types that
+     * {@link BundledEventData} puts into the bundle, under the identifier the
+     * server sends for it. The snippet captures nothing, and the function it
+     * evaluates to is called with the event and the element, the same names the
+     * client compiles such a value with.
+     */
+    private static List<RenderedFunction> renderEventDataFunctions(
+            Collection<Class<?>> eventTypes, Collection<Class<?>> definitions,
+            boolean withNames) {
+        // By identifier, for an output that does not depend on the order of
+        // the scan, each with the first event type that declares it
+        Map<String, String> expressions = new TreeMap<>();
+        Map<String, String> declaredBy = new HashMap<>();
+        Map<String, String> declaringClassOf = new HashMap<>();
+        eventTypes.stream().sorted(Comparator.comparing(Class::getName))
+                .forEach(eventType -> {
+                    findBundledEventData(eventType).forEach(eventData -> {
+                        // A value mapped to an element shares the function
+                        // of its expression, and the client maps what the
+                        // function returns
+                        String functionId = BundledEventData
+                                .getFunctionId(eventData);
+                        expressions.putIfAbsent(functionId,
+                                BundledEventData.getExpression(eventData));
+                        declaringClassOf.putIfAbsent(functionId,
+                                eventType.getName());
+                        declaredBy.putIfAbsent(functionId,
+                                eventType.getName()
+                                        + " @EventData(\"" + BundledEventData
+                                                .getExpression(eventData)
+                                        + "\")");
+                    });
+                    String filter = BundledEventData
+                            .getBundledFilter(eventType);
+                    if (filter != null) {
+                        String functionId = BundledEventData
+                                .getFunctionId(filter);
+                        expressions.putIfAbsent(functionId, filter);
+                        declaringClassOf.putIfAbsent(functionId,
+                                eventType.getName());
+                        declaredBy.putIfAbsent(functionId, eventType.getName()
+                                + " @DomEvent(filter = \"" + filter + "\")");
+                    }
+                });
+        // The filters and event data an application declares for an add-on
+        // that sets them as strings are the same functions
+        definitions.stream()
+                .filter(definition -> definition
+                        .isAnnotationPresent(JsStringFallback.class))
+                .sorted(Comparator.comparing(Class::getName))
+                .flatMap(definition -> findFallbackEventData(definition)
+                        .stream())
+                .forEach(data -> {
+                    expressions.putIfAbsent(data.functionId(),
+                            data.expression());
+                    declaringClassOf.putIfAbsent(data.functionId(),
+                            data.declaringClass());
+                    declaredBy.putIfAbsent(data.functionId(),
+                            data.declaredBy());
+                });
+
+        List<RenderedFunction> functions = new ArrayList<>();
+        expressions.forEach((functionId, expression) -> {
+            List<String> lines = new ArrayList<>();
+            lines.add(renderEventDataFunction(functionId, expression));
+            if (withNames) {
+                lines.add(renderEventDataName(functionId,
+                        declaredBy.get(functionId)));
+            }
+            functions.add(new RenderedFunction(functionId,
+                    declaringClassOf.get(functionId),
+                    withNames ? declaredBy.get(functionId) : null,
+                    String.join(System.lineSeparator(), lines), List.of(), null,
+                    List.of()));
+        });
+        return functions;
+    }
+
+    /**
+     * A filter or event data value that an interface marked with
+     * {@link JsStringFallback} lists, which the bundle has a function for.
+     */
+    private record FallbackEventData(String functionId, String expression,
+            String declaringClass, String declaredBy) {
+    }
+
+    /**
+     * The filters and event data that the given definition lists in
+     * {@link JsStringFallback}, empty when it is not marked with it.
+     */
+    private static List<FallbackEventData> findFallbackEventData(
+            Class<?> definition) {
+        JsStringFallback fallback = definition
+                .getAnnotation(JsStringFallback.class);
+        if (fallback == null) {
+            return List.of();
+        }
+        List<FallbackEventData> found = new ArrayList<>();
+        for (String filter : fallback.filters()) {
+            found.add(new FallbackEventData(
+                    BundledEventData.getFunctionId(filter), filter,
+                    definition.getName(),
+                    definition.getName() + " @JsStringFallback(filters = \""
+                            + filter + "\")"));
+        }
+        for (String eventData : fallback.eventData()) {
+            found.add(new FallbackEventData(
+                    BundledEventData.getFunctionId(eventData), eventData,
+                    definition.getName(),
+                    definition.getName() + " @JsStringFallback(eventData = \""
+                            + eventData + "\")"));
+        }
+        return found;
+    }
+
+    /**
+     * Renders the function of an event data value or a filter, which captures
+     * nothing and evaluates to a function called with the event and the
+     * element.
+     */
+    private static String renderEventDataFunction(String functionId,
+            String expression) {
+        return String.join(System.lineSeparator(),
+                String.format(
+                        "window.Vaadin.Flow.jsSnippets[%s] = function () {",
+                        quote(functionId)),
+                "  return function (event, element) {",
+                // On lines of their own, so that a value ending with a comment
+                // does not comment out what closes it
+                "    return (", expression, "    );", "  };", "};");
+    }
+
+    private static String renderEventDataName(String functionId,
+            String declaredBy) {
+        return String.format("window.Vaadin.Flow.jsDefinitionNames[%s] = %s;",
+                quote(functionId), quote(declaredBy));
+    }
+
+    /**
+     * The component event types that are listened to as DOM events. Found as
+     * subtypes rather than by the annotation: {@link DomEvent} is inherited, so
+     * a subclass that declares its own constructor is listened to through the
+     * annotation of its superclass, and a class finder that reports only the
+     * classes an annotation is written on would leave its event data out of the
+     * bundle.
+     */
+    private static List<Class<?>> findDomEventTypes(ClassFinder classFinder) {
+        return classFinder.getSubTypesOf(ComponentEvent.class).stream()
+                .filter(type -> type.isAnnotationPresent(DomEvent.class))
+                .<Class<?>> map(type -> type).toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> findBundledEventData(Class<?> eventType) {
+        if (!ComponentEvent.class.isAssignableFrom(eventType)) {
+            return List.of();
+        }
+        try {
+            return BundledEventData.getBundledEventData(
+                    (Class<? extends ComponentEvent<?>>) eventType);
+        } catch (IllegalArgumentException e) {
+            // Left out rather than failing the build, as for a definition.
+            // Listening to the event fails at runtime with the same message.
+            if (eventType.getDeclaredAnnotation(DomEvent.class) != null) {
+                getLogger().warn(
+                        "Leaving the event data of {} out of the bundle: {}",
+                        eventType.getName(), e.getMessage());
+            } else {
+                // A subclass that inherits the annotation and is only fired
+                // from the server, without a DOM event constructor, is common
+                // and no mistake
+                getLogger().debug(
+                        "Leaving the event data of {} out of the bundle: {}",
+                        eventType.getName(), e.getMessage());
+            }
+            return List.of();
+        }
     }
 
     /**
      * The JavaScript definitions of the given ones whose JavaScript the
      * generated file does not carry, which is the JavaScript a browser can run
-     * of them.
+     * of them. A function left out because a module it imports can not be found
+     * counts as carried only when the file next to the generated one lists it
+     * as left out, as the server then fails a call of it with the reason. Logs
+     * why a definition, or a function of it, is left out.
      *
      * @param options
      *            where the file is, not <code>null</code>
@@ -138,9 +1072,45 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     public static List<Class<?>> findMissingFromGeneratedFile(Options options,
             Collection<Class<?>> definitions) {
         String generated = readGeneratedFile(options);
-        return definitions.stream()
-                .filter(definition -> !isInGeneratedFile(definition, generated))
-                .toList();
+        ImportResolver importResolver = createImportResolver(options, false);
+        Set<String> leftOut = readLeftOutFunctionIds(options);
+        List<InvalidDefinition> invalid = new ArrayList<>();
+        List<RenderedFunction> rendered = new ArrayList<>();
+        List<Class<?>> missing = new ArrayList<>();
+        for (Class<?> definition : definitions) {
+            List<RenderedFunction> functions = renderFunctions(definition, true,
+                    importResolver, invalid::add);
+            rendered.addAll(functions);
+            if (!isInGeneratedFile(definition, generated, functions, leftOut)) {
+                missing.add(definition);
+            }
+        }
+        Issues.of(invalid, rendered, List.of()).log();
+        return missing;
+    }
+
+    /**
+     * The names of the JavaScript definitions that the generated file names a
+     * function of, for a caller that has to find which of them a change of
+     * another class affects without scanning for them. Only a file written for
+     * a development build names what declared its functions.
+     *
+     * @param options
+     *            where the file is, not <code>null</code>
+     * @return the binary names of the definitions, empty when there is no file
+     *         or it names nothing
+     */
+    public static Set<String> findDefinitionNamesInGeneratedFile(
+            Options options) {
+        String generated = readGeneratedFile(options);
+        Set<String> names = new LinkedHashSet<>();
+        if (generated != null) {
+            Matcher matcher = DEFINITION_NAME.matcher(generated);
+            while (matcher.find()) {
+                names.add(matcher.group(1));
+            }
+        }
+        return names;
     }
 
     /**
@@ -152,6 +1122,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * browser that has the file can run, and the caller only knows about the
      * definitions it passes in. A function nothing declares any longer stays in
      * the file with nothing calling it, until a build renders the file again.
+     * <p>
+     * Logs nothing about what is wrong in the definitions, which
+     * {@link #updateUnresolvedImports(Options, Collection)} logs for them.
      * <p>
      * Goes through the same write as {@link #execute()}, which leaves the file
      * alone when its content would not change and writes it atomically
@@ -169,7 +1142,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     public static List<Class<?>> updateJsDefinitions(Options options,
             Collection<Class<?>> definitions) {
         String generated = readGeneratedFile(options);
-        String content = withMissingEntries(generated, definitions);
+        ImportResolver importResolver = createImportResolver(options, false);
+        String content = withMissingEntries(generated, definitions,
+                importResolver);
 
         TaskGenerateJsDefinitions task = new TaskGenerateJsDefinitions(options);
         try {
@@ -178,12 +1153,92 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             getLogger().debug("Could not write {}", task.getGeneratedFile(), e);
             // The file is as it was, so only what it was already missing is
             // missing now
-            return definitions.stream().filter(
-                    definition -> !isInGeneratedFile(definition, generated))
+            Set<String> leftOut = readLeftOutFunctionIds(options);
+            return definitions.stream()
+                    .filter(definition -> !isInGeneratedFile(definition,
+                            generated, renderFunctions(definition, true,
+                                    importResolver, IGNORE_ERRORS),
+                            leftOut))
                     .toList();
         }
         // Everything asked for went into the content that was written
         return List.of();
+    }
+
+    /**
+     * Brings the list of functions left out because a module they import can
+     * not be found, in the file next to the generated one, up to date with what
+     * the given definitions declare, for a caller that changes them while the
+     * application runs. The server reads the list from the file, so that a call
+     * of such a function fails there with the reason rather than in the
+     * browser. The reason is logged once for each definition and module, as is
+     * a definition left out because what it declares is wrong.
+     * <p>
+     * The functions of the definitions that can be generated are taken off the
+     * list. What other definitions left out stays on it.
+     *
+     * @param options
+     *            where the file is, not <code>null</code>
+     * @param definitions
+     *            the JavaScript definitions that changed, not <code>null</code>
+     */
+    public static void updateUnresolvedImports(Options options,
+            Collection<Class<?>> definitions) {
+        TaskGenerateJsDefinitions task = new TaskGenerateJsDefinitions(options);
+        File idsFile = new File(task.getGeneratedFile().getParentFile(),
+                FUNCTION_IDS_FILE_NAME);
+        ImportResolver importResolver = createImportResolver(options, false);
+        try {
+            ObjectNode ids = readFunctionIds(idsFile);
+            Map<String, String> unresolvedImports = new TreeMap<>(BundleUtils
+                    .parseUnresolvedJsImports(ids.get(UNRESOLVED_IMPORTS_KEY)));
+            List<InvalidDefinition> invalid = new ArrayList<>();
+            List<RenderedFunction> functions = definitions.stream()
+                    .sorted(Comparator.comparing(Class::getName))
+                    .flatMap(definition -> renderFunctions(definition, true,
+                            importResolver, invalid::add).stream())
+                    .toList();
+            Issues.of(invalid, functions, List.of()).log();
+            functions.forEach(function -> {
+                if (function.unresolved() == null) {
+                    unresolvedImports.remove(function.id());
+                } else {
+                    unresolvedImports.put(function.id(),
+                            function.unresolved().module());
+                }
+            });
+            ids.remove(UNRESOLVED_IMPORTS_KEY);
+            if (!unresolvedImports.isEmpty()) {
+                ObjectNode unresolved = ids.putObject(UNRESOLVED_IMPORTS_KEY);
+                unresolvedImports.forEach(unresolved::put);
+            }
+            task.writeIfChanged(idsFile, JacksonUtils.toFileJson(ids));
+        } catch (IOException | RuntimeException e) {
+            getLogger().debug("Could not update {}", idsFile, e);
+        }
+    }
+
+    // What the file next to the generated one lists as left out, which is
+    // what the server fails a call of with the reason
+    private static Set<String> readLeftOutFunctionIds(Options options) {
+        File idsFile = new File(new TaskGenerateJsDefinitions(options)
+                .getGeneratedFile().getParentFile(), FUNCTION_IDS_FILE_NAME);
+        try {
+            return BundleUtils.parseUnresolvedJsImports(
+                    readFunctionIds(idsFile).get(UNRESOLVED_IMPORTS_KEY))
+                    .keySet();
+        } catch (IOException | RuntimeException e) {
+            getLogger().debug("Could not read {}", idsFile, e);
+            return Set.of();
+        }
+    }
+
+    // The content of the given ids file, empty when there is none
+    private static ObjectNode readFunctionIds(File idsFile) throws IOException {
+        return idsFile.isFile()
+                ? JacksonUtils.readTree(Files.readString(idsFile.toPath(),
+                        StandardCharsets.UTF_8))
+                : JacksonUtils.createObjectNode();
     }
 
     /**
@@ -193,18 +1248,47 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * it takes and its name have to match. A method that was removed does not
      * show up as a difference: its function stays in the file with nothing
      * calling it.
+     * <p>
+     * A function left out because a module it imports can not be found is
+     * carried only when the given identifiers list it: then the server fails a
+     * call of it with the reason, and otherwise the call finds nothing in the
+     * browser.
+     *
+     * @param functions
+     *            what the definition contributes, as
+     *            {@link #renderFunctions(Class, boolean, ImportResolver, Consumer)}
+     *            renders it for a development build
+     * @param leftOut
+     *            the identifiers of the functions that the server knows are
+     *            left out
      */
     private static boolean isInGeneratedFile(Class<?> definition,
-            String generated) {
+            String generated, List<RenderedFunction> functions,
+            Set<String> leftOut) {
         if (generated == null) {
             return false;
         }
-        List<String> declared = renderDefinitionLines(definition, true);
-        if (declared.isEmpty()) {
-            // Declares no JavaScript, so there is nothing to carry
-            return true;
+        if (functions.stream()
+                .anyMatch(function -> function.unresolved() != null
+                        && !leftOut.contains(function.id()))) {
+            return false;
         }
-        return generated
+        // The functions of the filters and event data are found on their
+        // own: the file has them after every definition, and names each by
+        // the first class that declares it
+        boolean eventDataInFile = findFallbackEventData(definition).stream()
+                .allMatch(data -> generated.contains(renderEventDataFunction(
+                        data.functionId(), data.expression())));
+        List<String> declared = functions.stream()
+                .filter(function -> function.unresolved() == null)
+                .flatMap(function -> Arrays
+                        .stream(function.text().split(System.lineSeparator())))
+                .toList();
+        if (declared.isEmpty()) {
+            // Declares no JavaScript of its own to carry
+            return eventDataInFile;
+        }
+        return eventDataInFile && generated
                 .contains(String.join(System.lineSeparator(), declared));
     }
 
@@ -220,29 +1304,48 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * than for everything an application declares.
      */
     private static String withMissingEntries(String generated,
-            Collection<Class<?>> definitions) {
+            Collection<Class<?>> definitions, ImportResolver importResolver) {
         if (generated == null || generated.isBlank()) {
-            return renderFileContent(definitions, true);
+            return render(definitions, List.of(), true, importResolver)
+                    .content();
         }
-        List<String> missing = definitions.stream()
+        List<String> missing = new ArrayList<>(definitions.stream()
                 .sorted(Comparator.comparing(Class::getName))
-                .flatMap(definition -> renderFunctions(definition, true)
-                        .stream())
+                .flatMap(definition -> renderFunctions(definition, true,
+                        importResolver, IGNORE_ERRORS).stream()
+                        .filter(function -> function.unresolved() == null)
+                        .map(RenderedFunction::text))
                 .filter(function -> !generated.contains(function))
                 .flatMap(function -> Arrays
                         .stream(function.split(System.lineSeparator())))
-                .toList();
+                .toList());
+        // A filter or event data value listed in @JsStringFallback, as a
+        // class change can list another one without changing any method
+        Set<String> addedEventData = new HashSet<>();
+        definitions.stream().sorted(Comparator.comparing(Class::getName))
+                .flatMap(definition -> findFallbackEventData(definition)
+                        .stream())
+                .forEach(data -> {
+                    String function = renderEventDataFunction(data.functionId(),
+                            data.expression());
+                    if (!generated.contains(function)
+                            && addedEventData.add(data.functionId())) {
+                        missing.addAll(Arrays.asList(
+                                function.split(System.lineSeparator())));
+                        missing.add(renderEventDataName(data.functionId(),
+                                data.declaredBy()));
+                    }
+                });
         if (missing.isEmpty()) {
             return generated;
         }
         String separator = System.lineSeparator();
         String footer = String.join(separator, FOOTER);
-        List<String> added = new ArrayList<>();
-        if (!generated.contains(NAMES)) {
-            // Written before names were registered at all, and a name is
-            // assigned into an object that has to be there
-            added.add(NAMES);
-        }
+        // A file written before a registry was generated, such as the one of
+        // snippets or of names, does not create it, and what is added may be
+        // assigned into it
+        List<String> added = new ArrayList<>(renderHeader(true).stream()
+                .filter(line -> !generated.contains(line)).toList());
         added.addAll(missing);
         if (generated.contains(footer)) {
             return generated.replace(footer,
@@ -290,71 +1393,230 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * Renders what one JavaScript definition contributes to the generated file:
-     * one function per method that declares JavaScript, registered under the
-     * identifier of that function, which is what the server sends. The name of
-     * the interface and of the method are not in it, so a browser is not told
-     * what declared the JavaScript it runs.
+     * What one JavaScript definition contributes, one registered function per
+     * method that declares JavaScript, each as the lines it is written as, or
+     * with why it is left out when a module it imports can not be found.
      * <p>
-     * Package private: whether a file carries what an interface declares is
-     * answered by {@link #findMissingFromGeneratedFile(Options, Collection)},
-     * which compares against this.
+     * Each function is registered under its identifier, which is what the
+     * server sends. The name of the interface and of the method are not in it,
+     * so a browser is not told what declared the JavaScript it runs. The
+     * exception is a method without {@code @JsExpression}, whose JavaScript is
+     * a call of the method of the same name on the element, so its name is in
+     * the function.
      *
      * @param definition
      *            the JavaScript definition to render, not <code>null</code>
-     * @return the lines this definition contributes, empty if it declares no
-     *         JavaScript
+     * @param withNames
+     *            whether to register what a message about a call names it by,
+     *            which is for a development bundle
+     * @param importResolver
+     *            turns the module of a {@link JsDefinitionImport} into the path
+     *            the file imports it by and tells why it can not be found, not
+     *            <code>null</code>
+     * @param errors
+     *            takes why the definition is left out when what it declares is
+     *            wrong, not <code>null</code>
+     * @return one function per method that declares JavaScript, those that
+     *         import a module that can not be found with why, empty when the
+     *         definition declares no JavaScript or is left out
      */
-    static List<String> renderDefinitionLines(Class<?> definition,
-            boolean withNames) {
-        return renderFunctions(definition, withNames).stream()
-                .flatMap(function -> Arrays
-                        .stream(function.split(System.lineSeparator())))
-                .toList();
-    }
-
-    /**
-     * What one JavaScript definition contributes, one registered function per
-     * method that declares JavaScript, each as the lines it is written as.
-     */
-    private static List<String> renderFunctions(Class<?> definition,
-            boolean withNames) {
+    private static List<RenderedFunction> renderFunctions(Class<?> definition,
+            boolean withNames, ImportResolver importResolver,
+            Consumer<InvalidDefinition> errors) {
+        boolean snippets;
+        try {
+            snippets = JsDefinitionProxy
+                    .checkDefinition(definition) == Kind.SNIPPETS;
+        } catch (IllegalArgumentException e) {
+            // Left out rather than failing the build, which would break every
+            // application that has the definition on its class path, an
+            // add-on its developer can not fix among them. Using it fails at
+            // runtime with the same message.
+            errors.accept(new InvalidDefinition(definition.getName(),
+                    e.getMessage()));
+            return List.of();
+        }
         List<Method> methods = new ArrayList<>();
-        for (Method method : definition.getMethods()) {
-            if (method.isAnnotationPresent(JsExpression.class)) {
+        // Not getMethods(), whose inherited methods keep the annotations they
+        // had before the interface declaring them was hotswapped
+        for (Method method : ReflectTools.getCurrentPublicMethods(definition)) {
+            if (JsCall.declaredExpression(method) != null) {
                 methods.add(method);
             }
         }
-        methods.sort(
-                Comparator.comparing(TaskGenerateJsDefinitions::functionId));
+        methods.sort(Comparator.comparing(
+                method -> JsStringFallbacks.functionId(definition, method)));
 
-        List<String> functions = new ArrayList<>();
+        List<RenderedFunction> functions = new ArrayList<>();
         for (Method method : methods) {
+            String rawId = JsStringFallbacks.functionId(definition, method);
+            String functionId = quote(rawId);
             // The parameters of the generated function are the arguments of the
-            // call, referenced as $0, $1, ... by the declared expression, and
-            // the element the definition was obtained from is its `this` - the
-            // same contract as an executeJs expression has. The last parameter
-            // of a variadic method collects the arguments that follow the
-            // fixed ones into an array, as it does in Java.
+            // call, referenced as $0, $1, ... by the declared expression. The
+            // last parameter of a variadic method collects the arguments that
+            // follow the fixed ones into an array, as it does in Java.
             String parameters = IntStream.range(0, method.getParameterCount())
                     .mapToObj(index -> isRestParameter(method, index)
                             ? "...$" + index
                             : "$" + index)
                     .reduce((first, second) -> first + ", " + second)
                     .orElse("");
-            List<String> function = new ArrayList<>(List.of(String.format(
-                    "window.Vaadin.Flow.jsDefinitions[%s] = async function (%s) {",
-                    quote(functionId(method)), parameters),
-                    method.getAnnotation(JsExpression.class).value(), "};"));
+            String expression = JsCall.declaredExpression(method);
+            List<String> function = new ArrayList<>();
+            List<String> importPaths = List.of();
+            List<ImportIssue> undeclaredPackages = List.of();
+            if (snippets) {
+                // A snippet is evaluated by what it is passed to, which may
+                // need the value right away, so its function is not async.
+                // Its arguments are captured, and the parameters it is called
+                // with are those of a function around the expression, whose
+                // `this` is whatever the invoker calls it with.
+                function.add(String.format(
+                        "window.Vaadin.Flow.jsSnippets[%s] = function (%s) {",
+                        functionId, parameters));
+                function.add(String.format("  return function (%s) {", String
+                        .join(", ", JsCall.getFunctionParameterNames(method))));
+                function.add(expression);
+                function.add("  };");
+                function.add("};");
+            } else {
+                // The element the definition was obtained from is the `this`
+                // of a call - the same contract as an executeJs expression
+                // has. The execution context, for a function that gets it,
+                // leads the parameters, so `this` stays the element and $0,
+                // $1, ... stay the arguments of the call
+                boolean withContext = method
+                        .isAnnotationPresent(JsWithExecutionContext.class);
+                function.add(String.format(
+                        "window.Vaadin.Flow.%s[%s] = async function (%s) {",
+                        withContext ? "jsDefinitionsWithExecutionContext"
+                                : "jsDefinitions",
+                        functionId,
+                        withContext
+                                ? (parameters.isEmpty() ? EXECUTION_CONTEXT
+                                        : EXECUTION_CONTEXT + ", " + parameters)
+                                : parameters));
+                List<ModuleImport> imports = JsDefinitionImports
+                        .collect(method.getDeclaringClass());
+                if (JsStringFallbacks.isStringFallbackCall(definition,
+                        method)) {
+                    // Sees the element as the parameter after the arguments,
+                    // as the string it stands in for does
+                    function.addAll(JsStringFallbacks.stringFallbackBody(
+                            expression, method.getParameterCount()));
+                } else if (!imports.isEmpty()) {
+                    ImportIssue unresolved = findUnresolvedImport(definition,
+                            method, imports, importResolver);
+                    if (unresolved != null) {
+                        functions.add(new RenderedFunction(rawId,
+                                definition.getName(),
+                                withNames ? nameOf(definition, method) : null,
+                                "", List.of(), unresolved, List.of()));
+                        continue;
+                    }
+                    undeclaredPackages = findUndeclaredPackages(definition,
+                            method, imports, importResolver);
+                    importPaths = imports.stream().map(ModuleImport::from)
+                            .map(importResolver.toImport()).toList();
+                    function.addAll(renderImportingBody(expression, importPaths,
+                            imports));
+                } else {
+                    function.add(expression);
+                }
+                function.add("};");
+            }
             if (withNames) {
                 function.add(String.format(
                         "window.Vaadin.Flow.jsDefinitionNames[%s] = %s;",
-                        quote(functionId(method)),
-                        quote(nameOf(definition, method))));
+                        functionId, quote(nameOf(definition, method))));
             }
-            functions.add(String.join(System.lineSeparator(), function));
+            functions.add(new RenderedFunction(rawId, definition.getName(),
+                    withNames ? nameOf(definition, method) : null,
+                    String.join(System.lineSeparator(), function), importPaths,
+                    null, undeclaredPackages));
         }
         return functions;
+    }
+
+    /**
+     * Tells why the given method is left out by the first of the given modules
+     * that can not be found, or <code>null</code> when all of them can.
+     */
+    private static @Nullable ImportIssue findUnresolvedImport(
+            Class<?> definition, Method method, List<ModuleImport> imports,
+            ImportResolver importResolver) {
+        for (ModuleImport module : imports) {
+            String reason = importResolver.findUnresolvableReason()
+                    .apply(module.from());
+            if (reason != null) {
+                return new ImportIssue(definition.getName(), method.getName(),
+                        method.getDeclaringClass().getName(), module.from(),
+                        reason);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Tells which of the given modules name an npm package that the project
+     * does not declare, which the method is kept with.
+     */
+    private static List<ImportIssue> findUndeclaredPackages(Class<?> definition,
+            Method method, List<ModuleImport> imports,
+            ImportResolver importResolver) {
+        List<ImportIssue> undeclared = new ArrayList<>();
+        for (ModuleImport module : imports) {
+            String packageName = importResolver.findUndeclaredPackage()
+                    .apply(module.from());
+            if (packageName != null) {
+                undeclared.add(new ImportIssue(definition.getName(),
+                        method.getName(), method.getDeclaringClass().getName(),
+                        module.from(), packageName));
+            }
+        }
+        return undeclared;
+    }
+
+    /**
+     * Renders the body of a function whose JavaScript gets names from modules:
+     * it loads the modules, which a browser does once and then answers from
+     * what it loaded, and runs the JavaScript in a function that gets the names
+     * as parameters, with the same <code>this</code>, or with the module that a
+     * definition calling a module imports as <code>this</code>. The arguments
+     * of the call and the execution context are seen from the outer function,
+     * since no name can be one of theirs.
+     */
+    private static List<String> renderImportingBody(String expression,
+            List<String> importPaths, List<ModuleImport> imports) {
+        List<String> modules = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        List<String> values = new ArrayList<>();
+        String self = "this";
+        for (int index = 0; index < imports.size(); index++) {
+            ModuleImport module = imports.get(index);
+            modules.add("import(" + quote(importPaths.get(index)) + ")");
+            for (JsDefinitionImports.Binding binding : module.bindings()) {
+                if (JsDefinitionImports.THIS.equals(binding.name())) {
+                    self = "$modules[" + index + "]";
+                    continue;
+                }
+                names.add(binding.name());
+                values.add("$modules[" + index + "]"
+                        + (binding.export() == null ? ""
+                                : "[" + quote(binding.export()) + "]"));
+            }
+        }
+        String call = "  }).call(" + self
+                + (values.isEmpty() ? "" : (", " + String.join(", ", values)))
+                + ");";
+        return List.of(
+                "  const $modules = await Promise.all(["
+                        + String.join(", ", modules) + "]);",
+                "  return (async function (" + String.join(", ", names) + ") {",
+                // In a block of its own, so that a let, const or class of the
+                // expression may hide an imported name rather than clash with
+                // the parameter and stop the whole file from parsing
+                "{", expression, "}", call);
     }
 
     /**
@@ -370,14 +1632,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         return method.isVarArgs() && index == method.getParameterCount() - 1;
     }
 
-    private static String functionId(Method method) {
-        return JsCall.functionId(
-                method.getAnnotation(JsExpression.class).value(),
-                method.getParameterCount(), method.isVarArgs());
-    }
-
     private static String quote(String value) {
-        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r") + "\"";
     }
 
     @Override

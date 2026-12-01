@@ -56,13 +56,39 @@ is how CI gets it into the local repository: the IT jobs build no test module at
 all, so anything they resolve has to have been installed by the workspace build,
 which runs with `-DskipTests`.
 
+This aggregator and every fixture carry an empty `.mvn/` directory, which makes
+each a project root of its own, as an application is. Maven 4 otherwise takes
+the nearest `.mvn/` above them - Flow's own - as the root, loads all of Flow
+into the session, and has `-pl … -am` build Flow's modules too: on every compile
+and restart the daemon runs, and in CI's shared-module build.
+
+The catch is formatting: `${maven.multiModuleProjectDirectory}` now resolves to
+the directory holding the nearest `.mvn/`, so `mvn spotless:apply` started from
+inside this aggregator or a fixture (or with `-f` pointing at one) looks for
+`eclipse/VaadinJavaConventions.xml` and the license header there and fails on
+the missing file. Run spotless from the repository root instead, e.g.
+`mvn spotless:apply -pl flow-tests/test-devloop/test-devloop-spring/devloop-app`.
+
+## Where they run
+
+Pull request validation runs `test-devloop-spring` and `test-devloop-jetty`,
+the two fixtures listed in this aggregator's `<modules>`: one of each shape, and
+a restart takes seconds on both, so their suites fit in one IT shard. The other
+fixtures restart through a server of their own - up to two minutes a time on
+JBoss EAP - so they are in the `devloop-nightly` profile and run in the nightly
+build on bender.vaadin.com, for `main` and each maintenance branch that has the
+dev loop. Any Maven command that names one of them, `spotless:apply` included,
+needs `-Pdevloop-nightly`; the Formatter workflow passes it.
+
 ## Running
 
 From the repository root, after one `mvn install -DskipTests`:
 
 ```bash
-# every fixture
-mvn -o -pl flow-tests/test-devloop/test-devloop-spring/devloop-app,flow-tests/test-devloop/test-devloop-jetty/devloop-app,flow-tests/test-devloop/test-devloop-cargo/devloop-app,flow-tests/test-devloop/test-devloop-tomee/devloop-app,flow-tests/test-devloop/test-devloop-jbosseap/devloop-app,flow-tests/test-devloop/test-devloop-liberty/devloop-app,flow-tests/test-devloop/test-devloop-payara/devloop-app,flow-tests/test-devloop/test-devloop-payara-micro/devloop-app verify
+# every fixture, as the nightly build runs them
+mvn -o install -Pdevloop-nightly -f flow-tests/test-devloop/pom.xml
+# one fixture
+mvn -o -Pdevloop-nightly -pl flow-tests/test-devloop/test-devloop-jbosseap/devloop-app verify
 ```
 
 Each fixture runs its ITs twice. The default failsafe execution runs every IT

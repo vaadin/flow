@@ -224,12 +224,20 @@ public class FrontendUtils {
 
     /**
      * File name of the generated file that registers the JavaScript of the
-     * {@code @JsDefinition} interfaces on the class path, so that the client
-     * can run a server-initiated call without compiling an expression.
+     * {@code JsInvokers} and {@code JsSnippets} interfaces on the class path,
+     * so that the client can run a server-initiated call without compiling an
+     * expression.
      * 
      * @since 25.4
      */
     public static final String JS_DEFINITIONS_FILE_NAME = "vaadin-js-definitions.js";
+
+    /**
+     * File name of the file next to {@link #JS_DEFINITIONS_FILE_NAME} that
+     * lists the identifiers of the functions it registers and those it leaves
+     * out because a module they import can not be found.
+     */
+    public static final String JS_DEFINITION_IDS_FILE_NAME = "vaadin-js-definition-ids.json";
 
     /**
      * File name of the index.html in client side.
