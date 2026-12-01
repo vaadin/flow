@@ -540,6 +540,18 @@ public abstract class Media extends HtmlComponent
      *                 : "Play"));
      * }</pre>
      *
+     * To start from a position, such as for a chapter list, call
+     * {@link #seek(Duration)} right before this method. The browser receives
+     * both in the same response and applies them together, so the player does
+     * not play from its old position first:
+     *
+     * <pre>{@code
+     * NativeButton chapter = new NativeButton("Chapter 2", event -> {
+     *     video.seek(Duration.ofSeconds(95));
+     *     video.play();
+     * });
+     * }</pre>
+     *
      * This method ignores a refusal; use {@link #play(SerializableConsumer)} to
      * be told about it, and {@link #playbackStateSignal()} to see what the
      * player is doing. When the component is not attached, the playback starts

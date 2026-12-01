@@ -200,6 +200,28 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
     }
 
     @BrowserTest
+    public void seekThenPlay_startsAtThePosition() {
+        open();
+        AudioElement audio = $(AudioElement.class).id("playback-audio");
+        waitForText("audio-state", "PAUSED");
+        // the position when the playback starts, before it moves on
+        executeScript("""
+                const audio = arguments[0];
+                audio.addEventListener('play',
+                        () => window.positionAtPlay = audio.currentTime,
+                        { once: true });
+                """, audio);
+
+        $("button").id("play-audio-from-two-seconds").click(5, 5);
+        waitForText("audio-state", "PLAYING");
+        double position = ((Number) executeScript(
+                "return window.positionAtPlay")).doubleValue();
+        assertTrue(position >= 2, "Started at " + position);
+        Assertions.assertEquals("", $("span").id("audio-error").getText());
+        checkLogsForErrors(MediaComponentsIT::isMissingVideoSource);
+    }
+
+    @BrowserTest
     public void load_stopsThePlayerAndRewindsIt() {
         open();
         AudioElement audio = $(AudioElement.class).id("playback-audio");

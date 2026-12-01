@@ -108,6 +108,13 @@ public class MediaComponentsView extends Div {
                     playback.pause();
                 });
         serverPlayInterrupted.setId("server-play-interrupted");
+        NativeButton playFromTwoSeconds = new NativeButton("Play from 0:02",
+                event -> {
+                    playback.seek(Duration.ofSeconds(2));
+                    playback.play(
+                            error -> audioError.setText(error.code().name()));
+                });
+        playFromTwoSeconds.setId("play-audio-from-two-seconds");
         NativeButton reload = new NativeButton("Reload",
                 event -> playback.load());
         reload.setId("reload-audio");
@@ -127,8 +134,8 @@ public class MediaComponentsView extends Div {
         video.addSource("there-is-no-such-file.mp4", "video/mp4");
 
         add(audio, playback, audioState, audioError, play, pause, seekToEnd,
-                seekPastEnd, serverPlayInterrupted, reload, autoplayed,
-                autoplayError, video);
+                seekPastEnd, serverPlayInterrupted, playFromTwoSeconds, reload,
+                autoplayed, autoplayError, video);
     }
 
     /**
