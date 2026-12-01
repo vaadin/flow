@@ -144,6 +144,8 @@ public abstract class Media extends HtmlComponent
 
     private static final String SEEKED_EVENT = "seeked";
 
+    private static final String EMPTIED_EVENT = "emptied";
+
     private static final int DRAG_DEBOUNCE_MILLIS = 100;
 
     private static final String VOLUME_CHANGE_EVENT = "volumechange";
@@ -154,7 +156,7 @@ public abstract class Media extends HtmlComponent
      * or pause event. Also the event that asks the player for its state.
      */
     private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
-            "pause", "ended", "emptied", SEEKED_EVENT, REPORT_STATE_EVENT);
+            "pause", "ended", EMPTIED_EVENT, SEEKED_EVENT, REPORT_STATE_EVENT);
 
     /*
      * The events after which the position may have changed in other ways than
@@ -162,16 +164,16 @@ public abstract class Media extends HtmlComponent
      * not at all. Also the event that asks the player for its state.
      */
     private static final List<String> CURRENT_TIME_EVENTS = List.of("pause",
-            "ended", "emptied", SEEKED_EVENT, REPORT_STATE_EVENT);
+            "ended", EMPTIED_EVENT, SEEKED_EVENT, REPORT_STATE_EVENT);
 
     private static final List<String> DURATION_EVENTS = List
-            .of("durationchange", "emptied", REPORT_STATE_EVENT);
+            .of("durationchange", EMPTIED_EVENT, REPORT_STATE_EVENT);
 
     private @Nullable Signal<PlaybackState> playbackState;
 
     private @Nullable Signal<Position> currentTime;
 
-    private @Nullable Signal<Length> duration;
+    private @Nullable Signal<Length> lengthSignal;
 
     private @Nullable Signal<Boolean> muted;
 
@@ -1050,10 +1052,10 @@ public abstract class Media extends HtmlComponent
      * @return the read-only length signal, not <code>null</code>
      */
     public Signal<Length> durationSignal() {
-        if (duration == null) {
+        if (lengthSignal == null) {
             ValueSignal<Length> length = new ValueSignal<>(
                     new Length.Unknown());
-            duration = length.asReadonly();
+            lengthSignal = length.asReadonly();
             for (String event : DURATION_EVENTS) {
                 listen(event, DURATION, reported -> {
                     if (reported != null) {
@@ -1063,7 +1065,7 @@ public abstract class Media extends HtmlComponent
             }
             reportStateOnAttach(() -> length.set(new Length.Unknown()));
         }
-        return duration;
+        return lengthSignal;
     }
 
     /*
@@ -1140,8 +1142,8 @@ public abstract class Media extends HtmlComponent
     public double getVolume() {
         // The browser keeps the volume between 0 and 1, but the value
         // synchronized from it is not checked otherwise
-        double volume = getElement().getProperty(VOLUME_PROPERTY, 1.0);
-        return Double.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 1.0;
+        double value = getElement().getProperty(VOLUME_PROPERTY, 1.0);
+        return Double.isFinite(value) ? Math.clamp(value, 0.0, 1.0) : 1.0;
     }
 
     /**
@@ -1264,7 +1266,8 @@ public abstract class Media extends HtmlComponent
     }
 
     private static Duration toDuration(double seconds) {
-        if (!(seconds > 0)) {
+        // Also a NaN, which no comparison matches
+        if (Double.isNaN(seconds) || seconds <= 0) {
             return Duration.ZERO;
         }
         return Duration.ofNanos(Math.round(seconds * 1e9));
