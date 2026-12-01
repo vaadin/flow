@@ -223,8 +223,7 @@ exception is handled, such as by passing it to the `ErrorHandler`; a `catch
 Flow's own code or a library with known exceptions is fine, unless that call
 runs application code before it returns and passes on what it throws, such as
 attaching or detaching a component, which runs `onAttach`, `onDetach` and the
-listeners. See
-`guidelines/architecture.md`.
+listeners. See `guidelines/architecture.md`.
 
 ## Client-Side JavaScript
 
