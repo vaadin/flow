@@ -86,15 +86,35 @@ public class MediaComponentsView extends Div {
                 event -> playback.seek(Duration.ofMinutes(1)));
         seekPastEnd.setId("seek-audio-past-end");
 
+        // A player of its own, started as soon as the view opens, before the
+        // visitor has interacted with the page, so the browser refuses to play
+        // the sound
+        Audio autoplayed = new Audio();
+        autoplayed.setId("autoplayed-audio");
+        autoplayed.addSource(
+                "data:audio/wav;base64,"
+                        + Base64.getEncoder().encodeToString(createSilentWav()),
+                "audio/wav");
+        Span autoplayError = new Span();
+        autoplayError.setId("autoplay-error");
+        autoplayed.play(error -> autoplayError.setText(error.code().name()));
+
         Span serverPlayError = new Span();
         serverPlayError.setId("server-play-error");
-        // Started as soon as the view opens, before the visitor has interacted
-        // with the page, so the browser refuses to play the sound
-        playback.play(error -> serverPlayError.setText(error.code().name()));
         NativeButton serverPlay = new NativeButton("Play from the server",
-                event -> playback.play(error -> serverPlayError
-                        .setText("after a click: " + error.code().name())));
+                event -> playback.play(
+                        error -> serverPlayError.setText(error.code().name())));
         serverPlay.setId("server-play-audio");
+        // load() makes the player wait for data, so the pause interrupts the
+        // play request before it settles
+        NativeButton serverPlayInterrupted = new NativeButton(
+                "Play and pause from the server", event -> {
+                    playback.load();
+                    playback.play(error -> serverPlayError
+                            .setText(error.code().name()));
+                    playback.pause();
+                });
+        serverPlayInterrupted.setId("server-play-interrupted");
         NativeButton playFromTwoSeconds = new NativeButton("Play from 0:02");
         playFromTwoSeconds.setId("play-audio-from-two-seconds");
         Media.onClick(playFromTwoSeconds).play(playback, Duration.ofSeconds(2),
@@ -118,8 +138,8 @@ public class MediaComponentsView extends Div {
         video.addSource("there-is-no-such-file.mp4", "video/mp4");
 
         add(audio, playback, audioState, audioError, play, pause, seekToEnd,
-                seekPastEnd, serverPlayError, serverPlay, playFromTwoSeconds,
-                reload, video);
+                seekPastEnd, serverPlayError, serverPlay, serverPlayInterrupted,
+                playFromTwoSeconds, reload, autoplayed, autoplayError, video);
     }
 
     /**

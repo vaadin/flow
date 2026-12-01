@@ -255,10 +255,28 @@ abstract class MediaTest extends ComponentTest {
                 TriggerTestUtil.snippetOf(MediaBinding.PlayJs.class, action));
         assertEquals(List.of(media.getElement(), 12.5), action.getCaptures());
 
+        List<Media.PlaybackError> errors = new ArrayList<>();
+        Media.onClick(button).play(media, Duration.ofSeconds(3), errors::add);
+        List<JsCall> calls = clickHandlerCalls(button);
+        JsFunction reported = (JsFunction) onlyInstalledAction(calls)
+                .getCaptures().get(0);
+        assertEquals("playFrom",
+                TriggerTestUtil.snippetOf(MediaBinding.PlayJs.class, reported));
+        assertEquals(List.of(media.getElement(), 3.0), reported.getCaptures());
+        returnChannel(calls).invoke(outcome("""
+                {"ok": false, "error": {"name": "NotAllowedError",
+                                        "message": "denied"}}"""));
+        assertEquals(
+                List.of(new Media.PlaybackError(
+                        Media.PlaybackErrorCode.NOT_ALLOWED, "denied")),
+                errors);
+
         Duration negative = Duration.ofMillis(-1);
         MediaBinding binding = Media.onClick(button);
         assertThrows(IllegalArgumentException.class,
                 () -> binding.play(media, negative));
+        assertThrows(IllegalArgumentException.class,
+                () -> binding.play(media, negative, errors::add));
         binding.play(media);
         ui.dumpPendingJsInvocations();
     }

@@ -195,9 +195,9 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
     public void serverPlay_refusedBeforeAnyInteraction_startsAfterOne() {
         open();
         AudioElement audio = $(AudioElement.class).id("playback-audio");
-        // the view starts the sound before any interaction, which the
+        // the view starts a player before any interaction, which the
         // browser's autoplay policy refuses
-        waitForText("server-play-error", "NOT_ALLOWED");
+        waitForText("autoplay-error", "NOT_ALLOWED");
         waitForText("audio-state", "PAUSED");
 
         // once the visitor has interacted with the page, Chrome lets the
@@ -206,8 +206,34 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
         $("button").id("server-play-audio").click();
         waitForText("audio-state", "PLAYING");
         assertTrue(audio.isPlaying());
-        Assertions.assertEquals("NOT_ALLOWED",
+        Assertions.assertEquals("",
                 $("span").id("server-play-error").getText());
+    }
+
+    @BrowserTest
+    public void serverPlayInterruptedByPause_isNotReportedAsAnError() {
+        open();
+        waitForText("audio-state", "PAUSED");
+        executeScript("""
+                const audio = arguments[0];
+                const play = audio.play;
+                audio.play = function () {
+                    const request = play.call(this);
+                    request.catch(e => window.playRejection = e.name);
+                    return request;
+                };
+                """, $(AudioElement.class).id("playback-audio"));
+
+        $("button").id("server-play-interrupted").click(5, 5);
+        // a round trip after the rejection has been sent to the server
+        $("button").id("pause-audio").click();
+
+        waitForText("audio-state", "PAUSED");
+        Assertions.assertEquals("AbortError",
+                executeScript("return window.playRejection"),
+                "The browser should have interrupted the play request");
+        Assertions.assertEquals("", $("span").id("server-play-error").getText(),
+                "An interrupted play request should not be an error");
     }
 
     @BrowserTest
