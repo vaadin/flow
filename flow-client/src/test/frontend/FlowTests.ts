@@ -860,6 +860,371 @@ describe('Flow', () => {
     expect(container.isConnected).to.be.true;
     expect(container.style.display).to.equal('');
   });
+
+  describe('postponed back/forward navigation', () => {
+    const activeUrl = '/postponed-active';
+    const firstUrl = '/postponed-first';
+    const secondUrl = '/postponed-second';
+    const ownState = { own: 'state' };
+    let originalUrl: string;
+    let originalState: any;
+    let routerPopstates: string[];
+    // historyState of every ui-navigate event sent to the server
+    let navigations: unknown[];
+    let navigated: Promise<void>;
+
+    beforeEach(() => {
+      originalUrl = window.location.href;
+      originalState = window.history.state;
+      routerPopstates = [];
+      // The router subscribes after Flow's module has loaded
+      window.addEventListener('popstate', () => routerPopstates.push(window.location.pathname));
+
+      navigations = [];
+      let resolveNavigated: () => void;
+      navigated = new Promise((resolve) => (resolveNavigated = resolve));
+      server.addHandler('POST', /^.*\?v-r=uidl.*/, (req) => {
+        const payload = JSON.parse(req.body);
+        const rpc = payload.rpc?.[0];
+        if (rpc?.type === 'event' && rpc.event === 'ui-navigate') {
+          navigations.push(rpc.data.historyState);
+          resolveNavigated();
+          navigated = new Promise((resolve) => (resolveNavigated = resolve));
+        }
+        req.respond(
+          200,
+          { 'content-type': 'application/json' },
+          '{"syncId":' + (payload['syncId'] + 1) + ',"clientId":' + (payload['clientId'] + 1) + '}'
+        );
+      });
+      mockInitResponse('foobar-12345');
+    });
+
+    afterEach(() => {
+      window.history.replaceState(originalState, '', originalUrl);
+    });
+
+    async function go(delta: number) {
+      const done = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+      window.history.go(delta);
+      await done;
+    }
+
+    // Flow keeps its own moves from every later popstate listener, so wait
+    // for the URL instead
+    async function waitForUrl(pathname: string) {
+      while (window.location.pathname !== pathname) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    }
+
+    // Lets the browser handle a move that Flow might have started
+    async function settle() {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    async function startFlow(flow: Flow): Promise<any> {
+      return flow.serverSideRoutes[0].action({ pathname: activeUrl, search: '' });
+    }
+
+    const commands = {
+      prevent: () => ({ cancel: true }),
+      redirect: (pathname: string) => ({ redirect: pathname })
+    };
+
+    // Starts the navigation that the router starts after the browser moved.
+    // The navigation is wrapped, so that awaiting this does not wait for it.
+    async function navigateToCurrentUrl(container: any): Promise<{ navigation: Promise<any> }> {
+      const sent = navigated;
+      const navigation = container.onBeforeEnter({ pathname: window.location.pathname, search: '' }, commands);
+      await sent;
+      return { navigation };
+    }
+
+    // Shows the view of the current entry, as a completed navigation does
+    async function enterView(container: any) {
+      const { navigation } = await navigateToCurrentUrl(container);
+      container.serverConnected(false);
+      await navigation;
+      navigations = [];
+    }
+
+    // Creates the history first, second, active, or active, first, second
+    // when the active view comes first, and moves the browser by delta
+    async function navigateInHistory(delta: number, activeFirst = false, beforeEntries = async () => {}) {
+      // Entries get their positions once Flow has started
+      const container = await startFlow(new Flow());
+      await beforeEntries();
+      const urls = activeFirst ? [activeUrl, firstUrl, secondUrl] : [firstUrl, secondUrl, activeUrl];
+      urls.forEach((url) => window.history.pushState(ownState, '', url));
+      if (activeFirst) {
+        await go(-2);
+      }
+      await enterView(container);
+      const historyLength = window.history.length;
+
+      routerPopstates = [];
+      await go(delta);
+      const targetUrl = window.location.pathname;
+      const { navigation } = await navigateToCurrentUrl(container);
+      return { container, navigation, targetUrl, historyLength };
+    }
+
+    async function postpone(container: any) {
+      container.serverPaused();
+      await waitForUrl(activeUrl);
+    }
+
+    [
+      { name: 'back', delta: -1, activeFirst: false },
+      { name: 'forward', delta: 1, activeFirst: true },
+      { name: 'multi-step back', delta: -2, activeFirst: false }
+    ].forEach(({ name, delta, activeFirst }) => {
+      it(`should return to the active entry while a ${name} navigation is postponed and stay there on cancel`, async () => {
+        const { container, navigation, targetUrl, historyLength } = await navigateInHistory(delta, activeFirst);
+
+        await postpone(container);
+        container.serverConnected(true);
+        expect((await navigation).cancel).to.be.true;
+        expect(window.location.pathname).to.equal(activeUrl);
+        expect(window.history.length).to.equal(historyLength);
+        // Flow's own moves are not navigations
+        expect(routerPopstates).to.deep.equal([targetUrl]);
+        expect(navigations.length).to.equal(1);
+
+        // The cancelled target is where it was, with its own state
+        await go(delta);
+        expect(window.location.pathname).to.equal(targetUrl);
+        expect(window.history.state).to.include(ownState);
+      });
+
+      it(`should move on to the target entry when a postponed ${name} navigation proceeds`, async () => {
+        const { container, navigation, targetUrl, historyLength } = await navigateInHistory(delta, activeFirst);
+        await postpone(container);
+
+        container.serverConnected(false);
+        expect(await navigation).to.equal(container);
+        expect(window.location.pathname).to.equal(targetUrl);
+        expect(window.history.state).to.include(ownState);
+        expect(window.history.length).to.equal(historyLength);
+        expect(routerPopstates).to.deep.equal([targetUrl]);
+        expect(navigations.length).to.equal(1);
+
+        // The entry of the view that was left is still there
+        await go(-delta);
+        expect(window.location.pathname).to.equal(activeUrl);
+      });
+    });
+
+    it('should wait for the return to the active entry when the server answers right away', async () => {
+      const { container, navigation, targetUrl } = await navigateInHistory(-1);
+
+      container.serverPaused();
+      container.serverConnected(false);
+      expect(await navigation).to.equal(container);
+      expect(window.location.pathname).to.equal(targetUrl);
+      expect(routerPopstates).to.deep.equal([targetUrl]);
+    });
+
+    it('should apply history changes made during the move to the target entry', async () => {
+      const { container, navigation } = await navigateInHistory(-1);
+      await postpone(container);
+      let navigatedUrl: string | undefined;
+      const onNavigated = () => (navigatedUrl = window.location.pathname);
+      window.addEventListener('vaadin-navigated', onNavigated);
+
+      container.serverConnected(false);
+      // The server forwards to another URL in the same round trip
+      window.history.replaceState(null, '', '/postponed-forwarded');
+      window.dispatchEvent(new CustomEvent('vaadin-navigated'));
+      expect(navigatedUrl).to.be.undefined;
+      expect(await navigation).to.equal(container);
+      expect(window.location.pathname).to.equal('/postponed-forwarded');
+      expect(navigatedUrl).to.equal('/postponed-forwarded');
+      window.removeEventListener('vaadin-navigated', onNavigated);
+
+      await go(1);
+      expect(window.location.pathname).to.equal(activeUrl);
+    });
+
+    // History first, second, active, ahead, further with the active view on
+    // its entry, then two back navigations before the server answers
+    async function navigateBackTwice() {
+      const container = await startFlow(new Flow());
+      [firstUrl, secondUrl, activeUrl, '/postponed-ahead', '/postponed-further'].forEach((url) =>
+        window.history.pushState(ownState, '', url)
+      );
+      await go(-2);
+      await enterView(container);
+      routerPopstates = [];
+
+      await go(-1);
+      await navigateToCurrentUrl(container);
+      await go(-1);
+      const { navigation } = await navigateToCurrentUrl(container);
+
+      // The server answers both navigations
+      container.serverPaused();
+      container.serverPaused();
+      await waitForUrl(activeUrl);
+      await settle();
+      expect(window.location.pathname).to.equal(activeUrl);
+      return { container, navigation };
+    }
+
+    it('should return to the active entry after two quick back navigations and stay there on cancel', async () => {
+      const { container, navigation } = await navigateBackTwice();
+
+      container.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(window.location.pathname).to.equal(activeUrl);
+      expect(routerPopstates).to.deep.equal([secondUrl, firstUrl]);
+    });
+
+    it('should move on to the last target when a navigation after two quick backs proceeds', async () => {
+      const { container, navigation } = await navigateBackTwice();
+
+      container.serverConnected(false);
+      expect(await navigation).to.equal(container);
+      expect(window.location.pathname).to.equal(firstUrl);
+      await go(1);
+      expect(window.location.pathname).to.equal(secondUrl);
+      await go(1);
+      expect(window.location.pathname).to.equal(activeUrl);
+    });
+
+    it('should stop holding history calls when the browser does not arrive', async () => {
+      const { container, navigation } = await navigateInHistory(-1);
+      // A move that never produces a popstate event
+      sinon.stub(window.history, 'go');
+
+      container.serverPaused();
+      window.history.replaceState(ownState, '', '/postponed-held');
+      expect(window.location.pathname).to.equal(secondUrl);
+      container.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(window.location.pathname).to.equal('/postponed-held');
+
+      // The move arrives after all, which is still not a navigation
+      sinon.restore();
+      window.history.go(1);
+      await waitForUrl(activeUrl);
+      await settle();
+      expect(routerPopstates).to.deep.equal([secondUrl]);
+    });
+
+    it('should stay on the active entry when the UI stops while a navigation is postponed', async () => {
+      const { container, navigation } = await navigateInHistory(-1);
+
+      container.serverPaused();
+      // Stops before Flow's move back to the active entry has finished
+      $wnd.Vaadin.Flow.clients.foobar.events.dispatchEvent(new CustomEvent('vaadin-ui-terminated'));
+      expect((await navigation).cancel).to.be.true;
+      expect(window.location.pathname).to.equal(activeUrl);
+      expect(routerPopstates).to.deep.equal([secondUrl]);
+
+      // History calls are no longer held
+      window.history.replaceState(ownState, '', '/postponed-after-stop');
+      expect(window.location.pathname).to.equal('/postponed-after-stop');
+    });
+
+    it('should redirect from the target entry after a postponed navigation proceeds', async () => {
+      const { container, navigation, targetUrl } = await navigateInHistory(-1);
+      await postpone(container);
+
+      container.serverConnected(false, { pathname: '/postponed-redirected', search: '' });
+      expect(await navigation).to.deep.equal({ redirect: '/postponed-redirected' });
+      expect(window.location.pathname).to.equal(targetUrl);
+    });
+
+    it('should know the positions of entries created after a fragment navigation', async () => {
+      const { container, navigation } = await navigateInHistory(-1, false, async () => {
+        // The browser creates this entry without the history API
+        const hashChanged = new Promise((resolve) => window.addEventListener('hashchange', resolve, { once: true }));
+        window.location.hash = 'fragment';
+        await hashChanged;
+      });
+
+      await postpone(container);
+      container.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(window.location.pathname).to.equal(activeUrl);
+    });
+
+    it('should keep working after a reload while a navigation is postponed', async () => {
+      const { container } = await navigateInHistory(-1);
+      await postpone(container);
+      const activeState = window.history.state;
+      expect(activeState).to.include(ownState);
+
+      // A reload starts Flow again on the active entry, which keeps its state
+      const reloaded = await startFlow(new Flow());
+      expect(window.history.state).to.deep.equal(activeState);
+
+      routerPopstates = [];
+      await go(-1);
+      const { navigation } = await navigateToCurrentUrl(reloaded);
+      await postpone(reloaded);
+      reloaded.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(routerPopstates).to.deep.equal([secondUrl]);
+      await go(-1);
+      expect(window.location.pathname).to.equal(secondUrl);
+      expect(window.history.state).to.include(ownState);
+    });
+
+    it('should stay on the target while postponed when the target entry has no position', async () => {
+      const container = await startFlow(new Flow());
+      window.history.pushState(null, '', firstUrl);
+      // A state that cannot carry a position
+      window.history.replaceState('application state', '', firstUrl);
+      window.history.pushState(null, '', activeUrl);
+      await enterView(container);
+      const historyLength = window.history.length;
+      await go(-1);
+      const { navigation } = await navigateToCurrentUrl(container);
+
+      container.serverPaused();
+      await settle();
+      expect(window.location.pathname).to.equal(firstUrl);
+      expect(window.history.state).to.equal('application state');
+
+      container.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(window.history.length).to.equal(historyLength);
+      expect(routerPopstates).to.deep.equal([firstUrl]);
+    });
+
+    it('should not move the browser when it has left the target entry already', async () => {
+      const { container, navigation } = await navigateInHistory(-1);
+      await go(1);
+
+      container.serverPaused();
+      await settle();
+      expect(window.location.pathname).to.equal(activeUrl);
+      container.serverConnected(true);
+      expect((await navigation).cancel).to.be.true;
+      expect(window.location.pathname).to.equal(activeUrl);
+      expect(routerPopstates).to.deep.equal([secondUrl, activeUrl]);
+    });
+
+    it('should send the history state without the position to the server', async () => {
+      const container = await startFlow(new Flow());
+      window.history.pushState(null, '', activeUrl);
+      expect(window.history.state.vaadinHistoryPosition).to.be.an('object');
+      await navigateToCurrentUrl(container);
+
+      // A copy of the current state carries the position along
+      window.history.pushState({ ...window.history.state, added: true }, '');
+      expect(Object.keys(window.history.state).sort()).to.deep.equal(['added', 'vaadinHistoryPosition']);
+      await navigateToCurrentUrl(container);
+
+      window.history.replaceState(ownState, '');
+      expect(window.history.state.vaadinHistoryPosition).to.be.an('object');
+      await navigateToCurrentUrl(container);
+      expect(navigations).to.deep.equal([null, { added: true }, ownState]);
+    });
+  });
 });
 
 // The meta of an "Internal error" reply, which stops the UI
