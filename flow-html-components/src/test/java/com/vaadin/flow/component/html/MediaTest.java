@@ -182,7 +182,7 @@ abstract class MediaTest extends ComponentTest {
     }
 
     @Test
-    void pauseAndSeek_sendTheCommandsToThePlayer() {
+    void pauseSeekAndLoad_sendTheCommandsToThePlayer() {
         Media media = createMedia();
         ui.add(media);
 
@@ -197,6 +197,70 @@ abstract class MediaTest extends ComponentTest {
         Duration negative = Duration.ofMillis(-1);
         assertThrows(IllegalArgumentException.class,
                 () -> media.seek(negative));
+
+        media.load();
+        assertEquals(new JsCall(Media.PlaybackJs.class, "load", List.of()),
+                ui.onlyScheduledJsCall());
+    }
+
+    @Test
+    void play_reportsWhatTheBrowserRefused_notAnInterruptionOrSuccess() {
+        Media media = createMedia();
+        ui.add(media);
+        ui.dumpPendingJsInvocations();
+        List<Media.PlaybackError> errors = new ArrayList<>();
+
+        media.play();
+        assertEquals(new JsCall(Media.PlaybackJs.class, "play", List.of()),
+                ui.onlyScheduledJsCall());
+
+        for (int i = 0; i < 5; i++) {
+            media.play(errors::add);
+        }
+        List<PendingJavaScriptInvocation> plays = ui.dumpPendingJsInvocations();
+        // the browser answers null for a playback that started or that pause()
+        // interrupted
+        plays.get(0).complete(JacksonUtils.nullNode());
+        plays.get(1).complete(JacksonUtils.readTree("""
+                {"name": "NotAllowedError", "message": "needs a gesture"}"""));
+        plays.get(2).complete(JacksonUtils.readTree("""
+                {"name": "NotSupportedError", "message": "no source"}"""));
+        plays.get(3).complete(JacksonUtils.readTree("""
+                {"name": "SecurityError"}"""));
+        plays.get(4).completeExceptionally(
+                JacksonUtils.createNode("bridge failed"));
+
+        assertEquals(4, errors.size(), "Errors were: " + errors);
+        assertEquals(List.of(
+                new Media.PlaybackError(Media.PlaybackErrorCode.NOT_ALLOWED,
+                        "needs a gesture"),
+                new Media.PlaybackError(Media.PlaybackErrorCode.NOT_SUPPORTED,
+                        "no source"),
+                new Media.PlaybackError(Media.PlaybackErrorCode.UNKNOWN, "")),
+                errors.subList(0, 3));
+        assertEquals(Media.PlaybackErrorCode.UNKNOWN, errors.get(3).code());
+        assertTrue(errors.get(3).message().contains("bridge failed"),
+                errors.get(3).message());
+    }
+
+    @Test
+    void onClickPlayFrom_setsThePositionInTheClickHandler() {
+        Media media = createMedia();
+        NativeButton button = new NativeButton();
+        ui.add(button, media);
+
+        Media.onClick(button).play(media, Duration.ofMillis(12_500));
+        JsFunction action = onlyInstalledAction(clickHandlerCalls(button));
+        assertEquals("playFrom",
+                TriggerTestUtil.snippetOf(MediaBinding.PlayJs.class, action));
+        assertEquals(List.of(media.getElement(), 12.5), action.getCaptures());
+
+        Duration negative = Duration.ofMillis(-1);
+        MediaBinding binding = Media.onClick(button);
+        assertThrows(IllegalArgumentException.class,
+                () -> binding.play(media, negative));
+        binding.play(media);
+        ui.dumpPendingJsInvocations();
     }
 
     @Test

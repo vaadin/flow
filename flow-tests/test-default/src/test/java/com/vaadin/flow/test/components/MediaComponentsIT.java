@@ -191,6 +191,50 @@ public class MediaComponentsIT extends AbstractStreamResourceIT {
                 "An interrupted play request should not be an error");
     }
 
+    @BrowserTest
+    public void serverPlay_refusedBeforeAnyInteraction_startsAfterOne() {
+        open();
+        AudioElement audio = $(AudioElement.class).id("playback-audio");
+        // the view starts the sound before any interaction, which the
+        // browser's autoplay policy refuses
+        waitForText("server-play-error", "NOT_ALLOWED");
+        waitForText("audio-state", "PAUSED");
+
+        // once the visitor has interacted with the page, Chrome lets the
+        // server start the sound too
+        $("button").id("pause-audio").click(5, 5);
+        $("button").id("server-play-audio").click();
+        waitForText("audio-state", "PLAYING");
+        assertTrue(audio.isPlaying());
+        Assertions.assertEquals("NOT_ALLOWED",
+                $("span").id("server-play-error").getText());
+    }
+
+    @BrowserTest
+    public void playFromBoundToClick_startsAtThePosition() {
+        open();
+        AudioElement audio = $(AudioElement.class).id("playback-audio");
+        waitForText("audio-state", "PAUSED");
+
+        $("button").id("play-audio-from-two-seconds").click(5, 5);
+        waitForText("audio-state", "PLAYING");
+        double position = audio.getPropertyDouble("currentTime");
+        assertTrue(position >= 2, "Started at " + position);
+    }
+
+    @BrowserTest
+    public void load_stopsThePlayerAndRewindsIt() {
+        open();
+        AudioElement audio = $(AudioElement.class).id("playback-audio");
+        waitForText("audio-state", "PAUSED");
+        $("button").id("play-audio-from-two-seconds").click(5, 5);
+        waitForText("audio-state", "PLAYING");
+
+        $("button").id("reload-audio").click();
+        waitForText("audio-state", "PAUSED");
+        Assertions.assertEquals(0, audio.getPropertyDouble("currentTime"));
+    }
+
     private void waitForText(String id, String expected) {
         try {
             waitUntil(driver -> expected.equals($("span").id(id).getText()));

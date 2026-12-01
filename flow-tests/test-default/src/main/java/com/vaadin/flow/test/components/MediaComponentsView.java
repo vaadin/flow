@@ -86,6 +86,23 @@ public class MediaComponentsView extends Div {
                 event -> playback.seek(Duration.ofMinutes(1)));
         seekPastEnd.setId("seek-audio-past-end");
 
+        Span serverPlayError = new Span();
+        serverPlayError.setId("server-play-error");
+        // Started as soon as the view opens, before the visitor has interacted
+        // with the page, so the browser refuses to play the sound
+        playback.play(error -> serverPlayError.setText(error.code().name()));
+        NativeButton serverPlay = new NativeButton("Play from the server",
+                event -> playback.play(error -> serverPlayError
+                        .setText("after a click: " + error.code().name())));
+        serverPlay.setId("server-play-audio");
+        NativeButton playFromTwoSeconds = new NativeButton("Play from 0:02");
+        playFromTwoSeconds.setId("play-audio-from-two-seconds");
+        Media.onClick(playFromTwoSeconds).play(playback, Duration.ofSeconds(2),
+                error -> audioError.setText(error.code().name()));
+        NativeButton reload = new NativeButton("Reload",
+                event -> playback.load());
+        reload.setId("reload-audio");
+
         // None of the sources can be played, so the browser has to end up
         // reporting that it found nothing to play
         Video video = new Video();
@@ -101,7 +118,8 @@ public class MediaComponentsView extends Div {
         video.addSource("there-is-no-such-file.mp4", "video/mp4");
 
         add(audio, playback, audioState, audioError, play, pause, seekToEnd,
-                seekPastEnd, video);
+                seekPastEnd, serverPlayError, serverPlay, playFromTwoSeconds,
+                reload, video);
     }
 
     /**

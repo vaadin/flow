@@ -16,6 +16,7 @@
 package com.vaadin.flow.component.html;
 
 import java.io.Serializable;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -45,7 +46,8 @@ import com.vaadin.flow.shared.Registration;
  * }</pre>
  *
  * The playback starts inside the browser's own click handler, so the browser
- * counts it as started by the visitor and lets a player with sound play.
+ * counts it as started by the visitor and lets a player with sound play. To
+ * start the playback where there is no click, use {@link Media#play()}.
  */
 @NullMarked
 public final class MediaBinding implements Serializable {
@@ -76,7 +78,32 @@ public final class MediaBinding implements Serializable {
      */
     public void play(Media media) {
         Objects.requireNonNull(media, "media must not be null");
-        bind(media, new PlayAction(media));
+        bind(media, new PlayAction(media, null));
+    }
+
+    /**
+     * Starts the playback of the given player from the given position when the
+     * component is clicked, such as for a chapter list. The position is set in
+     * the same click handler, right before the playback starts, so the player
+     * does not play from its old position first, as it would with a
+     * {@link Media#seek(Duration)} from a click listener.
+     * <p>
+     * Safe to call before {@code media} is attached: the click starts it once
+     * it is. While the player is detached, a click does nothing. Use
+     * {@link #play(Media, Duration, SerializableConsumer)} to be told when the
+     * browser refuses to start the playback.
+     *
+     * @param media
+     *            the player to start, not <code>null</code>
+     * @param from
+     *            the position to start from, counted from the beginning of the
+     *            recording, not <code>null</code> nor negative
+     * @throws IllegalArgumentException
+     *             if the position is negative
+     */
+    public void play(Media media, Duration from) {
+        Objects.requireNonNull(media, "media must not be null");
+        bind(media, new PlayAction(media, Media.toSeconds(from)));
     }
 
     /**
@@ -96,7 +123,32 @@ public final class MediaBinding implements Serializable {
             SerializableConsumer<Media.PlaybackError> onError) {
         Objects.requireNonNull(media, "media must not be null");
         Objects.requireNonNull(onError, "onError must not be null");
-        bind(media, new PlayAction(media, onError));
+        bind(media, new PlayAction(media, null, onError));
+    }
+
+    /**
+     * Starts the playback of the given player from the given position when the
+     * component is clicked, and reports to the given callback when the browser
+     * refuses to. See {@link #play(Media, Duration)} for how the position is
+     * applied. A play request that {@link Media#pause()} or a change of sources
+     * interrupts is not an error, and the callback does not run for it.
+     *
+     * @param media
+     *            the player to start, not <code>null</code>
+     * @param from
+     *            the position to start from, counted from the beginning of the
+     *            recording, not <code>null</code> nor negative
+     * @param onError
+     *            the callback to run on the UI thread if the browser refuses to
+     *            start the playback, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if the position is negative
+     */
+    public void play(Media media, Duration from,
+            SerializableConsumer<Media.PlaybackError> onError) {
+        Objects.requireNonNull(media, "media must not be null");
+        Objects.requireNonNull(onError, "onError must not be null");
+        bind(media, new PlayAction(media, Media.toSeconds(from), onError));
     }
 
     private void bind(Media media, PlayAction action) {
@@ -187,26 +239,21 @@ public final class MediaBinding implements Serializable {
         private static final PlayJs PLAY_JS = JsSnippets.of(PlayJs.class);
 
         private final Media media;
+        // In seconds, or null to start from the current position
+        private final @Nullable Double from;
 
-        PlayAction(Media media) {
+        PlayAction(Media media, @Nullable Double from) {
             this.media = media;
+            this.from = from;
         }
 
-        PlayAction(Media media,
+        PlayAction(Media media, @Nullable Double from,
                 SerializableConsumer<Media.PlaybackError> onError) {
             super(Void.class, ignored -> {
-            }, error -> onError.accept(toPlaybackError(error)));
+            }, error -> onError.accept(
+                    Media.toPlaybackError(error.name(), error.message())));
             this.media = media;
-        }
-
-        private static Media.PlaybackError toPlaybackError(
-                PromiseAction.Error error) {
-            Media.PlaybackErrorCode code = switch (error.name()) {
-            case "NotAllowedError" -> Media.PlaybackErrorCode.NOT_ALLOWED;
-            case "NotSupportedError" -> Media.PlaybackErrorCode.NOT_SUPPORTED;
-            default -> Media.PlaybackErrorCode.UNKNOWN;
-            };
-            return new Media.PlaybackError(code, error.message());
+            this.from = from;
         }
 
         @Override
@@ -214,7 +261,8 @@ public final class MediaBinding implements Serializable {
             // Built on each attach of the player, which is when the visibility
             // that decides whether the element reaches the browser is known
             warnIfNotVisible(media, "Media.onClick(...).play()");
-            return PLAY_JS.play(media.getElement());
+            return from == null ? PLAY_JS.play(media.getElement())
+                    : PLAY_JS.playFrom(media.getElement(), from);
         }
     }
 
@@ -237,5 +285,19 @@ public final class MediaBinding implements Serializable {
          */
         @JsExpression("return $0.play().catch(e => { if (e.name !== 'AbortError') { throw e; } })")
         JsFunction play(Element media);
+
+        /**
+         * An action that moves a player to a position and starts its playback
+         * from there. An interrupted request is not a failure, as for
+         * {@link #play(Element)}.
+         *
+         * @param media
+         *            the media element to start
+         * @param seconds
+         *            the position to start from, in seconds from the beginning
+         * @return the action function, which returns the promise of the request
+         */
+        @JsExpression("$0.currentTime = $1; return $0.play().catch(e => { if (e.name !== 'AbortError') { throw e; } })")
+        JsFunction playFrom(Element media, double seconds);
     }
 }
