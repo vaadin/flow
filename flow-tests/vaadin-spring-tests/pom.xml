@@ -367,6 +367,7 @@
         </property>
       </activation>
       <modules>
+        <module>test-spring-native-addon</module>
         <module>test-spring-native</module>
       </modules>
     </profile>
