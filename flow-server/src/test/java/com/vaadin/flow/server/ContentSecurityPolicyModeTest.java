@@ -397,10 +397,10 @@ class ContentSecurityPolicyModeTest {
 
             // One call site, as for a component that reports before the
             // client response
-            reportFromComponent("tooltip.formatter");
-            reportFromComponent("tooltip.formatter");
-            reportFromComponent("series[2].formatter");
-            reportFromOtherComponent("tooltip.formatter");
+            reportFromComponent("the option \"tooltip.formatter\"");
+            reportFromComponent("the option \"tooltip.formatter\"");
+            reportFromComponent("the option \"series[2].formatter\"");
+            reportFromOtherComponent("the option \"tooltip.formatter\"");
         }
 
         ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
@@ -423,19 +423,29 @@ class ContentSecurityPolicyModeTest {
     }
 
     @Test
-    void strict_stringJavaScriptWithDetailAndFixFromApplication_throwsWithTraceToCallerDetailAndFix() {
+    void strict_stringJavaScriptWithDetailFromApplication_throwsWithTraceToCallerDetailAndFix() {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
 
-        ContentSecurityPolicyViolationException exception = assertThrows(
+        String detailOnly = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> ApplicationView.reportStringJavaScript(
+                        "the template \"<b>${item.name}</b>\""))
+                .getMessage();
+        // A fix that already ends its sentence gets no second period
+        String withFix = assertThrows(
                 ContentSecurityPolicyViolationException.class,
                 () -> ApplicationView.reportStringJavaScript(
                         "the template \"<b>${item.name}</b>\"",
-                        "Declare it in a JsSnippets interface"));
+                        "Declare it in a JsSnippets interface."))
+                .getMessage();
 
-        assertTrue(exception.getMessage().endsWith(
-                " The stack trace leads from the API to the code that called it. The JavaScript is in the template \"<b>${item.name}</b>\". Declare it in a JsSnippets interface."),
-                exception.getMessage());
+        String expected = " blocks. The stack trace leads from the API to the code that called it. The JavaScript is in the template \"<b>${item.name}</b>\".";
+        assertTrue(detailOnly.endsWith(expected), detailOnly);
+        assertTrue(
+                withFix.endsWith(
+                        expected + " Declare it in a JsSnippets interface."),
+                withFix);
     }
 
     @Test
@@ -561,8 +571,9 @@ class ContentSecurityPolicyModeTest {
                 ContentSecurityPolicyViolationException.class,
                 () -> writer.createUidl(ui, false)).getMessage();
 
+        // No detail follows to tell which JavaScript it is
         assertTrue(message.contains(
-                " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it."),
+                " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it. Declare"),
                 message);
         // No method is named after the response writer
         assertTrue(message.contains(

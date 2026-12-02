@@ -53,9 +53,9 @@ import com.vaadin.flow.server.VaadinService;
  * {@link ContentSecurityPolicyMode#STRICT}. Every string-based call is
  * reported, including the ones that Vaadin itself makes. Both the warning and
  * the exception carry a stack trace that starts at the API and leads to the
- * code that called it. When that code is Flow itself, e.g. for JavaScript sent
- * while the response is written, the message says that the stack trace does not
- * reach the code that set the JavaScript.
+ * code that called it. When the stack reaches no code outside Flow, e.g. for
+ * JavaScript sent while the response is written, the message says that the
+ * stack trace does not reach the code that set the JavaScript.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  * 
@@ -603,9 +603,7 @@ public final class ContentSecurityPolicyViolationReporter {
         StackTraceElement[] stack = Arrays.copyOfRange(fullStack, 2,
                 fullStack.length);
         String message = MESSAGE;
-        if (findCallSiteFrame(stack).filter(
-                frame -> !StackTraceUtil.isFlowClass(frame.getClassName()))
-                .isPresent()) {
+        if (reachesCodeOutsideFlow(stack)) {
             message += TRACE_REACHES_CALLER;
         } else {
             message += TRACE_ENDS_IN_FLOW;
@@ -680,6 +678,26 @@ public final class ContentSecurityPolicyViolationReporter {
             StackTraceElement[] stack) {
         return Arrays.stream(stack).filter(frame -> StackTraceUtil
                 .isApplicationClass(frame.getClassName())).findFirst();
+    }
+
+    /**
+     * Checks whether the stack has a frame of code outside Flow, the
+     * application or an add-on, above Flow's request handling. Below that are
+     * only the server and its container, so a report made while the response is
+     * written does not reach the code that set the JavaScript.
+     */
+    private static boolean reachesCodeOutsideFlow(StackTraceElement[] stack) {
+        for (StackTraceElement frame : stack) {
+            String className = frame.getClassName();
+            if (className.startsWith("com.vaadin.flow.server.")) {
+                return false;
+            }
+            if (StackTraceUtil.isApplicationClass(className)
+                    && !StackTraceUtil.isFlowClass(className)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String endSentence(String text) {

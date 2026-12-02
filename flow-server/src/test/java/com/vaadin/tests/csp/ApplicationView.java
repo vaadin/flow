@@ -41,6 +41,10 @@ public final class ApplicationView {
         return JsFunction.of(body, captures);
     }
 
+    public static void reportStringJavaScript(String detail) {
+        ContentSecurityPolicyViolationReporter.reportStringJavaScript(detail);
+    }
+
     public static void reportStringJavaScript(String detail, String fix) {
         ContentSecurityPolicyViolationReporter.reportStringJavaScript(detail,
                 fix);
