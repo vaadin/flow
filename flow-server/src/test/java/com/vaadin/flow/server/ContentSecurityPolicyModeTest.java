@@ -60,6 +60,7 @@ import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.communication.UidlWriter;
 import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.tests.csp.ApplicationView;
 import com.vaadin.tests.util.MockUI;
@@ -435,10 +436,11 @@ class ContentSecurityPolicyModeTest {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
 
+        Element element = ui.getElement();
         ContentSecurityPolicyViolationException exception = assertThrows(
                 ContentSecurityPolicyViolationException.class,
-                () -> ApplicationView.executeJs(ui.getElement(),
-                        "return \"a\"\n  + $0", "b"));
+                () -> ApplicationView.executeJs(element, "return \"a\"\n  + $0",
+                        "b"));
 
         assertTrue(exception.getMessage().contains("@JsStringFallback"),
                 exception.getMessage());
@@ -517,6 +519,29 @@ class ContentSecurityPolicyModeTest {
         assertTrue(locator.getMessage().contains(
                 "Shortcuts.setShortcutListenOnElementLocator(JsSnippets.of(YourFunctions.class).applicationViewListenOnFirstChild(), listenOnComponent)"),
                 locator.getMessage());
+    }
+
+    @Test
+    void strict_stringLocatorSetWithoutCurrentService_reportedWhenResponseIsWritten() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+        Clickable owner = new Clickable();
+        ui.add(owner);
+        owner.addClickShortcut(Key.ENTER).listenOn(owner);
+        // As for a component built in a background thread before attaching
+        VaadinService.setCurrent(null);
+        ApplicationView.listenOnFirstChild(owner);
+        VaadinService.setCurrent(setup.getService());
+        UidlWriter writer = new UidlWriter();
+
+        String message = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> writer.createUidl(ui, false)).getMessage();
+
+        // No method is named after the response writer
+        assertTrue(message.contains(
+                "Shortcuts.setShortcutListenOnElementLocator(JsSnippets.of(YourFunctions.class).call(), listenOnComponent)"),
+                message);
     }
 
     @Test
