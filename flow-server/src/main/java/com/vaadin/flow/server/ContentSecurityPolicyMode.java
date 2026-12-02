@@ -71,6 +71,11 @@ public enum ContentSecurityPolicyMode {
      * already has a {@code Content-Security-Policy-Report-Only} header, which
      * is logged as a warning once. An enforced {@code Content-Security-Policy}
      * header that the application sends is left as it is.
+     * <p>
+     * When an integration with a security framework provides the nonce, as
+     * described for the {@link #STRICT} mode, Vaadin puts that nonce on the
+     * scripts and sends no policy of its own in this mode either. To get the
+     * reports, configure the policy of the security framework as report-only.
      */
     WARN,
     /**
