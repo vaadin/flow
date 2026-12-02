@@ -338,12 +338,15 @@ because GitHub gives those no secrets. A review can also be asked for at any
 time by commenting `/code-review` on the pull request, which works for forks
 too, or by requesting a review from `vaadin-review-bot`. Only users with write,
 maintain, or admin permission on the repository can trigger it, the same rule
-the other comment-triggered bots here use.
+the other comment-triggered bots here use. The one exception is the
+`totally-not-ai[bot]` app, which can request a review from `vaadin-review-bot`:
+an app is not a repository collaborator, so the permission check would always
+reject it.
 
 Configuration:
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | secret | Key the review runs with. |
+| `FLOW_ANTHROPIC_API_KEY` | secret | Key the review runs with. |
 | `VAADIN_REVIEW_BOT` | secret | Token of the `vaadin-review-bot` account, used to post the review and react to the trigger. Without it both fall back to the workflow token. |
 | `CLAUDE_DEBUG` | variable (optional) | Set to `true` to upload the full execution log as a run artifact. It contains every tool call and its result, so it is world-readable on this public repository. |
