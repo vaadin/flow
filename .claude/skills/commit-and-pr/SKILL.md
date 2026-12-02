@@ -30,9 +30,9 @@ exact, no fluff.
     old behaviour, such as a crash, an exception on input the API never
     supported, or obviously wrong output nobody works around. Most bug fixes
     are like this and stay a plain `fix:`
-  - Fixing the buggy outcome itself is not breaking, even when the fix needs
-    new side effects. A side effect that reaches only a non-default mode and
-    that the application can turn off is a risk to list, not a reason for `!`
+  - A fix whose new side effects reach only a non-default mode, and that the
+    application can turn off, is not breaking: list the side effects as risks
+    instead of adding `!`
 - Start with an imperative verb — "add", "fix", "remove" — not "added", "adds", "adding"
 - Use English articles only when omitting them would be ambiguous
   - Good: `fix: handle null in parser`

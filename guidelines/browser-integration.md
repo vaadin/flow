@@ -175,8 +175,8 @@ between the browser and the router is in
 - **Listener order on `window`.** A `popstate` event is dispatched at
   `window`, so every listener runs in the at-target phase and the capture flag
   does not change the order: the listener added first runs first. Code that
-  has to see the event before the router adds its listener when its module
-  loads, before an entry point can create the router.
+  has to see the event before the router does adds its listener when its own
+  module loads, before an entry point can create the router.
 - **One engine, two routers.** `Flow.ts` serves both React Router and
   vaadin-router, and React Router already returns the browser to the active
   entry itself. A fix for vaadin-router that also runs in React mode puts
