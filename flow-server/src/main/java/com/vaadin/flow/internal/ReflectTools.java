@@ -22,6 +22,7 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.InvocationTargetException;
@@ -71,6 +72,7 @@ public class ReflectTools implements Serializable {
     static final String CREATE_INSTANCE_FAILED_CONSTRUCTOR_THREW_EXCEPTION = "Unable to create an instance of '%s'. The constructor threw an exception.";
     static final String CREATE_INSTANCE_FAILED_NO_NON_PRIVATE_NOARG_CONSTRUCTOR = "Unable to create an instance of '%s'. Make sure the class has a no-arg constructor that is not private.";
     static final String CREATE_INSTANCE_FAILED_INACCESSIBLE_CONSTRUCTOR = "Unable to create an instance of '%s'. Its module does not open the package '%s' to Vaadin. Make the class and its no-arg constructor public, or open the package in module-info.java.";
+    static final String ACCESS_FAILED_PACKAGE_NOT_OPEN = "Unable to access %s of '%s'. Its module does not open the package '%s' to Vaadin. Make the class public, or open the package in module-info.java.";
 
     private static final Predicate<Method> IS_SYNTHETIC = Method::isSynthetic;
 
@@ -623,6 +625,32 @@ public class ReflectTools implements Serializable {
             return constructor.newInstance();
         } catch (Exception e) {
             throw convertInstantiationException(e, cls);
+        }
+    }
+
+    /**
+     * Makes the given method or constructor accessible, so that it can be
+     * invoked even when its declaring class is not public, for example a data
+     * class nested in a view.
+     *
+     * @param member
+     *            the method or constructor to make accessible
+     * @throws IllegalArgumentException
+     *             if the member cannot be made accessible because the package
+     *             of its declaring class is in a named module that does not
+     *             open it to Vaadin
+     */
+    // S3011: making non-public members accessible is the purpose of the method
+    @SuppressWarnings("java:S3011")
+    public static void makeAccessible(Executable member) {
+        if (!member.trySetAccessible()) {
+            Class<?> type = member.getDeclaringClass();
+            String memberName = member instanceof Constructor
+                    ? "the constructor"
+                    : "'" + member.getName() + "'";
+            throw new IllegalArgumentException(
+                    String.format(ACCESS_FAILED_PACKAGE_NOT_OPEN, memberName,
+                            type.getName(), type.getPackageName()));
         }
     }
 

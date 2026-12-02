@@ -235,6 +235,21 @@ class ReflectToolsTest {
     }
 
     @Test
+    void makeAccessible_packageNotOpen_descriptiveError()
+            throws ClassNotFoundException {
+        // A JDK class whose package java.base neither exports nor opens
+        Class<?> cls = Class.forName("sun.nio.cs.UTF_8");
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> ReflectTools
+                        .makeAccessible(cls.getDeclaredConstructors()[0]));
+        String message = exception.getMessage();
+        assertTrue(message.contains("the constructor"), message);
+        assertTrue(message.contains(cls.getName()), message);
+        assertTrue(message.contains(cls.getPackageName()), message);
+    }
+
+    @Test
     void createInstanceWithAccessibleConstructor_privateConstructor_rejected() {
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,

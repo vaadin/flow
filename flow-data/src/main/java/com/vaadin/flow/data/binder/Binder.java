@@ -3089,11 +3089,10 @@ public class Binder<BEAN> implements Serializable {
             final List<Object> convertedValues = new ArrayList<>();
             values.forEach(value -> value.ifOk(convertedValues::add));
 
+            Constructor<?> constructor = beanType.getDeclaredConstructors()[0];
+            // the record type does not need to be public
+            ReflectTools.makeAccessible(constructor);
             try {
-                Constructor<?> constructor = beanType
-                        .getDeclaredConstructors()[0];
-                // the record type does not need to be public
-                constructor.trySetAccessible();
                 record = beanType.cast(
                         constructor.newInstance(convertedValues.toArray()));
             } catch (Exception e) {
