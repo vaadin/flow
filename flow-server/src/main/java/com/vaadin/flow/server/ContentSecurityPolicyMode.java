@@ -63,6 +63,15 @@ public enum ContentSecurityPolicyMode {
      * No header is sent in development mode, because the development server and
      * the development tools need {@code eval}.
      * <p>
+     * An integration with a security framework, such as the one for Spring
+     * Security in vaadin-spring, can provide the nonce instead. This is the
+     * case when the security filter chain of the request has any Content
+     * Security Policy configured. Vaadin then puts that nonce on the scripts,
+     * also in development mode, and sends no header of its own, so
+     * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
+     * returns <code>null</code> and the policy is adjusted in the security
+     * framework.
+     * <p>
      * <strong>Note:</strong> An API that needs {@code eval} throws for every
      * caller, including a Vaadin component or an add-on that uses one. Run the
      * application in the {@link #WARN} mode first to find such uses. A string

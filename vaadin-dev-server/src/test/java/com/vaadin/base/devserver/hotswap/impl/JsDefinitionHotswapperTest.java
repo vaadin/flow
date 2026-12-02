@@ -84,6 +84,13 @@ class JsDefinitionHotswapperTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./missing-greeting.js", exports = "greet")
+    interface MissingModuleGreeterJs extends JsInvokers {
+        @JsExpression("greet(this, $0)")
+        void showGreeting(String greeting);
+    }
+
+    @JsDefinition
     @JsDefinitionImport(from = "./js-definition-hotswap-addon.js", exports = "greet")
     interface JarImportingGreeterJs extends JsInvokers {
         @JsExpression("greet(this, $0)")
@@ -189,7 +196,7 @@ class JsDefinitionHotswapperTest {
     private ApplicationConfiguration configuration;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws IOException {
         hotswapper = new TestHotswapper();
 
         MockDeploymentConfiguration deploymentConfiguration = new MockDeploymentConfiguration();
@@ -199,6 +206,13 @@ class JsDefinitionHotswapperTest {
         // the file where the hotswapper looks for it
         frontendFolder = FrontendUtils
                 .getProjectFrontendDir(deploymentConfiguration);
+        // What the importing definitions import from the project, as a module
+        // that can not be found is not written
+        Files.createDirectories(frontendFolder.toPath());
+        for (String module : List.of("greeting.js", "scroll.js",
+                "smooth-scroll.js")) {
+            Files.writeString(frontendFolder.toPath().resolve(module), "");
+        }
 
         configuration = mock(ApplicationConfiguration.class);
         // What a browser runs without the frontend dev server is a bundle,
@@ -330,6 +344,21 @@ class JsDefinitionHotswapperTest {
         assertTrue(generated.contains(
                 "import(\"Frontend/generated/jar-resources/js-definition-hotswap-addon.js\")"),
                 generated);
+    }
+
+    @Test
+    void definitionImportingAModuleNotFound_notWrittenAndReported()
+            throws IOException, NoSuchMethodException {
+        withFrontendDevServer();
+
+        classesChanged(MissingModuleGreeterJs.class);
+
+        assertTrue(hotswapper.reported.isEmpty(),
+                "a restart stops on the module too: " + hotswapper.reported);
+        String functionId = JsCall.functionId(MissingModuleGreeterJs.class
+                .getMethod("showGreeting", String.class));
+        assertFalse(readGeneratedDefinitions().contains(functionId),
+                "the dev server would fail on the import");
     }
 
     @Test
@@ -470,8 +499,7 @@ class JsDefinitionHotswapperTest {
     }
 
     @Test
-    void extendedInterfaceRedefinedInPlace_definitionsExtendingItSeeTheNewJavaScript()
-            throws IOException {
+    void extendedInterfaceRedefinedInPlace_definitionsExtendingItSeeTheNewJavaScript() {
         // Copies, so that the redefinition leaves the classes of the other
         // cases alone. Defined without a code source, so a coverage agent does
         // not add members that the redefinition would then remove.
