@@ -41,7 +41,10 @@ public final class SpringSecurityContentSecurityPolicyNonceProvider
     @Override
     public @Nullable String findNonce(VaadinRequest request) {
         // Spring Security sets the attribute for the requests of a filter
-        // chain that has a Content Security Policy
+        // chain that has a Content Security Policy. It stores the nonce under
+        // two names: the class name, which its own header writer and login
+        // page read, and a name for applications ("_csp"), which each filter
+        // chain can change. Only the class name is the same for every chain.
         if (request.getAttribute(ContentSecurityPolicyNonce.class
                 .getName()) instanceof ContentSecurityPolicyNonce nonce) {
             return nonce.getNonce();

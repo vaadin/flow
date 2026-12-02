@@ -347,9 +347,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
      * would then run for every bootstrap page.
      */
     private record NonceProviderHolder(
-            @Nullable ContentSecurityPolicyNonceProvider provider)
-            implements
-                Serializable {
+            @Nullable ContentSecurityPolicyNonceProvider provider) {
     }
 
     private void initializeFeatureFlags(Document indexDocument,
