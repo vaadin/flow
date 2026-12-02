@@ -31,12 +31,13 @@
        .github/workflows/spring-native.yml does this nightly. Locally, with
        GraalVM on the path:
 
-         mvn verify -pl flow-tests/vaadin-spring-tests/test-spring-native -Dnative
+         mvn verify -pl flow-tests/vaadin-spring-tests/test-spring-native-addon,flow-tests/vaadin-spring-tests/test-spring-native -Dnative
 
        Without -Dnative, building this pom directly runs the same ITs on the
        JVM, which is quicker while writing a test and tells a native-only
-       problem apart from a general one:
+       problem apart from a general one. It needs the add-on installed first:
 
+         mvn install -f flow-tests/vaadin-spring-tests/test-spring-native-addon/pom.xml
          mvn verify -f flow-tests/vaadin-spring-tests/test-spring-native/pom.xml
   -->
 
@@ -62,6 +63,11 @@
     <dependency>
       <groupId>com.vaadin</groupId>
       <artifactId>flow-lit-template</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.vaadin</groupId>
+      <artifactId>vaadin-test-spring-native-addon</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>

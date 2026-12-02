@@ -13,6 +13,7 @@ const globalExclusions = [
   'flow-tests/vaadin-cdi-tests',
   // Only in the reactor with -Dnative; runs in spring-native.yml
   'flow-tests/vaadin-spring-tests/test-spring-native',
+  'flow-tests/vaadin-spring-tests/test-spring-native-addon',
   // Boots Quarkus applications instead of deploying to a servlet container,
   // so it has its own job in validation.yml. Only the quarkus-tests profile
   // lists it, but the module lists here are read regardless of profiles
