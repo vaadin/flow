@@ -243,10 +243,10 @@ class ReflectToolsTest {
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class, () -> ReflectTools
                         .makeAccessible(cls.getDeclaredConstructors()[0]));
-        String message = exception.getMessage();
-        assertTrue(message.contains("the constructor"), message);
-        assertTrue(message.contains(cls.getName()), message);
-        assertTrue(message.contains(cls.getPackageName()), message);
+        assertEquals(
+                String.format(ReflectTools.ACCESS_FAILED_PACKAGE_NOT_OPEN,
+                        "the constructor", cls.getName(), cls.getPackageName()),
+                exception.getMessage());
     }
 
     @Test

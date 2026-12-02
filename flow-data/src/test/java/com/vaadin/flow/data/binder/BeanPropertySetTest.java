@@ -587,6 +587,9 @@ class BeanPropertySetTest {
         String message = exception.getMessage();
         assertTrue(message.contains("'getFileName'"), message);
         assertTrue(message.contains(bean.getClass().getName()), message);
-        assertTrue(message.contains(bean.getClass().getPackageName()), message);
+        assertTrue(message.contains(
+                "open the package '" + bean.getClass().getPackageName() + "'"),
+                message);
+        assertTrue(message.contains("module-info.java"), message);
     }
 }
