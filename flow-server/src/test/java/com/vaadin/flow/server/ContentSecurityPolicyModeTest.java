@@ -383,7 +383,8 @@ class ContentSecurityPolicyModeTest {
                         "the option \"series[2].formatter\""))
                 .getMessage();
 
-        // Reported from Flow's own code, as while the response is written
+        // The package of this test, com.vaadin.flow.server, stands for Flow's
+        // request handling, as while the response is written
         String expected = " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it. The JavaScript is in the option \"series[2].formatter\".";
         assertTrue(exception.getMessage().endsWith(expected),
                 exception.getMessage());
@@ -449,8 +450,16 @@ class ContentSecurityPolicyModeTest {
                         "Declare it in a JsSnippets interface."))
                 .getMessage();
 
+        // A Flow class that application code calls, such as a renderer
+        String throughFlowClass = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> ApplicationView.reportThroughFlowClass(
+                        "the template \"<b>${item.name}</b>\""))
+                .getMessage();
+
         String expected = " blocks. The stack trace leads from the API to the code that called it. The JavaScript is in the template \"<b>${item.name}</b>\".";
         assertTrue(detailOnly.endsWith(expected), detailOnly);
+        assertTrue(throughFlowClass.endsWith(expected), throughFlowClass);
         assertTrue(
                 withFix.endsWith(
                         expected + " Declare it in a JsSnippets interface."),

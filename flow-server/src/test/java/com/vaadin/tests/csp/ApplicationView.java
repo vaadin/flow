@@ -20,6 +20,7 @@ import com.vaadin.flow.component.Shortcuts;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
+import com.vaadin.flow.js.FlowCodeReport;
 
 /**
  * Calls APIs that send JavaScript as a string from outside the Flow packages,
@@ -43,6 +44,10 @@ public final class ApplicationView {
 
     public static void reportStringJavaScript(String detail) {
         ContentSecurityPolicyViolationReporter.reportStringJavaScript(detail);
+    }
+
+    public static void reportThroughFlowClass(String detail) {
+        FlowCodeReport.reportStringJavaScript(detail);
     }
 
     public static void reportStringJavaScript(String detail, String fix) {

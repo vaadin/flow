@@ -24,8 +24,9 @@ package com.vaadin.flow.server;
  * the server instead, where the stack trace points at the code that made it.
  * <p>
  * The stack trace starts at the API and leads to the code that called it. When
- * the call is made while the response is written, the trace does not reach the
- * code that set the JavaScript, and the message says so.
+ * the stack reaches no application code, such as for JavaScript that Flow sends
+ * while it writes the response, the trace does not reach the code that set the
+ * JavaScript, and the message says so.
  * 
  * @since 25.4
  */
