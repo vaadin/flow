@@ -162,7 +162,8 @@ public class PushAtmosphereHandler extends AbstractReflectorAtmosphereHandler
                     && throwable.getMessage() != null && throwable.getMessage()
                             .contains("Connection remotely closed")) {
                 getLogger().debug("Push connection remotely closed", throwable);
-            } else if (isWriteRejectedAfterFailedWrite(event, throwable)) {
+            } else if (isWebSocketWriteRejectedAfterFailedWrite(event,
+                    throwable)) {
                 getLogger().debug(
                         "Push connection lost while a message was being written",
                         throwable);
@@ -180,7 +181,7 @@ public class PushAtmosphereHandler extends AbstractReflectorAtmosphereHandler
          * because the client went away, and rejects every further write on that
          * connection with this {@link IllegalStateException}.
          */
-        private boolean isWriteRejectedAfterFailedWrite(
+        private boolean isWebSocketWriteRejectedAfterFailedWrite(
                 AtmosphereResourceEvent event, Throwable throwable) {
             return throwable instanceof IllegalStateException
                     && throwable.getMessage() != null
