@@ -733,9 +733,9 @@ public final class VaadinSecurityConfigurer
     /**
      * Configures Spring Security to send the Content Security Policy that a
      * Vaadin page needs when the application runs with
-     * {@code vaadin.contentSecurityPolicy=strict}, or as report-only with
-     * {@code vaadin.contentSecurityPolicy=warn}, with the changes of the given
-     * customizers.
+     * {@code vaadin.contentSecurityPolicy=strict}, with the changes of the
+     * given customizers. With {@code vaadin.contentSecurityPolicy=warn}, use
+     * the second customizer to send the policy as report-only.
      * <p>
      * The second customizer sets the other options of the Content Security
      * Policy of Spring Security, such as the requests the policy is sent for:
@@ -748,9 +748,10 @@ public final class VaadinSecurityConfigurer
      * It runs after the policy directives are set, so directives it sets
      * replace the policy.
      * <p>
-     * With {@code vaadin.contentSecurityPolicy=warn}, the policy is sent as
-     * report-only, so that the browser reports what it would block in the
-     * strict mode without blocking it:
+     * The configurer does not read the Content Security Policy mode of Vaadin,
+     * so with {@code vaadin.contentSecurityPolicy=warn} the application asks
+     * for a report-only policy itself. The browser then reports what the policy
+     * would block in the strict mode without blocking it:
      *
      * <pre>
      * http.with(vaadin(), vaadin -&gt; vaadin.contentSecurityPolicy(policy -&gt; {
