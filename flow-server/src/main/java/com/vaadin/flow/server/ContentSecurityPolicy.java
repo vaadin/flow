@@ -126,10 +126,13 @@ public class ContentSecurityPolicy implements Serializable {
      * directives that is set, so that adding sources does not block what the
      * fallback allowed before. For example, with {@code default-src 'self'},
      * adding {@code https://maps.example.com} to {@code frame-src} gives
-     * {@code frame-src 'self' https://maps.example.com}. The sources are copied
-     * when the directive is created, and later changes to the directive it
-     * falls back to do not change it. When no fallback directive is set, or for
-     * a directive that does not fall back, such as {@code form-action}, the
+     * {@code frame-src 'self' https://maps.example.com}. {@code 'none'} is not
+     * copied, since it must be the only source of a directive: with
+     * {@code default-src 'none'}, the same call gives
+     * {@code frame-src https://maps.example.com}. The sources are copied when
+     * the directive is created, and later changes to the directive it falls
+     * back to do not change it. When no fallback directive is set, or for a
+     * directive that does not fall back, such as {@code form-action}, the
      * browser allows any source until the directive is set, and the new
      * directive allows only the added sources. A new {@code script-src-elem} or
      * {@code script-src-attr} copies {@code 'strict-dynamic'} from
