@@ -365,10 +365,23 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
 
     private @Nullable String findProvidedContentSecurityPolicyNonce(
             VaadinRequest request) {
-        ContentSecurityPolicyNonceProvider provider = request.getService()
-                .getContext().getAttribute(Lookup.class)
-                .lookup(ContentSecurityPolicyNonceProvider.class);
+        VaadinContext context = request.getService().getContext();
+        ContentSecurityPolicyNonceProvider provider = context.getAttribute(
+                NonceProviderHolder.class,
+                () -> new NonceProviderHolder(context.getAttribute(Lookup.class)
+                        .lookup(ContentSecurityPolicyNonceProvider.class)))
+                .provider();
         return provider == null ? null : provider.findNonce(request);
+    }
+
+    /**
+     * Holds the result of looking up the provider of the Content Security
+     * Policy nonce, which is a property of the deployment. Without the holder a
+     * missing provider (the usual case) cannot be remembered, and the lookup
+     * would then run for every bootstrap page.
+     */
+    private record NonceProviderHolder(
+            @Nullable ContentSecurityPolicyNonceProvider provider) {
     }
 
     private void initializeFeatureFlags(Document indexDocument,

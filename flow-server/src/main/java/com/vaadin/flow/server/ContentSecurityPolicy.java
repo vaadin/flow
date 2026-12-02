@@ -49,7 +49,11 @@ import com.vaadin.flow.internal.ToStringBuilder;
  * adjust it before the header is sent. In that policy, {@code script-src} holds
  * the nonce of the response and should be left unchanged, see
  * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}.
- * 
+ * <p>
+ * Vaadin creates no policy when an integration with a security framework, such
+ * as the one for Spring Security in vaadin-spring, sends the policy itself. The
+ * policy is then adjusted in the security framework.
+ *
  * @since 25.4
  */
 public class ContentSecurityPolicy implements Serializable {
