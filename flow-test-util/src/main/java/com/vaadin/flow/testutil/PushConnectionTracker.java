@@ -24,7 +24,6 @@ import java.util.Map;
 import java.util.logging.Level;
 
 import org.junit.Assert;
-import org.junit.Assume;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
 import org.openqa.selenium.logging.LogEntry;
@@ -51,8 +50,9 @@ import com.vaadin.flow.shared.ui.Transport;
  * when the browser is created, e.g. in
  * {@link ChromeBrowserTest#updateHeadlessChromeOptions(ChromeOptions)}. Only a
  * local Chrome is supported, and {@link ChromeBrowserTest} does not apply those
- * options when it runs on a hub or with a debugger attached; see
- * {@link #isAvailable()}.
+ * options when it runs on a hub or with a debugger attached. There, every
+ * method that reads the log fails with the reason instead of skipping the
+ * check; see {@link #isAvailable()}.
  */
 public class PushConnectionTracker {
 
@@ -165,17 +165,17 @@ public class PushConnectionTracker {
     /**
      * Asserts that the browser made at least one push connection attempt and
      * used only the given transport for all of them, i.e. that it did not fall
-     * back to another transport. If the browser does not record the performance
-     * log, e.g. on a hub or with a debugger attached, the test is reported as
-     * skipped by a failed assumption instead of passing without the check.
+     * back to another transport.
      *
      * @param expected
      *            the transport push should use, not {@code null}
+     * @throws IllegalStateException
+     *             if the browser does not record the performance log, e.g. on a
+     *             hub or with a debugger attached, so the transport cannot be
+     *             checked
      * @see #isAvailable()
      */
     public void assertOnlyTransport(Transport expected) {
-        Assume.assumeTrue("Not checking the push transport: " + NOT_AVAILABLE,
-                isAvailable());
         String name = getAtmosphereTransport(expected);
         List<String> actual = getTransports();
         Assert.assertTrue(

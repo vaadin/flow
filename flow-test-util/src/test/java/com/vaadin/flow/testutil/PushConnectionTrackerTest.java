@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.logging.Level;
 
-import org.junit.AssumptionViolatedException;
 import org.junit.jupiter.api.Test;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.logging.LogEntries;
@@ -123,13 +122,15 @@ class PushConnectionTrackerTest {
     }
 
     @Test
-    void assertOnlyTransport_performanceLogNotRecorded_testSkipped() {
+    void assertOnlyTransport_performanceLogNotRecorded_failsWithReason() {
         when(driver.manage().logs().getAvailableLogTypes())
                 .thenReturn(Set.of(LogType.BROWSER));
 
-        assertThrows(AssumptionViolatedException.class,
+        IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> new PushConnectionTracker(driver)
                         .assertOnlyTransport(Transport.WEBSOCKET));
+        assertTrue(error.getMessage().contains("performance log"),
+                error.getMessage());
     }
 
     private void givenLogs(LogEntry... entries) {
