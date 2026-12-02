@@ -3,9 +3,9 @@
 // takes the code below out of its comment. See DevBundleSourceMapsIT.
 function maybeGatherAndSendStats() {
   /** vaadin-dev-mode:start
-  console.log('vaadin-usage-statistics-stub');
+  window.vaadinUsageStatisticsStubRun = true;
   vaadin-dev-mode:end **/
 }
 
-// Keeps the module, and with it the comment, out of reach of tree shaking
+// Keeps the module out of reach of tree shaking, and lets the test run it
 window.vaadinUsageStatisticsStub = maybeGatherAndSendStats;

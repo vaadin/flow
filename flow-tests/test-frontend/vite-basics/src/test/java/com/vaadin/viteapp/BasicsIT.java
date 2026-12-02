@@ -40,12 +40,14 @@ public class BasicsIT extends ViteDevModeIT {
 
     @Test
     public void devModeEntryPointLoadedWithoutInlineEventHandler() {
-        Assert.assertEquals("vite-devmode.ts should have been loaded",
-                Boolean.TRUE, executeScript(
-                        """
-                                return performance.getEntriesByType('resource')
-                                    .some(entry => entry.name.includes('/generated/vite-devmode.ts'))
-                                """));
+        // A wrong URL in the import that loads it shows as a failed request
+        Assert.assertEquals("vite-devmode.ts should have been loaded", 200L,
+                executeScript("""
+                        return performance.getEntriesByType('resource')
+                            .find(entry => new URL(entry.name).pathname
+                                === '/VAADIN/generated/vite-devmode.ts')
+                            ?.responseStatus
+                        """));
         // A Content Security Policy that only allows scripts with a nonce
         // blocks inline event handlers
         Assert.assertEquals(

@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 
 import org.apache.commons.io.FileUtils;
 import org.junit.Assert;
@@ -40,18 +39,6 @@ public class DevBundleSourceMapsIT extends ChromeBrowserTest {
 
     private static final String LIT_VIEW_SOURCE = "src/main/frontend/views/lit-view.ts";
     private static final String USAGE_STATISTICS_SOURCE = "src/main/frontend/vaadin-usage-statistics-stub.js";
-
-    /**
-     * A dev mode comment in a built chunk.
-     */
-    private static final Pattern DEV_MODE_COMMENT = Pattern.compile(
-            "/\\*[*!]\\s+vaadin-dev-mode:start[\\s\\S]*?vaadin-dev-mode:end\\s+\\*\\*/");
-
-    /**
-     * The call that the usage statistics stub has in its dev mode comment.
-     */
-    private static final Pattern USAGE_STATISTICS_CALL = Pattern.compile(
-            "console\\.log\\([\"']vaadin-usage-statistics-stub[\"']\\)");
 
     @Before
     public void init() {
@@ -90,26 +77,19 @@ public class DevBundleSourceMapsIT extends ChromeBrowserTest {
     }
 
     /**
-     * Taking the usage statistics code out of its dev mode comment is the one
-     * thing the plugin does to the code. Left in the comment, the code would be
-     * run with {@code new Function}, which a strict Content Security Policy
-     * blocks.
+     * The usage statistics code has to run as a plain function. Left in its dev
+     * mode comment, it would be run with {@code new Function}, which a strict
+     * Content Security Policy blocks, and a minifier would drop it.
      */
     @Test
-    public void usageStatisticsCodeIsUncommentedInTheBundle()
-            throws IOException {
-        int uncommented = 0;
-        for (File chunk : getBundleFiles(".js")) {
-            String codeOutsideComments = DEV_MODE_COMMENT.matcher(read(chunk))
-                    .replaceAll("");
-            if (USAGE_STATISTICS_CALL.matcher(codeOutsideComments).find()) {
-                uncommented++;
-            }
-        }
-        Assert.assertNotEquals(
-                "No chunk of the dev bundle has the usage statistics code "
-                        + "outside a dev mode comment",
-                0, uncommented);
+    public void usageStatisticsCodeRunsAsPlainFunction() {
+        Assert.assertEquals(
+                "The usage statistics code should have been taken out of its "
+                        + "dev mode comment",
+                Boolean.TRUE, executeScript("""
+                        window.vaadinUsageStatisticsStub();
+                        return window.vaadinUsageStatisticsStubRun === true;
+                        """));
     }
 
     private void assertHasSource(List<String> sources, String source) {
