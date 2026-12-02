@@ -122,13 +122,16 @@ public class ContentSecurityPolicy implements Serializable {
      * The directive is created if it is not set. A fetch directive that is not
      * set falls back to another directive in the browser, such as
      * {@code frame-src} to {@code child-src} and then to {@code default-src}.
-     * The new directive then starts with the sources of the directive it falls
-     * back to, so that adding sources never blocks what the policy allowed
-     * before. For example, with {@code default-src 'self'}, adding
-     * {@code https://maps.example.com} to {@code frame-src} gives
+     * The new directive then starts with the sources of the first of those
+     * directives that is set, so that adding sources does not block what the
+     * fallback allowed before. For example, with {@code default-src 'self'},
+     * adding {@code https://maps.example.com} to {@code frame-src} gives
      * {@code frame-src 'self' https://maps.example.com}. The sources are copied
      * when the directive is created, and later changes to the directive it
-     * falls back to do not change it. Use
+     * falls back to do not change it. When no fallback directive is set, or for
+     * a directive that does not fall back, such as {@code form-action}, the
+     * browser allows any source until the directive is set, and the new
+     * directive allows only the added sources. Use
      * {@link #setDirective(String, String...)} to set only the given sources.
      *
      * @param directive
