@@ -496,6 +496,9 @@ export class Flow {
             // that the server makes in the same round trip wait until the
             // browser is there.
             holdHistoryCalls();
+            // serverPaused reported Flow idle; stay active until the view is
+            // shown, so that readiness checks do not pass during the move
+            this.isActive = true;
             const moved = cancel ? returned : returned.then(() => this.traverseTo(traversal?.to));
             moved.then(() => {
               releaseHistoryCalls();

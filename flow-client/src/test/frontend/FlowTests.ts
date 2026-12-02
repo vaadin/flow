@@ -1117,7 +1117,10 @@ describe('Flow', () => {
         await postpone(container);
 
         container.serverConnected(false);
+        // Busy until the browser is on the target entry and the view is shown
+        expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.true;
         expect(await navigationResult(navigation)).to.equal(container);
+        expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.false;
         expect(window.location.pathname).to.equal(targetUrl);
         expect(window.history.state).to.include(ownState);
         expect(window.history.length).to.equal(historyLength);
