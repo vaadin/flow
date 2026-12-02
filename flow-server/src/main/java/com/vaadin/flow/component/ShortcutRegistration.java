@@ -40,6 +40,7 @@ import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableSupplier;
 import com.vaadin.flow.internal.ExecutionContext;
 import com.vaadin.flow.internal.StateTree;
+import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
@@ -1075,8 +1076,8 @@ public class ShortcutRegistration implements Registration, Serializable {
      * using the JS execution return channel feature.
      */
     private void setupKeydownEventDelegateIfNeeded(Component listenOn) {
-        final JsFunction elementLocator = (JsFunction) ComponentUtil
-                .getData(listenOn, Shortcuts.ELEMENT_LOCATOR_JS_KEY);
+        final Object elementLocator = ComponentUtil.getData(listenOn,
+                Shortcuts.ELEMENT_LOCATOR_JS_KEY);
         if (elementLocator == null) {
             return;
         }
@@ -1102,9 +1103,28 @@ public class ShortcutRegistration implements Registration, Serializable {
         // #10362 the delegate only prevents the default of keydown events that
         // match, to not block typing or existing shortcuts
         listenOn.getElement().executeJs(ShortcutJs.class)
-                .registerKeydownDelegate(elementLocator, requiredModifiers,
-                        forbiddenModifiers, checkBoundary,
+                .registerKeydownDelegate(toLocatorFunction(elementLocator),
+                        requiredModifiers, forbiddenModifiers, checkBoundary,
                         resetFocusOnActiveElement, allowDefaultBehavior, keys);
+    }
+
+    /**
+     * Gets the function that locates the delegate element on the client, from a
+     * locator given to {@link Shortcuts#setShortcutListenOnElement}.
+     *
+     * @param elementLocator
+     *            the declared locator function, or the JavaScript expression of
+     *            a locator given as a string
+     * @return the locator function
+     */
+    @SuppressForbidden
+    static JsFunction toLocatorFunction(Object elementLocator) {
+        if (elementLocator instanceof JsFunction function) {
+            return function;
+        }
+        // A locator given as a string is an expression that the browser
+        // compiles, with the listen-on element as this
+        return JsFunction.of("return (" + elementLocator + ");");
     }
 
     /**

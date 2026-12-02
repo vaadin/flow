@@ -31,7 +31,7 @@ import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 
-import com.vaadin.flow.component.Shortcuts;
+import com.vaadin.flow.component.ShortcutRegistration;
 import com.vaadin.flow.component.internal.BundledEventData;
 import com.vaadin.flow.component.page.Page;
 import com.vaadin.flow.dom.Element;
@@ -389,8 +389,8 @@ public final class ContentSecurityPolicyViolationReporter {
                 use = "page.addDynamicImport(" + function + ")";
             } else if (isCalledBy(stack, Element.class, "addJsInitializer")) {
                 use = "element.addJsInitializer(" + function + ")";
-            } else if (isCalledBy(stack, Shortcuts.class,
-                    "setShortcutListenOnElement")) {
+            } else if (isCalledBy(stack, ShortcutRegistration.class,
+                    "toLocatorFunction")) {
                 use = "Shortcuts.setShortcutListenOnElementLocator(" + function
                         + ", listenOnComponent)";
             } else {
@@ -615,10 +615,8 @@ public final class ContentSecurityPolicyViolationReporter {
                 continue;
             }
             String className = frame.getClassName();
-            if (className.startsWith("com.vaadin.flow.")) {
-                // Flow code that runs on its own, such as writing the
-                // response, is the call site, but naming the method after it
-                // would only mislead
+            if (StackTraceUtil.isFlowClass(className)) {
+                // The developer can not name a method after Flow's own code
                 return "call";
             }
             String simpleName = className
