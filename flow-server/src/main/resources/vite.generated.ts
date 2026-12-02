@@ -521,10 +521,12 @@ function showRecompileReason(): PluginOption {
   };
 }
 
-const DEV_MODE_CODE_REGEXP = /\/\*[\*!]\s+vaadin-dev-mode:start([\s\S]*)vaadin-dev-mode:end\s+\*\*\//di;
+// Lazy, so that each comment of a module with more than one is matched
+// on its own
+const DEV_MODE_CODE_REGEXP = /\/\*[\*!]\s+vaadin-dev-mode:start([\s\S]*?)vaadin-dev-mode:end\s+\*\*\//dgi;
 
 /**
- * Takes the code of the usage statistics out of its vaadin-dev-mode comment.
+ * Takes the code of the usage statistics out of its vaadin-dev-mode comments.
  * Left in the comment, the code is run with `new Function` when the page
  * loads, which a Content Security Policy without 'unsafe-eval' blocks. Out of
  * it, the function runs as it is, still only in development mode. The code
@@ -543,15 +545,16 @@ function uncommentUsageStats() {
         return null;
       }
 
-      const match = DEV_MODE_CODE_REGEXP.exec(src);
-      if (!match?.indices) {
+      const magicString = new MagicString(src);
+      for (const match of src.matchAll(DEV_MODE_CODE_REGEXP)) {
+        const [commentStart, commentEnd] = match.indices![0];
+        const [codeStart, codeEnd] = match.indices![1];
+        magicString.remove(commentStart, codeStart).remove(codeEnd, commentEnd);
+      }
+      if (!magicString.hasChanged()) {
         console.error('vaadin-dev-mode comment not found in ' + id);
         return null;
       }
-
-      const [commentStart, commentEnd] = match.indices[0];
-      const [codeStart, codeEnd] = match.indices[1];
-      const magicString = new MagicString(src).remove(commentStart, codeStart).remove(codeEnd, commentEnd);
       return { code: magicString.toString(), map: magicString.generateMap({ hires: true }) };
     }
   };
