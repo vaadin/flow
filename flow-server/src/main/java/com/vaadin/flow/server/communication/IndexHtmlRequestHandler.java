@@ -102,6 +102,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     private static final String SCRIPT_INITIAL = "initial";
     public static final String LIVE_RELOAD_PORT_ATTR = "livereload.port";
     private static final String CONTENT_SECURITY_POLICY_HEADER = "Content-Security-Policy";
+    private static final String CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER = "Content-Security-Policy-Report-Only";
 
     // Not static: a SecureRandom in a static field would be created at build
     // time in native images that initialize classes at build time (Quarkus)
@@ -160,7 +161,9 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
         if (providedNonce != null) {
             indexHtmlResponse.setContentSecurityPolicy(providedNonce, null);
         } else if (config
-                .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT) {
+                .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
+            // The warn mode creates the same policy as the strict mode, so
+            // that the policy it reports on is the one that will be enforced
             String nonce = createContentSecurityPolicyNonce();
             indexHtmlResponse.setContentSecurityPolicy(nonce,
                     StrictContentSecurityPolicy.create(nonce));
@@ -269,7 +272,8 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             if (config.isProductionMode()) {
                 // The dev server and dev tools need eval, so the policy of
                 // Vaadin is only sent in production mode
-                applyContentSecurityPolicy(indexHtmlResponse);
+                applyContentSecurityPolicy(indexHtmlResponse,
+                        config.getContentSecurityPolicyMode());
             }
         } else if (indexHtmlResponse.getContentSecurityPolicyNonce() != null) {
             // A policy with the nonce is sent by its provider, whatever the
@@ -295,9 +299,27 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     }
 
     private static void applyContentSecurityPolicy(
-            IndexHtmlResponse indexHtmlResponse) {
+            IndexHtmlResponse indexHtmlResponse,
+            ContentSecurityPolicyMode mode) {
         VaadinResponse response = indexHtmlResponse.getVaadinResponse();
-        if (response.containsHeader(CONTENT_SECURITY_POLICY_HEADER)) {
+        if (mode == ContentSecurityPolicyMode.WARN) {
+            if (response.containsHeader(
+                    CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER)) {
+                // The warn mode must not break the page, and replacing the
+                // header would drop the reports the application asked for
+                getLogger().warn(
+                        "The response already has a {} header, so Vaadin does "
+                                + "not send the policy of the '{}=warn' "
+                                + "setting. Remove the code that sets the "
+                                + "header to test the policy Vaadin enforces "
+                                + "in the strict mode, and adjust it through "
+                                + "IndexHtmlResponse.getContentSecurityPolicy() "
+                                + "in an IndexHtmlRequestListener instead.",
+                        CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER,
+                        InitParameters.CONTENT_SECURITY_POLICY);
+                return;
+            }
+        } else if (response.containsHeader(CONTENT_SECURITY_POLICY_HEADER)) {
             // Sending the page without Vaadin's policy would silently drop
             // the protection the strict mode promises
             throw new IllegalStateException(String.format(
@@ -314,7 +336,12 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
         // The caller checks that there is one
         ContentSecurityPolicy policy = Objects
                 .requireNonNull(indexHtmlResponse.getContentSecurityPolicy());
-        response.setHeader(CONTENT_SECURITY_POLICY_HEADER,
+        // The browser reports what the report-only policy would block, but
+        // still loads it
+        response.setHeader(
+                mode == ContentSecurityPolicyMode.WARN
+                        ? CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER
+                        : CONTENT_SECURITY_POLICY_HEADER,
                 policy.toHeaderValue());
     }
 

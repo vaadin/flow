@@ -685,7 +685,10 @@ public final class VaadinSecurityConfigurer
      * policy is added and the default headers stay off.
      * <p>
      * Only use it when the strict mode is enabled: in the other modes Vaadin
-     * runs JavaScript in ways that the policy blocks.
+     * runs JavaScript in ways that the policy blocks. In the
+     * {@code vaadin.contentSecurityPolicy=warn} mode, send the policy as
+     * report-only instead, see
+     * {@link #contentSecurityPolicy(Consumer, Customizer)}.
      *
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)
@@ -743,6 +746,15 @@ public final class VaadinSecurityConfigurer
      *
      * It runs after the policy directives are set, so directives it sets
      * replace the policy.
+     * <p>
+     * With {@code vaadin.contentSecurityPolicy=warn}, the policy is sent as
+     * report-only, so that the browser reports what it would block in the
+     * strict mode without blocking it:
+     *
+     * <pre>
+     * http.with(vaadin(), vaadin -&gt; vaadin.contentSecurityPolicy(policy -&gt; {
+     * }, config -&gt; config.reportOnly()));
+     * </pre>
      * <p>
      * These options can leave Vaadin pages without the protection of the strict
      * mode, and nothing reports it: a Vaadin page of a request that the request

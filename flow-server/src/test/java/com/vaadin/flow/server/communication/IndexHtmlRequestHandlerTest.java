@@ -266,11 +266,19 @@ public class IndexHtmlRequestHandlerTest {
         inOrder.verify(response).setHeader("Cache-Control", "max-age=60");
     }
 
-    @Test
-    public void serveIndexHtml_strictCsp_sendsPolicyWithNonceOnEveryScript()
-            throws IOException {
+    @ParameterizedTest
+    @CsvSource({
+            "STRICT, Content-Security-Policy, "
+                    + "Content-Security-Policy-Report-Only",
+            "WARN, Content-Security-Policy-Report-Only, "
+                    + "Content-Security-Policy" })
+    public void serveIndexHtml_cspInProduction_sendsPolicyWithNonceOnEveryScript(
+            ContentSecurityPolicyMode contentSecurityPolicyMode,
+            String headerName, String otherHeaderName) throws IOException {
         deploymentConfiguration
-                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+                .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+        // A policy of the other kind is evaluated on its own by the browser
+        when(response.containsHeader(otherHeaderName)).thenReturn(true);
         service.addIndexHtmlRequestListener(evt -> {
             evt.getDocument().body().appendElement("script").attr("src",
                     "listener.js");
@@ -285,7 +293,8 @@ public class IndexHtmlRequestHandlerTest {
                     "https://api.example.com");
         });
 
-        String header = serveIndexHtmlAndCaptureCspHeader();
+        String header = serveIndexHtmlAndCaptureCspHeader(headerName);
+        verify(response, never()).setHeader(eq(otherHeaderName), any());
         Matcher matcher = Pattern.compile(
                 "script-src 'nonce-([A-Za-z0-9+/]{22})' 'strict-dynamic'")
                 .matcher(header);
@@ -312,7 +321,8 @@ public class IndexHtmlRequestHandlerTest {
                 .hasAttr("nonce"));
 
         responseOutput.reset();
-        assertFalse(serveIndexHtmlAndCaptureCspHeader().contains(nonce),
+        assertFalse(
+                serveIndexHtmlAndCaptureCspHeader(headerName).contains(nonce),
                 "Every response should get a new nonce");
     }
 
@@ -382,6 +392,8 @@ public class IndexHtmlRequestHandlerTest {
         // not know the mode of Vaadin
         verify(response, never()).setHeader(eq("Content-Security-Policy"),
                 any());
+        verify(response, never())
+                .setHeader(eq("Content-Security-Policy-Report-Only"), any());
         assertEquals("provided-nonce",
                 responses.get(0).getContentSecurityPolicyNonce());
         assertNull(responses.get(0).getContentSecurityPolicy());
@@ -405,7 +417,8 @@ public class IndexHtmlRequestHandlerTest {
                 .lookup(ContentSecurityPolicyNonceProvider.class))
                 .thenReturn(provider);
 
-        String header = serveIndexHtmlAndCaptureCspHeader();
+        String header = serveIndexHtmlAndCaptureCspHeader(
+                "Content-Security-Policy");
 
         Matcher matcher = Pattern.compile(
                 "script-src 'nonce-([A-Za-z0-9+/]{22})' 'strict-dynamic'")
@@ -437,15 +450,37 @@ public class IndexHtmlRequestHandlerTest {
         assertEquals(0, responseOutput.size());
     }
 
+    @Test
+    public void serveIndexHtml_warnCspAndReportOnlyHeaderAlreadyPresent_keepsIt()
+            throws IOException {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        when(response.containsHeader("Content-Security-Policy-Report-Only"))
+                .thenReturn(true);
+
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        verify(response, never())
+                .setHeader(eq("Content-Security-Policy-Report-Only"), any());
+        verify(response, never()).setHeader(eq("Content-Security-Policy"),
+                any());
+        String html = responseOutput.toString(StandardCharsets.UTF_8);
+        assertTrue(html.contains("<script"), html);
+        assertFalse(html.contains("nonce="));
+    }
+
     @ParameterizedTest
-    @CsvSource({ "OFF, true", "WARN, true", "STRICT, false" })
-    public void serveIndexHtml_noStrictCspInProduction_noHeaderOrNonce(
+    @CsvSource({ "OFF, true", "WARN, false", "STRICT, false" })
+    public void serveIndexHtml_noCspInProduction_noHeaderOrNonce(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
             boolean productionMode) throws Exception {
         deploymentConfiguration
                 .setContentSecurityPolicyMode(contentSecurityPolicyMode);
         // A header set elsewhere is fine when Vaadin sends no policy
         when(response.containsHeader("Content-Security-Policy"))
+                .thenReturn(true);
+        when(response.containsHeader("Content-Security-Policy-Report-Only"))
                 .thenReturn(true);
         if (!productionMode) {
             File projectRootFolder = Files
@@ -463,24 +498,26 @@ public class IndexHtmlRequestHandlerTest {
         // In development mode, listeners still get the policy so that they
         // work the same way in both modes
         assertEquals(1, responses.size());
-        boolean strict = contentSecurityPolicyMode == ContentSecurityPolicyMode.STRICT;
-        assertEquals(strict,
+        boolean policyCreated = contentSecurityPolicyMode != ContentSecurityPolicyMode.OFF;
+        assertEquals(policyCreated,
                 responses.get(0).getContentSecurityPolicyNonce() != null);
-        assertEquals(strict,
+        assertEquals(policyCreated,
                 responses.get(0).getContentSecurityPolicy() != null);
         verify(response, never()).setHeader(eq("Content-Security-Policy"),
                 any());
+        verify(response, never())
+                .setHeader(eq("Content-Security-Policy-Report-Only"), any());
         assertFalse(responseOutput.toString(StandardCharsets.UTF_8)
                 .contains("nonce="));
     }
 
-    private String serveIndexHtmlAndCaptureCspHeader() throws IOException {
+    private String serveIndexHtmlAndCaptureCspHeader(String headerName)
+            throws IOException {
         clearInvocations(response);
         indexHtmlRequestHandler.synchronizedHandleRequest(session,
                 createVaadinRequest("/"), response);
         ArgumentCaptor<String> header = ArgumentCaptor.forClass(String.class);
-        verify(response).setHeader(eq("Content-Security-Policy"),
-                header.capture());
+        verify(response).setHeader(eq(headerName), header.capture());
         return header.getValue();
     }
 

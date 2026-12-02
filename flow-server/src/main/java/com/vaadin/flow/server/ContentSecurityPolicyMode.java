@@ -30,8 +30,11 @@ package com.vaadin.flow.server;
  * {@link com.vaadin.flow.dom.Element#executeJs(String, Object...)}, because the
  * browser has to compile it, which a strict policy blocks. This applies to the
  * calls that Vaadin itself makes as well, and in development mode as much as in
- * production mode. The {@link #STRICT} mode also sends the Content Security
- * Policy header in production mode.
+ * production mode. In production mode, both modes also send the Content
+ * Security Policy that a Vaadin page needs: the {@link #WARN} mode as a
+ * {@code Content-Security-Policy-Report-Only} header, which the browser only
+ * reports on, and the {@link #STRICT} mode as a {@code Content-Security-Policy}
+ * header, which the browser enforces.
  *
  * @since 25.4
  */
@@ -47,6 +50,20 @@ public enum ContentSecurityPolicyMode {
      * trace that leads from the API to its caller. A warning is logged once per
      * call site, or, when a component reports what the JavaScript belongs to,
      * once per call site and reported part, such as a chart option.
+     * <p>
+     * In production mode, Vaadin also sends the policy of the {@link #STRICT}
+     * mode, with a new nonce on the scripts of every index HTML response, but
+     * as a {@code Content-Security-Policy-Report-Only} header. The browser then
+     * reports in its console what the policy would block, such as inline
+     * scripts, {@code eval} in client-side code or resources from other
+     * origins, but still runs and loads it. A {@code report-uri} or
+     * {@code report-to} directive added through
+     * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
+     * also sends the reports to a collector of the application. Switching to
+     * the {@link #STRICT} mode then enforces the same policy. No header is sent
+     * in development mode, and none if the response already has a
+     * {@code Content-Security-Policy-Report-Only} header, which is logged as a
+     * warning.
      */
     WARN,
     /**
