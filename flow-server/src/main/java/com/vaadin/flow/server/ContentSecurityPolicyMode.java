@@ -44,15 +44,19 @@ public enum ContentSecurityPolicyMode {
     /**
      * The application runs unchanged, but every call that would not work under
      * a strict Content Security Policy is logged as a warning, with a stack
-     * trace that leads from the API to its caller. A warning is logged once per
-     * call site, or, when a component reports what the JavaScript belongs to,
-     * once per call site and reported part, such as a chart option.
+     * trace that leads from the API to its caller. When the stack reaches no
+     * application code, such as for JavaScript that Flow sends while it writes
+     * the response, the trace does not reach the code that set the JavaScript,
+     * and the warning says so. A warning is logged once per call site, or, when
+     * a component reports what the JavaScript belongs to, once per call site
+     * and reported part, such as a chart option.
      */
     WARN,
     /**
      * Vaadin sends a nonce-based Content Security Policy, and APIs that need
      * {@code eval} throw a {@link ContentSecurityPolicyViolationException},
-     * whose stack trace leads from the API to its caller.
+     * whose stack trace leads from the API to its caller, unless the stack
+     * reaches no application code, as the message then says.
      * <p>
      * In production mode, every index HTML response gets a new nonce that is
      * put on every {@code <script>} element of the page, and a
