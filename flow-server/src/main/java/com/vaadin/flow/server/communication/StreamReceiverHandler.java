@@ -265,22 +265,8 @@ public class StreamReceiverHandler implements Serializable {
                 success = success && itemSuccess;
             }
         } catch (FileUploadException e) {
-            String limitInfoStr = "{} limit exceeded. To increase the limit "
-                    + "extend StreamRequestHandler, override {} method and "
-                    + "provide a higher limit. The extended class needs to be "
-                    + "added to request handlers with "
-                    + "ServiceInitEvent::addRequestHandler in an extension of "
-                    + "VaadinServiceInitListener.";
-            if (e instanceof SizeLimitExceededException) {
-                getLogger().warn(limitInfoStr, "Request size",
-                        "getRequestSizeMax");
-            } else if (e instanceof FileSizeLimitExceededException) {
-                getLogger().warn(limitInfoStr, "File size", "getFileSizeMax");
-            } else if (e instanceof FileCountLimitExceededException) {
-                getLogger().warn(limitInfoStr, "File count", "getFileCountMax");
-            }
             success = false;
-            getLogger().warn("File upload failed.", e);
+            logUploadLimitExceeded(e);
         }
         return success;
     }
@@ -348,6 +334,18 @@ public class StreamReceiverHandler implements Serializable {
         // is accessible in portlets
         final String filename = "unknown";
         final String mimeType = filename;
+
+        try {
+            checkUploadSizeLimits(filename, contentLength);
+        } catch (SizeLimitExceededException
+                | FileSizeLimitExceededException e) {
+            // Rejected before streaming starts, so streamingFailed is not
+            // fired.
+            logUploadLimitExceeded(e);
+            sendUploadResponse(response, false);
+            return;
+        }
+
         final InputStream stream = request.getInputStream();
 
         boolean success = false;
@@ -528,6 +526,12 @@ public class StreamReceiverHandler implements Serializable {
             do {
                 bytesReadToBuffer = in.read(buffer);
                 if (bytesReadToBuffer > 0) {
+                    // The declared size of an upload can be missing or
+                    // understated, so the limits are enforced on what is read.
+                    // Multipart parts also pass through here, so this is a
+                    // second line of defense for them.
+                    checkUploadSizeLimits(filename,
+                            totalBytes + bytesReadToBuffer);
                     out.write(buffer, 0, bytesReadToBuffer);
                     totalBytes += bytesReadToBuffer;
                 }
@@ -555,6 +559,11 @@ public class StreamReceiverHandler implements Serializable {
                 session.unlock();
             }
             success = true;
+        } catch (SizeLimitExceededException
+                | FileSizeLimitExceededException e) {
+            logUploadLimitExceeded(e);
+            onStreamingFailed(session, filename, type, contentLength,
+                    streamVariable, out, totalBytes, e);
         } catch (UploadInterruptedException | IOException e) {
             // Download is either interrupted by application code or some
             // IOException happens
@@ -650,10 +659,74 @@ public class StreamReceiverHandler implements Serializable {
         return upload;
     }
 
+    /**
+     * Checks the size of a single uploaded file against the limits. The body of
+     * an XHR upload is the single uploaded file, so both the request size and
+     * the file size limit apply to it.
+     *
+     * @param fileName
+     *            the name of the uploaded file
+     * @param size
+     *            the size of the file, or -1 if unknown
+     * @throws SizeLimitExceededException
+     *             if the size exceeds the request size limit
+     * @throws FileSizeLimitExceededException
+     *             if the size exceeds the file size limit
+     */
+    private void checkUploadSizeLimits(String fileName, long size)
+            throws SizeLimitExceededException, FileSizeLimitExceededException {
+        if (requestSizeMax > -1 && size > requestSizeMax) {
+            throw new SizeLimitExceededException(String.format(
+                    "the request was rejected because its size (%s) exceeds the configured maximum (%s)",
+                    size, requestSizeMax), size, requestSizeMax);
+        }
+        if (fileSizeMax > -1 && size > fileSizeMax) {
+            FileSizeLimitExceededException e = new FileSizeLimitExceededException(
+                    String.format(
+                            "The file %s exceeds its maximum permitted size of %s bytes.",
+                            fileName, fileSizeMax),
+                    size, fileSizeMax);
+            e.setFileName(fileName);
+            throw e;
+        }
+    }
+
+    private void logUploadLimitExceeded(FileUploadException e) {
+        String limitInfoStr = "{} limit exceeded. To increase the limit "
+                + "extend StreamRequestHandler, override {} method and "
+                + "provide a higher limit. The extended class needs to be "
+                + "added to request handlers with "
+                + "ServiceInitEvent::addRequestHandler in an extension of "
+                + "VaadinServiceInitListener.";
+        if (e instanceof SizeLimitExceededException) {
+            getLogger().warn(limitInfoStr, "Request size", "getRequestSizeMax");
+        } else if (e instanceof FileSizeLimitExceededException) {
+            getLogger().warn(limitInfoStr, "File size", "getFileSizeMax");
+        } else if (e instanceof FileCountLimitExceededException) {
+            getLogger().warn(limitInfoStr, "File count", "getFileCountMax");
+        }
+        getLogger().warn("File upload failed.", e);
+    }
+
+    /**
+     * Sets the maximum size of an upload request in bytes. Applies to both
+     * multipart and XHR uploads; for an XHR upload the request body is the
+     * uploaded file.
+     *
+     * @param requestSizeMax
+     *            the maximum request size in bytes, or -1 for no limit
+     */
     public void setRequestSizeMax(long requestSizeMax) {
         this.requestSizeMax = requestSizeMax;
     }
 
+    /**
+     * Sets the maximum size of a single uploaded file in bytes. Applies to both
+     * multipart and XHR uploads.
+     *
+     * @param fileSizeMax
+     *            the maximum file size in bytes, or -1 for no limit
+     */
     public void setFileSizeMax(long fileSizeMax) {
         this.fileSizeMax = fileSizeMax;
     }
