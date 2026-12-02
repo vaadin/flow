@@ -273,9 +273,12 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                 indexDocument);
 
         if (indexHtmlResponse.getContentSecurityPolicy() != null) {
-            if (config.isProductionMode()) {
-                // The dev server and dev tools need eval, so the policy of
-                // Vaadin is only sent in production mode
+            // The dev server and dev tools need eval, so an enforced policy is
+            // only sent in production mode. A report-only policy blocks
+            // nothing, so it is sent in development mode too, where the
+            // developer sees its reports.
+            if (config.isProductionMode() || config
+                    .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.WARN) {
                 applyContentSecurityPolicy(indexHtmlResponse,
                         config.getContentSecurityPolicyMode());
             }

@@ -132,7 +132,13 @@ public class IndexHtmlResponse {
      * framework, which is then used instead, in every mode. Scripts added by an
      * {@link IndexHtmlRequestListener} get the nonce automatically, but the
      * value can also be used for other content that needs it. A nonce created
-     * by Vaadin is not put on the scripts in development mode.
+     * by Vaadin is not put on the scripts in development mode in the
+     * {@link ContentSecurityPolicyMode#STRICT} mode, nor when Vaadin does not
+     * send its policy because the response already has a
+     * {@code Content-Security-Policy-Report-Only} header in the
+     * {@link ContentSecurityPolicyMode#WARN} mode, see
+     * {@link #getContentSecurityPolicy()}. No policy that is sent then uses the
+     * nonce.
      *
      * @return the nonce, or {@code null} if the mode is
      *         {@link ContentSecurityPolicyMode#OFF} and no nonce is provided
@@ -165,9 +171,12 @@ public class IndexHtmlResponse {
      * document, which gets the nonce, or load it from a script that is already
      * trusted.
      * <p>
-     * The header is written after all listeners have run. It is not written in
+     * The header is written after all listeners have run. In the
+     * {@link ContentSecurityPolicyMode#STRICT} mode, it is not written in
      * development mode, because the development server and the development
-     * tools need {@code eval}. In production mode and the
+     * tools need {@code eval}. The report-only header of the
+     * {@link ContentSecurityPolicyMode#WARN} mode blocks nothing, so it is
+     * written in development mode too. In production mode and the
      * {@link ContentSecurityPolicyMode#STRICT} mode, the request fails with an
      * {@link IllegalStateException} if the response already has a
      * {@code Content-Security-Policy} header when the page is written, for

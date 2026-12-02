@@ -274,15 +274,21 @@ public class IndexHtmlRequestHandlerTest {
 
     @ParameterizedTest
     @CsvSource({
-            "STRICT, Content-Security-Policy, "
+            "STRICT, true, Content-Security-Policy, "
                     + "Content-Security-Policy-Report-Only",
-            "WARN, Content-Security-Policy-Report-Only, "
+            "WARN, true, Content-Security-Policy-Report-Only, "
+                    + "Content-Security-Policy",
+            "WARN, false, Content-Security-Policy-Report-Only, "
                     + "Content-Security-Policy" })
-    public void serveIndexHtml_cspInProduction_sendsPolicyWithNonceOnEveryScript(
+    public void serveIndexHtml_policySent_sendsPolicyWithNonceOnEveryScript(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
-            String headerName, String otherHeaderName) throws IOException {
+            boolean productionMode, String headerName, String otherHeaderName)
+            throws IOException {
         deploymentConfiguration
                 .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+        if (!productionMode) {
+            useDevelopmentMode();
+        }
         // A policy of the other kind is evaluated on its own by the browser
         when(response.containsHeader(otherHeaderName)).thenReturn(true);
         service.addIndexHtmlRequestListener(evt -> {
@@ -518,8 +524,8 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "OFF, true", "WARN, false", "STRICT, false" })
-    public void serveIndexHtml_noCspInProduction_noHeaderOrNonce(
+    @CsvSource({ "OFF, true", "STRICT, false" })
+    public void serveIndexHtml_noPolicySent_noHeaderOrNonce(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
             boolean productionMode) throws Exception {
         deploymentConfiguration
@@ -528,12 +534,7 @@ public class IndexHtmlRequestHandlerTest {
         when(response.containsHeader("Content-Security-Policy"))
                 .thenReturn(true);
         if (!productionMode) {
-            File projectRootFolder = Files
-                    .createTempDirectory(temporaryFolder, "temp").toFile();
-            TestUtil.createIndexHtmlStub(projectRootFolder);
-            TestUtil.createStatsJsonStub(projectRootFolder);
-            deploymentConfiguration.setProductionMode(false);
-            deploymentConfiguration.setProjectFolder(projectRootFolder);
+            useDevelopmentMode();
         }
         List<IndexHtmlResponse> responses = new ArrayList<>();
         service.addIndexHtmlRequestListener(responses::add);
@@ -554,6 +555,15 @@ public class IndexHtmlRequestHandlerTest {
                 .setHeader(eq("Content-Security-Policy-Report-Only"), any());
         assertFalse(responseOutput.toString(StandardCharsets.UTF_8)
                 .contains("nonce="));
+    }
+
+    private void useDevelopmentMode() throws IOException {
+        File projectRootFolder = Files
+                .createTempDirectory(temporaryFolder, "temp").toFile();
+        TestUtil.createIndexHtmlStub(projectRootFolder);
+        TestUtil.createStatsJsonStub(projectRootFolder);
+        deploymentConfiguration.setProductionMode(false);
+        deploymentConfiguration.setProjectFolder(projectRootFolder);
     }
 
     private String serveIndexHtmlAndCaptureCspHeader(String headerName)
