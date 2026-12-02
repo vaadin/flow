@@ -22,9 +22,9 @@ import com.vaadin.flow.internal.ContentSecurityPolicyNonceProvider;
 import com.vaadin.flow.server.VaadinRequest;
 
 /**
- * Makes Vaadin use the Content Security Policy nonce of Spring Security in the
- * strict mode, so that an application configures its policy in Spring Security
- * only.
+ * Makes Vaadin use the Content Security Policy nonce of Spring Security, in
+ * every Content Security Policy mode of Vaadin, so that an application
+ * configures its policy in Spring Security only.
  * <p>
  * When a Content Security Policy is configured in Spring Security, it creates a
  * nonce for each request and replaces the {@code {nonce}} placeholder of the

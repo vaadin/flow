@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.server.communication;
 
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.io.ByteArrayOutputStream;
@@ -49,6 +50,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatcher;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import tools.jackson.databind.node.ObjectNode;
@@ -98,6 +100,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.clearInvocations;
@@ -417,6 +420,31 @@ public class IndexHtmlRequestHandlerTest {
             assertEquals(matcher.group(1), script.attr("nonce"),
                     script.outerHtml());
         }
+    }
+
+    @Test
+    public void serveIndexHtml_noNonceProvider_lookedUpOnlyOnce()
+            throws IOException {
+        // The mocked servlet context does not keep its attributes
+        ServletContext servletContext = mocks.getServletContext();
+        Map<String, Object> attributes = new HashMap<>();
+        ArgumentMatcher<String> holderName = name -> name != null
+                && name.endsWith("NonceProviderHolder");
+        doAnswer(call -> attributes.put(call.getArgument(0),
+                call.getArgument(1))).when(servletContext)
+                .setAttribute(argThat(holderName), any());
+        when(servletContext.getAttribute(argThat(holderName)))
+                .thenAnswer(call -> attributes.get(call.getArgument(0)));
+        Lookup lookup = context.getAttribute(Lookup.class);
+        clearInvocations(lookup);
+
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        // A missing provider is remembered too, for the next pages
+        verify(lookup).lookup(ContentSecurityPolicyNonceProvider.class);
     }
 
     @Test
