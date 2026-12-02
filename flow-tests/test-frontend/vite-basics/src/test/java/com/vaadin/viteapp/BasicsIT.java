@@ -39,6 +39,28 @@ public class BasicsIT extends ViteDevModeIT {
     }
 
     @Test
+    public void devModeEntryPointLoadedWithoutInlineEventHandler() {
+        Assert.assertEquals("vite-devmode.ts should have been loaded",
+                Boolean.TRUE, executeScript(
+                        """
+                                return performance.getEntriesByType('resource')
+                                    .some(entry => entry.name.includes('/generated/vite-devmode.ts'))
+                                """));
+        // A Content Security Policy that only allows scripts with a nonce
+        // blocks inline event handlers
+        Assert.assertEquals(
+                "The scripts of the page should have no inline event handler",
+                "", executeScript(
+                        """
+                                return [...document.scripts]
+                                    .flatMap(script => [...script.attributes])
+                                    .filter(attribute => attribute.name.startsWith('on'))
+                                    .map(attribute => attribute.ownerElement.outerHTML)
+                                    .join('\\n')
+                                """));
+    }
+
+    @Test
     public void noTypescriptErrors() throws Exception {
         // Ensure the file was loaded
         Assert.assertEquals("good", executeScript("return window.bad()"));

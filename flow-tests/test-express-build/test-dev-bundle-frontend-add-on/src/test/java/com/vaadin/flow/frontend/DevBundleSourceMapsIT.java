@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.commons.io.FileUtils;
@@ -43,11 +42,16 @@ public class DevBundleSourceMapsIT extends ChromeBrowserTest {
     private static final String USAGE_STATISTICS_SOURCE = "src/main/frontend/vaadin-usage-statistics-stub.js";
 
     /**
-     * A dev mode comment in a built chunk, with the form of its opening marker
-     * and its contents as the groups.
+     * A dev mode comment in a built chunk.
      */
     private static final Pattern DEV_MODE_COMMENT = Pattern.compile(
-            "/\\*([*!])\\s+vaadin-dev-mode:start([\\s\\S]*?)vaadin-dev-mode:end\\s+\\*\\*/");
+            "/\\*[*!]\\s+vaadin-dev-mode:start[\\s\\S]*?vaadin-dev-mode:end\\s+\\*\\*/");
+
+    /**
+     * The call that the usage statistics stub has in its dev mode comment.
+     */
+    private static final Pattern USAGE_STATISTICS_CALL = Pattern.compile(
+            "console\\.log\\([\"']vaadin-usage-statistics-stub[\"']\\)");
 
     @Before
     public void init() {
@@ -86,32 +90,26 @@ public class DevBundleSourceMapsIT extends ChromeBrowserTest {
     }
 
     /**
-     * Rewriting the dev mode comment of the usage statistics module so that it
-     * starts with {@code /*!}, which tells a minifier to keep it in the bundle,
-     * is the one thing the plugin does to the code.
+     * Taking the usage statistics code out of its dev mode comment is the one
+     * thing the plugin does to the code. Left in the comment, the code would be
+     * run with {@code new Function}, which a strict Content Security Policy
+     * blocks.
      */
     @Test
-    public void usageStatisticsCommentIsRewrittenInTheBundle()
+    public void usageStatisticsCodeIsUncommentedInTheBundle()
             throws IOException {
-        int rewritten = 0;
+        int uncommented = 0;
         for (File chunk : getBundleFiles(".js")) {
-            Matcher matcher = DEV_MODE_COMMENT.matcher(read(chunk));
-            while (matcher.find()) {
-                if (!matcher.group(2)
-                        .contains("vaadin-usage-statistics-stub")) {
-                    // A dev mode comment of another module, left as it is
-                    continue;
-                }
-                Assert.assertEquals(chunk.getName()
-                        + " should have the usage statistics comment rewritten "
-                        + "into the form a minifier keeps", "!",
-                        matcher.group(1));
-                rewritten++;
+            String codeOutsideComments = DEV_MODE_COMMENT.matcher(read(chunk))
+                    .replaceAll("");
+            if (USAGE_STATISTICS_CALL.matcher(codeOutsideComments).find()) {
+                uncommented++;
             }
         }
         Assert.assertNotEquals(
-                "No chunk of the dev bundle has the usage statistics comment",
-                0, rewritten);
+                "No chunk of the dev bundle has the usage statistics code "
+                        + "outside a dev mode comment",
+                0, uncommented);
     }
 
     private void assertHasSource(List<String> sources, String source) {

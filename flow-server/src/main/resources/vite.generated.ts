@@ -521,12 +521,18 @@ function showRecompileReason(): PluginOption {
   };
 }
 
-const DEV_MODE_START_REGEXP = /\/\*[\*!]\s+vaadin-dev-mode:start/;
-const DEV_MODE_CODE_REGEXP = /\/\*[\*!]\s+vaadin-dev-mode:start([\s\S]*)vaadin-dev-mode:end\s+\*\*\//i;
+const DEV_MODE_CODE_REGEXP = /\/\*[\*!]\s+vaadin-dev-mode:start([\s\S]*)vaadin-dev-mode:end\s+\*\*\//di;
 
-function preserveUsageStats() {
+/**
+ * Takes the code of the usage statistics out of its vaadin-dev-mode comment.
+ * Left in the comment, the code is run with `new Function` when the page
+ * loads, which a Content Security Policy without 'unsafe-eval' blocks. Out of
+ * it, the function runs as it is, still only in development mode. The code
+ * also survives minification of the dev bundle as plain code.
+ */
+function uncommentUsageStats() {
   return {
-    name: 'vaadin:preserve-usage-stats',
+    name: 'vaadin:uncomment-usage-stats',
 
     // A hook that returns code must return a sourcemap for it as well, or
     // return null to leave the module as it is. Code without a map makes the
@@ -537,22 +543,16 @@ function preserveUsageStats() {
         return null;
       }
 
-      const expectedComment = '/*! vaadin-dev-mode:start';
-      const magicString = new MagicString(src).replace(DEV_MODE_START_REGEXP, expectedComment);
-      if (!magicString.hasChanged()) {
-        if (!src.includes(expectedComment)) {
-          console.error('vaadin-dev-mode:start tag not found');
-        }
+      const match = DEV_MODE_CODE_REGEXP.exec(src);
+      if (!match?.indices) {
+        console.error('vaadin-dev-mode comment not found in ' + id);
         return null;
       }
 
-      const code = magicString.toString();
-      if (!code.match(DEV_MODE_CODE_REGEXP)) {
-        console.error('New comment fails to match original regexp');
-        return null;
-      }
-
-      return { code, map: magicString.generateMap({ hires: true }) };
+      const [commentStart, commentEnd] = match.indices[0];
+      const [codeStart, codeEnd] = match.indices[1];
+      const magicString = new MagicString(src).remove(commentStart, codeStart).remove(codeEnd, commentEnd);
+      return { code: magicString.toString(), map: magicString.generateMap({ hires: true }) };
     }
   };
 }
@@ -652,7 +652,7 @@ export const vaadinConfig: UserConfigFn = (env) => {
       devMode && showRecompileReason(),
       //#serviceWorkerPlugin#
       !devMode && statsExtracterPlugin(),
-      !productionMode && preserveUsageStats(),
+      !productionMode && uncommentUsageStats(),
       themePlugin({ devMode }),
       postcssLit({
         include: ['**/*.css', /.*\/.*\.css\?.*/],
@@ -753,9 +753,13 @@ export const vaadinConfig: UserConfigFn = (env) => {
             const scripts = [];
 
             if (devMode) {
+              // Reloads when the dev server is not ready yet, for example
+              // after a restart. An inline script gets the nonce of the page,
+              // unlike an onerror attribute, which a Content Security Policy
+              // blocks. Vite resolves the URL of the import as it does a src.
               scripts.push({
                 tag: 'script',
-                attrs: { type: 'module', src: `/generated/vite-devmode.ts`, onerror: "document.location.reload()" },
+                children: "import('/generated/vite-devmode.ts').catch(() => document.location.reload());",
                 injectTo: 'head'
               });
             }
