@@ -638,6 +638,6 @@ on top of the branch under review instead of growing that branch.
 Backport a change to every minor version from the one it has to reach up to
 `main`, not only to that one, so that a fix never disappears when an
 application upgrades to a newer minor or major. For example, with `main` at
-25.5, to get a fix into 24.4 also
-add the `target/` labels for 24.10, 24.9 and every other 24.x minor down to
-24.4, and for 25.4, 25.3 and every other 25.x minor down to 25.0.
+25.5, to get a fix into 24.4 also add the `target/` labels for 24.10, 24.9 and
+every other 24.x minor down to 24.4, and for 25.4, 25.3 and every other 25.x
+minor down to 25.0.
