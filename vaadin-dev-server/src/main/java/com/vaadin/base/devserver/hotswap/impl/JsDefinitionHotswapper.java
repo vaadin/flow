@@ -28,7 +28,6 @@ import org.slf4j.LoggerFactory;
 
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.base.devserver.hotswap.VaadinHotswapper;
-import com.vaadin.base.devserver.startup.DevModeInitializer;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
@@ -158,10 +157,11 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
     private static void updateStringFallbacks(VaadinService service,
             Set<Class<?>> changed) {
         try {
-            if (TaskGenerateJsDefinitions.updateStringFallbacks(
-                    DevModeInitializer.getServletResourceOutputDirectory(
-                            service.getDeploymentConfiguration()),
-                    changed)) {
+            if (TaskGenerateJsDefinitions
+                    .updateStringFallbacks(
+                            FrontendUtils.getServletResourceOutputDirectory(
+                                    service.getDeploymentConfiguration()),
+                            changed)) {
                 JsStringFallbacks.reloadFallbacks(service);
             }
         } catch (UncheckedIOException e) {

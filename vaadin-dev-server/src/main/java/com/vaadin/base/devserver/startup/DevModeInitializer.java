@@ -57,7 +57,6 @@ import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.internal.DevModeHandler;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JBossVfsUtil;
-import com.vaadin.flow.server.AbstractConfiguration;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.Mode;
@@ -173,22 +172,6 @@ public class DevModeInitializer implements Serializable {
     }
 
     /**
-     * Gets the folder that the development mode build writes the files to that
-     * the server reads, such as the list of {@code @JsStringFallback}
-     * interfaces.
-     *
-     * @param configuration
-     *            the configuration of the application, not <code>null</code>
-     * @return the folder, not <code>null</code>
-     * @see FrontendUtils#getServletResourceOutputDirectory(AbstractConfiguration)
-     * @since 25.4
-     */
-    public static File getServletResourceOutputDirectory(
-            AbstractConfiguration configuration) {
-        return FrontendUtils.getServletResourceOutputDirectory(configuration);
-    }
-
-    /**
      * Initialize the devmode server if not in production mode or compatibility
      * mode.
      *
@@ -260,7 +243,7 @@ public class DevModeInitializer implements Serializable {
         options.withBuildResultFolders(
                 Paths.get(target.getPath(), "classes", VAADIN_WEBAPP_RESOURCES)
                         .toFile(),
-                getServletResourceOutputDirectory(config));
+                FrontendUtils.getServletResourceOutputDirectory(config));
 
         // If we are missing either the base or generated package json
         // files generate those
