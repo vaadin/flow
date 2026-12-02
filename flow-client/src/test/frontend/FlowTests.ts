@@ -97,15 +97,18 @@ function createInitResponse(appId: string, changes = '[]', pushScript?: string):
 
 describe('Flow', () => {
   before(() => {
-    // keep track of all event listeners added by Flow client to window for removal between tests
+    // keep track of all event listeners added by Flow client to window and
+    // document for removal between tests
     $wnd.originalAddEventListener = $wnd.addEventListener;
+    $wnd.originalDocumentAddEventListener = document.addEventListener;
   });
 
   after(() => {
     $wnd.addEventListener = $wnd.originalAddEventListener;
+    document.addEventListener = $wnd.originalDocumentAddEventListener;
   });
 
-  let listeners: Array<{ type: string; listener: any }> = [];
+  let listeners: Array<{ target: EventTarget; type: string; listener: any; options?: any }> = [];
 
   beforeEach(() => {
     delete $wnd.Vaadin;
@@ -121,8 +124,12 @@ describe('Flow', () => {
       .forEach((e) => e.remove());
 
     $wnd.addEventListener = (type, listener) => {
-      listeners.push({ type: type, listener: listener });
+      listeners.push({ target: $wnd, type: type, listener: listener });
       $wnd.originalAddEventListener(type, listener);
+    };
+    document.addEventListener = (type: string, listener: any, options?: any) => {
+      listeners.push({ target: document, type, listener, options });
+      $wnd.originalDocumentAddEventListener.call(document, type, listener, options);
     };
 
     server = newServer({});
@@ -143,8 +150,8 @@ describe('Flow', () => {
       flowRoot.timers.forEach(clearTimeout);
       delete flowRoot.timers;
     }
-    listeners.forEach((recorded: any) => {
-      $wnd.removeEventListener(recorded.type, recorded.listener);
+    listeners.forEach((recorded) => {
+      recorded.target.removeEventListener(recorded.type, recorded.listener, recorded.options);
     });
     listeners = [];
   });
