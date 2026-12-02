@@ -589,7 +589,19 @@ class ContentSecurityPolicyModeTest {
         }
 
         ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
-        verify(logger).warn(messages.capture(), any(Throwable.class));
+        ArgumentCaptor<Throwable> warning = ArgumentCaptor
+                .forClass(Throwable.class);
+        verify(logger).warn(messages.capture(), warning.capture());
+        assertTraceLeadsFromApiToTest(warning.getValue(), JsFunction.class,
+                "of");
+        List<String> frames = Stream.of(warning.getValue().getStackTrace()).map(
+                frame -> frame.getClassName() + "." + frame.getMethodName())
+                .toList();
+        int api = frames.indexOf(
+                Shortcuts.class.getName() + ".setShortcutListenOnElement");
+        assertTrue(api >= 0, frames.toString());
+        assertEquals(ApplicationView.class.getName() + ".listenOnFirstChild",
+                frames.get(api + 1));
         assertTrue(messages.getValue().contains(
                 "The stack trace leads from the API to the code that called it."),
                 messages.getValue());
