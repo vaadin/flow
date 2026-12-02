@@ -645,9 +645,9 @@ public class ReflectTools implements Serializable {
     public static void makeAccessible(Executable member) {
         if (!member.trySetAccessible()) {
             Class<?> type = member.getDeclaringClass();
-            String memberName = (member instanceof Constructor)
+            String memberName = member instanceof Constructor
                     ? "the constructor"
-                    : "'" + member.getName() + "'";
+                    : String.format("'%s'", member.getName());
             throw new IllegalArgumentException(
                     String.format(ACCESS_FAILED_PACKAGE_NOT_OPEN, memberName,
                             type.getName(), type.getPackageName()));
