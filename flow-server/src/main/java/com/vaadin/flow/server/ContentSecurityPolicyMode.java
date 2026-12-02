@@ -30,11 +30,12 @@ package com.vaadin.flow.server;
  * {@link com.vaadin.flow.dom.Element#executeJs(String, Object...)}, because the
  * browser has to compile it, which a strict policy blocks. This applies to the
  * calls that Vaadin itself makes as well, and in development mode as much as in
- * production mode. In production mode, both modes also send the Content
- * Security Policy that a Vaadin page needs: the {@link #WARN} mode as a
+ * production mode. Both modes also send the Content Security Policy that a
+ * Vaadin page needs: the {@link #WARN} mode as a
  * {@code Content-Security-Policy-Report-Only} header, which the browser only
- * reports on, and the {@link #STRICT} mode as a {@code Content-Security-Policy}
- * header, which the browser enforces.
+ * reports on, also in development mode, and the {@link #STRICT} mode as a
+ * {@code Content-Security-Policy} header, which the browser enforces, in
+ * production mode only.
  *
  * @since 25.4
  */
@@ -47,30 +48,36 @@ public enum ContentSecurityPolicyMode {
     /**
      * The application runs unchanged, but every call that would not work under
      * a strict Content Security Policy is logged as a warning, with a stack
-     * trace that leads from the API to its caller. A warning is logged once per
-     * call site, or, when a component reports what the JavaScript belongs to,
-     * once per call site and reported part, such as a chart option.
+     * trace that leads from the API to its caller. When the stack reaches no
+     * application code, such as for JavaScript that Flow sends while it writes
+     * the response, the trace does not reach the code that set the JavaScript,
+     * and the warning says so. A warning is logged once per call site, or, when
+     * a component reports what the JavaScript belongs to, once per call site
+     * and reported part, such as a chart option.
      * <p>
-     * In production mode, Vaadin also sends the policy of the {@link #STRICT}
-     * mode, with a new nonce on the scripts of every index HTML response, but
-     * as a {@code Content-Security-Policy-Report-Only} header. The browser then
+     * Vaadin also sends the policy of the {@link #STRICT} mode, with a new
+     * nonce on the scripts of every index HTML response, but as a
+     * {@code Content-Security-Policy-Report-Only} header. The browser then
      * reports in its console what the policy would block, such as inline
      * scripts, {@code eval} in client-side code or resources from other
      * origins, but still runs and loads it. A {@code report-uri} or
      * {@code report-to} directive added through
      * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
      * also sends the reports to a collector of the application. Switching to
-     * the {@link #STRICT} mode then enforces the same policy. No header is sent
-     * in development mode, and none if the response already has a
-     * {@code Content-Security-Policy-Report-Only} header, which is logged as a
-     * warning once. An enforced {@code Content-Security-Policy} header that the
-     * application sends is left as it is.
+     * the {@link #STRICT} mode then enforces the same policy. The header is
+     * sent in development mode too, since a report-only policy blocks nothing
+     * that the development server and the development tools need, so the
+     * reports show up during development. No header is sent if the response
+     * already has a {@code Content-Security-Policy-Report-Only} header, which
+     * is logged as a warning once. An enforced {@code Content-Security-Policy}
+     * header that the application sends is left as it is.
      */
     WARN,
     /**
      * Vaadin sends a nonce-based Content Security Policy, and APIs that need
      * {@code eval} throw a {@link ContentSecurityPolicyViolationException},
-     * whose stack trace leads from the API to its caller.
+     * whose stack trace leads from the API to its caller, unless the stack
+     * reaches no application code, as the message then says.
      * <p>
      * In production mode, every index HTML response gets a new nonce that is
      * put on every {@code <script>} element of the page, and a
