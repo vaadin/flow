@@ -60,17 +60,20 @@ public enum ContentSecurityPolicyMode {
      * {@code Content-Security-Policy-Report-Only} header. The browser then
      * reports in its console what the policy would block, such as inline
      * scripts, {@code eval} in client-side code or resources from other
-     * origins, but still runs and loads it. A {@code report-uri} or
-     * {@code report-to} directive added through
+     * origins, but still runs and loads it. A {@code report-uri} directive
+     * added through
      * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
-     * also sends the reports to a collector of the application. Switching to
-     * the {@link #STRICT} mode then enforces the same policy. The header is
-     * sent in development mode too, since a report-only policy blocks nothing
-     * that the development server and the development tools need, so the
-     * reports show up during development. No header is sent if the response
-     * already has a {@code Content-Security-Policy-Report-Only} header, which
-     * is logged as a warning once. An enforced {@code Content-Security-Policy}
-     * header that the application sends is left as it is.
+     * also sends the reports to a collector of the application. A
+     * {@code report-to} directive only names an endpoint group, which the
+     * application also declares in a {@code Reporting-Endpoints} response
+     * header. Switching to the {@link #STRICT} mode then enforces the same
+     * policy. The header is sent in development mode too, since a report-only
+     * policy blocks nothing that the development server and the development
+     * tools need, so the reports show up during development. No header is sent
+     * if the response already has a {@code Content-Security-Policy-Report-Only}
+     * header, which is logged as a warning once. An enforced
+     * {@code Content-Security-Policy} header that the application sends is left
+     * as it is.
      * <p>
      * When an integration with a security framework provides the nonce, as
      * described for the {@link #STRICT} mode, Vaadin puts that nonce on the
