@@ -199,7 +199,13 @@ public interface UploadHandler extends ElementRequestHandler {
 
     /**
      * The maximum allowed size of a complete request, as opposed to
-     * {@link #getFileSizeMax()}. Only targets stream multipart uploads.
+     * {@link #getFileSizeMax()}. Applies to both multipart and XHR uploads. The
+     * body of an XHR upload is the single uploaded file, so both limits apply
+     * to it, and they are enforced while the body is read even when the request
+     * does not declare its size. Reading past the limit throws an
+     * {@link IOException} from the input stream, which
+     * {@link #handleUploadRequest(UploadEvent)} must re-throw as is, without
+     * wrapping it, so that the upload is reported as exceeding the limit.
      * <p>
      * The default value of -1 indicates, that there is no limit.
      *
@@ -211,7 +217,9 @@ public interface UploadHandler extends ElementRequestHandler {
 
     /**
      * The maximum allowed size of a single uploaded file, as opposed to
-     * {@link #getRequestSizeMax()}. Only targets stream multipart uploads.
+     * {@link #getRequestSizeMax()}. Applies to both multipart and XHR uploads.
+     * As with {@link #getRequestSizeMax()}, the {@link IOException} thrown when
+     * reading past the limit must be re-thrown as is.
      * <p>
      * The default value of -1 indicates, that there is no limit.
      *
