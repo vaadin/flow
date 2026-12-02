@@ -131,8 +131,11 @@ public class ContentSecurityPolicy implements Serializable {
      * falls back to do not change it. When no fallback directive is set, or for
      * a directive that does not fall back, such as {@code form-action}, the
      * browser allows any source until the directive is set, and the new
-     * directive allows only the added sources. Use
-     * {@link #setDirective(String, String...)} to set only the given sources.
+     * directive allows only the added sources. A new {@code script-src-elem} or
+     * {@code script-src-attr} copies {@code 'strict-dynamic'} from
+     * {@code script-src} when it has it, and the browser then ignores host
+     * sources added to it. Use {@link #setDirective(String, String...)} to set
+     * only the given sources.
      *
      * @param directive
      *            the directive name, e.g. {@code "connect-src"}, not null
@@ -242,17 +245,15 @@ public class ContentSecurityPolicy implements Serializable {
     // The sources a directive that is not set has in the browser. 'none' is
     // left out, since it must be the only source of a directive
     private List<String> collectFallbackSources(String directive) {
-        List<String> sources = new ArrayList<>();
         for (String fallback : FALLBACKS.getOrDefault(directive, List.of())) {
             List<String> fallbackSources = directives.get(fallback);
             if (fallbackSources != null) {
-                fallbackSources.stream()
+                return fallbackSources.stream()
                         .filter(source -> !NONE.equalsIgnoreCase(source))
-                        .forEach(sources::add);
-                break;
+                        .collect(Collectors.toCollection(ArrayList::new));
             }
         }
-        return sources;
+        return new ArrayList<>();
     }
 
     private static void appendSources(List<String> target, String[] sources) {

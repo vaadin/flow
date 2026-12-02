@@ -57,6 +57,8 @@ class ContentSecurityPolicyTest {
             "default-src 'self'; style-src 'self' 'unsafe-inline' | style-src-attr | style-src-attr 'self' 'unsafe-inline' https://x.example.com",
             // 'none' only allows nothing, which the added source widens
             "default-src 'NONE' | media-src | media-src https://x.example.com",
+            // The first fallback that is set wins, even when it is 'none'
+            "default-src 'self'; child-src 'none' | frame-src | frame-src https://x.example.com",
             // Nothing to fall back to
             "style-src 'self' | img-src | img-src https://x.example.com",
             // Not a fetch directive, so it does not fall back to default-src
@@ -80,7 +82,7 @@ class ContentSecurityPolicyTest {
         ContentSecurityPolicy policy = new ContentSecurityPolicy()
                 .setDirective("default-src", "'self'")
                 .addSources("media-src", "https://x.example.com")
-                .setDirective("default-src", "'none'");
+                .addSources("default-src", "https://y.example.com");
 
         assertEquals(List.of("'self'", "https://x.example.com"),
                 policy.getSources("media-src"));
