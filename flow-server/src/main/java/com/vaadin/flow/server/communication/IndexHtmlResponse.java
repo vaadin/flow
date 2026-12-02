@@ -150,13 +150,15 @@ public class IndexHtmlResponse {
      * resources of the application, such as {@code connect-src},
      * {@code img-src}, {@code frame-src} or {@code report-to}.
      * <p>
-     * Do not change {@code script-src}: it holds the nonce and
+     * Do not change {@code script-src}, and do not add {@code script-src-elem}
+     * or {@code script-src-attr}: {@code script-src} holds the nonce and
      * {@code 'strict-dynamic'}, so replacing it with
      * {@link ContentSecurityPolicy#setDirective(String, String...)} blocks
-     * every script of the page, and host sources added to it are ignored by the
-     * browser. To load a script from another origin, add a {@code <script>}
-     * element to the document, which gets the nonce, or load it from a script
-     * that is already trusted.
+     * every script of the page, and host sources added to it, or to a
+     * {@code script-src-elem} that copies it, are ignored by the browser. To
+     * load a script from another origin, add a {@code <script>} element to the
+     * document, which gets the nonce, or load it from a script that is already
+     * trusted.
      * <p>
      * The header is written after all listeners have run. It is not written in
      * development mode, because the development server and the development
