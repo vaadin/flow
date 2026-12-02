@@ -69,8 +69,6 @@ public final class ContentSecurityPolicyViolationReporter {
 
     private static final String TRACE_ENDS_IN_FLOW = " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it.";
 
-    private static final String DETAIL_IDENTIFIES_JAVASCRIPT = " The next sentence tells which JavaScript it is.";
-
     // What each call site has logged, by the detail and the JavaScript it was
     // for. Bounded by the number of call sites in the code, times
     // MAX_LOGGED_PER_CALL_SITE, for each service
@@ -607,9 +605,6 @@ public final class ContentSecurityPolicyViolationReporter {
             message += TRACE_REACHES_CALLER;
         } else {
             message += TRACE_ENDS_IN_FLOW;
-            if (detail != null) {
-                message += DETAIL_IDENTIFIES_JAVASCRIPT;
-            }
         }
         if (detail != null) {
             message += " The JavaScript is in " + endSentence(detail);

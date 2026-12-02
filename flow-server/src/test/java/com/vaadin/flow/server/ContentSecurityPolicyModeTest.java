@@ -55,6 +55,7 @@ import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
+import com.vaadin.flow.js.FlowCodeReport;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
@@ -374,11 +375,19 @@ class ContentSecurityPolicyModeTest {
                 ContentSecurityPolicyViolationException.class,
                 () -> reportFromComponent(
                         "the option \"series[2].formatter\""));
+        // A Flow class that is not excluded from the call site, such as a
+        // renderer, is not code outside Flow either
+        String fromFlowClass = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> FlowCodeReport.reportStringJavaScript(
+                        "the option \"series[2].formatter\""))
+                .getMessage();
 
         // Reported from Flow's own code, as while the response is written
-        assertTrue(exception.getMessage().endsWith(
-                " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it. The next sentence tells which JavaScript it is. The JavaScript is in the option \"series[2].formatter\"."),
+        String expected = " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it. The JavaScript is in the option \"series[2].formatter\".";
+        assertTrue(exception.getMessage().endsWith(expected),
                 exception.getMessage());
+        assertTrue(fromFlowClass.endsWith(expected), fromFlowClass);
         assertTraceLeadsFromApiToTest(exception,
                 ContentSecurityPolicyModeTest.class, "reportFromComponent");
     }

@@ -23,7 +23,9 @@ package com.vaadin.flow.server;
  * strict policy without <code>unsafe-eval</code> blocks, so the call fails on
  * the server instead, where the stack trace points at the code that made it.
  * <p>
- * The stack trace starts at the API and leads to the code that called it.
+ * The stack trace starts at the API and leads to the code that called it. When
+ * the call is made while the response is written, the trace does not reach the
+ * code that set the JavaScript, and the message says so.
  * 
  * @since 25.4
  */
