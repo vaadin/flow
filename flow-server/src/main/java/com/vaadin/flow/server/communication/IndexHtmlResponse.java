@@ -159,7 +159,7 @@ public class IndexHtmlResponse {
      * browser reports what it would block without blocking it. An
      * {@link IndexHtmlRequestListener} can add or override directives for
      * resources of the application, such as {@code connect-src},
-     * {@code img-src}, {@code frame-src} or {@code report-to}.
+     * {@code img-src}, {@code frame-src} or {@code report-uri}.
      * <p>
      * Do not change {@code script-src}, and do not add {@code script-src-elem}
      * or {@code script-src-attr}: {@code script-src} holds the nonce and
