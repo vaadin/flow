@@ -30,17 +30,20 @@ import java.io.InputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.mockito.Mockito;
 
@@ -82,6 +85,8 @@ import static com.vaadin.flow.server.communication.StreamRequestHandler.DYN_RES_
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -802,6 +807,227 @@ class UploadHandlerTest {
 
         assertTrue(rejected.get(), "File should have been rejected");
         Mockito.verify(response).setStatus(422);
+    }
+
+    @Test
+    void xhrUpload_declaredSizeOverRequestSizeMax_handlerNotCalled()
+            throws IOException {
+        AtomicBoolean handlerCalled = new AtomicBoolean(false);
+        List<UploadResult> results = new ArrayList<>();
+        UploadHandler uploadHandler = new UploadHandler() {
+            @Override
+            public void handleUploadRequest(UploadEvent event) {
+                handlerCalled.set(true);
+            }
+
+            @Override
+            public long getRequestSizeMax() {
+                return 4;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        when(request.getContentLengthLong()).thenReturn(5L);
+
+        uploadHandler.handleRequest(request, response, session, element);
+
+        assertFalse(handlerCalled.get(),
+                "Handler should not be called for an oversized upload");
+        assertInstanceOf(UploadSizeLimitExceededException.class,
+                results.get(0).exception());
+    }
+
+    @Test
+    void xhrUpload_declaredSizeOverFileSizeMax_handlerNotCalled()
+            throws IOException {
+        AtomicBoolean handlerCalled = new AtomicBoolean(false);
+        List<UploadResult> results = new ArrayList<>();
+        UploadHandler uploadHandler = new UploadHandler() {
+            @Override
+            public void handleUploadRequest(UploadEvent event) {
+                handlerCalled.set(true);
+            }
+
+            @Override
+            public long getFileSizeMax() {
+                return 4;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        when(request.getContentLengthLong()).thenReturn(5L);
+
+        uploadHandler.handleRequest(request, response, session, element);
+
+        assertFalse(handlerCalled.get(),
+                "Handler should not be called for an oversized upload");
+        assertInstanceOf(UploadFileSizeLimitExceededException.class,
+                results.get(0).exception());
+    }
+
+    @Test
+    void xhrUpload_undeclaredSizeOverRequestSizeMaxBelowFileSizeMax_readingFails()
+            throws IOException {
+        List<UploadResult> results = new ArrayList<>();
+        UploadHandler uploadHandler = new UploadHandler() {
+            @Override
+            public void handleUploadRequest(UploadEvent event)
+                    throws IOException {
+                try (InputStream inputStream = event.getInputStream()) {
+                    inputStream.readAllBytes();
+                }
+            }
+
+            @Override
+            public long getRequestSizeMax() {
+                return 4;
+            }
+
+            @Override
+            public long getFileSizeMax() {
+                return 9;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        when(request.getContentLengthLong()).thenReturn(-1L);
+        when(request.getInputStream()).thenReturn(createInputStream("qwerty"));
+
+        uploadHandler.handleRequest(request, response, session, element);
+
+        assertFalse(results.get(0).success());
+        assertInstanceOf(UploadSizeLimitExceededException.class,
+                results.get(0).exception());
+    }
+
+    @Test
+    void xhrUpload_fileHandlerOverFileSizeMax_partialFileDeleted(
+            @TempDir Path tempDir) throws IOException {
+        // Larger than the transfer buffer, so the first chunk is written to
+        // the file before the limit is hit on the second one
+        int fileSizeMax = TransferUtil.DEFAULT_BUFFER_SIZE + 10;
+        String content = "a".repeat(TransferUtil.DEFAULT_BUFFER_SIZE * 2);
+        AtomicReference<File> createdFile = new AtomicReference<>();
+        AtomicBoolean successCalled = new AtomicBoolean(false);
+        List<UploadResult> results = new ArrayList<>();
+        FileUploadHandler uploadHandler = new FileUploadHandler(
+                (meta, file) -> successCalled.set(true), meta -> {
+                    File file = tempDir.resolve("upload.txt").toFile();
+                    createdFile.set(file);
+                    return file;
+                }) {
+            @Override
+            public long getFileSizeMax() {
+                return fileSizeMax;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        AbstractStreamResource res = streamResourceRegistry
+                .registerResource(uploadHandler).getResource();
+        mockRequest(res, content);
+        when(request.getContentLengthLong()).thenReturn(-1L);
+
+        handler.handleRequest(session, request, response);
+
+        assertInstanceOf(UploadFileSizeLimitExceededException.class,
+                results.get(0).exception());
+        assertFalse(successCalled.get(),
+                "Success callback should not be called for an oversized upload");
+        assertNotNull(createdFile.get(),
+                "The upload should have been written to a file");
+        assertFalse(createdFile.get().exists(),
+                "The partly written file should have been deleted");
+    }
+
+    @Test
+    void xhrUpload_undeclaredSizeOverFileSizeMax_readingFails()
+            throws IOException {
+        List<UploadResult> results = new ArrayList<>();
+        UploadHandler uploadHandler = new UploadHandler() {
+            @Override
+            public void handleUploadRequest(UploadEvent event)
+                    throws IOException {
+                try (InputStream inputStream = event.getInputStream()) {
+                    inputStream.readAllBytes();
+                }
+            }
+
+            @Override
+            public long getFileSizeMax() {
+                return 4;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        when(request.getContentLengthLong()).thenReturn(-1L);
+        when(request.getInputStream()).thenReturn(createInputStream("qwerty"));
+
+        uploadHandler.handleRequest(request, response, session, element);
+
+        assertFalse(results.get(0).success());
+        assertInstanceOf(UploadFileSizeLimitExceededException.class,
+                results.get(0).exception());
+    }
+
+    @Test
+    void xhrUpload_undeclaredSizeWithinLimits_wholeBodyRead()
+            throws IOException {
+        AtomicReference<String> content = new AtomicReference<>();
+        List<UploadResult> results = new ArrayList<>();
+        UploadHandler uploadHandler = new UploadHandler() {
+            @Override
+            public void handleUploadRequest(UploadEvent event)
+                    throws IOException {
+                try (InputStream inputStream = event.getInputStream()) {
+                    content.set(new String(inputStream.readAllBytes(),
+                            StandardCharsets.UTF_8));
+                }
+            }
+
+            @Override
+            public long getRequestSizeMax() {
+                return 4;
+            }
+
+            @Override
+            public long getFileSizeMax() {
+                return 9;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        when(request.getContentLengthLong()).thenReturn(-1L);
+        when(request.getInputStream()).thenReturn(createInputStream("qwer"));
+
+        uploadHandler.handleRequest(request, response, session, element);
+
+        assertTrue(results.get(0).success());
+        assertEquals("qwer", content.get());
     }
 
     @Test
