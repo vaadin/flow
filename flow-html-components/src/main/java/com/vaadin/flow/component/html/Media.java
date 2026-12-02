@@ -1074,9 +1074,17 @@ public abstract class Media extends HtmlComponent
 
     /**
      * Sets the volume of the player, from <code>0</code> for silent to
-     * <code>1</code> for full volume, the default. The visitor can still change
-     * it through the browser's controls; {@link #volumeSignal()} follows that.
-     * Muting the player with {@link #setMuted(boolean)} keeps the volume.
+     * <code>1</code> for full volume, the default. The change takes effect
+     * right away, also on a player that is already playing. Muting the player
+     * with {@link #setMuted(boolean)} keeps the volume.
+     * <p>
+     * The visitor can still change the volume through the browser's controls.
+     * That change is sent to the server only once {@link #volumeSignal()} or
+     * {@link #mutedSignal()} has been asked for; until then,
+     * {@link #getVolume()} keeps returning the value set here, and setting the
+     * same value again does not undo what the visitor chose. The value is
+     * applied again whenever the browser creates the element anew, such as when
+     * the component is removed and added back.
      * <p>
      * Some browsers, such as Safari on iOS, do not let a page change the volume
      * and always play at full volume; muting works there.
