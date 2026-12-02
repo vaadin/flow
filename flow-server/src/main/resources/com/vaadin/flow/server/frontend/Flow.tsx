@@ -20,7 +20,10 @@ import { matchRoutes, useBlocker, useLocation, useNavigate, type Blocker, type N
 import { createPortal } from 'react-dom';
 
 const flow = new _Flow({
-    imports: () => import('Frontend/generated/flow/generated-flow-imports.js')
+    imports: () => import('Frontend/generated/flow/generated-flow-imports.js'),
+    // React Router returns the browser to the active entry itself while a
+    // navigation is blocked
+    trackHistory: false
 });
 
 const router = {
