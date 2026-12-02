@@ -173,7 +173,10 @@ public final class Shortcuts {
      *             Content Security Policy mode, unless the function
      *             {@code return (elementLocatorJs);} is declared in an
      *             interface marked with
-     *             {@link com.vaadin.flow.js.JsStringFallback}
+     *             {@link com.vaadin.flow.js.JsStringFallback}. Called without a
+     *             current service, e.g. in a background thread, it is thrown
+     *             later instead, when the response that sets up a shortcut on
+     *             the component is written.
      * @since 6.0.2
      * @deprecated The browser compiles the locator from a string. Use
      *             {@link #setShortcutListenOnElementLocator(JsFunction, Component)}
