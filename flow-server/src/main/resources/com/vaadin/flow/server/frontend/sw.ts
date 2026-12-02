@@ -35,7 +35,7 @@ self.addEventListener('install', (event) => {
     // A rule the browser rejects only leaves POST requests going through the
     // fetch handler as before, so it must not fail the installation.
     event.waitUntil(
-      routerEvent.addRoutes([{ condition: { requestMethod: 'post' }, source: 'network' }]).catch(() => undefined)
+      routerEvent.addRoutes([{ condition: { requestMethod: 'POST' }, source: 'network' }]).catch(() => undefined)
     );
   }
 });
