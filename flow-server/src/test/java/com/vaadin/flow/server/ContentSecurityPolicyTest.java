@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.server;
 
+import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,46 @@ class ContentSecurityPolicyTest {
                 policy.toHeaderValue());
         assertEquals(List.of("'self'", "data:"), policy.getSources("img-src"));
         assertEquals(List.of(), policy.getSources("script-src"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            // The browser falls back to default-src
+            "default-src 'self'; style-src 'self' | frame-src | frame-src 'self' https://x.example.com",
+            // ... after child-src
+            "default-src 'self'; child-src blob: | frame-src | frame-src blob: https://x.example.com",
+            "default-src 'self'; script-src 'nonce-n' 'strict-dynamic' | worker-src | worker-src 'nonce-n' 'strict-dynamic' https://x.example.com",
+            "default-src 'self' 'unsafe-eval'; script-src 'nonce-n' | script-src-elem | script-src-elem 'nonce-n' https://x.example.com",
+            "default-src 'self'; style-src 'self' 'unsafe-inline' | style-src-attr | style-src-attr 'self' 'unsafe-inline' https://x.example.com",
+            // 'none' only allows nothing, which the added source widens
+            "default-src 'NONE' | media-src | media-src https://x.example.com",
+            // Nothing to fall back to
+            "style-src 'self' | img-src | img-src https://x.example.com",
+            // Not a fetch directive, so it does not fall back to default-src
+            "default-src 'self' | form-action | form-action https://x.example.com" })
+    void addSources_directiveNotSet_startsWithSourcesItFallsBackTo(
+            String policy, String directive, String expected) {
+        ContentSecurityPolicy csp = new ContentSecurityPolicy();
+        for (String part : policy.split("; ")) {
+            String[] tokens = part.split(" ");
+            csp.setDirective(tokens[0],
+                    Arrays.copyOfRange(tokens, 1, tokens.length));
+        }
+
+        csp.addSources(directive, "https://x.example.com");
+
+        assertEquals(policy + "; " + expected, csp.toHeaderValue());
+    }
+
+    @Test
+    void addSources_directiveNotSet_laterFallbackChangeNotCopied() {
+        ContentSecurityPolicy policy = new ContentSecurityPolicy()
+                .setDirective("default-src", "'self'")
+                .addSources("media-src", "https://x.example.com")
+                .setDirective("default-src", "'none'");
+
+        assertEquals(List.of("'self'", "https://x.example.com"),
+                policy.getSources("media-src"));
     }
 
     @Test
