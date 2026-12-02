@@ -291,9 +291,9 @@ the query and drops the fragment.
 A change made for one client router leaves the behaviour of the other
 unchanged. Turn code on or off for a router with an explicit option that the
 generated entry point passes, as `Flow.tsx` passes `trackHistory: false`, not
-by looking at what the router hands to Flow, and do not patch a browser global
-such as `history.pushState` when a module loads. See
-`guidelines/browser-integration.md`.
+by looking at what the router hands to Flow. Patch a browser global such as
+`history.pushState` only behind such an option, never unconditionally in
+client code both routers load. See `guidelines/browser-integration.md`.
 
 Tie client-side navigation state to the view that is shown, not to the latest
 navigation. A second back press or link click can start a navigation before
