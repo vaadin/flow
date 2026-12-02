@@ -21,6 +21,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
@@ -239,10 +240,11 @@ class ReflectToolsTest {
             throws ClassNotFoundException {
         // A JDK class whose package java.base neither exports nor opens
         Class<?> cls = Class.forName("sun.nio.cs.UTF_8");
+        Constructor<?> constructor = cls.getDeclaredConstructors()[0];
 
         IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class, () -> ReflectTools
-                        .makeAccessible(cls.getDeclaredConstructors()[0]));
+                IllegalArgumentException.class,
+                () -> ReflectTools.makeAccessible(constructor));
         assertEquals(
                 String.format(ReflectTools.ACCESS_FAILED_PACKAGE_NOT_OPEN,
                         "the constructor", cls.getName(), cls.getPackageName()),

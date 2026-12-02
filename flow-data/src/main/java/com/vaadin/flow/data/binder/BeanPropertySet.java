@@ -551,13 +551,11 @@ public class BeanPropertySet<T> implements PropertySet<T> {
 
     private static Object invokeWrapExceptions(Method method, Object target,
             Object... parameters) {
-        try {
-            return method.invoke(target, parameters);
-        } catch (IllegalAccessException e) {
+        // canAccess() rejects a null target; invoke() then throws the
+        // NullPointerException callers expect for a broken property chain
+        if (target != null && !method.canAccess(target)) {
             // the bean type does not need to be public
             ReflectTools.makeAccessible(method);
-        } catch (InvocationTargetException e) {
-            throw new RuntimeException(e);
         }
         try {
             return method.invoke(target, parameters);
