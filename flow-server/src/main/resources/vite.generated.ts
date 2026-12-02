@@ -529,8 +529,7 @@ const DEV_MODE_CODE_REGEXP = /\/\*[\*!]\s+vaadin-dev-mode:start([\s\S]*?)vaadin-
  * Takes the code of the usage statistics out of its vaadin-dev-mode comments.
  * Left in the comment, the code is run with `new Function` when the page
  * loads, which a Content Security Policy without 'unsafe-eval' blocks. Out of
- * it, the function runs as it is, still only in development mode. The code
- * also survives minification of the dev bundle as plain code.
+ * it, the function runs as it is, still only in development mode.
  */
 function uncommentUsageStats() {
   return {

@@ -79,7 +79,7 @@ public class DevBundleSourceMapsIT extends ChromeBrowserTest {
     /**
      * The usage statistics code has to run as a plain function. Left in its dev
      * mode comment, it would be run with {@code new Function}, which a strict
-     * Content Security Policy blocks, and a minifier would drop it.
+     * Content Security Policy blocks.
      */
     @Test
     public void usageStatisticsCodeRunsAsPlainFunction() {
