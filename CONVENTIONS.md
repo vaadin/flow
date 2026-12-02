@@ -276,8 +276,9 @@ protocol or a DOM event contract.
 
 Move the browser between the history entries that already exist, with
 `history.go()`, instead of writing a URL into an entry or pushing an entry the
-router did not ask for. A rewritten entry loses the URL the user had and the
-entries ahead of it. See `guidelines/browser-integration.md`.
+router did not ask for. Rewriting an entry loses the URL the user had there,
+and a pushed entry drops every entry ahead of it. See
+`guidelines/browser-integration.md`.
 
 Keep what belongs to a history entry in that entry's `history.state`, not in
 client memory, so that a reload leaves no entry behind with a wrong URL or
