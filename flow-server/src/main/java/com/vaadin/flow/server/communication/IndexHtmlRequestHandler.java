@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -107,6 +108,9 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     // Not static: a SecureRandom in a static field would be created at build
     // time in native images that initialize classes at build time (Quarkus)
     private final SecureRandom nonceRandom = new SecureRandom();
+
+    // The header is usually set for every page, so it is reported only once
+    private final AtomicBoolean reportOnlyHeaderPresenceLogged = new AtomicBoolean();
 
     @Override
     public boolean synchronizedHandleRequest(VaadinSession session,
@@ -298,8 +302,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
         return Base64.getEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private static void applyContentSecurityPolicy(
-            IndexHtmlResponse indexHtmlResponse,
+    private void applyContentSecurityPolicy(IndexHtmlResponse indexHtmlResponse,
             ContentSecurityPolicyMode mode) {
         VaadinResponse response = indexHtmlResponse.getVaadinResponse();
         if (mode == ContentSecurityPolicyMode.WARN) {
@@ -307,6 +310,10 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                     CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER)) {
                 // The warn mode must not break the page, and replacing the
                 // header would drop the reports the application asked for
+                if (!reportOnlyHeaderPresenceLogged.compareAndSet(false,
+                        true)) {
+                    return;
+                }
                 getLogger().warn(
                         "The response already has a {} header, so Vaadin does "
                                 + "not send the policy of the '{}=warn' "

@@ -51,6 +51,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
+import org.mockito.Mockito;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.experimental.Feature;
@@ -451,15 +454,31 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @Test
-    public void serveIndexHtml_warnCspAndReportOnlyHeaderAlreadyPresent_keepsIt()
+    public void serveIndexHtml_warnCspAndReportOnlyHeaderAlreadyPresent_keepsItAndWarnsOnce()
             throws IOException {
         deploymentConfiguration
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
         when(response.containsHeader("Content-Security-Policy-Report-Only"))
                 .thenReturn(true);
+        Logger logger = mock(Logger.class);
+        // Other classes log through the real loggers
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(IndexHtmlRequestHandler.class))
+                    .thenReturn(logger);
 
-        indexHtmlRequestHandler.synchronizedHandleRequest(session,
-                createVaadinRequest("/"), response);
+            indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                    createVaadinRequest("/"), response);
+            responseOutput.reset();
+            indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                    createVaadinRequest("/"), response);
+        }
+
+        verify(logger).warn(anyString(),
+                eq("Content-Security-Policy-Report-Only"),
+                eq("contentSecurityPolicy"));
 
         verify(response, never())
                 .setHeader(eq("Content-Security-Policy-Report-Only"), any());
@@ -479,8 +498,6 @@ public class IndexHtmlRequestHandlerTest {
                 .setContentSecurityPolicyMode(contentSecurityPolicyMode);
         // A header set elsewhere is fine when Vaadin sends no policy
         when(response.containsHeader("Content-Security-Policy"))
-                .thenReturn(true);
-        when(response.containsHeader("Content-Security-Policy-Report-Only"))
                 .thenReturn(true);
         if (!productionMode) {
             File projectRootFolder = Files

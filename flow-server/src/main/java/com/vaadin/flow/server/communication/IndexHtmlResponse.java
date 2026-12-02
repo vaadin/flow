@@ -165,14 +165,16 @@ public class IndexHtmlResponse {
      * <p>
      * The header is written after all listeners have run. It is not written in
      * development mode, because the development server and the development
-     * tools need {@code eval}. In production mode, the request fails with an
+     * tools need {@code eval}. In production mode and the
+     * {@link ContentSecurityPolicyMode#STRICT} mode, the request fails with an
      * {@link IllegalStateException} if the response already has a
      * {@code Content-Security-Policy} header when the page is written, for
      * example from a servlet filter that runs before Vaadin. In the
      * {@link ContentSecurityPolicyMode#WARN} mode, a
      * {@code Content-Security-Policy-Report-Only} header that the response
      * already has is kept, and the policy of Vaadin is not sent, which is
-     * logged as a warning.
+     * logged as a warning once. A {@code Content-Security-Policy} header that
+     * the response already has is enforced next to the report-only policy.
      * <p>
      * There is no policy to adjust when the application sends its own with a
      * nonce it shares with Vaadin, which an integration with a security

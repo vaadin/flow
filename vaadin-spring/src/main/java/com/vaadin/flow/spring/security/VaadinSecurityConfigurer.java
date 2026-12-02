@@ -733,8 +733,9 @@ public final class VaadinSecurityConfigurer
     /**
      * Configures Spring Security to send the Content Security Policy that a
      * Vaadin page needs when the application runs with
-     * {@code vaadin.contentSecurityPolicy=strict}, with the changes of the
-     * given customizers.
+     * {@code vaadin.contentSecurityPolicy=strict}, or as report-only with
+     * {@code vaadin.contentSecurityPolicy=warn}, with the changes of the given
+     * customizers.
      * <p>
      * The second customizer sets the other options of the Content Security
      * Policy of Spring Security, such as the requests the policy is sent for:

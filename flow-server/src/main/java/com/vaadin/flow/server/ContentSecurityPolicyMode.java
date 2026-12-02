@@ -63,7 +63,8 @@ public enum ContentSecurityPolicyMode {
      * the {@link #STRICT} mode then enforces the same policy. No header is sent
      * in development mode, and none if the response already has a
      * {@code Content-Security-Policy-Report-Only} header, which is logged as a
-     * warning.
+     * warning once. An enforced {@code Content-Security-Policy} header that the
+     * application sends is left as it is.
      */
     WARN,
     /**
