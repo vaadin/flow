@@ -65,8 +65,8 @@ class ShortcutsTest {
         final Registration registration = Shortcuts
                 .setShortcutListenOnElement(locator, routerLink);
 
-        assertEquals(locator, ComponentUtil.getData(routerLink,
-                Shortcuts.ELEMENT_LOCATOR_JS_KEY));
+        assertEquals(JsFunction.of("return (" + locator + ");"), ComponentUtil
+                .getData(routerLink, Shortcuts.ELEMENT_LOCATOR_JS_KEY));
 
         registration.remove();
 
@@ -82,8 +82,8 @@ class ShortcutsTest {
         final Registration registration = Shortcuts
                 .setShortcutListenOnElement(locator, routerLink);
 
-        assertEquals(locator, ComponentUtil.getData(routerLink,
-                Shortcuts.ELEMENT_LOCATOR_JS_KEY));
+        assertEquals(JsFunction.of("return (" + locator + ");"), ComponentUtil
+                .getData(routerLink, Shortcuts.ELEMENT_LOCATOR_JS_KEY));
 
         final JsFunction declaredLocator = JsSnippets.of(LocatorJs.class)
                 .locateFirstChild();

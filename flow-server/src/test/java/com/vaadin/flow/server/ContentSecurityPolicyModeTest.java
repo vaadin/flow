@@ -61,6 +61,7 @@ import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.shared.JsonConstants;
+import com.vaadin.tests.csp.ApplicationView;
 import com.vaadin.tests.util.MockUI;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -196,7 +197,7 @@ class ContentSecurityPolicyModeTest {
                         }).setFilter("event.x == 1")),
                 // The deprecated locator is an expression for the browser
                 call(JsFunction.class, "of",
-                        ContentSecurityPolicyModeTest::delegateShortcutToStringLocator));
+                        ApplicationView::listenOnFirstChild));
     }
 
     private static Arguments call(Class<?> api, String method,
@@ -436,7 +437,8 @@ class ContentSecurityPolicyModeTest {
 
         ContentSecurityPolicyViolationException exception = assertThrows(
                 ContentSecurityPolicyViolationException.class,
-                () -> executeJsOnUi("return \"a\"\n  + $0", "b"));
+                () -> ApplicationView.executeJs(ui.getElement(),
+                        "return \"a\"\n  + $0", "b"));
 
         assertTrue(exception.getMessage().contains("@JsStringFallback"),
                 exception.getMessage());
@@ -446,13 +448,13 @@ class ContentSecurityPolicyModeTest {
                                     @JsDefinition
                                     public interface YourJs extends JsInvokers {
                                         @JsExpression("return \\"a\\"\\n  + $0")
-                                        PendingJavaScriptResult contentSecurityPolicyModeTestExecuteJsOnUi(Object arg0);
+                                        PendingJavaScriptResult applicationViewExecuteJs(Object arg0);
                                     }
                                 """),
                 exception.getMessage());
         // Own code calls the method, an add-on gets the interface marked
         assertTrue(exception.getMessage().contains(
-                "element.executeJs(YourJs.class).contentSecurityPolicyModeTestExecuteJsOnUi(arg0)"),
+                "element.executeJs(YourJs.class).applicationViewExecuteJs(arg0)"),
                 exception.getMessage());
         assertTraceLeadsFromApiToTest(exception, Element.class, "executeJs");
 
@@ -460,8 +462,10 @@ class ContentSecurityPolicyModeTest {
         ContentSecurityPolicyViolationException onPage = assertThrows(
                 ContentSecurityPolicyViolationException.class,
                 () -> page.executeJs("return 1"));
+        // Called from Flow's own package, which names no method
         assertTrue(
-                onPage.getMessage().contains("page.executeJs(YourJs.class)."),
+                onPage.getMessage()
+                        .contains("page.executeJs(YourJs.class).call()"),
                 onPage.getMessage());
     }
 
@@ -472,7 +476,8 @@ class ContentSecurityPolicyModeTest {
 
         String plain = assertThrows(
                 ContentSecurityPolicyViolationException.class,
-                () -> JsFunction.of("this.title = $0", "tip")).getMessage();
+                () -> ApplicationView.createFunction("this.title = $0", "tip"))
+                .getMessage();
         Element element = ui.getElement();
         String initializer = assertThrows(
                 ContentSecurityPolicyViolationException.class,
@@ -484,13 +489,10 @@ class ContentSecurityPolicyModeTest {
                 () -> page.addDynamicImport("return Promise.resolve()"))
                 .getMessage();
 
-        assertTrue(
-                plain.contains(
-                        """
-                                        @JsExpression("this.title = $0")
-                                        JsFunction contentSecurityPolicyModeTestStrict_stringFunction_messageDeclaresFunctionForEachUse(Object arg0);
-                                """),
-                plain);
+        assertTrue(plain.contains("""
+                        @JsExpression("this.title = $0")
+                        JsFunction applicationViewCreateFunction(Object arg0);
+                """), plain);
         assertTrue(
                 plain.contains(
                         "public interface YourFunctions extends JsSnippets {"),
@@ -504,6 +506,17 @@ class ContentSecurityPolicyModeTest {
                 "page.addDynamicImport(JsSnippets.of(YourFunctions.class)."),
                 dynamicImport);
         assertTrue(dynamicImport.contains("@JsStringFallback"), dynamicImport);
+
+        ContentSecurityPolicyViolationException locator = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> ApplicationView.listenOnFirstChild(ui));
+        assertTrue(
+                locator.getMessage().contains(
+                        "@JsExpression(\"return (this.firstElementChild);\")"),
+                locator.getMessage());
+        assertTrue(locator.getMessage().contains(
+                "Shortcuts.setShortcutListenOnElementLocator(JsSnippets.of(YourFunctions.class).applicationViewListenOnFirstChild(), listenOnComponent)"),
+                locator.getMessage());
     }
 
     @Test
@@ -638,15 +651,6 @@ class ContentSecurityPolicyModeTest {
 
     private static void reportFromOtherComponent(String detail) {
         ContentSecurityPolicyViolationReporter.reportStringJavaScript(detail);
-    }
-
-    @SuppressWarnings("removal")
-    private static void delegateShortcutToStringLocator(UI ui) {
-        Clickable owner = new Clickable();
-        ui.add(owner);
-        Shortcuts.setShortcutListenOnElement("this.firstElementChild", owner);
-        owner.addClickShortcut(Key.ENTER).listenOn(owner);
-        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
     }
 
     private void executeJsOnUi() {

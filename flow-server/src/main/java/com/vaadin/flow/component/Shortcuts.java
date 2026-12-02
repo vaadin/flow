@@ -16,6 +16,7 @@
 package com.vaadin.flow.component;
 
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.shared.Registration;
@@ -166,15 +167,28 @@ public final class Shortcuts {
      * @return a registration for removing the locator, does not affect active
      *         shortcuts or if the locator has changed from what was set for
      *         this registration
+     * @throws com.vaadin.flow.server.ContentSecurityPolicyViolationException
+     *             in the
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT}
+     *             Content Security Policy mode, unless the locator is declared
+     *             in an interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}
      * @since 6.0.2
      * @deprecated The browser compiles the locator from a string. Use
      *             {@link #setShortcutListenOnElementLocator(JsFunction, Component)}
      *             with a function declared in a {@link JsSnippets} interface.
      */
     @Deprecated(since = "25.4", forRemoval = true)
+    @SuppressForbidden
     public static Registration setShortcutListenOnElement(
             String elementLocatorJs, Component listenOnComponent) {
-        return setElementLocator(elementLocatorJs, listenOnComponent);
+        // The function is created here rather than when the shortcut is set
+        // up before the client response, so that a Content Security Policy
+        // report leads to the code that calls this method
+        return setElementLocator(
+                elementLocatorJs == null ? null
+                        : JsFunction.of("return (" + elementLocatorJs + ");"),
+                listenOnComponent);
     }
 
     /**
@@ -231,7 +245,7 @@ public final class Shortcuts {
         return setElementLocator(elementLocator, listenOnComponent);
     }
 
-    private static Registration setElementLocator(Object elementLocator,
+    private static Registration setElementLocator(JsFunction elementLocator,
             Component listenOnComponent) {
         // a bit wasteful to store this for each component instance, but it
         // stays in memory only as long as the component itself does
