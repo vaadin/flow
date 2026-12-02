@@ -67,7 +67,7 @@ tunable options, and validate in the compact constructor.
 Do not introduce an interface and an abstract class as a pair speculatively.
 Ship a single class named `Xyz` unless you can demonstrate today a useful
 implementation that does not extend the abstract class. See
-`guidelines/design.md` for the full rule set.
+`guidelines/design.md` for the reasoning and the related cases.
 
 Use a sealed interface with record subtypes for values that are "one of N
 things", and design for exhaustive `switch` expressions — do not add `default:`
@@ -134,9 +134,9 @@ method beside it returning the same thing is one accessor too many.
 
 A second way to do what an existing method already does is an overload of that
 method, not a new name. An overload is found by everyone who already calls the
-method, while a separate name has to be discovered on its own. Spell out the
-difference between the overloads in the Javadoc of both. See
-`guidelines/design.md`.
+method, while a separate name has to be discovered on its own. Open the
+Javadoc of each overload with the same sentence about what the method does, and
+then say what is different about it. See `guidelines/design.md`.
 
 ## Nullability
 
@@ -209,10 +209,35 @@ current `UI`, and its code reaches the session through its parameters.
 State in the Javadoc of every new listener or callback API whether it runs
 with the session lock held.
 
+## Calling Application Code
+
+Do not catch `RuntimeException` around a call into application code —
+listeners, callbacks, handlers, overridable methods, lambdas and beans the
+application provides. Application code can throw a checked exception it does
+not declare, for example through a "sneaky throw", Lombok's `@SneakyThrows`
+or Kotlin code, and that exception skips the `catch` block. Put cleanup
+or state restoration in a `finally` block, and catch `Exception` when the
+exception is handled, such as by passing it to the `ErrorHandler`; a `catch
+(Exception e)` block can still `throw e`, and the method has to declare only the
+checked exceptions that the code in the `try` block can throw. Catching `RuntimeException` around
+Flow's own code or a library with known exceptions is fine, unless that call
+runs application code before it returns and passes on what it throws, such as
+attaching or detaching a component, which runs `onAttach`, `onDetach` and the
+listeners. See `guidelines/architecture.md`.
+
 ## Client-Side JavaScript
 
 Never concatenate values into an `executeJs` expression string. Pass them as
 parameters and reference them positionally (`$0`, `$1`, …).
+
+Do not send JavaScript as a string from Flow's own code, and do not compile a
+string in `flow-client`, because a Content Security Policy without
+`unsafe-eval` blocks both. The forbiddenapis signatures in
+`forbidden-apis/string-javascript.txt` report the server APIs, and the ESLint
+rules `no-eval` and `@typescript-eslint/no-implied-eval` report `eval` and
+`new Function`. Only the code that keeps a string API working suppresses them,
+with `@SuppressForbidden` or an inline disable comment that names that API. A
+new API that takes JavaScript as a string gets a signature in the same file.
 
 Never build JSON by string concatenation. Use Jackson for construction.
 
@@ -222,9 +247,17 @@ server bug.
 
 Put non-trivial JavaScript in its own file rather than inlining it in a Java
 string, and prefer TypeScript for new files. See
-`guidelines/browser-integration.md` for which of the two homes to use.
+`guidelines/browser-integration.md` for which of the three homes to use.
 
-Keep client-side global state and helper functions under `window.Vaadin.Flow`.
+Prefer declared JavaScript — an interface annotated with `@JsDefinition` —
+over an expression string for new framework code. It runs under a content
+security policy without `unsafe-eval`, sends no JavaScript code over the wire
+at runtime, since the code ships in the frontend bundle, and keeps Java names
+off the wire. See `guidelines/wire-protocol.md`.
+
+Keep client-side global state and helper functions under `window.Vaadin.Flow`,
+unless only `@JsDefinitionImport` definitions use them: such a module exports
+them and sets no global.
 
 Make `init(element)` installers idempotent. Track installations per element
 with a `WeakMap` and dispose the previous listeners before attaching new ones.
@@ -275,11 +308,19 @@ changed class itself, such as regenerating a file the build generates from Java
 or updating what the browser already holds. Hotswapping through JRebel or
 HotswapAgent is the main way a developer sees a change without a restart, and
 it replaces only the class — the hotswapper does the rest and pushes it to the
-browser with an HMR event.
+browser with an HMR event. A hotswapper re-runs the real generator at the
+narrowest granularity that generator offers, and never derives the file
+content itself. See `guidelines/frontend-hotswap.md`.
 
 Keep reading and patching a generated file inside the task that generates it. A
 caller that reacts to a change asks the task to bring the file up to date; it
 does not parse the format itself.
+
+Write a whole generated file under the frontend generated folder through
+`writeIfChanged`, never with `Files.writeString` or a writer of your own. It
+leaves a file with unchanged content alone, so no frontend recompile starts,
+and it writes atomically, so Vite never reads a truncated file. See
+`guidelines/frontend-hotswap.md`.
 
 ## Build & Dependencies
 
@@ -307,7 +348,9 @@ list drifts the moment someone adds a module and forgets it. Read the
 `validation.run` property, so a new module is picked up without being listed
 anywhere else. See `scripts/computeMatrix.js` and `scripts/previewModule.js`.
 
-A workflow job with effects outside the repository (uploading an analysis, deploying a preview or a snapshot, posting to Slack, opening pull requests, spending shared API credits) carries `github.repository == 'vaadin/flow'` in its `if:` condition, so a copy of the repository never publishes to the shared targets. When the secret such a job needs can be missing from the run's own secret store, as in Dependabot-triggered runs, bind the secret to the job `env` and skip the steps with a notice instead of failing, because a job-level `if:` cannot read the `secrets` context.
+A workflow job that publishes to a target shared with the rest of the organization (uploading an analysis, deploying a preview or a snapshot, posting to Slack, opening a pull request in another repository) carries `github.repository == 'vaadin/flow'` in its `if:` condition, so a copy of the repository never publishes in this one's name. When the secret such a job needs can be missing from the run's own secret store, as in Dependabot-triggered runs, bind the secret to the job `env` and skip the steps with a notice instead of failing, because a job-level `if:` cannot read the `secrets` context.
+
+A workflow job whose effects stay inside the repository that runs it is gated on a repository variable rather than on a repository name, `if: vars.<NAME> == 'true'`, which the Actions service evaluates before any runner is involved, so an unset variable costs nothing. A name is a second copy of the list of repositories allowed to run the job and drifts away from the credentials that actually enable it, while a variable lives in the settings of the repository it governs, beside the secrets that job needs, and lets a fork run the same workflow on its own credentials. Do not gate on the secret instead: a job-level `if:` cannot read the `secrets` context, and probing it from an earlier job makes the real job wait for a second runner before it can start. See `cherry-pick.yml`.
 
 Extract a shared utility instead of copying a class or method between modules.
 When two modules need the same logic, move it to the module they both depend
@@ -571,6 +614,15 @@ instead of special-casing a missing file.
 
 If a reviewer has to ask why a check is there, it either needs a comment that
 says why, or it does not need to exist.
+
+Reach the UI through the component (`getUI()`) or through an event that
+provides it, such as `AttachEvent`. Use `UI.getCurrent()` only in code that
+has no component instance available. See `guidelines/architecture.md`.
+
+Do not use the `nodeId` of an element as a stable identifier that has to hold
+before attach or across a detach — it is `-1` until the node is attached. When
+you need one, use an identifier that does not depend on attachment, such as a
+UUID. See `guidelines/architecture.md`.
 
 ## Commit & PR Hygiene
 
