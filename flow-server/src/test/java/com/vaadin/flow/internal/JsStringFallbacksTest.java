@@ -37,6 +37,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.Key;
+import com.vaadin.flow.component.Shortcuts;
 import com.vaadin.flow.component.internal.BundledEventData;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.dom.DomListenerRegistration;
@@ -91,6 +93,9 @@ class JsStringFallbacksTest {
 
         @JsExpression(IMPORT)
         JsFunction load();
+
+        @JsExpression("return (this.firstElementChild);")
+        JsFunction locateFirstChild();
     }
 
     @JsDefinition
@@ -216,6 +221,26 @@ class JsStringFallbacksTest {
         JsCall call = ui.onlyScheduledJsCall();
         assertEquals("setTitle", call.methodName());
         assertEquals(List.of("Inbox", 3), call.arguments());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentSecurityPolicyMode.class, names = { "WARN",
+            "STRICT" })
+    @SuppressWarnings("removal")
+    void reportingMode_matchingShortcutLocator_delegatesThroughDeclaredFunction(
+            ContentSecurityPolicyMode mode) {
+        setup.getDeploymentConfiguration().setContentSecurityPolicyMode(mode);
+
+        Shortcuts.setShortcutListenOnElement("this.firstElementChild", ui);
+        ui.addShortcutListener(() -> {
+        }, Key.ENTER).listenOn(ui);
+
+        JsCall delegate = ui.onlyScheduledJsCall();
+        assertEquals("registerKeydownDelegate", delegate.methodName());
+        JsCall locator = ((JsFunction) delegate.arguments().get(0))
+                .getDeclaredCall();
+        assertEquals(FunctionFallbacks.class, locator.definitionType());
+        assertEquals("locateFirstChild", locator.methodName());
     }
 
     @Test
