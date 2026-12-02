@@ -185,7 +185,7 @@ public class DevModeInitializer implements Serializable {
      *             {@link FrontendUtils#getServletResourceOutputDirectory(AbstractConfiguration)}
      *             instead.
      */
-    @Deprecated(since = "25.5", forRemoval = true)
+    @Deprecated(since = "25.4", forRemoval = true)
     public static File getServletResourceOutputDirectory(
             AbstractConfiguration configuration) {
         return FrontendUtils.getServletResourceOutputDirectory(configuration);
