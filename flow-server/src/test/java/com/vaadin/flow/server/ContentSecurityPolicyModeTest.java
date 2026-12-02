@@ -372,11 +372,12 @@ class ContentSecurityPolicyModeTest {
 
         ContentSecurityPolicyViolationException exception = assertThrows(
                 ContentSecurityPolicyViolationException.class,
-                () -> reportFromComponent("series[2].formatter"));
+                () -> reportFromComponent(
+                        "the option \"series[2].formatter\""));
 
-        assertTrue(
-                exception.getMessage().endsWith(
-                        " The JavaScript is in \"series[2].formatter\"."),
+        // Reported from Flow's own code, as while the response is written
+        assertTrue(exception.getMessage().endsWith(
+                " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it. The next sentence tells which JavaScript it is. The JavaScript is in the option \"series[2].formatter\"."),
                 exception.getMessage());
         assertTraceLeadsFromApiToTest(exception,
                 ContentSecurityPolicyModeTest.class, "reportFromComponent");
@@ -422,13 +423,35 @@ class ContentSecurityPolicyModeTest {
     }
 
     @Test
-    void stringJavaScriptWithNullDetail_throws() {
+    void strict_stringJavaScriptWithDetailAndFixFromApplication_throwsWithTraceToCallerDetailAndFix() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+
+        ContentSecurityPolicyViolationException exception = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> ApplicationView.reportStringJavaScript(
+                        "the template \"<b>${item.name}</b>\"",
+                        "Declare it in a JsSnippets interface"));
+
+        assertTrue(exception.getMessage().endsWith(
+                " The stack trace leads from the API to the code that called it. The JavaScript is in the template \"<b>${item.name}</b>\". Declare it in a JsSnippets interface."),
+                exception.getMessage());
+    }
+
+    @Test
+    void stringJavaScriptWithNullDetailOrFix_throws() {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
 
         assertThrows(NullPointerException.class,
                 () -> ContentSecurityPolicyViolationReporter
                         .reportStringJavaScript(null));
+        assertThrows(NullPointerException.class,
+                () -> ContentSecurityPolicyViolationReporter
+                        .reportStringJavaScript(null, "fix"));
+        assertThrows(NullPointerException.class,
+                () -> ContentSecurityPolicyViolationReporter
+                        .reportStringJavaScript("detail", null));
     }
 
     @Test
@@ -538,6 +561,9 @@ class ContentSecurityPolicyModeTest {
                 ContentSecurityPolicyViolationException.class,
                 () -> writer.createUidl(ui, false)).getMessage();
 
+        assertTrue(message.contains(
+                " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it."),
+                message);
         // No method is named after the response writer
         assertTrue(message.contains(
                 "Shortcuts.setShortcutListenOnElementLocator(JsSnippets.of(YourFunctions.class).call(), listenOnComponent)"),
