@@ -17,6 +17,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import org.apache.commons.fileupload.FileUploadBase.FileSizeLimitExceededException;
+import org.apache.commons.fileupload.FileUploadBase.SizeLimitExceededException;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -280,6 +282,111 @@ public class StreamReceiverHandlerTest {
         Mockito.verify(response).setContentType(
                 ApplicationConstants.CONTENT_TYPE_TEXT_HTML_UTF_8);
         Mockito.verify(response, Mockito.times(0)).setStatus(Mockito.anyInt());
+    }
+
+    @Test
+    public void doHandleXhrFilePost_declaredSizeOverRequestSizeMax_nothingStreamed()
+            throws IOException {
+        handler.setRequestSizeMax(4);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, 6);
+
+        Mockito.verify(response)
+                .setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        Mockito.verify(streamVariable, Mockito.never()).getOutputStream();
+    }
+
+    @Test
+    public void doHandleXhrFilePost_undeclaredSizeOverFileSizeMax_streamingFails()
+            throws IOException {
+        handler.setFileSizeMax(4);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, -1);
+
+        Mockito.verify(response)
+                .setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        Mockito.verify(outputStream, Mockito.never()).write(Mockito.any(),
+                Mockito.anyInt(), Mockito.anyInt());
+        ArgumentCaptor<StreamVariable.StreamingErrorEvent> errorEvent = ArgumentCaptor
+                .forClass(StreamVariable.StreamingErrorEvent.class);
+        Mockito.verify(streamVariable).streamingFailed(errorEvent.capture());
+        Assert.assertTrue(errorEvent.getValue()
+                .getException() instanceof FileSizeLimitExceededException);
+    }
+
+    @Test
+    public void doHandleXhrFilePost_declaredSizeOverFileSizeMax_nothingStreamed()
+            throws IOException {
+        handler.setFileSizeMax(4);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, 6);
+
+        Mockito.verify(response)
+                .setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        Mockito.verify(streamVariable, Mockito.never()).getOutputStream();
+    }
+
+    @Test
+    public void doHandleXhrFilePost_undeclaredSizeOverRequestSizeMax_streamingFails()
+            throws IOException {
+        handler.setRequestSizeMax(4);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, -1);
+
+        Mockito.verify(response)
+                .setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        Mockito.verify(outputStream, Mockito.never()).write(Mockito.any(),
+                Mockito.anyInt(), Mockito.anyInt());
+        ArgumentCaptor<StreamVariable.StreamingErrorEvent> errorEvent = ArgumentCaptor
+                .forClass(StreamVariable.StreamingErrorEvent.class);
+        Mockito.verify(streamVariable).streamingFailed(errorEvent.capture());
+        Assert.assertTrue(errorEvent.getValue()
+                .getException() instanceof SizeLimitExceededException);
+    }
+
+    @Test
+    public void doHandleXhrFilePost_limitInSecondChunk_firstChunkWrittenThenStreamingFails()
+            throws IOException {
+        // The handler reads the body in 4 KB chunks
+        int chunkSize = 4 * 1024;
+        inputStream = createInputStream(
+                new String(new char[chunkSize + 20]).replace('\0', 'x'));
+        handler.setRequestSizeMax(chunkSize + 10);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, -1);
+
+        Mockito.verify(response)
+                .setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        Mockito.verify(outputStream).write(Mockito.any(), Mockito.eq(0),
+                Mockito.eq(chunkSize));
+        Mockito.verify(outputStream, Mockito.times(1)).write(Mockito.any(),
+                Mockito.anyInt(), Mockito.anyInt());
+        ArgumentCaptor<StreamVariable.StreamingErrorEvent> errorEvent = ArgumentCaptor
+                .forClass(StreamVariable.StreamingErrorEvent.class);
+        Mockito.verify(streamVariable).streamingFailed(errorEvent.capture());
+        Assert.assertTrue(errorEvent.getValue()
+                .getException() instanceof SizeLimitExceededException);
+        Assert.assertEquals(chunkSize,
+                errorEvent.getValue().getBytesReceived());
+    }
+
+    @Test
+    public void doHandleXhrFilePost_undeclaredSizeAtRequestSizeMax_streamingFinishes()
+            throws IOException {
+        handler.setRequestSizeMax(6);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, -1);
+
+        Mockito.verify(response, Mockito.never()).setStatus(Mockito.anyInt());
+        Mockito.verify(outputStream).write(Mockito.any(), Mockito.eq(0),
+                Mockito.eq(6));
+        Mockito.verify(streamVariable).streamingFinished(Mockito.any());
     }
 
     @Test
