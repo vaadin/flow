@@ -84,12 +84,14 @@ public class DevBundleSourceMapsIT extends ChromeBrowserTest {
     @Test
     public void usageStatisticsCodeRunsAsPlainFunction() {
         Assert.assertEquals(
-                "The usage statistics code should have been taken out of its "
-                        + "dev mode comment",
-                Boolean.TRUE, executeScript("""
-                        window.vaadinUsageStatisticsStub();
-                        return window.vaadinUsageStatisticsStubRun === true;
-                        """));
+                "The usage statistics code should have been taken out of each "
+                        + "of its dev mode comments",
+                Boolean.TRUE, executeScript(
+                        """
+                                window.vaadinUsageStatisticsStub();
+                                return window.vaadinUsageStatisticsStubRun === true
+                                    && window.vaadinUsageStatisticsStubSecondRun === true;
+                                """));
     }
 
     private void assertHasSource(List<String> sources, String source) {
