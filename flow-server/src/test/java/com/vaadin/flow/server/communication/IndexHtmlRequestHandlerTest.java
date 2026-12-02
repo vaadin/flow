@@ -376,7 +376,8 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "OFF, true", "WARN, true", "STRICT, false", "OFF, false" })
+    @CsvSource({ "OFF, true", "WARN, true", "STRICT, false", "OFF, false",
+            "WARN, false" })
     public void serveIndexHtml_nonceProvided_scriptsGetItInEveryMode(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
             boolean productionMode) throws Exception {
