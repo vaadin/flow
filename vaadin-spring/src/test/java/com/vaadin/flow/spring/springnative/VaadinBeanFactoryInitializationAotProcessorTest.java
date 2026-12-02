@@ -16,6 +16,7 @@
 package com.vaadin.flow.spring.springnative;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -25,6 +26,8 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -862,6 +865,47 @@ class VaadinBeanFactoryInitializationAotProcessorTest {
     }
 
     @Test
+    void getJsDefinitionTypes_wholeClassPathWithAddonJar_findsDefinitionsInJarUnlessBlocked(
+            @TempDir Path tempDir) throws IOException {
+        Path jar = tempDir.resolve("greeting-addon.jar");
+        try (OutputStream out = Files.newOutputStream(jar);
+                JarOutputStream jarOut = new JarOutputStream(out)) {
+            jarOut.putNextEntry(
+                    new JarEntry("org/example/jaraddon/JarGreetingJs.class"));
+            jarOut.write(createJsDefinitionInterface(
+                    "org/example/jaraddon/JarGreetingJs"));
+            jarOut.closeEntry();
+        }
+        VaadinBeanFactoryInitializationAotProcessor processor = new VaadinBeanFactoryInitializationAotProcessor();
+
+        try (URLClassLoader classLoader = new URLClassLoader(
+                new URL[] { jar.toUri().toURL() },
+                getClass().getClassLoader())) {
+            Collection<Class<?>> definitions = processor.getJsDefinitionTypes(
+                    "",
+                    VaadinServletContextInitializer.createClassPathScanLoader(
+                            new DefaultResourceLoader(classLoader),
+                            new MockEnvironment()));
+            Collection<Class<?>> withBlockedPackage = processor
+                    .getJsDefinitionTypes("", VaadinServletContextInitializer
+                            .createClassPathScanLoader(
+                                    new DefaultResourceLoader(classLoader),
+                                    new MockEnvironment().withProperty(
+                                            "vaadin.blocked-packages",
+                                            "org.example.jaraddon")));
+
+            assertThat(definitions).extracting(Class::getName).as(
+                    "Should find a definition of an add-on that is in a jar")
+                    .contains("org.example.jaraddon.JarGreetingJs");
+            assertThat(withBlockedPackage).extracting(Class::getName).as(
+                    "Should leave out a definition in a jar when its package is blocked")
+                    .doesNotContain("org.example.jaraddon.JarGreetingJs")
+                    .as("Should still find definitions in other packages")
+                    .contains(TestJsDefinition.class.getName());
+        }
+    }
+
+    @Test
     void processAheadOfTime_noAllowedPackages_jsDefinitionsScannedInWholeClassPathAndVaadinPackages() {
         List<String> scannedPackages = new ArrayList<>();
         List<ResourceLoader> loaders = new ArrayList<>();
@@ -993,6 +1037,19 @@ class VaadinBeanFactoryInitializationAotProcessorTest {
             clinit.visitMaxs(0, 0);
             clinit.visitEnd();
         }
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    private static byte[] createJsDefinitionInterface(String internalName) {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V17,
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE
+                        | Opcodes.ACC_ABSTRACT,
+                internalName, null, "java/lang/Object",
+                new String[] { Type.getInternalName(JsInvokers.class) });
+        writer.visitAnnotation(Type.getDescriptor(JsDefinition.class), true)
+                .visitEnd();
         writer.visitEnd();
         return writer.toByteArray();
     }
