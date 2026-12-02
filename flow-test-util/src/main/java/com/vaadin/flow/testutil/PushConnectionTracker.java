@@ -51,8 +51,7 @@ import com.vaadin.flow.shared.ui.Transport;
  * {@link ChromeBrowserTest#updateHeadlessChromeOptions(ChromeOptions)}. Only a
  * local Chrome is supported, and {@link ChromeBrowserTest} does not apply those
  * options when it runs on a hub or with a debugger attached. There, every
- * method that reads the log fails with the reason instead of skipping the
- * check; see {@link #isAvailable()}.
+ * method that reads the log fails with the reason; see {@link #isAvailable()}.
  */
 public class PushConnectionTracker {
 
