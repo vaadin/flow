@@ -125,13 +125,16 @@ public class IndexHtmlResponse {
      * {@code script-src} directive of the Content Security Policy.
      * <p>
      * A new nonce is created for every response when the application runs with
-     * the {@link ContentSecurityPolicyMode#STRICT} mode. Scripts added by an
+     * the {@link ContentSecurityPolicyMode#STRICT} mode. An integration with a
+     * security framework, such as the one for Spring Security in
+     * {@code vaadin-spring}, can provide the nonce of the policy of that
+     * framework, which is then used instead, in every mode. Scripts added by an
      * {@link IndexHtmlRequestListener} get the nonce automatically, but the
-     * value can also be used for other content that needs it. The nonce is not
-     * put on the scripts in development mode.
+     * value can also be used for other content that needs it. A nonce created
+     * by Vaadin is not put on the scripts in development mode.
      *
      * @return the nonce, or {@code null} if the mode is not
-     *         {@link ContentSecurityPolicyMode#STRICT}
+     *         {@link ContentSecurityPolicyMode#STRICT} and no nonce is provided
      * @since 25.4
      */
     public @Nullable String getContentSecurityPolicyNonce() {
@@ -160,13 +163,16 @@ public class IndexHtmlResponse {
      * tools need {@code eval}. In production mode, the request fails with an
      * {@link IllegalStateException} if the response already has a
      * {@code Content-Security-Policy} header when the page is written, for
-     * example from a servlet filter that runs before Vaadin. A filter that
-     * writes its header only when the response is committed, such as Spring
-     * Security's {@code HeaderWriterFilter} by default, cannot be detected; its
-     * policy should be configured here instead.
+     * example from a servlet filter that runs before Vaadin.
+     * <p>
+     * There is no policy to adjust when the application sends its own with a
+     * nonce it shares with Vaadin, which an integration with a security
+     * framework can make possible. That policy is sent with the page as
+     * configured, and is adjusted where it is configured.
      *
      * @return the mutable policy, or {@code null} if the mode is not
-     *         {@link ContentSecurityPolicyMode#STRICT}
+     *         {@link ContentSecurityPolicyMode#STRICT} or if the policy is not
+     *         sent by Vaadin
      * @since 25.4
      */
     public @Nullable ContentSecurityPolicy getContentSecurityPolicy() {
@@ -174,7 +180,7 @@ public class IndexHtmlResponse {
     }
 
     void setContentSecurityPolicy(String contentSecurityPolicyNonce,
-            ContentSecurityPolicy contentSecurityPolicy) {
+            @Nullable ContentSecurityPolicy contentSecurityPolicy) {
         this.contentSecurityPolicyNonce = contentSecurityPolicyNonce;
         this.contentSecurityPolicy = contentSecurityPolicy;
     }

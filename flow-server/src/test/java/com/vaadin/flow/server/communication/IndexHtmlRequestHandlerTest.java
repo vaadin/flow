@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.server.communication;
 
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.io.ByteArrayOutputStream;
@@ -49,6 +50,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatcher;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import tools.jackson.databind.node.ObjectNode;
@@ -60,6 +62,7 @@ import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.component.page.ColorScheme;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.di.ResourceProvider;
+import com.vaadin.flow.internal.ContentSecurityPolicyNonceProvider;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.UsageStatistics;
 import com.vaadin.flow.internal.menu.MenuRegistry;
@@ -97,6 +100,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.clearInvocations;
@@ -313,6 +317,134 @@ public class IndexHtmlRequestHandlerTest {
         responseOutput.reset();
         assertFalse(serveIndexHtmlAndCaptureCspHeader().contains(nonce),
                 "Every response should get a new nonce");
+    }
+
+    @Test
+    public void serveIndexHtml_strictCspAndNonceProvided_scriptsGetItAndNoPolicyIsSent()
+            throws IOException {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+        // The provider of the nonce may have written its policy already
+        when(response.containsHeader("Content-Security-Policy"))
+                .thenReturn(true);
+        ContentSecurityPolicyNonceProvider provider = request -> "provided-nonce";
+        when(context.getAttribute(Lookup.class)
+                .lookup(ContentSecurityPolicyNonceProvider.class))
+                .thenReturn(provider);
+        List<IndexHtmlResponse> responses = new ArrayList<>();
+        service.addIndexHtmlRequestListener(evt -> {
+            responses.add(evt);
+            evt.getDocument().body().appendElement("script").attr("src",
+                    "listener.js");
+        });
+
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        verify(response, never()).setHeader(eq("Content-Security-Policy"),
+                any());
+        assertEquals("provided-nonce",
+                responses.get(0).getContentSecurityPolicyNonce());
+        assertNull(responses.get(0).getContentSecurityPolicy());
+        Elements scripts = Jsoup
+                .parse(responseOutput.toString(StandardCharsets.UTF_8))
+                .getElementsByTag("script");
+        assertTrue(scripts.size() > 1);
+        for (Element script : scripts) {
+            assertEquals("provided-nonce", script.attr("nonce"),
+                    script.outerHtml());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "OFF, true", "WARN, true", "STRICT, false", "OFF, false" })
+    public void serveIndexHtml_nonceProvided_scriptsGetItInEveryMode(
+            ContentSecurityPolicyMode contentSecurityPolicyMode,
+            boolean productionMode) throws Exception {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+        if (!productionMode) {
+            File projectRootFolder = Files
+                    .createTempDirectory(temporaryFolder, "temp").toFile();
+            TestUtil.createIndexHtmlStub(projectRootFolder);
+            TestUtil.createStatsJsonStub(projectRootFolder);
+            deploymentConfiguration.setProductionMode(false);
+            deploymentConfiguration.setProjectFolder(projectRootFolder);
+        }
+        ContentSecurityPolicyNonceProvider provider = request -> "provided-nonce";
+        when(context.getAttribute(Lookup.class)
+                .lookup(ContentSecurityPolicyNonceProvider.class))
+                .thenReturn(provider);
+        List<IndexHtmlResponse> responses = new ArrayList<>();
+        service.addIndexHtmlRequestListener(responses::add);
+
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        // The policy that uses the nonce is sent by its provider, which does
+        // not know the mode of Vaadin
+        verify(response, never()).setHeader(eq("Content-Security-Policy"),
+                any());
+        assertEquals("provided-nonce",
+                responses.get(0).getContentSecurityPolicyNonce());
+        assertNull(responses.get(0).getContentSecurityPolicy());
+        Elements scripts = Jsoup
+                .parse(responseOutput.toString(StandardCharsets.UTF_8))
+                .getElementsByTag("script");
+        assertFalse(scripts.isEmpty());
+        for (Element script : scripts) {
+            assertEquals("provided-nonce", script.attr("nonce"),
+                    script.outerHtml());
+        }
+    }
+
+    @Test
+    public void serveIndexHtml_strictCspAndProviderWithoutNonce_policyOfVaadinIsSent()
+            throws IOException {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+        ContentSecurityPolicyNonceProvider provider = request -> null;
+        when(context.getAttribute(Lookup.class)
+                .lookup(ContentSecurityPolicyNonceProvider.class))
+                .thenReturn(provider);
+
+        String header = serveIndexHtmlAndCaptureCspHeader();
+
+        Matcher matcher = Pattern.compile(
+                "script-src 'nonce-([A-Za-z0-9+/]{22})' 'strict-dynamic'")
+                .matcher(header);
+        assertTrue(matcher.find(), header);
+        for (Element script : Jsoup
+                .parse(responseOutput.toString(StandardCharsets.UTF_8))
+                .getElementsByTag("script")) {
+            assertEquals(matcher.group(1), script.attr("nonce"),
+                    script.outerHtml());
+        }
+    }
+
+    @Test
+    public void serveIndexHtml_noNonceProvider_lookedUpOnlyOnce()
+            throws IOException {
+        // The mocked servlet context does not keep its attributes
+        ServletContext servletContext = mocks.getServletContext();
+        Map<String, Object> attributes = new HashMap<>();
+        ArgumentMatcher<String> holderName = name -> name != null
+                && name.endsWith("NonceProviderHolder");
+        doAnswer(call -> attributes.put(call.getArgument(0),
+                call.getArgument(1))).when(servletContext)
+                .setAttribute(argThat(holderName), any());
+        when(servletContext.getAttribute(argThat(holderName)))
+                .thenAnswer(call -> attributes.get(call.getArgument(0)));
+        Lookup lookup = context.getAttribute(Lookup.class);
+        clearInvocations(lookup);
+
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        // A missing provider is remembered too, for the next pages
+        verify(lookup).lookup(ContentSecurityPolicyNonceProvider.class);
     }
 
     @Test
