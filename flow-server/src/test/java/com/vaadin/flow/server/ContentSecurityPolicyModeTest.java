@@ -573,6 +573,32 @@ class ContentSecurityPolicyModeTest {
     }
 
     @Test
+    void warn_stringLocator_loggedAtTheCallWithTraceToCaller() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            // Logged before any response is written
+            ApplicationView.listenOnFirstChild(ui);
+        }
+
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        verify(logger).warn(messages.capture(), any(Throwable.class));
+        assertTrue(messages.getValue().contains(
+                "The stack trace leads from the API to the code that called it."),
+                messages.getValue());
+        assertTrue(messages.getValue().contains(
+                ".applicationViewListenOnFirstChild(), listenOnComponent)"),
+                messages.getValue());
+    }
+
+    @Test
     void strict_stringLocatorSetWithoutCurrentService_reportedWhenResponseIsWritten() {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
