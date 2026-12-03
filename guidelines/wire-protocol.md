@@ -282,7 +282,11 @@ wire shape:
 - **Declared JavaScript** — `Page.executeJs(Class)` and
   `Element.executeJs(Class)` with an interface annotated with
   `@JsDefinition` that extends `JsInvokers`, whose methods carry their JavaScript in
-  `@JsExpression`. The build collects every such method into the bundle as
+  `@JsExpression`, and `Page.executeModuleJs(Class)` with one that extends
+  `JsModuleInvokers`, whose methods run with a module as `this`: the one
+  the declaring interface imports with a `@JsDefinitionImport` without
+  names. There a method without `@JsExpression` calls the module's export
+  of the same name. The build collects every such method into the bundle as
   a function, so nothing is compiled in the browser: this is the path that
   works under a content security policy without `unsafe-eval`. An optimized
   production build collects only the definitions the bytecode scanner
@@ -350,7 +354,9 @@ parameters. The constant is one of two things:
   `this.scrollTop = $0`. `n` (`UIDL_KEY_JS_ARGUMENT_COUNT`) is added only
   for a variadic method, whose rest parameter the client cannot count.
   The parameters are `[arguments…, element, success?, error?]`, with
-  `null` as the element for `Page.executeJs(Class)`.
+  `null` as the element for `Page.executeJs(Class)` and
+  `Page.executeModuleJs(Class)`. For the latter the generated function,
+  not the wire, supplies the module as `this`.
 
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step

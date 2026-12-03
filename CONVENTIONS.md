@@ -209,6 +209,22 @@ current `UI`, and its code reaches the session through its parameters.
 State in the Javadoc of every new listener or callback API whether it runs
 with the session lock held.
 
+## Calling Application Code
+
+Do not catch `RuntimeException` around a call into application code —
+listeners, callbacks, handlers, overridable methods, lambdas and beans the
+application provides. Application code can throw a checked exception it does
+not declare, for example through a "sneaky throw", Lombok's `@SneakyThrows`
+or Kotlin code, and that exception skips the `catch` block. Put cleanup
+or state restoration in a `finally` block, and catch `Exception` when the
+exception is handled, such as by passing it to the `ErrorHandler`; a `catch
+(Exception e)` block can still `throw e`, and the method has to declare only the
+checked exceptions that the code in the `try` block can throw. Catching `RuntimeException` around
+Flow's own code or a library with known exceptions is fine, unless that call
+runs application code before it returns and passes on what it throws, such as
+attaching or detaching a component, which runs `onAttach`, `onDetach` and the
+listeners. See `guidelines/architecture.md`.
+
 ## Client-Side JavaScript
 
 Never concatenate values into an `executeJs` expression string. Pass them as
@@ -618,3 +634,10 @@ Read it before committing or opening a pull request.
 Keep a pull request to one increment. When a follow-up — a second entry point,
 converting the existing call sites — is a behavior change of its own, open it
 on top of the branch under review instead of growing that branch.
+
+Backport a change to every minor version from the one it has to reach up to
+`main`, not only to that one, so that a fix never disappears when an
+application upgrades to a newer minor or major. For example, with `main` at
+25.5, to get a fix into 24.4 also add the `target/` labels for 24.10, 24.9 and
+every other 24.x minor down to 24.4, and for 25.4, 25.3 and every other 25.x
+minor down to 25.0.

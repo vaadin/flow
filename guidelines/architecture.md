@@ -108,12 +108,12 @@ The rules are in the Session Lock and Current Instances section of
 
 `UI.getCurrent()` is a promise to the code that reads it: the UI is safe to
 touch from this thread right now. Application code relies on that promise
-without checking it, and so does the framework — a signal effect, for example,
-treats a signal change made on a thread where its UI is current as a change
-made inside that UI's locked work, and handles it without going through
-`UI.access`. A current UI without the lock breaks that promise silently: the
-code mutates the state tree concurrently with the thread that does hold the
-lock, and nothing fails until the data is corrupted.
+without checking it. A current UI without the lock breaks that promise
+silently: the code mutates the state tree concurrently with the thread that
+does hold the lock, and nothing fails until the data is corrupted. Signal
+effects are the exception: they run inline only when their UI is current and
+its session is locked by this thread, and otherwise go through `UI.access`, so
+they stay correct even when the promise is broken.
 
 `UI.accessSynchronously` and `VaadinSession.accessSynchronously` show the shape
 to copy: lock the session, set the current instances with
@@ -150,3 +150,41 @@ fires for requests that never used a session, so taking the lock only to fire
 it would add lock contention to every request, and it would still have no lock
 to take for the sessionless ones. Code in such a callback that needs the UI or
 the session gets the lock through `access`.
+
+## Calling application code
+
+The rule is in the Calling Application Code section of
+[`CONVENTIONS.md`](../CONVENTIONS.md#calling-application-code).
+
+A `throws` clause is enforced only by the Java compiler, not by the JVM. Code
+that casts a checked exception to an unchecked type parameter and throws it —
+the "sneaky throw" pattern — throws an `IOException` from a method that
+declares nothing, and so do Lombok's `@SneakyThrows`, Kotlin, which has no
+checked exceptions, and a reflective call that unwraps an
+`InvocationTargetException`. Flow cannot know what the application does, so
+from Flow's side any `Exception` can come out of application code.
+
+A `catch (RuntimeException e)` block silently misses such an exception: the
+listener isolation that should route the failure to the `ErrorHandler` and go
+on with the next listener lets it escape instead, and the rollback or the
+restored field value that should run before rethrowing is skipped, leaving
+Flow's own state inconsistent. Nothing fails at the point of the mistake; the
+symptom shows up later, somewhere else, and only for applications that use the
+pattern.
+
+Undoing state and handling the exception are the two reasons a `catch` exists
+here. For cleanup that is needed only on failure, set a flag at the end of the
+`try` block and check it in the `finally` block; unlike a `catch (Exception
+e)`, that also runs for an `Error`. Catching `Exception` and rethrowing it with
+`throw e` is cheap thanks to precise rethrow: `throw e` rethrows only the checked
+exceptions that the code in the `try` block can throw, so the method signature
+stays as it was.
+
+The rule is limited to application code because that is the only code whose
+exceptions Flow cannot know. Flow's own code and a library such as a parser
+that reports bad input with an unchecked exception have a known contract, and
+narrowing the `catch` to it keeps unexpected failures from being swallowed.
+That contract ends where the call hands control to the application: a Flow
+method that fires listeners or calls an overridable method without handling
+what they throw passes it on, so a `catch` around it
+is a `catch` around application code.

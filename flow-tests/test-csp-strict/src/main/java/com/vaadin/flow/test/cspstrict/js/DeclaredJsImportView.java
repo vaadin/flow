@@ -18,10 +18,12 @@ package com.vaadin.flow.test.cspstrict.js;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.router.Route;
 
 /**
@@ -29,7 +31,8 @@ import com.vaadin.flow.router.Route;
  * folder and by a frontend resource (copied by the build like the frontend
  * files of jars), both imported through {@link JsDefinitionImport}: the modules
  * are in chunks of the bundle that are loaded the first time the definition is
- * called.
+ * called. Also calls an export of a module, with the module as
+ * <code>this</code>, through {@link JsModuleInvokers}.
  */
 @Route("declared-js-import")
 public class DeclaredJsImportView extends Div {
@@ -49,6 +52,18 @@ public class DeclaredJsImportView extends Div {
         void markShadowed();
     }
 
+    @JsDefinition
+    @JsDefinitionImport(from = "./js-definition-module.js")
+    @JsDefinitionImport(from = "./js-definition-import-addon.js", exports = "suffix")
+    interface ModuleJs extends JsModuleInvokers {
+
+        // Runs this.initLazy($0, $1) on the module
+        void initLazy(Element element, String text);
+
+        @JsExpression("this.initLazy($0, suffix($1));")
+        void initWithSuffix(Element element, String text);
+    }
+
     public DeclaredJsImportView() {
         Span status = new Span("waiting");
         status.setId("status");
@@ -56,5 +71,20 @@ public class DeclaredJsImportView extends Div {
                 .executeJs(ImportingStatusJs.class).setStatus("imported"));
         run.setId("run");
         add(run, status);
+
+        Span moduleStatus = new Span("waiting");
+        moduleStatus.setId("module-status");
+        NativeButton runModule = new NativeButton("Run module",
+                event -> event.getSource().getUI().orElseThrow().getPage()
+                        .executeModuleJs(ModuleJs.class)
+                        .initLazy(moduleStatus.getElement(), "by export"));
+        runModule.setId("run-module");
+        NativeButton runModuleExpression = new NativeButton(
+                "Run module expression",
+                event -> event.getSource().getUI().orElseThrow().getPage()
+                        .executeModuleJs(ModuleJs.class).initWithSuffix(
+                                moduleStatus.getElement(), "by expression"));
+        runModuleExpression.setId("run-module-expression");
+        add(runModule, runModuleExpression, moduleStatus);
     }
 }
