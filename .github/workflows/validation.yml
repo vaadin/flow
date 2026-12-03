@@ -1452,7 +1452,9 @@ jobs:
     # failed: the snapshot build or upload itself, or, for a push to a
     # maintenance branch, any job of the validation. A failing merge group only
     # takes its pull requests out of the queue and leaves main and its snapshot
-    # as they were, so only a failure of the snapshot jobs is reported for it.
+    # as they were, so for it only a failed upload is reported, or a snapshot
+    # build that fails while the validation build passes. A group that does not
+    # compile fails both builds and is not reported.
     # A cancelled run is not reported: a newer one replaces it.
     #
     # Only in vaadin/flow, see CONVENTIONS.md, and skipped with a notice when
@@ -1461,8 +1463,8 @@ jobs:
     if: >-
       always()
       && github.repository == 'vaadin/flow'
-      && (needs.snapshot-build.result == 'failure'
-        || needs.snapshot-deploy.result == 'failure'
+      && (needs.snapshot-deploy.result == 'failure'
+        || (needs.snapshot-build.result == 'failure' && needs.build.result == 'success')
         || (github.event_name == 'push' && contains(needs.*.result, 'failure')))
     timeout-minutes: 10
     runs-on: ubuntu-26.04
