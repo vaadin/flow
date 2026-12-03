@@ -125,13 +125,16 @@ public class IndexHtmlResponse {
      * {@code script-src} directive of the Content Security Policy.
      * <p>
      * A new nonce is created for every response when the application runs with
-     * the {@link ContentSecurityPolicyMode#STRICT} mode. Scripts added by an
+     * the {@link ContentSecurityPolicyMode#STRICT} mode. An integration with a
+     * security framework, such as the one for Spring Security in
+     * {@code vaadin-spring}, can provide the nonce of the policy of that
+     * framework, which is then used instead, in every mode. Scripts added by an
      * {@link IndexHtmlRequestListener} get the nonce automatically, but the
-     * value can also be used for other content that needs it. The nonce is not
-     * put on the scripts in development mode.
+     * value can also be used for other content that needs it. A nonce created
+     * by Vaadin is not put on the scripts in development mode.
      *
      * @return the nonce, or {@code null} if the mode is not
-     *         {@link ContentSecurityPolicyMode#STRICT}
+     *         {@link ContentSecurityPolicyMode#STRICT} and no nonce is provided
      * @since 25.4
      */
     public @Nullable String getContentSecurityPolicyNonce() {
@@ -147,26 +150,31 @@ public class IndexHtmlResponse {
      * resources of the application, such as {@code connect-src},
      * {@code img-src}, {@code frame-src} or {@code report-to}.
      * <p>
-     * Do not change {@code script-src}: it holds the nonce and
+     * Do not change {@code script-src}, and do not add {@code script-src-elem}
+     * or {@code script-src-attr}: {@code script-src} holds the nonce and
      * {@code 'strict-dynamic'}, so replacing it with
      * {@link ContentSecurityPolicy#setDirective(String, String...)} blocks
-     * every script of the page, and host sources added to it are ignored by the
-     * browser. To load a script from another origin, add a {@code <script>}
-     * element to the document, which gets the nonce, or load it from a script
-     * that is already trusted.
+     * every script of the page, and host sources added to it, or to a
+     * {@code script-src-elem} that copies it, are ignored by the browser. To
+     * load a script from another origin, add a {@code <script>} element to the
+     * document, which gets the nonce, or load it from a script that is already
+     * trusted.
      * <p>
      * The header is written after all listeners have run. It is not written in
      * development mode, because the development server and the development
      * tools need {@code eval}. In production mode, the request fails with an
      * {@link IllegalStateException} if the response already has a
      * {@code Content-Security-Policy} header when the page is written, for
-     * example from a servlet filter that runs before Vaadin. A filter that
-     * writes its header only when the response is committed, such as Spring
-     * Security's {@code HeaderWriterFilter} by default, cannot be detected; its
-     * policy should be configured here instead.
+     * example from a servlet filter that runs before Vaadin.
+     * <p>
+     * There is no policy to adjust when the application sends its own with a
+     * nonce it shares with Vaadin, which an integration with a security
+     * framework can make possible. That policy is sent with the page as
+     * configured, and is adjusted where it is configured.
      *
      * @return the mutable policy, or {@code null} if the mode is not
-     *         {@link ContentSecurityPolicyMode#STRICT}
+     *         {@link ContentSecurityPolicyMode#STRICT} or if the policy is not
+     *         sent by Vaadin
      * @since 25.4
      */
     public @Nullable ContentSecurityPolicy getContentSecurityPolicy() {
@@ -174,7 +182,7 @@ public class IndexHtmlResponse {
     }
 
     void setContentSecurityPolicy(String contentSecurityPolicyNonce,
-            ContentSecurityPolicy contentSecurityPolicy) {
+            @Nullable ContentSecurityPolicy contentSecurityPolicy) {
         this.contentSecurityPolicyNonce = contentSecurityPolicyNonce;
         this.contentSecurityPolicy = contentSecurityPolicy;
     }

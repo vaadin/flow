@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,6 +32,7 @@ import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 
+import com.vaadin.flow.component.ShortcutRegistration;
 import com.vaadin.flow.component.internal.BundledEventData;
 import com.vaadin.flow.component.page.Page;
 import com.vaadin.flow.dom.Element;
@@ -51,7 +53,9 @@ import com.vaadin.flow.server.VaadinService;
  * {@link ContentSecurityPolicyMode#STRICT}. Every string-based call is
  * reported, including the ones that Vaadin itself makes. Both the warning and
  * the exception carry a stack trace that starts at the API and leads to the
- * code that called it.
+ * code that called it. When the stack reaches no code outside Flow, e.g. for
+ * JavaScript sent while the response is written, the message says that the
+ * stack trace does not reach the code that set the JavaScript.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  * 
@@ -59,7 +63,11 @@ import com.vaadin.flow.server.VaadinService;
  */
 public final class ContentSecurityPolicyViolationReporter {
 
-    private static final String MESSAGE = "JavaScript is sent to the browser as a string, which the browser has to compile and a Content Security Policy without 'unsafe-eval' blocks. The stack trace leads from the API to the code that called it.";
+    private static final String MESSAGE = "JavaScript is sent to the browser as a string, which the browser has to compile and a Content Security Policy without 'unsafe-eval' blocks.";
+
+    private static final String TRACE_REACHES_CALLER = " The stack trace leads from the API to the code that called it.";
+
+    private static final String TRACE_ENDS_IN_FLOW = " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it.";
 
     // What each call site has logged, by the detail and the JavaScript it was
     // for. Bounded by the number of call sites in the code, times
@@ -114,7 +122,7 @@ public final class ContentSecurityPolicyViolationReporter {
      *             in the {@link ContentSecurityPolicyMode#STRICT} mode
      */
     public static void reportStringJavaScript() {
-        report(null, null);
+        report(null, null, null);
     }
 
     /**
@@ -122,22 +130,62 @@ public final class ContentSecurityPolicyViolationReporter {
      * string, with a detail that tells what is reported. Called by the API
      * itself, which is where the stack trace of the report starts.
      * <p>
-     * The detail is added to the message, and a warning is logged once per call
-     * site and detail. This identifies the report when the call site alone does
-     * not, e.g. when a component reports from an action that runs before the
-     * client response, where the stack does not reach the application code that
-     * set the JavaScript. Use {@link #reportStringJavaScript()} when the call
-     * site is enough.
+     * The detail is added to the message as it is, after "The JavaScript is
+     * in", so the caller quotes the JavaScript itself but not the rest of the
+     * detail. For example, the detail
+     * <code>the option "series[2].formatter"</code> gives
+     * <code>The JavaScript is in the option "series[2].formatter".</code>
+     * <p>
+     * A warning is logged once per call site and detail. The detail identifies
+     * the report when the call site alone does not, e.g. when a component
+     * reports from an action that runs before the client response, where the
+     * stack does not reach the application code that set the JavaScript. Use
+     * {@link #reportStringJavaScript()} when the call site is enough, and
+     * {@link #reportStringJavaScript(String, String)} to also say how to fix
+     * it.
      *
      * @param detail
-     *            a short description of what is reported, e.g. the path of the
-     *            option that has the JavaScript, not <code>null</code>
+     *            a short description of where the JavaScript is, with the
+     *            JavaScript quoted, not <code>null</code>
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} mode
      */
     public static void reportStringJavaScript(String detail) {
         Objects.requireNonNull(detail, "The detail must not be null");
-        report(detail, null);
+        report(detail, null, null);
+    }
+
+    /**
+     * Reports a call to an API that sends JavaScript to the browser as a
+     * string, with a detail that tells what is reported and a fix that tells
+     * how to declare it instead. Called by the API itself, which is where the
+     * stack trace of the report starts.
+     * <p>
+     * The detail is added to the message as it is, after "The JavaScript is
+     * in", and the fix follows as a sentence of its own. For example, the
+     * detail
+     * <code>the LitRenderer template "&lt;span&gt;${item.name}&lt;/span&gt;"</code>
+     * and the fix
+     * <code>Declare it as a CompiledLitTemplate in a JsSnippets interface</code>
+     * give
+     * <code>The JavaScript is in the LitRenderer template "&lt;span&gt;${item.name}&lt;/span&gt;". Declare it as a CompiledLitTemplate in a JsSnippets interface.</code>
+     * <p>
+     * A warning is logged once per call site and detail, as for
+     * {@link #reportStringJavaScript(String)}.
+     *
+     * @param detail
+     *            a short description of where the JavaScript is, with the
+     *            JavaScript quoted, not <code>null</code>
+     * @param fix
+     *            what to do instead, as one or more sentences, not
+     *            <code>null</code>
+     * @throws ContentSecurityPolicyViolationException
+     *             in the {@link ContentSecurityPolicyMode#STRICT} mode
+     */
+    public static void reportStringJavaScript(String detail, String fix) {
+        Objects.requireNonNull(detail, "The detail must not be null");
+        Objects.requireNonNull(fix, "The fix must not be null");
+        report(detail, fix, null);
     }
 
     /**
@@ -162,7 +210,7 @@ public final class ContentSecurityPolicyViolationReporter {
     public static void reportStringExecuteJs(String expression,
             int parameterCount) {
         Objects.requireNonNull(expression, "The expression must not be null");
-        report(null, new ExecuteJsCall(expression, parameterCount));
+        report(null, null, new ExecuteJsCall(expression, parameterCount));
     }
 
     /**
@@ -183,7 +231,8 @@ public final class ContentSecurityPolicyViolationReporter {
      */
     public static void reportStringFunction(String body, int captureCount) {
         Objects.requireNonNull(body, "The body must not be null");
-        report(null, new FunctionBody(body, captureCount, List.of(), false));
+        report(null, null,
+                new FunctionBody(body, captureCount, List.of(), false));
     }
 
     /**
@@ -210,7 +259,7 @@ public final class ContentSecurityPolicyViolationReporter {
         Objects.requireNonNull(body, "The body must not be null");
         Objects.requireNonNull(argumentNames,
                 "The argument names must not be null");
-        report(null, new FunctionBody(body, captureCount,
+        report(null, null, new FunctionBody(body, captureCount,
                 List.copyOf(argumentNames), false));
     }
 
@@ -229,7 +278,7 @@ public final class ContentSecurityPolicyViolationReporter {
      */
     public static void reportStringDynamicImport(String expression) {
         Objects.requireNonNull(expression, "The expression must not be null");
-        report(null, new FunctionBody(expression, 0, List.of(), true));
+        report(null, null, new FunctionBody(expression, 0, List.of(), true));
     }
 
     /**
@@ -248,7 +297,7 @@ public final class ContentSecurityPolicyViolationReporter {
      */
     public static void reportStringFilter(String filter) {
         Objects.requireNonNull(filter, "The filter must not be null");
-        report(null, new Filter(filter));
+        report(null, null, new Filter(filter));
     }
 
     /**
@@ -268,7 +317,7 @@ public final class ContentSecurityPolicyViolationReporter {
      */
     public static void reportStringEventData(List<String> eventData) {
         Objects.requireNonNull(eventData, "The event data must not be null");
-        report(null, new EventData(eventData.stream()
+        report(null, null, new EventData(eventData.stream()
                 .map(BundledEventData::getExpression).toList()));
     }
 
@@ -388,6 +437,10 @@ public final class ContentSecurityPolicyViolationReporter {
                 use = "page.addDynamicImport(" + function + ")";
             } else if (isCalledBy(stack, Element.class, "addJsInitializer")) {
                 use = "element.addJsInitializer(" + function + ")";
+            } else if (isCalledBy(stack, ShortcutRegistration.class,
+                    "toLocatorFunction")) {
+                use = "Shortcuts.setShortcutListenOnElementLocator(" + function
+                        + ", listenOnComponent)";
             } else {
                 use = function;
             }
@@ -534,7 +587,7 @@ public final class ContentSecurityPolicyViolationReporter {
         }
     }
 
-    private static void report(@Nullable String detail,
+    private static void report(@Nullable String detail, @Nullable String fix,
             @Nullable StringJavaScript javaScript) {
         VaadinService service = VaadinService.getCurrent();
         ContentSecurityPolicyMode mode = getContentSecurityPolicyMode(service);
@@ -548,8 +601,16 @@ public final class ContentSecurityPolicyViolationReporter {
         StackTraceElement[] stack = Arrays.copyOfRange(fullStack, 2,
                 fullStack.length);
         String message = MESSAGE;
+        if (reachesCodeOutsideFlow(stack)) {
+            message += TRACE_REACHES_CALLER;
+        } else {
+            message += TRACE_ENDS_IN_FLOW;
+        }
         if (detail != null) {
-            message += " The JavaScript is in \"" + detail + "\".";
+            message += " The JavaScript is in " + endSentence(detail);
+        }
+        if (fix != null) {
+            message += " " + endSentence(fix);
         }
         if (javaScript != null) {
             message += javaScript.describeFix(suggestMethodName(stack), stack);
@@ -604,37 +665,73 @@ public final class ContentSecurityPolicyViolationReporter {
                 .collect(Collectors.joining(", "));
     }
 
-    private static String suggestMethodName(StackTraceElement[] stack) {
+    /**
+     * Finds the frame of the code that made the call: the first frame of a
+     * class that {@link StackTraceUtil#isApplicationClass(String)} accepts.
+     */
+    private static Optional<StackTraceElement> findCallSiteFrame(
+            StackTraceElement[] stack) {
+        return Arrays.stream(stack).filter(frame -> StackTraceUtil
+                .isApplicationClass(frame.getClassName())).findFirst();
+    }
+
+    /**
+     * Checks whether the stack has a frame of code outside Flow, the
+     * application or an add-on, above Flow's request handling. Below that are
+     * only the server and its container, so a report made while the response is
+     * written does not reach the code that set the JavaScript.
+     */
+    private static boolean reachesCodeOutsideFlow(StackTraceElement[] stack) {
         for (StackTraceElement frame : stack) {
-            if (!StackTraceUtil.isApplicationClass(frame.getClassName())) {
-                continue;
-            }
             String className = frame.getClassName();
-            String simpleName = className
-                    .substring(className.lastIndexOf('.') + 1);
-            // A nested class names itself, an anonymous one its outer class
-            for (String part : simpleName.split("\\$")) {
-                if (!part.isEmpty() && !Character.isDigit(part.charAt(0))) {
-                    simpleName = part;
-                }
+            if (className.startsWith("com.vaadin.flow.server.")) {
+                return false;
             }
-            String method = frame.getMethodName();
-            if (method.startsWith("lambda$")) {
-                // lambda$enclosingMethod$0
-                method = method.split("\\$")[1];
+            if (StackTraceUtil.isApplicationClass(className)
+                    && !StackTraceUtil.isFlowClass(className)) {
+                return true;
             }
-            if (method.startsWith("<")) {
-                // A constructor or static initializer adds nothing to the name
-                method = "";
-            }
-            String capitalizedMethod = method.isEmpty() ? ""
-                    : (Character.toUpperCase(method.charAt(0))
-                            + method.substring(1));
-            String name = Character.toLowerCase(simpleName.charAt(0))
-                    + simpleName.substring(1) + capitalizedMethod;
-            return isJavaIdentifier(name) ? name : "call";
         }
-        return "call";
+        return false;
+    }
+
+    private static String endSentence(String text) {
+        return text.endsWith(".") ? text : (text + ".");
+    }
+
+    private static String suggestMethodName(StackTraceElement[] stack) {
+        Optional<StackTraceElement> callSite = findCallSiteFrame(stack);
+        if (callSite.isEmpty()) {
+            return "call";
+        }
+        StackTraceElement frame = callSite.get();
+        String className = frame.getClassName();
+        if (StackTraceUtil.isFlowClass(className)) {
+            // The developer can not name a method after Flow's own code
+            return "call";
+        }
+        String simpleName = className.substring(className.lastIndexOf('.') + 1);
+        // A nested class names itself, an anonymous one its outer class
+        for (String part : simpleName.split("\\$")) {
+            if (!part.isEmpty() && !Character.isDigit(part.charAt(0))) {
+                simpleName = part;
+            }
+        }
+        String method = frame.getMethodName();
+        if (method.startsWith("lambda$")) {
+            // lambda$enclosingMethod$0
+            method = method.split("\\$")[1];
+        }
+        if (method.startsWith("<")) {
+            // A constructor or static initializer adds nothing to the name
+            method = "";
+        }
+        String capitalizedMethod = method.isEmpty() ? ""
+                : (Character.toUpperCase(method.charAt(0))
+                        + method.substring(1));
+        String name = Character.toLowerCase(simpleName.charAt(0))
+                + simpleName.substring(1) + capitalizedMethod;
+        return isJavaIdentifier(name) ? name : "call";
     }
 
     private static boolean isJavaIdentifier(String name) {
