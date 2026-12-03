@@ -34,6 +34,7 @@ import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.trigger.internal.TriggerSimulator.BrowserRejectedException;
 import com.vaadin.flow.component.trigger.internal.TriggerSimulator.EventListener;
 import com.vaadin.flow.component.trigger.internal.TriggerSimulator.NotSimulatedException;
+import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.tests.util.MockUI;
@@ -226,10 +227,10 @@ class TriggerSimulatorTest {
                 new WriteToClipboardAction(new LiteralInput<>("Hello"), null));
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
         JsFunction initializer = singleInstallFn(ui);
+        Element host = button.getElement();
 
         NotSimulatedException e = assertThrows(NotSimulatedException.class,
-                () -> TriggerSimulator.readEventListener(button.getElement(),
-                        initializer));
+                () -> TriggerSimulator.readEventListener(host, initializer));
 
         assertTrue(String.valueOf(e.getMessage()).contains("runAfterTimeout"),
                 e.getMessage());
