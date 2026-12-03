@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -45,6 +44,7 @@ import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.js.internal.JsDefinitionImports;
+import com.vaadin.flow.js.internal.JsIdentifiers;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 
 /**
@@ -83,33 +83,6 @@ import com.vaadin.flow.js.internal.JsWithExecutionContext;
  */
 public record JsCall(Class<?> definitionType, String methodName,
         List<Object> arguments) implements Serializable {
-
-    /**
-     * What a JavaScript identifier is made of. Unicode escapes, which an
-     * identifier may also contain, are left out: nothing written in Java needs
-     * them.
-     */
-    private static final Pattern IDENTIFIER = Pattern.compile(
-            "[\\p{L}\\p{Nl}_$][\\p{L}\\p{Nl}\\p{Mn}\\p{Mc}\\p{Nd}\\p{Pc}$]*");
-
-    /**
-     * What a captured argument is named in the generated function, which a
-     * parameter of the inner function would hide.
-     */
-    private static final Pattern CAPTURE_NAME = Pattern.compile("\\$\\d+");
-
-    /**
-     * The words that can not name a parameter of a function in a module, which
-     * is what the generated file is, as it runs in strict mode.
-     */
-    private static final Set<String> RESERVED_WORDS = Set.of("arguments",
-            "await", "break", "case", "catch", "class", "const", "continue",
-            "debugger", "default", "delete", "do", "else", "enum", "eval",
-            "export", "extends", "false", "finally", "for", "function", "if",
-            "implements", "import", "in", "instanceof", "interface", "let",
-            "new", "null", "package", "private", "protected", "public",
-            "return", "static", "super", "switch", "this", "throw", "true",
-            "try", "typeof", "var", "void", "while", "with", "yield");
 
     /**
      * The methods of each JavaScript definition, each with the identifier of
@@ -377,7 +350,7 @@ public record JsCall(Class<?> definitionType, String methodName,
         }
         List<String> names = List.of(annotation.value());
         for (String name : names) {
-            if (!isParameterName(name)) {
+            if (!JsIdentifiers.isParameterName(name)) {
                 throw new IllegalArgumentException("Method " + method.getName()
                         + " of " + method.getDeclaringClass().getName()
                         + " declares '" + name
@@ -394,18 +367,6 @@ public record JsCall(Class<?> definitionType, String methodName,
                     + names);
         }
         return names;
-    }
-
-    /**
-     * Checks whether the given name can name a parameter of a generated
-     * function: it is a JavaScript identifier that is not a reserved word and
-     * not one of <code>$0</code>, <code>$1</code>, &hellip;, which name the
-     * arguments of the call.
-     */
-    static boolean isParameterName(String name) {
-        return IDENTIFIER.matcher(name).matches()
-                && !RESERVED_WORDS.contains(name)
-                && !CAPTURE_NAME.matcher(name).matches();
     }
 
     /**
