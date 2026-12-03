@@ -73,6 +73,16 @@
     <sonar.issuesReport.console.enable>true</sonar.issuesReport.console.enable>
     <sonar.issuesReport.html.enable>true</sonar.issuesReport.html.enable>
 
+    <!--
+      S1133 flags every @Deprecated element as a reminder to remove it. Flow
+      deprecates API on purpose and keeps it until a later major release, so
+      the reminder is noise on code that is deliberately kept. Ignored for
+      the whole project.
+    -->
+    <sonar.issue.ignore.multicriteria>deprecatedCode</sonar.issue.ignore.multicriteria>
+    <sonar.issue.ignore.multicriteria.deprecatedCode.ruleKey>java:S1133</sonar.issue.ignore.multicriteria.deprecatedCode.ruleKey>
+    <sonar.issue.ignore.multicriteria.deprecatedCode.resourceKey>**/*</sonar.issue.ignore.multicriteria.deprecatedCode.resourceKey>
+
     <maven.javadoc.skip>true</maven.javadoc.skip>
     <failOnMissingWebXml>false</failOnMissingWebXml>
 
