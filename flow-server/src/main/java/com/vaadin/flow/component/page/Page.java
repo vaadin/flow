@@ -462,7 +462,12 @@ public class Page implements Serializable {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare a {@link JsFunction} that returns the
+     *             <code>Promise</code> in a {@link JsSnippets} interface and
+     *             add it with {@link #addDynamicImport(JsFunction)}.
      */
+    @Deprecated(since = "25.5")
     public void addDynamicImport(String expression) {
         JsCall fallback = JsStringFallbacks.findDeclaredFunction(expression,
                 new Object[0]);
@@ -783,7 +788,11 @@ public class Page implements Serializable {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the JavaScript in a {@link JsInvokers}
+     *             interface and call it through {@link #executeJs(Class)}.
      */
+    @Deprecated(since = "25.5")
     @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
             Object... parameters) {

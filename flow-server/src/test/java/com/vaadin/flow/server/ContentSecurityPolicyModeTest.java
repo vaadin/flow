@@ -252,6 +252,7 @@ class ContentSecurityPolicyModeTest {
             registration.addEventDetail(AsciiDetail.class);
             registration.addEventDataElement("event.target.parentElement");
             registration.setFilter("event.isTrusted");
+            registration.setFilterPath("event.isTrusted");
             // The client runs these without compiling them, also when Flow
             // adds the always-true filter for the debounce
             registration.preventDefault();

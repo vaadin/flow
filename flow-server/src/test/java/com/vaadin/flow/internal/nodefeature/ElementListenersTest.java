@@ -224,7 +224,26 @@ public class ElementListenersTest
                 () -> registration.addEventDataPath(path));
         assertThrows(IllegalArgumentException.class,
                 () -> registration.addEventDataElementPath(path));
+        assertThrows(IllegalArgumentException.class,
+                () -> registration.setFilterPath(path));
         assertEquals(Set.of(), getExpressions("eventType"));
+        assertNull(registration.getFilter());
+    }
+
+    @Test
+    void setFilterPath_propertyPath_replacesFilterAndNullClears() {
+        DomListenerRegistration registration = ns.add("keydown", noOp)
+                .setFilterExpression(JS.isKey("Enter"));
+
+        registration.setFilterPath("event.key?.length");
+
+        assertEquals("event.key?.length", registration.getFilter());
+        assertEquals(Set.of("event.key?.length"), getExpressions("keydown"));
+
+        registration.setFilterPath(null);
+
+        assertNull(registration.getFilter());
+        assertEquals(Set.of(), getExpressions("keydown"));
     }
 
     @Test

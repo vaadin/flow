@@ -197,8 +197,49 @@ public interface DomListenerRegistration extends Registration {
      *             Security Policy mode, unless the filter is a property path or
      *             is listed in
      *             {@link com.vaadin.flow.js.JsStringFallback#filters()}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Use {@link #setFilterPath(String)} for a property
+     *             path, such as <code>event.isTrusted</code>. For any other
+     *             filter, such as <code>event.button === 0</code>, declare a
+     *             {@link DomEventFilter} in a
+     *             {@link com.vaadin.flow.js.JsSnippets} interface and set it
+     *             with {@link #setFilterExpression(DomEventFilter)}.
      */
+    @Deprecated(since = "25.5")
     DomListenerRegistration setFilter(String filter);
+
+    /**
+     * Sets a property path that is used for filtering events to this listener.
+     * When an event is fired in the browser, the browser reads the value at the
+     * path and sends the event to the server only if the value is truthy. The
+     * path is <code>event</code>, which refers to the fired event, or
+     * <code>element</code>, which refers to this element, followed by property
+     * names that each start with <code>.</code> or <code>?.</code>, for example
+     * <code>event.isTrusted</code> or <code>event.key?.length</code>.
+     * <p>
+     * The browser reads the path without compiling anything, so this also works
+     * with a Content Security Policy that does not allow
+     * <code>unsafe-eval</code>. To filter events in other ways, declare the
+     * filter in a {@link com.vaadin.flow.js.JsSnippets} interface and use
+     * {@link #setFilterExpression(DomEventFilter)}.
+     * <p>
+     * Any previous filter for this registration is discarded, also one set with
+     * {@link #setFilterExpression(DomEventFilter)}. {@link #getFilter()}
+     * returns the path.
+     *
+     * @param path
+     *            the property path of the filter, or <code>null</code> to clear
+     *            the filter
+     * @return this registration, for chaining
+     * @throws IllegalArgumentException
+     *             if the path is not a property path
+     */
+    @SuppressForbidden
+    default DomListenerRegistration setFilterPath(String path) {
+        return setFilter(path == null ? null
+                : requirePropertyPath(path, "Event filter path",
+                        "Declare other filters in a JsSnippets interface and set them as a DomEventFilter."));
+    }
 
     /**
      * Sets declared JavaScript that filters the events for this listener. When
@@ -601,8 +642,7 @@ public interface DomListenerRegistration extends Registration {
     }
 
     /**
-     * Checks that the given string is a property path that the browser reads
-     * without compiling it.
+     * Checks that the given string is a property path of event data.
      *
      * @param path
      *            the string to check, not <code>null</code>
@@ -611,10 +651,32 @@ public interface DomListenerRegistration extends Registration {
      *             if the string is not a property path
      */
     private static String requirePropertyPath(String path) {
-        Objects.requireNonNull(path, "Event data path cannot be null");
+        return requirePropertyPath(path, "Event data path",
+                "Declare other event data in a JsSnippets interface and add it as a DomEventData.");
+    }
+
+    /**
+     * Checks that the given string is a property path that the browser reads
+     * without compiling it.
+     *
+     * @param path
+     *            the string to check, not <code>null</code>
+     * @param name
+     *            what the path is, for the message when it is <code>null</code>
+     * @param alternative
+     *            what to do instead, for the message when it is not a property
+     *            path
+     * @return the given path
+     * @throws IllegalArgumentException
+     *             if the string is not a property path
+     */
+    private static String requirePropertyPath(String path, String name,
+            String alternative) {
+        Objects.requireNonNull(path, name + " cannot be null");
         if (!ElementListenerMap.isPropertyPath(path)) {
             throw new IllegalArgumentException("'" + path
-                    + "' is not a property path, which is 'event' or 'element' followed by property names that each start with '.' or '?.'. Declare other event data in a JsSnippets interface and add it as a DomEventData.");
+                    + "' is not a property path, which is 'event' or 'element' followed by property names that each start with '.' or '?.'. "
+                    + alternative);
         }
         return path;
     }
