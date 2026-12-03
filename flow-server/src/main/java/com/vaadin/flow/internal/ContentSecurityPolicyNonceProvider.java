@@ -32,6 +32,8 @@ import com.vaadin.flow.server.VaadinRequest;
  * no policy uses it, and a policy that uses it blocks a script without it.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
+ * 
+ * @since 25.4
  */
 @FunctionalInterface
 public interface ContentSecurityPolicyNonceProvider {

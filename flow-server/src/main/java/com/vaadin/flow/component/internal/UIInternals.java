@@ -1371,6 +1371,7 @@ public class UIInternals implements Serializable {
      *
      * @return {@code true} if the related UI is the current UI and its session
      *         is locked by the current thread, {@code false} otherwise
+     * @since 25.4
      */
     public boolean isCurrentAndLocked() {
         return UI.getCurrent() == ui && session != null && session.hasLock();
