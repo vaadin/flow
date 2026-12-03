@@ -218,13 +218,34 @@ public class ElementListenersTest
     @ValueSource(strings = { "event.x * 2", "event.composedPath()[0]",
             "window.location", "event.", "event..x", "detail.value", "" })
     void addEventDataPath_notPropertyPath_throwsWithoutAdding(String path) {
-        DomListenerRegistration registration = ns.add("eventType", noOp);
+        DomListenerRegistration registration = ns.add("eventType", noOp)
+                .setFilterByProperty("event.isTrusted");
 
         assertThrows(IllegalArgumentException.class,
                 () -> registration.addEventDataPath(path));
         assertThrows(IllegalArgumentException.class,
                 () -> registration.addEventDataElementPath(path));
-        assertEquals(Set.of(), getExpressions("eventType"));
+        assertThrows(IllegalArgumentException.class,
+                () -> registration.setFilterByProperty(path));
+        assertEquals(Set.of("event.isTrusted"), getExpressions("eventType"));
+        assertEquals("event.isTrusted", registration.getFilter());
+    }
+
+    @Test
+    void setFilterByProperty_propertyPath_replacesFilterAndNullClears() {
+        DomListenerRegistration registration = ns.add("keydown", noOp)
+                .setFilterExpression(JS.isKey("Enter"))
+                .setFilterByProperty("event.key?.length");
+
+        assertEquals("event.key?.length", registration.getFilter());
+        assertEquals(List.of("event.key?.length"),
+                JacksonUtils.getKeys(eventSettings(ns, "keydown")));
+
+        registration.setFilterByProperty(null);
+
+        assertNull(registration.getFilter());
+        assertEquals(List.of(),
+                JacksonUtils.getKeys(eventSettings(ns, "keydown")));
     }
 
     @Test
@@ -661,11 +682,11 @@ public class ElementListenersTest
         AtomicInteger emptyCount = new AtomicInteger();
         AtomicInteger nullCount = new AtomicInteger();
         ns.add("keydown", e -> keyCount.incrementAndGet())
-                .setFilter("event.key");
+                .setFilterByProperty("event.key");
         ns.add("keydown", e -> emptyCount.incrementAndGet())
-                .setFilter("event.code");
+                .setFilterByProperty("event.code");
         ns.add("keydown", e -> nullCount.incrementAndGet())
-                .setFilter("event.target.value");
+                .setFilterByProperty("event.target.value");
 
         ObjectNode fromClient = JacksonUtils.createObjectNode();
         fromClient.put("event.key", "Enter");

@@ -106,7 +106,8 @@ public @interface DomEvent {
      * {@link com.vaadin.flow.component.dependency.Uses} on a class that is
      * reached.
      *
-     * @see DomListenerRegistration#setFilter(String)
+     * @see DomListenerRegistration#setFilterByProperty(String)
+     * @see DomListenerRegistration#setFilterExpression(com.vaadin.flow.dom.DomEventFilter)
      *
      * @return the filter expression to use, or empty string to not use any
      *         filtering

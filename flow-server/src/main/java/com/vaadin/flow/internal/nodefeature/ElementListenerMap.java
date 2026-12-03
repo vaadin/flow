@@ -531,6 +531,16 @@ public class ElementListenerMap extends NodeMap {
             return this;
         }
 
+        /**
+         * {@inheritDoc}
+         *
+         * @deprecated JavaScript that is sent as a string is compiled by the
+         *             browser. Use {@link #setFilterByProperty(String)} for a
+         *             property path, and a {@link DomEventFilter} with
+         *             {@link #setFilterExpression(DomEventFilter)} for any
+         *             other filter.
+         */
+        @Deprecated(since = "25.5")
         @Override
         public DomListenerRegistration setFilter(String filter) {
             if (filter != null && !isPropertyPath(filter)) {
@@ -1137,6 +1147,31 @@ public class ElementListenerMap extends NodeMap {
                     "The registration must be one returned by an ElementListenerMap");
         }
         wrapper.addBundledEventData(eventData);
+    }
+
+    /**
+     * Sets a filter string on a registration, like the deprecated
+     * {@link DomListenerRegistration#setFilter(String)}. Reports a filter that
+     * the browser compiles from a string, which is any filter other than a
+     * property path or a filter listed in
+     * {@link com.vaadin.flow.js.JsStringFallback#filters()}.
+     *
+     * @param registration
+     *            the registration to set the filter on, not <code>null</code>
+     * @param filter
+     *            the filter, or <code>null</code> to clear the filter
+     * @throws com.vaadin.flow.server.ContentSecurityPolicyViolationException
+     *             in the
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT}
+     *             Content Security Policy mode, if the filter is compiled by
+     *             the browser
+     */
+    @SuppressWarnings("deprecation")
+    @SuppressForbidden
+    public static void setFilter(DomListenerRegistration registration,
+            String filter) {
+        Objects.requireNonNull(registration, "Registration cannot be null");
+        registration.setFilter(filter);
     }
 
     /**

@@ -346,7 +346,7 @@ public class ComponentEventBus implements Serializable {
         if (bundledFilter) {
             ElementListenerMap.setBundledFilter(registration, filter);
         } else if (!"".equals(filter)) {
-            registration.setFilter(filter);
+            ElementListenerMap.setFilter(registration, filter);
         }
 
         if (debounceTimeout != 0) {
