@@ -18,6 +18,7 @@ package com.vaadin.flow.component.trigger.internal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -103,6 +104,39 @@ class TriggerSimulatorTest {
 
         settle.run();
         assertEquals(List.of(expected), outcomes);
+    }
+
+    static Stream<Arguments> outcomeDroppedChanges() {
+        return Stream.of(
+                Arguments.of("disabled",
+                        (Consumer<TagComponent>) host -> host.getElement()
+                                .setEnabled(false)),
+                Arguments.of("hidden",
+                        (Consumer<TagComponent>) host -> host
+                                .setVisible(false)),
+                Arguments.of("detached", (Consumer<TagComponent>) host -> host
+                        .getElement().removeFromParent()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("outcomeDroppedChanges")
+    void hostChangedBeforeSettlement_outcomeDropped(String change,
+            Consumer<TagComponent> changeHost) {
+        List<String> outcomes = new ArrayList<>();
+        new ClickTrigger(button).triggers(
+                new WriteToClipboardAction(new LiteralInput<>("Hello"), null,
+                        copied -> outcomes.add("copied " + copied),
+                        error -> outcomes.add("error " + error)));
+        Runnable settle = readListener().handleEvent(browser);
+
+        changeHost.accept(button);
+        // The browser reports the outcome after the response to the click
+        ui.getInternals().getStateTree().collectChanges(nodeChange -> {
+        });
+        settle.run();
+
+        assertEquals(List.of("Hello|null"), written);
+        assertEquals(List.of(), outcomes);
     }
 
     @Test
@@ -194,7 +228,8 @@ class TriggerSimulatorTest {
         JsFunction initializer = singleInstallFn(ui);
 
         NotSimulatedException e = assertThrows(NotSimulatedException.class,
-                () -> TriggerSimulator.readEventListener(initializer));
+                () -> TriggerSimulator.readEventListener(button.getElement(),
+                        initializer));
 
         assertTrue(String.valueOf(e.getMessage()).contains("runAfterTimeout"),
                 e.getMessage());
@@ -202,6 +237,7 @@ class TriggerSimulatorTest {
 
     private EventListener readListener() {
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
-        return TriggerSimulator.readEventListener(singleInstallFn(ui));
+        return TriggerSimulator.readEventListener(button.getElement(),
+                singleInstallFn(ui));
     }
 }

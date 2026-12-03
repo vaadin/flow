@@ -24,12 +24,16 @@ import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.trigger.internal.WriteToClipboardAction.WriteToClipboardJs;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.StateTree;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.server.communication.ReturnChannelHandler;
+import com.vaadin.flow.shared.JsonConstants;
 
 /**
  * Does on the server what the browser does with the JavaScript of a trigger, so
@@ -38,10 +42,11 @@ import com.vaadin.flow.js.JsCall;
  * <p>
  * A trigger reaches the browser as an element initializer whose function is
  * composed of the snippets of {@link TriggerJs}, {@link TriggerInputJs} and the
- * actions. {@link #readEventListener(JsFunction)} reads such an initializer,
- * and {@link EventListener#handleEvent(Browser)} runs it the way the browser
- * runs it when the event fires. What the browser itself provides, such as the
- * clipboard, comes from a {@link Browser} that the test framework implements.
+ * actions. {@link #readEventListener(Element, JsFunction)} reads such an
+ * initializer, and {@link EventListener#handleEvent(Browser)} runs it the way
+ * the browser runs it when the event fires. What the browser itself provides,
+ * such as the clipboard, comes from a {@link Browser} that the test framework
+ * implements.
  * <p>
  * Snippets that are not simulated throw {@link NotSimulatedException}. Each
  * snippet that is simulated here has to keep doing what its JavaScript does.
@@ -118,12 +123,14 @@ public final class TriggerSimulator {
     /**
      * A listener that a trigger installs for a DOM event.
      *
+     * @param host
+     *            the element the listener is installed on
      * @param eventName
      *            the name of the DOM event, such as {@code click}
      * @param action
      *            the function the listener calls
      */
-    public record EventListener(String eventName,
+    public record EventListener(Element host, String eventName,
             JsFunction action) implements Serializable {
 
         /**
@@ -132,7 +139,10 @@ public final class TriggerSimulator {
          * The browser settles the promises that the listener starts only after
          * the event has been handled, so the outcomes the listener reports to
          * the server are delivered by the returned task. Run it once the
-         * server-side event of the same user action has been fired.
+         * server-side event of the same user action has been fired. The task
+         * delivers them as the browser does, so an outcome is dropped if the
+         * host has meanwhile been disabled, hidden or detached, or the trigger
+         * removed.
          *
          * @param browser
          *            what the browser provides, not {@code null}
@@ -141,10 +151,16 @@ public final class TriggerSimulator {
          * @throws NotSimulatedException
          *             if the listener uses JavaScript that is not simulated;
          *             nothing has been done in that case
+         * @throws IllegalStateException
+         *             if the host is not attached
          */
         public Runnable handleEvent(Browser browser) {
+            if (!(host.getNode().getOwner() instanceof StateTree tree)) {
+                throw new IllegalStateException(
+                        "The host of the listener is not attached");
+            }
             List<Runnable> settlements = new ArrayList<>();
-            evaluate(action, browser, settlements);
+            evaluate(action, tree.getUI(), browser, settlements);
             return () -> settlements.forEach(Runnable::run);
         }
     }
@@ -153,6 +169,8 @@ public final class TriggerSimulator {
      * Reads the DOM event listener that a trigger installs with the given
      * element initializer.
      *
+     * @param host
+     *            the element the initializer is installed on, not {@code null}
      * @param initializer
      *            the function of the element initializer, not {@code null}
      * @return the listener, not {@code null}
@@ -161,11 +179,12 @@ public final class TriggerSimulator {
      *             such as a timeout or size trigger, or is not declared as a
      *             snippet
      */
-    public static EventListener readEventListener(JsFunction initializer) {
+    public static EventListener readEventListener(Element host,
+            JsFunction initializer) {
         JsCall call = declaredCallOf(initializer);
         if (call.definitionType() == TriggerJs.class
                 && "listenToEvent".equals(call.methodName())) {
-            return new EventListener((String) call.arguments().get(1),
+            return new EventListener(host, (String) call.arguments().get(1),
                     (JsFunction) call.arguments().get(0));
         }
         throw notSimulated(call);
@@ -179,7 +198,7 @@ public final class TriggerSimulator {
             @Nullable BrowserRejectedException error) implements Serializable {
     }
 
-    private static @Nullable Object evaluate(JsFunction function,
+    private static @Nullable Object evaluate(JsFunction function, UI ui,
             Browser browser, List<Runnable> settlements) {
         JsCall call = declaredCallOf(function);
         List<Object> args = call.arguments();
@@ -202,11 +221,11 @@ public final class TriggerSimulator {
                 && "writeToClipboard".equals(method)) {
             // All inputs are read before the write, as the arguments of
             // writePayload are, so a failing input writes nothing
-            String text = asText(
-                    evaluate((JsFunction) args.get(0), browser, settlements));
-            String html = asText(
-                    evaluate((JsFunction) args.get(1), browser, settlements));
-            if (evaluate((JsFunction) args.get(2), browser,
+            String text = asText(evaluate((JsFunction) args.get(0), ui, browser,
+                    settlements));
+            String html = asText(evaluate((JsFunction) args.get(1), ui, browser,
+                    settlements));
+            if (evaluate((JsFunction) args.get(2), ui, browser,
                     settlements) != null) {
                 throw new NotSimulatedException(
                         "Copying an image is not simulated");
@@ -219,7 +238,7 @@ public final class TriggerSimulator {
             return new Settled(true, text != null ? text : html, null);
         }
         if (type == TriggerJs.class && "reportOutcome".equals(method)) {
-            Object result = evaluate((JsFunction) args.get(0), browser,
+            Object result = evaluate((JsFunction) args.get(0), ui, browser,
                     settlements);
             if (!(result instanceof Settled settled)) {
                 // The JavaScript calls then() on the result, which only a
@@ -230,10 +249,24 @@ public final class TriggerSimulator {
             }
             ReturnChannelRegistration channel = (ReturnChannelRegistration) args
                     .get(1);
-            settlements.add(() -> channel.invoke(encodeOutcome(settled)));
+            settlements.add(
+                    () -> sendToChannel(ui, channel, encodeOutcome(settled)));
             return null;
         }
         throw notSimulated(call);
+    }
+
+    // Goes through the handler of the message that the browser sends, which
+    // drops it when the channel is gone or its node no longer takes updates
+    private static void sendToChannel(UI ui, ReturnChannelRegistration channel,
+            ArrayNode arguments) {
+        ObjectNode invocation = JacksonUtils.createObjectNode();
+        invocation.put(JsonConstants.RPC_TYPE, JsonConstants.RPC_TYPE_CHANNEL);
+        invocation.put(JsonConstants.RPC_NODE, channel.getStateNodeId());
+        invocation.put(JsonConstants.RPC_CHANNEL, channel.getChannelId());
+        invocation.set(JsonConstants.RPC_CHANNEL_ARGUMENTS, arguments);
+        new ReturnChannelHandler().handle(ui, invocation)
+                .ifPresent(Runnable::run);
     }
 
     private static @Nullable Object readProperty(Element element, String name) {
