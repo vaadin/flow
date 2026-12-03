@@ -690,6 +690,7 @@ public final class VaadinSecurityConfigurer
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)
      * @see #contentSecurityPolicy(Consumer, Customizer)
+     * @since 25.4
      */
     public VaadinSecurityConfigurer contentSecurityPolicy() {
         return contentSecurityPolicy(policy -> {
@@ -720,6 +721,7 @@ public final class VaadinSecurityConfigurer
      *            changes the policy before it is given to Spring Security, not
      *            null
      * @return this configurer, for chaining
+     * @since 25.4
      */
     public VaadinSecurityConfigurer contentSecurityPolicy(
             Consumer<ContentSecurityPolicy> policyCustomizer) {
@@ -757,6 +759,7 @@ public final class VaadinSecurityConfigurer
      *            sets other options of the Content Security Policy
      *            configuration of Spring Security, not null
      * @return this configurer, for chaining
+     * @since 25.4
      */
     public VaadinSecurityConfigurer contentSecurityPolicy(
             Consumer<ContentSecurityPolicy> policyCustomizer,
