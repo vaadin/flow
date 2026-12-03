@@ -871,8 +871,10 @@ public final class JsDefinitionProxy {
         }
 
         @Override
-        public void then(SerializableConsumer<T> resultHandler,
-                SerializableConsumer<String> errorHandler) {
+        public void then(@Nullable SerializableConsumer<T> resultHandler,
+                @Nullable SerializableConsumer<String> errorHandler) {
+            // Callers outside null-marked code can still pass null, which is
+            // rejected like PendingJavaScriptResult does
             if (resultHandler == null) {
                 throw new IllegalArgumentException(
                         "Result handler cannot be null");
