@@ -1150,31 +1150,6 @@ public class ElementListenerMap extends NodeMap {
     }
 
     /**
-     * Sets a filter string on a registration, like the deprecated
-     * {@link DomListenerRegistration#setFilter(String)}. Reports a filter that
-     * the browser compiles from a string, which is any filter other than a
-     * property path or a filter listed in
-     * {@link com.vaadin.flow.js.JsStringFallback#filters()}.
-     *
-     * @param registration
-     *            the registration to set the filter on, not <code>null</code>
-     * @param filter
-     *            the filter, or <code>null</code> to clear the filter
-     * @throws com.vaadin.flow.server.ContentSecurityPolicyViolationException
-     *             in the
-     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT}
-     *             Content Security Policy mode, if the filter is compiled by
-     *             the browser
-     */
-    @SuppressWarnings("deprecation")
-    @SuppressForbidden
-    public static void setFilter(DomListenerRegistration registration,
-            String filter) {
-        Objects.requireNonNull(registration, "Registration cannot be null");
-        registration.setFilter(filter);
-    }
-
-    /**
      * Sets a {@link com.vaadin.flow.component.DomEvent#filter()} that the build
      * has put into the bundle as a function as the filter of a registration of
      * this map, like {@link DomListenerRegistration#setFilter(String)} but

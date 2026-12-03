@@ -30,7 +30,6 @@ com.vaadin.flow.internal.nodefeature.ElementListenerMap#addEventData(com.vaadin.
 
 @defaultMessage Sets an event filter as a string, which the browser compiles unless it is a property path. Use setFilterByProperty(...) for a property path, or declare a DomEventFilter in a @JsDefinition interface and set it with setFilterExpression(...)
 com.vaadin.flow.dom.DomListenerRegistration#setFilter(java.lang.String)
-com.vaadin.flow.internal.nodefeature.ElementListenerMap#setFilter(com.vaadin.flow.dom.DomListenerRegistration,java.lang.String)
 
 @defaultMessage Queues JavaScript sent as a string without the check of the strict Content Security Policy mode. Use UIInternals.addJavaScriptInvocation(JsCall) with a call of a @JsDefinition interface
 com.vaadin.flow.component.internal.UIInternals$JavaScriptInvocation#<init>(java.lang.String,java.lang.Object[])

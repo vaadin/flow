@@ -218,17 +218,27 @@ public class ElementListenersTest
     @ValueSource(strings = { "event.x * 2", "event.composedPath()[0]",
             "window.location", "event.", "event..x", "detail.value", "" })
     void addEventDataPath_notPropertyPath_throwsWithoutAdding(String path) {
-        DomListenerRegistration registration = ns.add("eventType", noOp)
-                .setFilterByProperty("event.isTrusted");
+        DomListenerRegistration registration = ns.add("eventType", noOp);
 
         assertThrows(IllegalArgumentException.class,
                 () -> registration.addEventDataPath(path));
         assertThrows(IllegalArgumentException.class,
                 () -> registration.addEventDataElementPath(path));
+        assertEquals(Set.of(), getExpressions("eventType"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "event.x * 2", "event.composedPath()[0]",
+            "window.location", "event.", "event..x", "detail.value", "" })
+    void setFilterByProperty_notPropertyPath_throwsAndKeepsPreviousFilter(
+            String path) {
+        DomListenerRegistration registration = ns.add("eventType", noOp)
+                .setFilterByProperty("event.isTrusted");
+
         assertThrows(IllegalArgumentException.class,
                 () -> registration.setFilterByProperty(path));
-        assertEquals(Set.of("event.isTrusted"), getExpressions("eventType"));
         assertEquals("event.isTrusted", registration.getFilter());
+        assertEquals(Set.of("event.isTrusted"), getExpressions("eventType"));
     }
 
     @Test

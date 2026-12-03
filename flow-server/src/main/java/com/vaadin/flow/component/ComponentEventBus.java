@@ -288,6 +288,7 @@ public class ComponentEventBus implements Serializable {
      */
     // Applies the event data and filter strings of the annotations, which
     // the browser compiles unless they are property paths or bundled
+    @SuppressWarnings("deprecation")
     @SuppressForbidden
     private <T extends ComponentEvent<?>> void addDomTrigger(Class<T> eventType,
             com.vaadin.flow.component.DomEvent annotation,
@@ -346,7 +347,7 @@ public class ComponentEventBus implements Serializable {
         if (bundledFilter) {
             ElementListenerMap.setBundledFilter(registration, filter);
         } else if (!"".equals(filter)) {
-            ElementListenerMap.setFilter(registration, filter);
+            registration.setFilter(filter);
         }
 
         if (debounceTimeout != 0) {
