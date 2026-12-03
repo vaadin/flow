@@ -540,7 +540,7 @@ public class ElementListenerMap extends NodeMap {
          *             {@link #setFilterExpression(DomEventFilter)} for any
          *             other filter.
          */
-        @Deprecated(since = "25.5")
+        @Deprecated(since = "25.4")
         @Override
         public DomListenerRegistration setFilter(String filter) {
             if (filter != null && !isPropertyPath(filter)) {
