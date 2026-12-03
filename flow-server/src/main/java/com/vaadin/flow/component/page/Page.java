@@ -467,7 +467,7 @@ public class Page implements Serializable {
      *             <code>Promise</code> in a {@link JsSnippets} interface and
      *             add it with {@link #addDynamicImport(JsFunction)}.
      */
-    @Deprecated(since = "25.5")
+    @Deprecated(since = "25.4")
     public void addDynamicImport(String expression) {
         JsCall fallback = JsStringFallbacks.findDeclaredFunction(expression,
                 new Object[0]);
@@ -792,7 +792,7 @@ public class Page implements Serializable {
      *             browser. Declare the JavaScript in a {@link JsInvokers}
      *             interface and call it through {@link #executeJs(Class)}.
      */
-    @Deprecated(since = "25.5")
+    @Deprecated(since = "25.4")
     @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
             Object... parameters) {

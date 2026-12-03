@@ -203,7 +203,7 @@ public interface DomListenerRegistration extends Registration {
      *             {@link #setFilterExpression(DomEventFilter)} for any other
      *             filter.
      */
-    @Deprecated(since = "25.5")
+    @Deprecated(since = "25.4")
     DomListenerRegistration setFilter(String filter);
 
     /**

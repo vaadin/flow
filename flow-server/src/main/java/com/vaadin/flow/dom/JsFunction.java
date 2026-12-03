@@ -138,7 +138,7 @@ public final class JsFunction implements JsSnippet {
      *             interface, as the class documentation shows, and get it with
      *             {@link JsSnippets#of(Class)}.
      */
-    @Deprecated(since = "25.5")
+    @Deprecated(since = "25.4")
     public static JsFunction of(String body, @Nullable Object... captures) {
         Objects.requireNonNull(body, "body");
         Objects.requireNonNull(captures, "captures");

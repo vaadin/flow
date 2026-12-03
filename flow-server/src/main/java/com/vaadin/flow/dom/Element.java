@@ -2072,7 +2072,7 @@ public class Element extends Node<Element> {
      *             browser. Declare the JavaScript in a {@link JsInvokers}
      *             interface and call it through {@link #executeJs(Class)}.
      */
-    @Deprecated(since = "25.5")
+    @Deprecated(since = "25.4")
     public PendingJavaScriptResult executeJs(String expression,
             @Nullable Object @Nullable... parameters) {
         @Nullable
@@ -2289,7 +2289,7 @@ public class Element extends Node<Element> {
      *             {@link JsSnippets} interface and add it with
      *             {@link #addJsInitializer(JsFunction)}.
      */
-    @Deprecated(since = "25.5")
+    @Deprecated(since = "25.4")
     @SuppressForbidden
     public Registration addJsInitializer(String expression,
             @Nullable Object @Nullable... parameters) {
