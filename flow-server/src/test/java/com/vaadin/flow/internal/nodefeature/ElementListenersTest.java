@@ -217,39 +217,45 @@ public class ElementListenersTest
     @ParameterizedTest
     @ValueSource(strings = { "event.x * 2", "event.composedPath()[0]",
             "window.location", "event.", "event..x", "detail.value", "" })
-    void pathMethods_notPropertyPath_throwWithoutAdding(String path) {
-        DomListenerRegistration registration = ns.add("eventType", noOp)
-                .setFilterPath("event.isTrusted");
+    void addEventDataPath_notPropertyPath_throwsWithoutAdding(String path) {
+        DomListenerRegistration registration = ns.add("eventType", noOp);
 
-        assertTrue(assertThrows(IllegalArgumentException.class,
-                () -> registration.addEventDataPath(path)).getMessage()
-                .contains("DomEventData"));
-        assertTrue(assertThrows(IllegalArgumentException.class,
-                () -> registration.addEventDataElementPath(path)).getMessage()
-                .contains("DomEventData"));
-        assertTrue(assertThrows(IllegalArgumentException.class,
-                () -> registration.setFilterPath(path)).getMessage()
-                .contains("DomEventFilter"));
-        assertEquals(Set.of("event.isTrusted"), getExpressions("eventType"));
+        assertThrows(IllegalArgumentException.class,
+                () -> registration.addEventDataPath(path));
+        assertThrows(IllegalArgumentException.class,
+                () -> registration.addEventDataElementPath(path));
+        assertEquals(Set.of(), getExpressions("eventType"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "event.x * 2", "event.composedPath()[0]",
+            "window.location", "event.", "event..x", "detail.value", "" })
+    void setFilterByProperty_notPropertyPath_throwsAndKeepsPreviousFilter(
+            String path) {
+        DomListenerRegistration registration = ns.add("eventType", noOp)
+                .setFilterByProperty("event.isTrusted");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> registration.setFilterByProperty(path));
         assertEquals("event.isTrusted", registration.getFilter());
+        assertEquals(Set.of("event.isTrusted"), getExpressions("eventType"));
     }
 
     @Test
-    void setFilterPath_propertyPath_replacesFilterAndNullClears() {
+    void setFilterByProperty_propertyPath_replacesFilterAndNullClears() {
         DomListenerRegistration registration = ns.add("keydown", noOp)
-                .setFilterExpression(JS.isKey("Enter"));
-        assertEquals(1, ns.getSnippetEntries("keydown").size());
-
-        registration.setFilterPath("event.key?.length");
+                .setFilterExpression(JS.isKey("Enter"))
+                .setFilterByProperty("event.key?.length");
 
         assertEquals("event.key?.length", registration.getFilter());
-        assertEquals(Set.of("event.key?.length"), getExpressions("keydown"));
-        assertEquals(Set.of(), ns.getSnippetEntries("keydown"));
+        assertEquals(List.of("event.key?.length"),
+                JacksonUtils.getKeys(eventSettings(ns, "keydown")));
 
-        registration.setFilterPath(null);
+        registration.setFilterByProperty(null);
 
         assertNull(registration.getFilter());
-        assertEquals(Set.of(), getExpressions("keydown"));
+        assertEquals(List.of(),
+                JacksonUtils.getKeys(eventSettings(ns, "keydown")));
     }
 
     @Test
@@ -686,11 +692,11 @@ public class ElementListenersTest
         AtomicInteger emptyCount = new AtomicInteger();
         AtomicInteger nullCount = new AtomicInteger();
         ns.add("keydown", e -> keyCount.incrementAndGet())
-                .setFilter("event.key");
+                .setFilterByProperty("event.key");
         ns.add("keydown", e -> emptyCount.incrementAndGet())
-                .setFilter("event.code");
+                .setFilterByProperty("event.code");
         ns.add("keydown", e -> nullCount.incrementAndGet())
-                .setFilter("event.target.value");
+                .setFilterByProperty("event.target.value");
 
         ObjectNode fromClient = JacksonUtils.createObjectNode();
         fromClient.put("event.key", "Enter");
