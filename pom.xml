@@ -85,9 +85,17 @@
       Scoped to this one rule, so the lock files keep being analyzed for
       everything else.
     -->
-    <sonar.issue.ignore.multicriteria>agenticInstallScripts</sonar.issue.ignore.multicriteria>
+    <!--
+      S1133 flags every @Deprecated element as a reminder to remove it. Flow
+      deprecates API on purpose and keeps it until a later major release, so
+      the reminder is noise on code that is deliberately kept. Ignored for
+      the whole project.
+    -->
+    <sonar.issue.ignore.multicriteria>agenticInstallScripts,deprecatedCode</sonar.issue.ignore.multicriteria>
     <sonar.issue.ignore.multicriteria.agenticInstallScripts.ruleKey>githubactions:S6505</sonar.issue.ignore.multicriteria.agenticInstallScripts.ruleKey>
     <sonar.issue.ignore.multicriteria.agenticInstallScripts.resourceKey>**/.github/workflows/*.lock.yml</sonar.issue.ignore.multicriteria.agenticInstallScripts.resourceKey>
+    <sonar.issue.ignore.multicriteria.deprecatedCode.ruleKey>java:S1133</sonar.issue.ignore.multicriteria.deprecatedCode.ruleKey>
+    <sonar.issue.ignore.multicriteria.deprecatedCode.resourceKey>**/*</sonar.issue.ignore.multicriteria.deprecatedCode.resourceKey>
 
     <maven.javadoc.skip>true</maven.javadoc.skip>
     <failOnMissingWebXml>false</failOnMissingWebXml>
