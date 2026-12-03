@@ -1363,8 +1363,9 @@ jobs:
       # the version half published. A run that waits here is replaced by the
       # next one to arrive, which is fine as long as that one is newer; when it
       # is older, its head check skips it and the snapshot is published again
-      # by the next commit on the branch.
-      group: ${{ github.workflow }}-snapshot-deploy-${{ github.event.merge_group.base_ref || github.ref }}
+      # by the next commit on the branch. The colon keeps a pull request, whose
+      # workflow-level group ends in its branch name, out of this group.
+      group: ${{ github.workflow }}-snapshot-deploy:${{ github.event.merge_group.base_ref || github.ref }}
       cancel-in-progress: false
     timeout-minutes: 60
     runs-on: ubuntu-26.04
