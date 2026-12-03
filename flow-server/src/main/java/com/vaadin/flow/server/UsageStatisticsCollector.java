@@ -62,6 +62,19 @@ class UsageStatisticsCollector implements Serializable {
      *            the service to collect the statistics of
      */
     static void collect(VaadinService service) {
+        collect(service, VaadinService.class.getModule());
+    }
+
+    /**
+     * Collects the usage statistics of the given service, with Flow loaded in
+     * the given module.
+     *
+     * @param service
+     *            the service to collect the statistics of
+     * @param flowModule
+     *            the module that Flow's classes are loaded in
+     */
+    static void collect(VaadinService service, Module flowModule) {
         DeploymentConfiguration configuration = service
                 .getDeploymentConfiguration();
         if (configuration.isProductionMode()) {
@@ -77,7 +90,7 @@ class UsageStatisticsCollector implements Serializable {
         addFrontendToolUsageStatistics(configuration);
         addThemeAnnotationUsageStatistics(service);
         addContentSecurityPolicyModeUsageStatistics(configuration);
-        addModulePathUsageStatistics(VaadinService.class.getModule());
+        addModulePathUsageStatistics(flowModule);
     }
 
     /**
@@ -88,7 +101,7 @@ class UsageStatisticsCollector implements Serializable {
      * @param flowModule
      *            the module that Flow's classes are loaded in
      */
-    static void addModulePathUsageStatistics(Module flowModule) {
+    private static void addModulePathUsageStatistics(Module flowModule) {
         if (flowModule.isNamed()) {
             UsageStatistics.markAsUsed(STATISTIC_MODULE_PATH, null);
         }

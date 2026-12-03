@@ -445,11 +445,13 @@ class VaadinServiceTest {
 
     @Test
     void namedModule_modulePathReported() {
+        MockVaadinServletService service = new MockVaadinServletService();
+        service.init(new MockInstantiator());
         UsageStatistics.resetEntries();
+        assertFalse(getUsageStatisticsNames().contains("flow/module-path"));
 
         // java.base stands in for Flow loaded as a named module
-        UsageStatisticsCollector
-                .addModulePathUsageStatistics(Object.class.getModule());
+        UsageStatisticsCollector.collect(service, Object.class.getModule());
 
         assertTrue(getUsageStatisticsNames().contains("flow/module-path"));
     }
