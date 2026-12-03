@@ -505,6 +505,7 @@ public class IndexHtmlRequestHandlerTest {
         when(response.containsHeader("Content-Security-Policy-Report-Only"))
                 .thenReturn(true);
         Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
         // Other classes log through the real loggers
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
                 LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
