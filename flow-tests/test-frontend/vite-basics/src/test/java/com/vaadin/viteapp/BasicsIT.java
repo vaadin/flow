@@ -63,6 +63,27 @@ public class BasicsIT extends ViteDevModeIT {
     }
 
     @Test
+    public void usageStatisticsRunWithoutFunctionConstructor() {
+        // The development mode detector runs code that is left in a dev mode
+        // comment with new Function, which a strict Content Security Policy
+        // blocks. With the code taken out of the comment, it is not called.
+        Assert.assertEquals(
+                "The usage statistics should run without new Function",
+                Boolean.TRUE, executeScript("""
+                        const original = window.Function;
+                        window.Function = function () {
+                            throw new Error('new Function called');
+                        };
+                        try {
+                            window.runUsageStatistics();
+                        } finally {
+                            window.Function = original;
+                        }
+                        return !!window.Vaadin.usageStatsChecker;
+                        """));
+    }
+
+    @Test
     public void noTypescriptErrors() throws Exception {
         // Ensure the file was loaded
         Assert.assertEquals("good", executeScript("return window.bad()"));
