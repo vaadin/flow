@@ -257,7 +257,7 @@ public interface DomListenerRegistration extends Registration {
      * Policy that does not allow <code>unsafe-eval</code>.
      * <p>
      * Any previous filter for this registration is discarded, also one set with
-     * {@link #setFilter(String)}.
+     * {@link #setFilterPath(String)} or {@link #setFilter(String)}.
      *
      * @param filter
      *            the filter, or <code>null</code> to clear the filter
@@ -280,6 +280,7 @@ public interface DomListenerRegistration extends Registration {
      * {@link #setFilterExpression(DomEventFilter)}, because such a filter has
      * no expression.
      *
+     * @see #setFilterPath(String)
      * @see #setFilter(String)
      *
      * @return the current filter expression, or <code>null</code> if no filter
@@ -684,15 +685,16 @@ public interface DomListenerRegistration extends Registration {
     /**
      * Stops propagation of the event to upper level DOM elements.
      * <p>
-     * When used with {@link #setFilter(String)} or
-     * {@link #setFilterExpression(DomEventFilter)}, stopPropagation will only
-     * be called when the filter condition is met. For example, if you set a
-     * filter for specific keys, stopPropagation will only apply to those keys.
+     * When used with {@link #setFilterPath(String)},
+     * {@link #setFilterExpression(DomEventFilter)} or
+     * {@link #setFilter(String)}, stopPropagation will only be called when the
+     * filter condition is met. For example, if you set a filter for specific
+     * keys, stopPropagation will only apply to those keys.
      * <p>
      * Nothing is compiled from a string in the browser, unless the filter is
      * set with {@link #setFilter(String)}. So without a filter, or with a
-     * {@link DomEventFilter}, this works under a Content Security Policy
-     * without <code>unsafe-eval</code>.
+     * property path or a {@link DomEventFilter}, this works under a Content
+     * Security Policy without <code>unsafe-eval</code>.
      *
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/API/Event/stopPropagation">MDN
@@ -711,15 +713,16 @@ public interface DomListenerRegistration extends Registration {
      * as shortcut action on key press or context menu on "right click". This
      * might not be possible for some events.
      * <p>
-     * When used with {@link #setFilter(String)} or
-     * {@link #setFilterExpression(DomEventFilter)}, preventDefault will only be
-     * called when the filter condition is met. For example, if you set a filter
-     * for specific keys, preventDefault will only apply to those keys.
+     * When used with {@link #setFilterPath(String)},
+     * {@link #setFilterExpression(DomEventFilter)} or
+     * {@link #setFilter(String)}, preventDefault will only be called when the
+     * filter condition is met. For example, if you set a filter for specific
+     * keys, preventDefault will only apply to those keys.
      * <p>
      * Nothing is compiled from a string in the browser, unless the filter is
      * set with {@link #setFilter(String)}. So without a filter, or with a
-     * {@link DomEventFilter}, this works under a Content Security Policy
-     * without <code>unsafe-eval</code>.
+     * property path or a {@link DomEventFilter}, this works under a Content
+     * Security Policy without <code>unsafe-eval</code>.
      *
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/API/Event/preventDefault">MDN

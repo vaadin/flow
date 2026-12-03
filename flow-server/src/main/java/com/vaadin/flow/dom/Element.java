@@ -2220,7 +2220,9 @@ public class Element extends Node<Element> {
      * Asynchronously runs the given JavaScript expression in the browser in the
      * context of this element.
      *
-     * @deprecated Use {@link #executeJs(String, Object...)} instead. This
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the JavaScript in a {@link JsInvokers}
+     *             interface and call it through {@link #executeJs(Class)}. This
      *             method exists only for binary compatibility.
      * @param expression
      *            the JavaScript expression to invoke
