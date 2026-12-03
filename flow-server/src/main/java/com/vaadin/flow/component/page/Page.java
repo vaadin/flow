@@ -710,6 +710,7 @@ public class Page implements Serializable {
      *             method returns something other than <code>void</code>,
      *             <code>JavaScriptResult</code> or
      *             <code>PendingJavaScriptResult</code>
+     * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
             Class<T> definitionType) {

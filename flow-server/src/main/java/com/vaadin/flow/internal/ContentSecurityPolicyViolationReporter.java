@@ -181,6 +181,7 @@ public final class ContentSecurityPolicyViolationReporter {
      *            <code>null</code>
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} mode
+     * @since 25.5
      */
     public static void reportStringJavaScript(String detail, String fix) {
         Objects.requireNonNull(detail, "The detail must not be null");
