@@ -439,6 +439,8 @@ class VaadinServiceTest {
 
         service.init(new MockInstantiator());
 
+        assertTrue(getUsageStatisticsNames().contains("flow/csp-off"),
+                "Development mode statistics should have been collected");
         assertFalse(getUsageStatisticsNames().contains("flow/module-path"),
                 "Flow on the class path should not be reported as module path");
     }
