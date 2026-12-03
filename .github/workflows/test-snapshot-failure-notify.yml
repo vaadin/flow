@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 10
     env:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SNAPSHOT_FAILURE_WEBHOOK }}
-      _BRANCH_REF: refs/heads/test-only
+      _BRANCH_REF: 'refs/heads/TEST, please ignore'
       _NEEDS: '{"snapshot-deploy":{"result":"failure"},"build":{"result":"success"}}'
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
