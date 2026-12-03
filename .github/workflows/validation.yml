@@ -1477,25 +1477,29 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-26.04
     env:
-      # A Slack Workflow Builder webhook trigger that takes one text variable,
-      # `message`, like the one release-digest.yml posts to.
-      SLACK_TRIGGER_URL: ${{ secrets.SLACK_SNAPSHOT_FAILURE_TRIGGER }}
+      # The incoming webhook of a Slack app. Slack binds it to the channel it
+      # was created for, so the URL alone decides where the report goes.
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SNAPSHOT_FAILURE_WEBHOOK }}
       _BRANCH_REF: ${{ github.event.merge_group.base_ref || github.ref }}
       _NEEDS: ${{ toJSON(needs) }}
     steps:
-      - name: Skip without a Slack trigger
-        if: ${{ env.SLACK_TRIGGER_URL == '' }}
+      - name: Skip without a Slack webhook
+        if: ${{ env.SLACK_WEBHOOK_URL == '' }}
         run: |
-          echo "⏭️ **SLACK_SNAPSHOT_FAILURE_TRIGGER** is not available to this run, not reporting the failure to Slack" \
+          echo "⏭️ **SLACK_SNAPSHOT_FAILURE_WEBHOOK** is not available to this run, not reporting the failure to Slack" \
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Post to Slack
-        if: ${{ env.SLACK_TRIGGER_URL != '' }}
+        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
         run: |
           set -euo pipefail
           failed=$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")' <<<"$_NEEDS")
-          message="🚫 The ${_BRANCH_REF#refs/heads/} snapshot of vaadin/flow was not published: $failed failed for ${GITHUB_SHA:0:7}. $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          jq -n --arg message "$message" '{message: $message}' \
-            | curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$SLACK_TRIGGER_URL"
+          branch=${_BRANCH_REF#refs/heads/}
+          commit_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # Slack mrkdwn: <url|label> is a link.
+          message="🚫 The \`$branch\` snapshot of vaadin/flow was not published: $failed failed for <$commit_url|${GITHUB_SHA:0:7}>. <$run_url|See the run>"
+          jq -n --arg text "$message" '{text: $text}' \
+            | curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$SLACK_WEBHOOK_URL"
           echo "Reported to Slack: $message" | tee -a "$GITHUB_STEP_SUMMARY"
   auto-merge:
     needs: api-diff-labeling

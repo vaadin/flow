@@ -205,9 +205,9 @@ below are not available to a run, the upload is skipped with a notice.
 
 When a snapshot is not published because something failed, the
 `snapshot-failure-notify` job posts a line with the failed jobs and a link to
-the run to Slack, through the Workflow Builder webhook trigger in the
-`SLACK_SNAPSHOT_FAILURE_TRIGGER` secret. The trigger takes one text variable,
-`message`. A failing merge group leaves `main` unchanged, so for it only a
+the run to Slack, through the Slack app incoming webhook in the
+`SLACK_SNAPSHOT_FAILURE_WEBHOOK` secret. Slack binds an incoming webhook to the
+channel it was created for, so there is no separate channel setting. A failing merge group leaves `main` unchanged, so for it only a
 failed upload is reported, or a snapshot build that fails while the validation
 build passes. For a push to a maintenance branch any failed job is reported. Without the secret the job skips with a
 notice.
