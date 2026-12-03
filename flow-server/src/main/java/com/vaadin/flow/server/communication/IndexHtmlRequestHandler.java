@@ -312,8 +312,9 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                     CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER)) {
                 // A report-only policy must not break the page, and replacing
                 // the header would drop the reports the application asked for
-                if (reportOnlyHeaderPresenceLogged.compareAndSet(false, true)
-                        && getLogger().isWarnEnabled()) {
+                if (getLogger().isWarnEnabled()
+                        && reportOnlyHeaderPresenceLogged.compareAndSet(false,
+                                true)) {
                     getLogger().warn(
                             "The response already has a {} header, so Vaadin does "
                                     + "not send its report-only policy for the "
