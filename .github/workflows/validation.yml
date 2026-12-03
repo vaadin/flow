@@ -21,7 +21,12 @@ concurrency:
   # it would cancel that branch's push run, possibly in the middle of a
   # snapshot upload, or replace a waiting push run whose commit would then
   # never publish a snapshot.
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.event.merge_group.head_sha || github.head_ref || github.ref_name }}
+  #
+  # Push and manual runs get a prefix that ends in a colon, which no branch name
+  # can contain, so a pull request cannot produce their key. A pull request from
+  # a branch named like a maintenance branch would otherwise share the push
+  # run's group and cancel it.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual:{0}', github.run_id) || github.event_name == 'push' && format('push:{0}', github.ref_name) || github.event.merge_group.head_sha || github.head_ref || github.ref_name }}
   # Not for a push to a maintenance branch: cancelling that run could stop the
   # snapshot-deploy job in the middle of an upload and leave the version half
   # published. A newer push waits instead, and replaces any run already waiting.
@@ -137,7 +142,8 @@ jobs:
     steps:
       - run: |
           group=${_MERGE_GROUP_SHA:-${_HEAD_REF:-$_REF_NAME}}
-          [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && group=manual-$GITHUB_RUN_ID
+          [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && group=manual:$GITHUB_RUN_ID
+          [ "$GITHUB_EVENT_NAME" = push ] && group=push:$_REF_NAME
           echo "Concurrency Group = $GITHUB_WORKFLOW-$group"
       - name: Check secrets
         if: ${{ !github.event.pull_request.head.repo.fork }}
