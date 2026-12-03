@@ -69,9 +69,13 @@ public class BasicsIT extends ViteDevModeIT {
         // blocks. With the code taken out of the comment, it is not called.
         Assert.assertEquals(
                 "The usage statistics should run without new Function",
-                Boolean.TRUE, executeScript("""
+                "ran without new Function", executeScript("""
+                        // Something else may have run them already
+                        delete window.Vaadin.usageStatsChecker;
                         const original = window.Function;
+                        let functionCalled = false;
                         window.Function = function () {
+                            functionCalled = true;
                             throw new Error('new Function called');
                         };
                         try {
@@ -79,7 +83,11 @@ public class BasicsIT extends ViteDevModeIT {
                         } finally {
                             window.Function = original;
                         }
-                        return !!window.Vaadin.usageStatsChecker;
+                        if (functionCalled) {
+                            return 'new Function called';
+                        }
+                        return window.Vaadin.usageStatsChecker
+                            ? 'ran without new Function' : 'did not run';
                         """));
     }
 
