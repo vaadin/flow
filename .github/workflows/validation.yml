@@ -20,7 +20,9 @@ concurrency:
   # Not for a push to a maintenance branch: cancelling that run could stop the
   # snapshot-deploy job in the middle of an upload and leave the version half
   # published. A newer push waits instead, and replaces any run already waiting.
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  # Neither for a manual run, which shares the group of the branch it runs on
+  # and so would cancel that branch's push run.
+  cancel-in-progress: ${{ github.event_name != 'push' && github.event_name != 'workflow_dispatch' }}
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   _HEAD_REF: ${{ github.head_ref }}
