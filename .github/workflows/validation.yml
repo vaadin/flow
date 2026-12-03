@@ -1500,7 +1500,8 @@ jobs:
           message="🚫 The \`$branch\` snapshot of vaadin/flow was not published: $failed failed for <$commit_url|${GITHUB_SHA:0:7}>. <$run_url|See the run>"
           jq -n --arg text "$message" '{text: $text}' \
             | curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$SLACK_WEBHOOK_URL"
-          echo "Reported to Slack: $message" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Reported to Slack: the \`$branch\` snapshot was not published, $failed failed for [${GITHUB_SHA:0:7}]($commit_url)." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
   auto-merge:
     needs: api-diff-labeling
     if: github.event_name == 'pull_request'
