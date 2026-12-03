@@ -433,6 +433,28 @@ class VaadinServiceTest {
     }
 
     @Test
+    void classPath_modulePathNotReported() {
+        UsageStatistics.resetEntries();
+        MockVaadinServletService service = new MockVaadinServletService();
+
+        service.init(new MockInstantiator());
+
+        assertFalse(getUsageStatisticsNames().contains("flow/module-path"),
+                "Flow on the class path should not be reported as module path");
+    }
+
+    @Test
+    void namedModule_modulePathReported() {
+        UsageStatistics.resetEntries();
+
+        // java.base stands in for Flow loaded as a named module
+        UsageStatisticsCollector
+                .addModulePathUsageStatistics(Object.class.getModule());
+
+        assertTrue(getUsageStatisticsNames().contains("flow/module-path"));
+    }
+
+    @Test
     void productionMode_noUsageStatisticsCollected() {
         UsageStatistics.resetEntries();
         List<String> defaultEntries = getUsageStatisticsNames();

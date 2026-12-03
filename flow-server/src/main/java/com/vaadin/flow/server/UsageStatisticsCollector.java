@@ -47,6 +47,8 @@ class UsageStatisticsCollector implements Serializable {
 
     private static final String STATISTIC_THEME_ANNOTATION = "flow/theme-annotation";
 
+    private static final String STATISTIC_MODULE_PATH = "flow/module-path";
+
     private UsageStatisticsCollector() {
         // Only static methods here, no need to create an instance
     }
@@ -75,6 +77,21 @@ class UsageStatisticsCollector implements Serializable {
         addFrontendToolUsageStatistics(configuration);
         addThemeAnnotationUsageStatistics(service);
         addContentSecurityPolicyModeUsageStatistics(configuration);
+        addModulePathUsageStatistics(VaadinService.class.getModule());
+    }
+
+    /**
+     * Reports whether Flow runs from the module path, that is as a named JPMS
+     * module, rather than from the class path, where it belongs to the unnamed
+     * module.
+     *
+     * @param flowModule
+     *            the module that Flow's classes are loaded in
+     */
+    static void addModulePathUsageStatistics(Module flowModule) {
+        if (flowModule.isNamed()) {
+            UsageStatistics.markAsUsed(STATISTIC_MODULE_PATH, null);
+        }
     }
 
     /**
