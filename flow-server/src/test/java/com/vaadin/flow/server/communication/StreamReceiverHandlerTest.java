@@ -57,7 +57,14 @@ import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.shared.ApplicationConstants;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class StreamReceiverHandlerTest {
@@ -305,6 +312,104 @@ class StreamReceiverHandlerTest {
         Mockito.verify(response).setContentType(
                 ApplicationConstants.CONTENT_TYPE_TEXT_HTML_UTF_8);
         Mockito.verify(response, Mockito.times(0)).setStatus(Mockito.anyInt());
+    }
+
+    @Test
+    void doHandleXhrFilePost_declaredSizeOverRequestSizeMax_nothingStreamed()
+            throws IOException {
+        handler.setRequestSizeMax(4);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, 6);
+
+        verify(response)
+                .setStatus(HttpStatusCode.INTERNAL_SERVER_ERROR.getCode());
+        verify(streamVariable, never()).getOutputStream();
+    }
+
+    @Test
+    void doHandleXhrFilePost_undeclaredSizeOverFileSizeMax_streamingFails()
+            throws IOException {
+        handler.setFileSizeMax(4);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, -1);
+
+        verify(response)
+                .setStatus(HttpStatusCode.INTERNAL_SERVER_ERROR.getCode());
+        verify(outputStream, never()).write(any(), anyInt(), anyInt());
+        ArgumentCaptor<StreamVariable.StreamingErrorEvent> errorEvent = ArgumentCaptor
+                .forClass(StreamVariable.StreamingErrorEvent.class);
+        verify(streamVariable).streamingFailed(errorEvent.capture());
+        assertInstanceOf(UploadFileSizeLimitExceededException.class,
+                errorEvent.getValue().getException());
+    }
+
+    @Test
+    void doHandleXhrFilePost_declaredSizeOverFileSizeMax_nothingStreamed()
+            throws IOException {
+        handler.setFileSizeMax(4);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, 6);
+
+        verify(response)
+                .setStatus(HttpStatusCode.INTERNAL_SERVER_ERROR.getCode());
+        verify(streamVariable, never()).getOutputStream();
+    }
+
+    @Test
+    void doHandleXhrFilePost_undeclaredSizeOverRequestSizeMax_streamingFails()
+            throws IOException {
+        handler.setRequestSizeMax(4);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, -1);
+
+        verify(response)
+                .setStatus(HttpStatusCode.INTERNAL_SERVER_ERROR.getCode());
+        verify(outputStream, never()).write(any(), anyInt(), anyInt());
+        ArgumentCaptor<StreamVariable.StreamingErrorEvent> errorEvent = ArgumentCaptor
+                .forClass(StreamVariable.StreamingErrorEvent.class);
+        verify(streamVariable).streamingFailed(errorEvent.capture());
+        assertInstanceOf(UploadSizeLimitExceededException.class,
+                errorEvent.getValue().getException());
+    }
+
+    @Test
+    void doHandleXhrFilePost_limitInSecondChunk_firstChunkWrittenThenStreamingFails()
+            throws IOException {
+        // The handler reads the body in 4 KB chunks
+        int chunkSize = 4 * 1024;
+        inputStream = createInputStream("x".repeat(chunkSize + 20));
+        handler.setRequestSizeMax(chunkSize + 10);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, -1);
+
+        verify(response)
+                .setStatus(HttpStatusCode.INTERNAL_SERVER_ERROR.getCode());
+        verify(outputStream).write(any(), eq(0), eq(chunkSize));
+        verify(outputStream, times(1)).write(any(), anyInt(), anyInt());
+        ArgumentCaptor<StreamVariable.StreamingErrorEvent> errorEvent = ArgumentCaptor
+                .forClass(StreamVariable.StreamingErrorEvent.class);
+        verify(streamVariable).streamingFailed(errorEvent.capture());
+        assertInstanceOf(UploadSizeLimitExceededException.class,
+                errorEvent.getValue().getException());
+        assertEquals(chunkSize, errorEvent.getValue().getBytesReceived());
+    }
+
+    @Test
+    void doHandleXhrFilePost_undeclaredSizeAtRequestSizeMax_streamingFinishes()
+            throws IOException {
+        handler.setRequestSizeMax(6);
+
+        handler.doHandleXhrFilePost(session, request, response, streamReceiver,
+                stateNode, -1);
+
+        verify(response, never()).setStatus(anyInt());
+        verify(outputStream).write(any(), eq(0), eq(6));
+        verify(streamVariable).streamingFinished(any());
     }
 
     @Test
