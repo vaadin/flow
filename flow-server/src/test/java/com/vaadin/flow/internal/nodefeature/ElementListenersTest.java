@@ -238,11 +238,13 @@ public class ElementListenersTest
     void setFilterPath_propertyPath_replacesFilterAndNullClears() {
         DomListenerRegistration registration = ns.add("keydown", noOp)
                 .setFilterExpression(JS.isKey("Enter"));
+        assertEquals(1, ns.getSnippetEntries("keydown").size());
 
         registration.setFilterPath("event.key?.length");
 
         assertEquals("event.key?.length", registration.getFilter());
         assertEquals(Set.of("event.key?.length"), getExpressions("keydown"));
+        assertEquals(Set.of(), ns.getSnippetEntries("keydown"));
 
         registration.setFilterPath(null);
 
