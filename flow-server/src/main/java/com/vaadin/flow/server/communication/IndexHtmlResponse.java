@@ -132,11 +132,9 @@ public class IndexHtmlResponse {
      * framework, which is then used instead, in every mode. Scripts added by an
      * {@link IndexHtmlRequestListener} get the nonce automatically, but the
      * value can also be used for other content that needs it. A nonce created
-     * by Vaadin is not put on the scripts in development mode in the
-     * {@link ContentSecurityPolicyMode#STRICT} mode, nor when Vaadin does not
-     * send its policy because the response already has a
-     * {@code Content-Security-Policy-Report-Only} header in the
-     * {@link ContentSecurityPolicyMode#WARN} mode, see
+     * by Vaadin is not put on the scripts when Vaadin does not send its
+     * report-only policy because the response already has a
+     * {@code Content-Security-Policy-Report-Only} header, see
      * {@link #getContentSecurityPolicy()}. No policy that is sent then uses the
      * nonce.
      *
@@ -153,7 +151,7 @@ public class IndexHtmlResponse {
      * <p>
      * The policy is created when the application runs with the
      * {@link ContentSecurityPolicyMode#STRICT} mode, where it is sent as a
-     * {@code Content-Security-Policy} header, or with the
+     * {@code Content-Security-Policy} header in production mode, or with the
      * {@link ContentSecurityPolicyMode#WARN} mode, where the same policy is
      * sent as a {@code Content-Security-Policy-Report-Only} header, so that the
      * browser reports what it would block without blocking it. An
@@ -171,21 +169,20 @@ public class IndexHtmlResponse {
      * document, which gets the nonce, or load it from a script that is already
      * trusted.
      * <p>
-     * The header is written after all listeners have run. In the
-     * {@link ContentSecurityPolicyMode#STRICT} mode, it is not written in
-     * development mode, because the development server and the development
-     * tools need {@code eval}. The report-only header of the
-     * {@link ContentSecurityPolicyMode#WARN} mode blocks nothing, so it is
-     * written in development mode too. In production mode and the
-     * {@link ContentSecurityPolicyMode#STRICT} mode, the request fails with an
-     * {@link IllegalStateException} if the response already has a
+     * The header is written after all listeners have run. The
+     * {@link ContentSecurityPolicyMode#STRICT} mode sends the policy as a
+     * {@code Content-Security-Policy-Report-Only} header in development mode,
+     * because the development server and the development tools need
+     * {@code eval}, and a report-only policy blocks nothing. In production mode
+     * and the {@link ContentSecurityPolicyMode#STRICT} mode, the request fails
+     * with an {@link IllegalStateException} if the response already has a
      * {@code Content-Security-Policy} header when the page is written, for
-     * example from a servlet filter that runs before Vaadin. In the
-     * {@link ContentSecurityPolicyMode#WARN} mode, a
-     * {@code Content-Security-Policy-Report-Only} header that the response
-     * already has is kept, and the policy of Vaadin is not sent, which is
-     * logged as a warning once. A {@code Content-Security-Policy} header that
-     * the response already has is enforced next to the report-only policy.
+     * example from a servlet filter that runs before Vaadin. When the policy is
+     * sent as report-only, a {@code Content-Security-Policy-Report-Only} header
+     * that the response already has is kept, and the policy of Vaadin is not
+     * sent, which is logged as a warning once. A
+     * {@code Content-Security-Policy} header that the response already has is
+     * enforced next to the report-only policy.
      * <p>
      * There is no policy to adjust when the application sends its own with a
      * nonce it shares with Vaadin, which an integration with a security

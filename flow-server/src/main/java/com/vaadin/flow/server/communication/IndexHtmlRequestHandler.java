@@ -273,15 +273,13 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                 indexDocument);
 
         if (indexHtmlResponse.getContentSecurityPolicy() != null) {
-            // The dev server and dev tools need eval, so an enforced policy is
-            // only sent in production mode. A report-only policy blocks
+            // The dev server and dev tools need eval, so the policy is only
+            // enforced in production mode. A report-only policy blocks
             // nothing, so it is sent in development mode too, where the
             // developer sees its reports.
-            if (config.isProductionMode() || config
-                    .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.WARN) {
-                applyContentSecurityPolicy(indexHtmlResponse,
-                        config.getContentSecurityPolicyMode());
-            }
+            boolean enforced = config.isProductionMode() && config
+                    .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT;
+            applyContentSecurityPolicy(indexHtmlResponse, enforced);
         } else if (indexHtmlResponse.getContentSecurityPolicyNonce() != null) {
             // A policy with the nonce is sent by its provider, whatever the
             // mode, so the scripts need the nonce to run
@@ -306,23 +304,24 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     }
 
     private void applyContentSecurityPolicy(IndexHtmlResponse indexHtmlResponse,
-            ContentSecurityPolicyMode mode) {
+            boolean enforced) {
         VaadinResponse response = indexHtmlResponse.getVaadinResponse();
-        if (mode == ContentSecurityPolicyMode.WARN) {
+        if (!enforced) {
             if (response.containsHeader(
                     CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER)) {
-                // The warn mode must not break the page, and replacing the
-                // header would drop the reports the application asked for
+                // A report-only policy must not break the page, and replacing
+                // the header would drop the reports the application asked for
                 if (!reportOnlyHeaderPresenceLogged.compareAndSet(false,
                         true)) {
                     return;
                 }
                 getLogger().warn(
                         "The response already has a {} header, so Vaadin does "
-                                + "not send the policy of the '{}=warn' "
-                                + "setting. Remove the code that sets the "
+                                + "not send its report-only policy for the "
+                                + "'{}' setting. Remove the code that sets the "
                                 + "header to test the policy Vaadin enforces "
-                                + "in the strict mode, and adjust it through "
+                                + "in the strict mode in production, and "
+                                + "adjust it through "
                                 + "IndexHtmlResponse.getContentSecurityPolicy() "
                                 + "in an IndexHtmlRequestListener instead.",
                         CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER,
@@ -349,9 +348,8 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
         // The browser reports what the report-only policy would block, but
         // still loads it
         response.setHeader(
-                mode == ContentSecurityPolicyMode.WARN
-                        ? CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER
-                        : CONTENT_SECURITY_POLICY_HEADER,
+                enforced ? CONTENT_SECURITY_POLICY_HEADER
+                        : CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER,
                 policy.toHeaderValue());
     }
 

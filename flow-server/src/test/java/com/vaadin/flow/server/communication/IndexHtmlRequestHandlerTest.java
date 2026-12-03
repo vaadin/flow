@@ -49,6 +49,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatcher;
 import org.mockito.InOrder;
@@ -279,6 +280,8 @@ public class IndexHtmlRequestHandlerTest {
             "WARN, true, Content-Security-Policy-Report-Only, "
                     + "Content-Security-Policy",
             "WARN, false, Content-Security-Policy-Report-Only, "
+                    + "Content-Security-Policy",
+            "STRICT, false, Content-Security-Policy-Report-Only, "
                     + "Content-Security-Policy" })
     public void serveIndexHtml_policySent_sendsPolicyWithNonceOnEveryScript(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
@@ -525,12 +528,11 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "OFF, true", "STRICT, false" })
-    public void serveIndexHtml_noPolicySent_noHeaderOrNonce(
-            ContentSecurityPolicyMode contentSecurityPolicyMode,
-            boolean productionMode) throws Exception {
+    @ValueSource(booleans = { true, false })
+    public void serveIndexHtml_offMode_noHeaderOrNonce(boolean productionMode)
+            throws Exception {
         deploymentConfiguration
-                .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.OFF);
         // A header set elsewhere is fine when Vaadin sends no policy
         when(response.containsHeader("Content-Security-Policy"))
                 .thenReturn(true);
@@ -542,14 +544,9 @@ public class IndexHtmlRequestHandlerTest {
         indexHtmlRequestHandler.synchronizedHandleRequest(session,
                 createVaadinRequest("/"), response);
 
-        // In development mode, listeners still get the policy so that they
-        // work the same way in both modes
         assertEquals(1, responses.size());
-        boolean policyCreated = contentSecurityPolicyMode != ContentSecurityPolicyMode.OFF;
-        assertEquals(policyCreated,
-                responses.get(0).getContentSecurityPolicyNonce() != null);
-        assertEquals(policyCreated,
-                responses.get(0).getContentSecurityPolicy() != null);
+        assertNull(responses.get(0).getContentSecurityPolicyNonce());
+        assertNull(responses.get(0).getContentSecurityPolicy());
         verify(response, never()).setHeader(eq("Content-Security-Policy"),
                 any());
         verify(response, never())

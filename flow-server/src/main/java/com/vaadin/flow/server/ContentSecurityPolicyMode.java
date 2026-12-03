@@ -31,11 +31,11 @@ package com.vaadin.flow.server;
  * browser has to compile it, which a strict policy blocks. This applies to the
  * calls that Vaadin itself makes as well, and in development mode as much as in
  * production mode. Both modes also send the Content Security Policy that a
- * Vaadin page needs: the {@link #WARN} mode as a
+ * Vaadin page needs. The {@link #STRICT} mode sends it in production mode as a
+ * {@code Content-Security-Policy} header, which the browser enforces. In
+ * development mode, and in the {@link #WARN} mode, it is sent as a
  * {@code Content-Security-Policy-Report-Only} header, which the browser only
- * reports on, also in development mode, and the {@link #STRICT} mode as a
- * {@code Content-Security-Policy} header, which the browser enforces, in
- * production mode only.
+ * reports on.
  *
  * @since 25.4
  */
@@ -93,8 +93,16 @@ public enum ContentSecurityPolicyMode {
      * that nonce and the scripts they load. Applications adjust the policy
      * through
      * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}.
-     * No header is sent in development mode, because the development server and
-     * the development tools need {@code eval}.
+     * <p>
+     * In development mode, the same policy is sent as a
+     * {@code Content-Security-Policy-Report-Only} header, with the nonce on the
+     * scripts, because the development server and the development tools need
+     * {@code eval}. The browser then reports in its console what the policy
+     * would block in production mode, such as inline scripts, {@code eval} in
+     * client-side code or resources from other origins, without blocking it. As
+     * in the {@link #WARN} mode, no header is sent if the response already has
+     * a {@code Content-Security-Policy-Report-Only} header, which is logged as
+     * a warning once.
      * <p>
      * An integration with a security framework, such as the one for Spring
      * Security in vaadin-spring, can provide the nonce instead. This is the
