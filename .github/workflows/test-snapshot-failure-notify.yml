@@ -1,0 +1,35 @@
+name: Test Snapshot Failure Report
+
+# Throwaway: sends one test report through the Slack webhook that the
+# snapshot-failure-notify job of validation.yml uses, with made-up failed
+# jobs. Runs the "Post to Slack" step exactly as validation.yml has it,
+# read from that file, so the test covers the real script. Not to be merged.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    if: github.repository == 'vaadin/flow' && !github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SNAPSHOT_FAILURE_WEBHOOK }}
+      _BRANCH_REF: refs/heads/test-only
+      _NEEDS: '{"snapshot-deploy":{"result":"failure"},"build":{"result":"success"}}'
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - name: Fail without the webhook
+        if: ${{ env.SLACK_WEBHOOK_URL == '' }}
+        run: |
+          echo "🚫 **SLACK_SNAPSHOT_FAILURE_WEBHOOK** is not available to this run" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - name: Post a test report with the script from validation.yml
+        run: |
+          awk '/name: Post to Slack/{f=1} f&&/run: \|/{r=1;next} r&&/^  [a-z]/{exit} r' \
+            .github/workflows/validation.yml | sed 's/^          //' > "$RUNNER_TEMP/post.sh"
+          cat "$RUNNER_TEMP/post.sh"
+          bash "$RUNNER_TEMP/post.sh"
