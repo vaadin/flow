@@ -433,16 +433,14 @@ class VaadinServiceTest {
     }
 
     @Test
-    void classPath_modulePathNotReported() {
+    void classPath_classPathReported() {
         UsageStatistics.resetEntries();
         MockVaadinServletService service = new MockVaadinServletService();
 
         service.init(new MockInstantiator());
 
-        assertTrue(getUsageStatisticsNames().contains("flow/csp-off"),
-                "Development mode statistics should have been collected");
-        assertFalse(getUsageStatisticsNames().contains("flow/module-path"),
-                "Flow on the class path should not be reported as module path");
+        assertTrue(getUsageStatisticsNames().contains("flow/class-path"));
+        assertFalse(getUsageStatisticsNames().contains("flow/module-path"));
     }
 
     @Test
@@ -455,6 +453,7 @@ class VaadinServiceTest {
                 .addModulePathUsageStatistics(Object.class.getModule());
 
         assertTrue(getUsageStatisticsNames().contains("flow/module-path"));
+        assertFalse(getUsageStatisticsNames().contains("flow/class-path"));
     }
 
     @Test
