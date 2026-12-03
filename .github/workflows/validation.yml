@@ -16,13 +16,16 @@ concurrency:
   # for every merge group built from the same PR and base commit, so the group has to be keyed
   # on the merge group's own head sha. Otherwise re-running an obsolete merge queue validation
   # cancels the run validating the current merge group, which ejects the PR from the queue.
-  group: ${{ github.workflow }}-${{ github.event.merge_group.head_sha || github.head_ref || github.ref_name }}
+  #
+  # A manual run gets a group of its own. In the group of the branch it runs on
+  # it would cancel that branch's push run, possibly in the middle of a
+  # snapshot upload, or replace a waiting push run whose commit would then
+  # never publish a snapshot.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.event.merge_group.head_sha || github.head_ref || github.ref_name }}
   # Not for a push to a maintenance branch: cancelling that run could stop the
   # snapshot-deploy job in the middle of an upload and leave the version half
   # published. A newer push waits instead, and replaces any run already waiting.
-  # Neither for a manual run, which shares the group of the branch it runs on
-  # and so would cancel that branch's push run.
-  cancel-in-progress: ${{ github.event_name != 'push' && github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   _HEAD_REF: ${{ github.head_ref }}
@@ -132,7 +135,10 @@ jobs:
       matrix-it: ${{ steps.set-matrix.outputs.matrix-it }}
       matrix-quarkus: ${{ steps.set-matrix.outputs.matrix-quarkus }}
     steps:
-      - run: echo "Concurrency Group = $GITHUB_WORKFLOW-${_MERGE_GROUP_SHA:-${_HEAD_REF:-$_REF_NAME}}"
+      - run: |
+          group=${_MERGE_GROUP_SHA:-${_HEAD_REF:-$_REF_NAME}}
+          [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && group=manual-$GITHUB_RUN_ID
+          echo "Concurrency Group = $GITHUB_WORKFLOW-$group"
       - name: Check secrets
         if: ${{ !github.event.pull_request.head.repo.fork }}
         env:
