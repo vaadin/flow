@@ -24,6 +24,7 @@ env:
   _REF_NAME: ${{ github.ref_name }}
   _MERGE_GROUP_SHA: ${{ github.event.merge_group.head_sha }}
   _MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+  _MERGE_GROUP_BASE_REF: ${{ github.event.merge_group.base_ref }}
   _BASE_REF: ${{ github.event.pull_request.base.ref }}
   _HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   _PR_NUMBER: ${{ github.event.number }}
@@ -42,12 +43,14 @@ env:
   # transient. connectionMaxTtl keeps the 25 seconds the wagon property was
   # meant to set, against a resolver default of 300.
   #
-  # The global settings file reads the public repository groups on
-  # repository.jboss.org from Central instead. JBoss parent poms the
+  # The global settings file resolves Central through Google's mirror, because
+  # Central rate-limits the IP ranges GitHub-hosted runners share with every
+  # other project, and reads the public repository groups on
+  # repository.jboss.org from that mirror too. JBoss parent poms the
   # wildfly-maven-plugin pulls in list that host ahead of Central for some
   # BOMs, and when it answers 503 the retries above held the JBoss EAP dev loop
-  # job for up to 11 minutes before its tests started. The path is absolute
-  # because tests fork mvn from module directories.
+  # job for up to 11 minutes before its tests started. See the comment in that
+  # file. The path is absolute because tests fork mvn from module directories.
   MAVEN_ARGS: >-
     -gs ${{ github.workspace }}/.github/maven/settings.xml
     -Daether.connector.http.retryHandler.count=3
@@ -174,8 +177,14 @@ jobs:
           mkdir -p ~/.vaadin/
           echo '{"username":"'$(echo $TB_LICENSE | cut -d / -f1)'","proKey":"'$(echo $TB_LICENSE | cut -d / -f2)'"}' > ~/.vaadin/proKey
       - name: Compile and Install Flow
+        # -Pcoverage only so that the JaCoCo plugin the unit-tests jobs run
+        # enters the cache this job saves: those jobs restore it with an exact
+        # hit, so actions/cache skips their save, and all of them would
+        # otherwise download the plugin from Maven Central at once, which
+        # answers that burst with HTTP 429. With the tests skipped the plugin
+        # only sets a property and skips its report.
         run: |
-          cmd="mvn install -B -ntp -DskipTests  -pl \!flow-plugins/flow-gradle-plugin"
+          cmd="mvn install -B -ntp -DskipTests -Pcoverage -pl \!flow-plugins/flow-gradle-plugin"
           eval $cmd -T 2C -q || eval $cmd
       - name: Resolve what only the integration test modules pull
         # The it-tests jobs restore the cache this job saves, and cannot add to
@@ -267,6 +276,15 @@ jobs:
           ./scripts/computeMatrix.js set-version --version=999.99-SNAPSHOT
           cmd="mvn install -B -ntp -DskipTests  -pl \!flow-plugins/flow-gradle-plugin"
           eval $cmd -T 2C -q || eval $cmd
+      - name: Route Gradle through the Central mirror
+        # The matrix job that includes flow-gradle-plugin builds it through
+        # exec-maven-plugin, which runs Gradle without --init-script and with
+        # an empty Gradle home, so the plugin resolution goes to Central via
+        # the Plugin Portal and fails with 429. A script in ~/.gradle/init.d
+        # reaches that Gradle run as well.
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
       - name: Unit Test
         # A full run's expected length, generously above the longest seen, for
         # runMavenWithRetry.sh to size a retry by: a transfer error usually
@@ -394,22 +412,6 @@ jobs:
           fi
           if [ ${{matrix.current}} -eq 7 ]; then
             cmd="mvn install -B -ntp -DskipTests -f flow-tests/test-devloop/pom.xml -pl test-devloop-spring/devloop-shared,test-devloop-jetty/devloop-shared -am"
-            $cmd || $cmd
-          fi
-          if [ ${{matrix.current}} -eq 9 ]; then
-            cmd="mvn install -B -ntp -DskipTests -f flow-tests/test-devloop/pom.xml -pl test-devloop-tomee/devloop-shared,test-devloop-liberty/devloop-shared -am"
-            $cmd || $cmd
-          fi
-          if [ ${{matrix.current}} -eq 10 ]; then
-            cmd="mvn install -B -ntp -DskipTests -f flow-tests/test-devloop/pom.xml -pl test-devloop-payara/devloop-shared,test-devloop-payara-micro/devloop-shared -am"
-            $cmd || $cmd
-          fi
-          if [ ${{matrix.current}} -eq 11 ]; then
-            cmd="mvn install -B -ntp -DskipTests -f flow-tests/test-devloop/pom.xml -pl test-devloop-cargo/devloop-shared -am"
-            $cmd || $cmd
-          fi
-          if [ ${{matrix.current}} -eq 12 ]; then
-            cmd="mvn install -B -ntp -DskipTests -f flow-tests/test-devloop/pom.xml -pl test-devloop-jbosseap/devloop-shared -am"
             $cmd || $cmd
           fi
       - name: Run ITs
@@ -825,7 +827,9 @@ jobs:
         # vaadin-spring. Enumerating everything that can break the job is
         # error prone and goes stale as modules are added, so anything that is
         # not known to be irrelevant runs it: what is left out is the
-        # integration tests, documentation and the unrelated workflows.
+        # integration tests, documentation and the unrelated workflows. The
+        # init scripts under .github/gradle are passed to the build, so they
+        # count.
         # Merge groups carry a base_sha, so they are filtered the same way; a
         # push or a manual run has nothing to compare against and always
         # builds. run stays true whenever the comparison cannot be made: a gate
@@ -860,6 +864,7 @@ jobs:
           else
             RELEVANT=$(printf '%s\n' "$CHANGED" | awk '
               $0 == ".github/workflows/validation.yml" { print; next }
+              /^\.github\/gradle\// { print; next }
               /^flow-tests\// { next }
               /^\.github\// { next }
               /\.md$/ { next }
@@ -968,8 +973,12 @@ jobs:
         # set to 999.99-SNAPSHOT above, so they exercise the workspace restored
         # here rather than a published snapshot. The functionalTest task passes
         # it on; AbstractGradleTest fails the build if it ever stops arriving.
+        #
+        # Gradle does not read the Maven settings file in MAVEN_ARGS, so the
+        # init script gives it the same Central mirror; functionalTest passes
+        # it on to the nested builds.
         run: |
-          ./gradlew build --stacktrace
+          ./gradlew build --stacktrace --init-script "$GITHUB_WORKSPACE/.github/gradle/central-mirror.init.gradle"
       - name: Package test-report files
         if: ${{ always() && steps.decide.outputs.run == 'true' }}
         run: |
@@ -1183,9 +1192,17 @@ jobs:
         #
         # Pull requests are analyzed in pull-request mode; pushes to a
         # tracked branch (e.g. 25.2, 24.10) are analyzed as that branch.
+        #
+        # A merge group is analyzed as the branch it merges into. Pushes to
+        # main do not run this workflow, so the merge queue is the only run
+        # that can update the analysis of main. Left to detect the branch on
+        # its own, the scanner files the analysis under the temporary
+        # gh-readonly-queue/... branch, and main is never updated.
         run: |
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             SCOPE="-Dsonar.branch.name=$GITHUB_REF_NAME"
+          elif [ "$GITHUB_EVENT_NAME" = "merge_group" ]; then
+            SCOPE="-Dsonar.branch.name=${_MERGE_GROUP_BASE_REF#refs/heads/}"
           else
             SCOPE="-Dsonar.pullrequest.key=$_PR_NUMBER \
               -Dsonar.pullrequest.base=$_BASE_REF \

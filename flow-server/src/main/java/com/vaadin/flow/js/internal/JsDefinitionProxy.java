@@ -13,7 +13,7 @@
  * License for the specific language governing permissions and limitations under
  * the License.
  */
-package com.vaadin.flow.js;
+package com.vaadin.flow.js.internal;
 
 import java.io.Serializable;
 import java.lang.reflect.GenericArrayType;
@@ -28,9 +28,12 @@ import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
@@ -42,6 +45,7 @@ import tools.jackson.databind.type.TypeFactory;
 
 import com.vaadin.flow.component.internal.TypedJavaScriptResultUtil;
 import com.vaadin.flow.component.page.JavaScriptResult;
+import com.vaadin.flow.component.page.Page;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.DomEventFilter;
@@ -49,23 +53,35 @@ import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
+import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
-import com.vaadin.flow.js.internal.JsWithExecutionContext;
+import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsFunctionParameterNames;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.JsStringFallback;
 
 /**
  * Hands out implementations of JavaScript definitions, the interfaces annotated
- * with {@link JsDefinition} that extend {@link JsInvokers} or
- * {@link JsSnippets}, which turn a call of a declared method into a
- * {@link JsCall} and give it to whoever runs it.
+ * with {@link JsDefinition} that extend {@link JsInvokers},
+ * {@link JsModuleInvokers} or {@link JsSnippets}, which turn a call of a
+ * declared method into a {@link JsCall} and give it to whoever runs it.
  * <p>
  * The interface is checked here rather than when a method is called, so one
  * that can not work says so when the implementation is handed out.
  * <p>
  * For internal use only. Call {@link Element#executeJs(Class)}, which runs the
- * call on the element the implementation was obtained from, or
+ * call on the element the implementation was obtained from,
+ * {@link Page#executeModuleJs(Class)} for an interface that calls a module, or
  * {@link JsSnippets#of(Class)} for an interface that declares snippets.
  * 
  * @since 25.4
@@ -84,6 +100,11 @@ public final class JsDefinitionProxy {
          */
         CALLS,
         /**
+         * JavaScript that runs with a module as <code>this</code> when a method
+         * is called, through {@link Page#executeModuleJs(Class)}.
+         */
+        MODULE_CALLS,
+        /**
          * {@link JsSnippet Snippets}, which a method answers with, through
          * {@link JsSnippets#of(Class)}.
          */
@@ -96,7 +117,7 @@ public final class JsDefinitionProxy {
      * implementation of it is handed out. A definition that fails the check is
      * not kept, so it fails again on the next attempt. Cleared before a
      * redefined class is hotswapped, so a changed interface is checked again.
-     * Keyed by any class, since a JavaScript definition extends one of two
+     * Keyed by any class, since a JavaScript definition extends one of the
      * marker interfaces rather than a common supertype.
      */
     private static final ReflectionCache<Object, Kind> checkedDefinitions = ReflectionCache
@@ -112,8 +133,9 @@ public final class JsDefinitionProxy {
             .clearedBeforeHotswap(JsDefinitionProxy::collectResultTypes);
 
     private static final String RETURN_TYPES = "An interface that extends"
-            + " JsInvokers declares JavaScript to run, with methods returning"
-            + " void, JavaScriptResult or PendingJavaScriptResult, and one that"
+            + " JsInvokers or JsModuleInvokers declares JavaScript to run, with"
+            + " methods returning void, JavaScriptResult or"
+            + " PendingJavaScriptResult, and one that"
             + " extends JsSnippets declares snippets, with methods returning"
             + " JsFunction, JsSnippet, DomEventFilter, DomEventData or an"
             + " interface that extends JsSnippet";
@@ -136,20 +158,58 @@ public final class JsDefinitionProxy {
      * @return an implementation of the interface, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsSnippets}, or has
-     *             a method that can not be answered
+     *             {@link JsDefinition}, does not extend {@link JsInvokers}
+     *             alone, or has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>
      */
-    @SuppressWarnings("unchecked")
     public static <T extends JsInvokers> T create(Class<T> definitionType,
+            SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
+        return createInvokers(definitionType, Kind.CALLS, JsInvokers.class,
+                runner);
+    }
+
+    /**
+     * Creates an implementation of the given JavaScript definition that calls a
+     * module, which hands every call of it to the given function and answers
+     * with what the function answers, for a method that declares a result.
+     *
+     * @param <T>
+     *            the JavaScript definition type
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @param runner
+     *            what runs a call of the interface, not <code>null</code>
+     * @return an implementation of the interface, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if the type is not an interface, is not annotated with
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, or does not import
+     *             exactly one module as <code>this</code>
+     */
+    public static <T extends JsModuleInvokers> T createModuleInvokers(
+            Class<T> definitionType,
+            SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
+        return createInvokers(definitionType, Kind.MODULE_CALLS,
+                JsModuleInvokers.class, runner);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T createInvokers(Class<T> definitionType, Kind kind,
+            Class<?> marker,
             SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
         Objects.requireNonNull(definitionType,
                 "Definition type cannot be null");
         Objects.requireNonNull(runner, "Runner cannot be null");
         // Checked again here for a caller that passes a raw class
-        if (checkedDefinitions.get(definitionType) != Kind.CALLS) {
+        if (checkedDefinitions.get(definitionType) != kind) {
             throw new IllegalArgumentException(definitionType.getName()
-                    + " does not extend " + JsInvokers.class.getSimpleName());
+                    + " does not extend " + marker.getSimpleName());
         }
+        BundleUtils.checkJsFunctionsBundled(definitionType,
+                () -> collectFunctionIds(definitionType));
         return (T) Proxy.newProxyInstance(definitionType.getClassLoader(),
                 new Class<?>[] { definitionType },
                 new JsDefinitionHandler(runner, definitionType));
@@ -167,8 +227,8 @@ public final class JsDefinitionProxy {
      * @return an implementation of the interface, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsInvokers}, or has
-     *             a method that does not declare a snippet
+     *             {@link JsDefinition}, does not extend {@link JsSnippets}
+     *             alone, or has a method that does not declare a snippet
      */
     @SuppressWarnings("unchecked")
     public static <T extends JsSnippets> T createSnippets(
@@ -180,6 +240,8 @@ public final class JsDefinitionProxy {
             throw new IllegalArgumentException(definitionType.getName()
                     + " does not extend " + JsSnippets.class.getSimpleName());
         }
+        BundleUtils.checkJsFunctionsBundled(definitionType,
+                () -> collectFunctionIds(definitionType));
         return (T) Proxy.newProxyInstance(definitionType.getClassLoader(),
                 new Class<?>[] { definitionType },
                 new JsSnippetHandler(definitionType));
@@ -201,26 +263,41 @@ public final class JsDefinitionProxy {
      * @return what the definition declares, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, extends neither or both of
-     *             {@link JsInvokers} and {@link JsSnippets}, is annotated with
-     *             {@link JsFunctionParameterNames}, or has a method that does
-     *             not fit what the definition declares
+     *             {@link JsDefinition}, does not extend exactly one of
+     *             {@link JsInvokers}, {@link JsModuleInvokers} and
+     *             {@link JsSnippets}, is annotated with
+     *             {@link JsFunctionParameterNames}, has a method that does not
+     *             fit what the definition declares, or has a method declared by
+     *             an interface whose {@link JsDefinitionImport imports} can not
+     *             be generated or, for a definition that extends
+     *             {@link JsModuleInvokers}, do not name exactly one module as
+     *             <code>this</code>, or extends {@link JsModuleInvokers} and is
+     *             annotated with {@link JsStringFallback}
      */
     public static Kind checkDefinition(Class<?> definitionType) {
         if (!definitionType.isInterface()) {
             throw new IllegalArgumentException(
                     definitionType.getName() + " is not an interface");
         }
-        boolean invokers = JsInvokers.class.isAssignableFrom(definitionType);
-        boolean snippets = JsSnippets.class.isAssignableFrom(definitionType);
-        if (invokers == snippets) {
+        List<String> markers = Stream
+                .of(JsInvokers.class, JsModuleInvokers.class, JsSnippets.class)
+                .filter(marker -> marker.isAssignableFrom(definitionType))
+                .map(Class::getSimpleName).toList();
+        if (markers.size() != 1) {
             throw new IllegalArgumentException(definitionType.getName()
-                    + (invokers ? " extends both JsInvokers and JsSnippets"
-                            : " extends neither JsInvokers nor JsSnippets")
-                    + ". Extend JsInvokers for"
-                    + " JavaScript that runs when a method is called, or"
-                    + " JsSnippets for methods that return snippets");
+                    + (markers.isEmpty()
+                            ? (" extends none of JsInvokers, JsModuleInvokers"
+                                    + " and JsSnippets")
+                            : (" extends more than one marker interface: "
+                                    + String.join(", ", markers)))
+                    + ". Extend JsInvokers for JavaScript that runs on an"
+                    + " element when a method is called, JsModuleInvokers"
+                    + " for calls of what a module exports, or JsSnippets for"
+                    + " methods that return snippets");
         }
+        boolean snippets = JsSnippets.class.isAssignableFrom(definitionType);
+        boolean module = JsModuleInvokers.class
+                .isAssignableFrom(definitionType);
         if (!definitionType.isAnnotationPresent(JsDefinition.class)) {
             // Without it the build does not find the interface, so its
             // JavaScript would be missing from the bundle
@@ -238,8 +315,34 @@ public final class JsDefinitionProxy {
                     + " not to a JavaScript definition. Annotate each method"
                     + " instead");
         }
-        checkMethods(definitionType, snippets);
-        return snippets ? Kind.SNIPPETS : Kind.CALLS;
+        if (module
+                && definitionType.isAnnotationPresent(JsStringFallback.class)) {
+            // Checked before the imports, whose errors would otherwise point
+            // at the import that binds this rather than at the annotation
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " extends JsModuleInvokers and is annotated with"
+                    + " @JsStringFallback, which can not be combined: a string"
+                    + " call has no module as this, which the methods of a"
+                    + " JsModuleInvokers interface run with. Remove"
+                    + " @JsStringFallback, or declare the methods that stand"
+                    + " in for strings in an interface that extends"
+                    + " JsInvokers");
+        }
+        checkMethods(definitionType, snippets, module);
+        if (snippets) {
+            return Kind.SNIPPETS;
+        }
+        return module ? Kind.MODULE_CALLS : Kind.CALLS;
+    }
+
+    // The identifiers a call through the definition sends, which for a method
+    // that stands in for a string call differ from those of its JavaScript
+    private static List<String> collectFunctionIds(Class<?> definitionType) {
+        return Stream.of(definitionType.getMethods())
+                .filter(method -> JsCall.declaredExpression(method) != null)
+                .map(method -> JsStringFallbacks.functionId(definitionType,
+                        method))
+                .toList();
     }
 
     /**
@@ -268,31 +371,45 @@ public final class JsDefinitionProxy {
      * JavaScript declares nothing else, so a method that is implemented in Java
      * - a default or a static one - is refused rather than left aside.
      */
-    private static void checkMethods(Class<?> definitionType,
-            boolean snippets) {
+    private static void checkMethods(Class<?> definitionType, boolean snippets,
+            boolean module) {
         List<String> undeclared = new ArrayList<>();
         List<String> unanswerable = new ArrayList<>();
         List<String> untyped = new ArrayList<>();
         List<String> inJava = new ArrayList<>();
+        // The definition itself, even when it declares no methods, so that
+        // an import it can not have is not ignored
+        Set<Class<?>> importingTypes = new LinkedHashSet<>();
+        importingTypes.add(definitionType);
+        Set<Class<?>> declaringTypes = new HashSet<>();
+        List<String> unmatchable = new ArrayList<>();
+        boolean fallback = definitionType
+                .isAnnotationPresent(JsStringFallback.class);
         // Not the shared mapper's factory, whose cache would keep the classes
         // of the project that the build checks reachable after the build
         TypeFactory types = TypeFactory.createDefaultInstance();
         for (Method method : ReflectTools
                 .getCurrentPublicMethods(definitionType)) {
+            // Any method that is not refused below is generated with the
+            // imports of the interface that declares it
+            importingTypes.add(method.getDeclaringClass());
+            declaringTypes.add(method.getDeclaringClass());
             if (method.isDefault()
                     || Modifier.isStatic(method.getModifiers())) {
                 inJava.add(method.getName());
-                continue;
-            }
-            if (!method.isAnnotationPresent(JsExpression.class)) {
+            } else if (JsCall.declaredExpression(method) == null) {
                 // What it returns is beside the point until it declares
                 // something to return it from, and the first list that has
                 // anything in it is the one that is reported, so this changes
                 // what the lists hold rather than what is said
                 undeclared.add(method.getName());
-                continue;
-            }
-            if (!snippets && method.getReturnType() == JavaScriptResult.class
+            } else if (fallback
+                    && !method.isAnnotationPresent(JsExpression.class)) {
+                // A string is matched by the text of the expression, which a
+                // method of the same name on the element never is
+                unmatchable.add(method.getName());
+            } else if (!snippets
+                    && method.getReturnType() == JavaScriptResult.class
                     && typedResultType(method, definitionType, types) == null) {
                 untyped.add(method.getName());
             } else if (snippets ? !returnsSnippet(method)
@@ -321,12 +438,25 @@ public final class JsDefinitionProxy {
             throw new IllegalArgumentException(definitionType.getName()
                     + " declares no JavaScript to run for "
                     + String.join(", ", undeclared)
-                    + ". Annotate every method with @JsExpression");
+                    + ". Annotate every method with @JsExpression"
+                    + (snippets ? ""
+                            : (", or declare it in an interface that extends"
+                                    + " JsInvokers or JsModuleInvokers to call"
+                                    + " the method of the same name on the"
+                                    + " element or the module")));
+        }
+        if (!unmatchable.isEmpty()) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " is annotated with @JsStringFallback, which matches a"
+                    + " string by the JavaScript a method declares in"
+                    + " @JsExpression, but has "
+                    + String.join(", ", unmatchable)
+                    + " without it. Annotate every method with @JsExpression");
         }
         if (!unanswerable.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " has " + String.join(", ", unanswerable)
-                    + " returning something that can not be answered with. "
+                    + " returning a type that a call can not return. "
                     + RETURN_TYPES);
         }
         if (!untyped.isEmpty()) {
@@ -344,6 +474,121 @@ public final class JsDefinitionProxy {
                     + " that declares JavaScript is for. Annotate every method"
                     + " with @JsExpression, and compose the calls in the class"
                     + " that makes them");
+        }
+        for (Class<?> importingType : importingTypes) {
+            checkImports(definitionType, importingType, snippets, module,
+                    declaringTypes.contains(importingType));
+        }
+    }
+
+    /**
+     * Checks the {@link JsDefinitionImport imports} of an interface that
+     * declares methods of the given definition: they are only for a definition
+     * whose functions are asynchronous and run what was declared, every one of
+     * them names something, except the one that names the module of a
+     * definition that calls a module, which every interface declaring its
+     * methods has exactly one of, every name can be a parameter of the
+     * generated function, once, and the interface declares a method that gets
+     * them.
+     */
+    private static void checkImports(Class<?> definitionType,
+            Class<?> importingType, boolean snippets, boolean module,
+            boolean declaresMethods) {
+        JsDefinitionImport[] imports = importingType
+                .getDeclaredAnnotationsByType(JsDefinitionImport.class);
+        String declarer = (importingType == definitionType)
+                ? definitionType.getName()
+                : (definitionType.getName() + " extends "
+                        + importingType.getName() + ", which");
+        if (module && declaresMethods) {
+            checkModuleImport(declarer, imports);
+        }
+        if (imports.length == 0) {
+            return;
+        }
+        if (snippets) {
+            throw new IllegalArgumentException(declarer
+                    + " is annotated with @JsDefinitionImport, which only"
+                    + " applies to an interface that extends JsInvokers or"
+                    + " JsModuleInvokers. The"
+                    + " function of a snippet is not asynchronous, so it can"
+                    + " not wait for a module to load");
+        }
+        if (definitionType.isAnnotationPresent(JsStringFallback.class)) {
+            throw new IllegalArgumentException(declarer
+                    + " is annotated with @JsDefinitionImport, which does not"
+                    + " apply to an interface annotated with"
+                    + " @JsStringFallback: the string it stands in for can not"
+                    + " name what a module exports");
+        }
+        Set<String> names = new HashSet<>();
+        for (JsDefinitionImport declared : imports) {
+            List<JsDefinitionImports.Binding> bindings = JsDefinitionImports
+                    .collectBindings(declared);
+            if (bindings.isEmpty() && module) {
+                // The module the JavaScript runs on, which checkModuleImport
+                // has counted
+                continue;
+            }
+            if (bindings.isEmpty()) {
+                throw new IllegalArgumentException(declarer
+                        + " has @JsDefinitionImport(from = \"" + declared.from()
+                        + "\") with no names to import. Declare a"
+                        + " defaultExport, a namespace or exports, or use"
+                        + " @JsModule to load the module for its side effects");
+            }
+            for (JsDefinitionImports.Binding binding : bindings) {
+                String name = binding.name();
+                if (!JsIdentifiers.isParameterName(name)
+                        || JsDefinitionImports.EXECUTION_CONTEXT.equals(name)) {
+                    throw new IllegalArgumentException(declarer + " declares '"
+                            + name + "' in @JsDefinitionImport(from = \""
+                            + declared.from() + "\"), which can not be"
+                            + " imported as a name. Use a JavaScript"
+                            + " identifier that is not a reserved word, not"
+                            + " $0, $1, ..., which name the arguments, and"
+                            + " not " + JsDefinitionImports.EXECUTION_CONTEXT
+                            + ". Import a module whose export can not be"
+                            + " named so as a namespace");
+                }
+                if (!names.add(name)) {
+                    throw new IllegalArgumentException(declarer + " declares '"
+                            + name + "' more than once in @JsDefinitionImport."
+                            + " Import one of them as a namespace");
+                }
+            }
+        }
+        if (!declaresMethods) {
+            // The imports of an interface are given to the methods it
+            // declares, so these would reach no JavaScript at all
+            throw new IllegalArgumentException(declarer
+                    + " is annotated with @JsDefinitionImport but declares no"
+                    + " method of its own. The imports are given to the"
+                    + " methods of the interface that declares them, so"
+                    + " annotate the interface that declares the methods"
+                    + " that use them");
+        }
+    }
+
+    /**
+     * Checks that an interface declaring methods of a definition that calls a
+     * module names that module, the <code>this</code> of its JavaScript, with
+     * exactly one import that names nothing.
+     */
+    private static void checkModuleImport(String declarer,
+            JsDefinitionImport[] imports) {
+        List<String> modules = Stream.of(imports)
+                .filter(declared -> JsDefinitionImports
+                        .collectBindings(declared).isEmpty())
+                .map(declared -> "\"" + declared.from() + "\"").toList();
+        if (modules.size() != 1) {
+            throw new IllegalArgumentException(declarer
+                    + (modules.isEmpty() ? " imports no module"
+                            : (" imports " + String.join(", ", modules)))
+                    + " with @JsDefinitionImport without names. Its methods"
+                    + " run with the module they call as this, so declare"
+                    + " exactly one @JsDefinitionImport(from = ...) that names"
+                    + " nothing, and import any other module with names");
         }
     }
 
@@ -405,7 +650,7 @@ public final class JsDefinitionProxy {
      * raw, a wildcard or refers to a type variable that the definition does not
      * bind to a type, none of which tells what to convert the result to.
      */
-    private static JavaType typedResultType(Method method,
+    private static @Nullable JavaType typedResultType(Method method,
             Class<?> definitionType, TypeFactory types) {
         if (method
                 .getGenericReturnType() instanceof ParameterizedType parameterized) {
@@ -423,8 +668,8 @@ public final class JsDefinitionProxy {
      * interface it inherits as a raw type. A wildcard within a type argument
      * resolves to its upper bound, as Jackson does.
      */
-    private static JavaType resolve(Type type, Class<?> definitionType,
-            TypeFactory types) {
+    private static @Nullable JavaType resolve(Type type,
+            Class<?> definitionType, TypeFactory types) {
         return switch (type) {
         case Class<?> plain -> types.constructType(plain);
         case TypeVariable<?> variable -> {
@@ -446,10 +691,12 @@ public final class JsDefinitionProxy {
                 Type argument = arguments[i] instanceof WildcardType wildcard
                         ? wildcard.getUpperBounds()[0]
                         : arguments[i];
-                resolved[i] = resolve(argument, definitionType, types);
-                if (resolved[i] == null) {
+                JavaType argumentType = resolve(argument, definitionType,
+                        types);
+                if (argumentType == null) {
                     yield null;
                 }
+                resolved[i] = argumentType;
             }
             yield types.constructParametricType(
                     ReflectTools.erase(parameterized), resolved);
@@ -488,7 +735,7 @@ public final class JsDefinitionProxy {
      * @return the factory, or <code>null</code> if the type is not a snippet
      *         type that this class can create
      */
-    private static BiFunction<JsCall, Type, JsSnippet> snippetFactory(
+    private static @Nullable BiFunction<JsCall, Type, JsSnippet> snippetFactory(
             Class<?> returnType) {
         if (returnType == DomEventFilter.class) {
             return (call, genericType) -> DomEventFilter.ofDeclaredCall(call);
@@ -569,8 +816,8 @@ public final class JsDefinitionProxy {
                 Serializable {
 
         @Override
-        public Object invoke(Object proxy, Method method, Object[] args)
-                throws Throwable {
+        public @Nullable Object invoke(Object proxy, Method method,
+                @Nullable Object @Nullable [] args) throws Throwable {
             if (method.getDeclaringClass() == Object.class) {
                 return method.invoke(this, args);
             }
@@ -580,8 +827,10 @@ public final class JsDefinitionProxy {
                     new JsCall(definitionType, method.getName(), arguments));
             Class<?> returnType = method.getReturnType();
             if (returnType == JavaScriptResult.class) {
-                JavaType valueType = resultTypes.get(definitionType)
-                        .get(method);
+                // checkMethods rejects a method whose result type does not
+                // resolve, so every JavaScriptResult method has one
+                JavaType valueType = Objects.requireNonNull(
+                        resultTypes.get(definitionType).get(method));
                 // Not wrapped, because the pending result already is a
                 // JavaScriptResult<JsonNode> and hands a JavaScript null over
                 // as a NullNode, like its own then(Consumer<JsonNode>).
@@ -622,8 +871,10 @@ public final class JsDefinitionProxy {
         }
 
         @Override
-        public void then(SerializableConsumer<T> resultHandler,
-                SerializableConsumer<String> errorHandler) {
+        public void then(@Nullable SerializableConsumer<T> resultHandler,
+                @Nullable SerializableConsumer<String> errorHandler) {
+            // Callers outside null-marked code can still pass null, which is
+            // rejected like PendingJavaScriptResult does
             if (resultHandler == null) {
                 throw new IllegalArgumentException(
                         "Result handler cannot be null");
@@ -651,7 +902,8 @@ public final class JsDefinitionProxy {
             JsCall call) implements InvocationHandler, Serializable {
 
         @Override
-        public Object invoke(Object proxy, Method method, Object[] args) {
+        public @Nullable Object invoke(Object proxy, Method method,
+                @Nullable Object[] args) {
             // The type declares no instance methods, so only equals, hashCode
             // and toString of Object reach this
             return switch (method.getName()) {
@@ -696,16 +948,19 @@ public final class JsDefinitionProxy {
                 Serializable {
 
         @Override
-        public Object invoke(Object proxy, Method method, Object[] args)
-                throws Throwable {
+        public @Nullable Object invoke(Object proxy, Method method,
+                @Nullable Object @Nullable [] args) throws Throwable {
             if (method.getDeclaringClass() == Object.class) {
                 return method.invoke(this, args);
             }
             List<Object> arguments = args == null ? List.of()
                     : Arrays.asList(args);
-            return snippetFactory(method.getReturnType()).apply(
-                    new JsCall(definitionType, method.getName(), arguments),
-                    method.getGenericReturnType());
+            // checkMethods only accepts methods that return a snippet type
+            // this class can create
+            return Objects
+                    .requireNonNull(snippetFactory(method.getReturnType()))
+                    .apply(new JsCall(definitionType, method.getName(),
+                            arguments), method.getGenericReturnType());
         }
     }
 }
