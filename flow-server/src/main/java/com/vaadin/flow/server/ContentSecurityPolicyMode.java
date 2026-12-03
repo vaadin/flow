@@ -44,15 +44,19 @@ public enum ContentSecurityPolicyMode {
     /**
      * The application runs unchanged, but every call that would not work under
      * a strict Content Security Policy is logged as a warning, with a stack
-     * trace that leads from the API to its caller. A warning is logged once per
-     * call site, or, when a component reports what the JavaScript belongs to,
-     * once per call site and reported part, such as a chart option.
+     * trace that leads from the API to its caller. When the stack reaches no
+     * application code, such as for JavaScript that Flow sends while it writes
+     * the response, the trace does not reach the code that set the JavaScript,
+     * and the warning says so. A warning is logged once per call site, or, when
+     * a component reports what the JavaScript belongs to, once per call site
+     * and reported part, such as a chart option.
      */
     WARN,
     /**
      * Vaadin sends a nonce-based Content Security Policy, and APIs that need
      * {@code eval} throw a {@link ContentSecurityPolicyViolationException},
-     * whose stack trace leads from the API to its caller.
+     * whose stack trace leads from the API to its caller, unless the stack
+     * reaches no application code, as the message then says.
      * <p>
      * In production mode, every index HTML response gets a new nonce that is
      * put on every {@code <script>} element of the page, and a
@@ -62,6 +66,15 @@ public enum ContentSecurityPolicyMode {
      * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}.
      * No header is sent in development mode, because the development server and
      * the development tools need {@code eval}.
+     * <p>
+     * An integration with a security framework, such as the one for Spring
+     * Security in vaadin-spring, can provide the nonce instead. This is the
+     * case when the security filter chain of the request has any Content
+     * Security Policy configured. Vaadin then puts that nonce on the scripts,
+     * also in development mode, and sends no header of its own, so
+     * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
+     * returns <code>null</code> and the policy is adjusted in the security
+     * framework.
      * <p>
      * <strong>Note:</strong> An API that needs {@code eval} throws for every
      * caller, including a Vaadin component or an add-on that uses one. Run the

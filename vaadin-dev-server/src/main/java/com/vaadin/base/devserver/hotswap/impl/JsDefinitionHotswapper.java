@@ -28,7 +28,6 @@ import org.slf4j.LoggerFactory;
 
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.base.devserver.hotswap.VaadinHotswapper;
-import com.vaadin.base.devserver.startup.DevModeInitializer;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
@@ -84,10 +83,10 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * interface is handled the same way: the definitions the generated file names
  * that extend it are written again or reported.
  * <p>
- * With the frontend dev server running, a method whose imports name a module
- * that can not be found is left out of the file, as in a build, and listed for
- * the server, so that calling it fails there with the reason, which is also
- * logged.
+ * A method whose imports name a module that can not be found is not written to
+ * the file, as the frontend dev server would stop on the import. The module is
+ * logged with the error a build stops with, rather than reported as a change a
+ * restart applies: the restart stops on it too, until the module is there.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  * 
@@ -132,11 +131,6 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
 
         List<Class<?>> missing;
         if (canReplaceInTheBrowser(service)) {
-            // Before the file the browser runs, so that a call made once the
-            // browser has it is already told apart on the server. Without the
-            // dev server the list stays what the bundle was built with.
-            TaskGenerateJsDefinitions.updateUnresolvedImports(options,
-                    definitions);
             // Writing the file again is what the browser runs afterwards, and
             // the write leaves the file alone when nothing it holds changed,
             // so what comes back is what could not be applied
@@ -163,10 +157,11 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
     private static void updateStringFallbacks(VaadinService service,
             Set<Class<?>> changed) {
         try {
-            if (TaskGenerateJsDefinitions.updateStringFallbacks(
-                    DevModeInitializer.getServletResourceOutputDirectory(
-                            service.getDeploymentConfiguration()),
-                    changed)) {
+            if (TaskGenerateJsDefinitions
+                    .updateStringFallbacks(
+                            FrontendUtils.getServletResourceOutputDirectory(
+                                    service.getDeploymentConfiguration()),
+                            changed)) {
                 JsStringFallbacks.reloadFallbacks(service);
             }
         } catch (UncheckedIOException e) {
