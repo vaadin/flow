@@ -203,6 +203,15 @@ newer push to a maintenance branch does not cancel a validation run that is
 already running, so an upload is never stopped halfway. When the credentials
 below are not available to a run, the upload is skipped with a notice.
 
+When a snapshot is not published because something failed, the
+`snapshot-failure-notify` job posts a line with the failed jobs and a link to
+the run to Slack, through the Workflow Builder webhook trigger in the
+`SLACK_SNAPSHOT_FAILURE_TRIGGER` secret. The trigger takes one text variable,
+`message`. For a merge group only a failure of the snapshot jobs is reported,
+because a failing group leaves `main` unchanged. For a push to a maintenance
+branch any failed job is reported. Without the secret the job skips with a
+notice.
+
 It uses the same `SNAPSHOT_USERNAME`, `SNAPSHOT_PASSWORD` and
 `MAVEN_SNAPSHOT_DEPLOY_URL` as the pull request snapshots below. Each
 maintenance branch runs its own copy of `validation.yml`, so a branch only

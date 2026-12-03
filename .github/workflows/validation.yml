@@ -1446,6 +1446,47 @@ jobs:
             -Dwagon.targetId=vaadin-snapshots
           echo "📦 Published the snapshot of ${GITHUB_SHA:0:7} on ${_BRANCH_REF#refs/heads/}" \
             | tee -a "$GITHUB_STEP_SUMMARY"
+  snapshot-failure-notify:
+    name: Report Snapshot Failure
+    # Posts to Slack when a branch snapshot is not published because something
+    # failed: the snapshot build or upload itself, or, for a push to a
+    # maintenance branch, any job of the validation. A failing merge group only
+    # takes its pull requests out of the queue and leaves main and its snapshot
+    # as they were, so only a failure of the snapshot jobs is reported for it.
+    # A cancelled run is not reported: a newer one replaces it.
+    #
+    # Only in vaadin/flow, see CONVENTIONS.md, and skipped with a notice when
+    # the trigger is not available to the run.
+    needs: [changes, build, unit-tests, it-tests, cdi-tests, quarkus-tests, test-results, gradle-tests, slow-tests, snapshot-build, snapshot-deploy]
+    if: >-
+      always()
+      && github.repository == 'vaadin/flow'
+      && (needs.snapshot-build.result == 'failure'
+        || needs.snapshot-deploy.result == 'failure'
+        || (github.event_name == 'push' && contains(needs.*.result, 'failure')))
+    timeout-minutes: 10
+    runs-on: ubuntu-26.04
+    env:
+      # A Slack Workflow Builder webhook trigger that takes one text variable,
+      # `message`, like the one release-digest.yml posts to.
+      SLACK_TRIGGER_URL: ${{ secrets.SLACK_SNAPSHOT_FAILURE_TRIGGER }}
+      _BRANCH_REF: ${{ github.event.merge_group.base_ref || github.ref }}
+      _NEEDS: ${{ toJSON(needs) }}
+    steps:
+      - name: Skip without a Slack trigger
+        if: ${{ env.SLACK_TRIGGER_URL == '' }}
+        run: |
+          echo "⏭️ **SLACK_SNAPSHOT_FAILURE_TRIGGER** is not available to this run, not reporting the failure to Slack" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Post to Slack
+        if: ${{ env.SLACK_TRIGGER_URL != '' }}
+        run: |
+          set -euo pipefail
+          failed=$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")' <<<"$_NEEDS")
+          message="🚫 The ${_BRANCH_REF#refs/heads/} snapshot of vaadin/flow was not published: $failed failed for ${GITHUB_SHA:0:7}. $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          jq -n --arg message "$message" '{message: $message}' \
+            | curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$SLACK_TRIGGER_URL"
+          echo "Reported to Slack: $message" | tee -a "$GITHUB_STEP_SUMMARY"
   auto-merge:
     needs: api-diff-labeling
     if: github.event_name == 'pull_request'
