@@ -279,7 +279,8 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             // developer sees its reports.
             boolean enforced = config.isProductionMode() && config
                     .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT;
-            applyContentSecurityPolicy(indexHtmlResponse, enforced);
+            applyContentSecurityPolicy(indexHtmlResponse,
+                    config.getContentSecurityPolicyMode(), enforced);
         } else if (indexHtmlResponse.getContentSecurityPolicyNonce() != null) {
             // A policy with the nonce is sent by its provider, whatever the
             // mode, so the scripts need the nonce to run
@@ -304,7 +305,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     }
 
     private void applyContentSecurityPolicy(IndexHtmlResponse indexHtmlResponse,
-            boolean enforced) {
+            ContentSecurityPolicyMode mode, boolean enforced) {
         VaadinResponse response = indexHtmlResponse.getVaadinResponse();
         if (!enforced) {
             if (response.containsHeader(
@@ -318,14 +319,15 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                 getLogger().warn(
                         "The response already has a {} header, so Vaadin does "
                                 + "not send its report-only policy for the "
-                                + "'{}' setting. Remove the code that sets the "
+                                + "'{}={}' setting. Remove the code that sets the "
                                 + "header to test the policy Vaadin enforces "
                                 + "in the strict mode in production, and "
                                 + "adjust it through "
                                 + "IndexHtmlResponse.getContentSecurityPolicy() "
                                 + "in an IndexHtmlRequestListener instead.",
                         CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER,
-                        InitParameters.CONTENT_SECURITY_POLICY);
+                        InitParameters.CONTENT_SECURITY_POLICY,
+                        mode.name().toLowerCase(Locale.ROOT));
                 return;
             }
         } else if (response.containsHeader(CONTENT_SECURITY_POLICY_HEADER)) {

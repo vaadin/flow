@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -491,11 +492,16 @@ public class IndexHtmlRequestHandlerTest {
         assertEquals(0, responseOutput.size());
     }
 
-    @Test
-    public void serveIndexHtml_warnCspAndReportOnlyHeaderAlreadyPresent_keepsItAndWarnsOnce()
-            throws IOException {
+    @ParameterizedTest
+    @CsvSource({ "WARN, true", "WARN, false", "STRICT, false" })
+    public void serveIndexHtml_reportOnlyPolicyAndHeaderAlreadyPresent_keepsItAndWarnsOnce(
+            ContentSecurityPolicyMode contentSecurityPolicyMode,
+            boolean productionMode) throws IOException {
         deploymentConfiguration
-                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+                .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+        if (!productionMode) {
+            useDevelopmentMode();
+        }
         when(response.containsHeader("Content-Security-Policy-Report-Only"))
                 .thenReturn(true);
         Logger logger = mock(Logger.class);
@@ -516,7 +522,8 @@ public class IndexHtmlRequestHandlerTest {
 
         verify(logger).warn(anyString(),
                 eq("Content-Security-Policy-Report-Only"),
-                eq("contentSecurityPolicy"));
+                eq("contentSecurityPolicy"),
+                eq(contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT)));
 
         verify(response, never())
                 .setHeader(eq("Content-Security-Policy-Report-Only"), any());
