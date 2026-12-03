@@ -189,7 +189,9 @@ branch, such as `25.5-SNAPSHOT`, from the run that validates the commit. The
 tests, into a local directory, because the build job's output is versioned
 `999.99-SNAPSHOT`. The `snapshot-deploy` job uploads that directory once every
 test job has passed. This happens for merge groups into `main` and for pushes
-to a maintenance branch, but not for pull requests or docs-only commits.
+to a maintenance branch, but not for pull requests or docs-only merge groups.
+A push always builds, because the docs-only check has nothing to compare a
+push against.
 
 A snapshot repository serves the newest upload of a version, so the job only
 publishes the commit at the head of its branch, which keeps an older run that
@@ -198,7 +200,8 @@ the branch, they publish their own snapshot, unless only docs changed since. A
 merge group is checked after it has been merged into `main`, and a group that
 is not merged publishes nothing. Uploads for a branch run one at a time, and a
 newer push to a maintenance branch does not cancel a validation run that is
-already running, so an upload is never stopped halfway.
+already running, so an upload is never stopped halfway. When the credentials
+below are not available to a run, the upload is skipped with a notice.
 
 It uses the same `SNAPSHOT_USERNAME`, `SNAPSHOT_PASSWORD` and
 `MAVEN_SNAPSHOT_DEPLOY_URL` as the pull request snapshots below. Each

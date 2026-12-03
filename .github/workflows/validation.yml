@@ -1285,8 +1285,9 @@ jobs:
     #
     # Only for commits that end up on a branch: pushes to a maintenance branch,
     # and merge groups, whose commit becomes the head of main when they pass.
-    # A docs-only commit builds into the same snapshot as its parent, which is
-    # published already. Only in vaadin/flow, see CONVENTIONS.md.
+    # A docs-only merge group builds into the same snapshot as its parent,
+    # which is published already. The changes job has no diff base for a push,
+    # so a push always builds. Only in vaadin/flow, see CONVENTIONS.md.
     needs: changes
     if: >-
       github.repository == 'vaadin/flow'
@@ -1334,8 +1335,8 @@ jobs:
     # branch is published, and the concurrency group below lets one upload per
     # branch run at a time, so that no other run can publish between that
     # check and the upload. When a newer commit is on the branch already, that
-    # commit publishes itself, unless only docs changed since, in which case
-    # its build is skipped and this commit is still what the head builds into.
+    # commit publishes itself, unless only docs changed since: such a merge
+    # group skips its build, and this commit is still what the head builds into.
     #
     # A merge group is validated before it is merged, and is merged only once
     # its required checks have passed, which this job is not one of. So the job
@@ -1357,17 +1358,20 @@ jobs:
       # Where the snapshot is uploaded. See pr-snapshot.yml.
       MAVEN_SNAPSHOT_DEPLOY_URL: ${{ vars.MAVEN_SNAPSHOT_DEPLOY_URL }}
       _BRANCH_REF: ${{ github.event.merge_group.base_ref || github.ref }}
+      SNAPSHOT_USERNAME: ${{ secrets.SNAPSHOT_USERNAME }}
+      SNAPSHOT_PASSWORD: ${{ secrets.SNAPSHOT_PASSWORD }}
     steps:
-      - name: Check configuration
-        env:
-          SNAPSHOT_USERNAME: ${{ secrets.SNAPSHOT_USERNAME }}
-          SNAPSHOT_PASSWORD: ${{ secrets.SNAPSHOT_PASSWORD }}
+      - name: Skip the upload without credentials
+        # Bound to the job env and skipped with a notice rather than failed,
+        # per CONVENTIONS.md: the secrets can be missing from the run's own
+        # secret store, as in Dependabot-triggered runs.
+        if: ${{ env.MAVEN_SNAPSHOT_DEPLOY_URL == '' || env.SNAPSHOT_USERNAME == '' || env.SNAPSHOT_PASSWORD == '' }}
         run: |
-          [ -z "$MAVEN_SNAPSHOT_DEPLOY_URL" ] || [ -z "$SNAPSHOT_USERNAME" ] || [ -z "$SNAPSHOT_PASSWORD" ] \
-            && echo "🚫 The **MAVEN_SNAPSHOT_DEPLOY_URL** variable or the **SNAPSHOT_USERNAME** / **SNAPSHOT_PASSWORD** secrets are not defined, check the configuration of **${{ github.repository }}**" \
-            | tee -a "$GITHUB_STEP_SUMMARY" && exit 1 || exit 0
+          echo "⏭️ The **MAVEN_SNAPSHOT_DEPLOY_URL** variable or the **SNAPSHOT_USERNAME** / **SNAPSHOT_PASSWORD** secrets are not available to this run, skipping the snapshot upload" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check that this commit is the head of its branch
         id: head
+        if: ${{ env.MAVEN_SNAPSHOT_DEPLOY_URL != '' && env.SNAPSHOT_USERNAME != '' && env.SNAPSHOT_PASSWORD != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -1431,9 +1435,6 @@ jobs:
           path: ${{ runner.temp }}/snapshot
       - name: Upload the snapshot
         if: steps.head.outputs.publish == 'true'
-        env:
-          SNAPSHOT_USERNAME: ${{ secrets.SNAPSHOT_USERNAME }}
-          SNAPSHOT_PASSWORD: ${{ secrets.SNAPSHOT_PASSWORD }}
         # Merges the directory snapshot-build deployed into, artifacts and
         # maven-metadata.xml alike, into the snapshot repository. Run outside
         # the checkout so that Maven does not load the whole reactor for it.
