@@ -17,7 +17,10 @@ concurrency:
   # on the merge group's own head sha. Otherwise re-running an obsolete merge queue validation
   # cancels the run validating the current merge group, which ejects the PR from the queue.
   group: ${{ github.workflow }}-${{ github.event.merge_group.head_sha || github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  # Not for a push to a maintenance branch: cancelling that run could stop the
+  # snapshot-deploy job in the middle of an upload and leave the version half
+  # published. A newer push waits instead, and replaces any run already waiting.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   _HEAD_REF: ${{ github.head_ref }}
@@ -1390,7 +1393,7 @@ jobs:
               # The compare API lists at most 300 files: more than that is no
               # docs-only change.
               if [ "$(jq '.files | length' <<<"$compare")" -lt 300 ] \
-                && ! jq -r '.files[].filename' <<<"$compare" | grep -qvE "$_DOCS_ONLY_FILES"; then
+                && jq -e --arg docs "$_DOCS_ONLY_FILES" 'all(.files[].filename; test($docs))' <<<"$compare" >/dev/null; then
                 publish=true
               else
                 echo "⏭️ Not published: $branch has newer commits than ${GITHUB_SHA:0:7}, which publish their own snapshot" \
