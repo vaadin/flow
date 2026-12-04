@@ -182,6 +182,7 @@
                  tomee-plugin.args is the channel it takes for its agents. -->
             <vaadin.frontend.hotdeploy>false</vaadin.frontend.hotdeploy>
             <vaadin.contentSecurityPolicy>${vaadin.contentSecurityPolicy}</vaadin.contentSecurityPolicy>
+            <vaadin.devmode.hostsAllowed>${vaadin.devmode.hostsAllowed}</vaadin.devmode.hostsAllowed>
           </systemVariables>
         </configuration>
         <!-- No executions: the daemon owns the application process, and for
