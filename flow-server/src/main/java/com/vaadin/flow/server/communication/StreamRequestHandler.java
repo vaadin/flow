@@ -30,6 +30,7 @@ import com.vaadin.flow.component.UI;
 import com.vaadin.flow.dom.DisabledUpdateMode;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.internal.StateNode;
+import com.vaadin.flow.internal.StateTree;
 import com.vaadin.flow.internal.UrlUtil;
 import com.vaadin.flow.internal.streams.ActiveTransfer;
 import com.vaadin.flow.server.AbstractStreamResource;
@@ -159,7 +160,9 @@ public class StreamRequestHandler implements RequestHandler {
         Registration transferRegistration = null;
 
         DownloadDisposition disposition;
-        session.lock();
+        // With UI locking, the owner's UI is locked instead of the session
+        Runnable releaseLock = VaadinSession.lockForUI(session,
+                getOwnerUI(node));
         try {
             if (blockInert(elementRequest, node)
                     || blockDisabled(elementRequest, node) || !node.isAttached()
@@ -226,7 +229,7 @@ public class StreamRequestHandler implements RequestHandler {
             // read while locked, as the owner can change it at any time
             disposition = elementRequest.getDisposition();
         } finally {
-            session.unlock();
+            releaseLock.run();
         }
         VaadinRequest transferRequest = transfer.wrapRequest(request);
         if (disposition != null) {
@@ -242,6 +245,12 @@ public class StreamRequestHandler implements RequestHandler {
                 transferRegistration.remove();
             }
         }
+    }
+
+    private static UI getOwnerUI(StateNode node) {
+        return node != null && node.getOwner() instanceof StateTree tree
+                ? tree.getUI()
+                : null;
     }
 
     private static boolean blockDisabled(

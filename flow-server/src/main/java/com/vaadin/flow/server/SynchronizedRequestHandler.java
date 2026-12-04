@@ -24,6 +24,7 @@ import java.util.Optional;
 import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.internal.UIInternals;
 import com.vaadin.flow.internal.SessionLockScope;
 
 /**
@@ -83,6 +84,14 @@ public abstract class SynchronizedRequestHandler implements RequestHandler {
             return false;
         }
 
+        if (session.isUILockingEnabled() && canHandleWithUILock()) {
+            UI ui = session.getService().findUI(session, request);
+            if (ui != null) {
+                return handleRequestWithUILock(session, ui, request, response);
+            }
+            // UI not found: let the handler respond as before
+        }
+
         if (isReadAndWriteOutsideSessionLock()) {
             BufferedReader reader = request.getReader();
             String requestBody;
@@ -101,6 +110,7 @@ public abstract class SynchronizedRequestHandler implements RequestHandler {
                             response, requestBody);
                 } finally {
                     handledUI = UI.getCurrent();
+                    releaseUILocks(session);
                 }
             } catch (IOException | RuntimeException e) {
                 throw withFailedUI(e, handledUI);
@@ -121,6 +131,7 @@ public abstract class SynchronizedRequestHandler implements RequestHandler {
                             response);
                 } finally {
                     handledUI = UI.getCurrent();
+                    releaseUILocks(session);
                 }
             } catch (IOException | RuntimeException e) {
                 throw withFailedUI(e, handledUI);
@@ -144,6 +155,81 @@ public abstract class SynchronizedRequestHandler implements RequestHandler {
             throw ioException;
         }
         return (RuntimeException) failure;
+    }
+
+    /**
+     * Handles the request for the given UI while holding only the UI lock, used
+     * with {@link VaadinSession#isUILockingEnabled() UI locking}.
+     */
+    private boolean handleRequestWithUILock(VaadinSession session, UI ui,
+            VaadinRequest request, VaadinResponse response) throws IOException {
+        if (isReadAndWriteOutsideSessionLock()) {
+            BufferedReader reader = request.getReader();
+            String requestBody;
+            try {
+                requestBody = reader == null ? null
+                        : getRequestBody(reader,
+                                getMaxRequestBodySize(request));
+            } catch (RequestBodyTooLargeException e) {
+                return rejectOversizedRequest(response, e);
+            }
+            Optional<ResponseWriter> responseWriter;
+            try (SessionLockScope lock = SessionLockScope.lockForUI(session,
+                    ui)) {
+                responseWriter = synchronizedHandleRequest(session, request,
+                        response, requestBody);
+            } catch (IOException | RuntimeException e) {
+                throw withFailedUI(e, ui);
+            }
+            if (responseWriter.isPresent()) {
+                try {
+                    responseWriter.get().writeResponse();
+                } catch (IOException | RuntimeException e) {
+                    throw withFailedUI(e, ui);
+                }
+            }
+            return responseWriter.isPresent();
+        }
+        try (SessionLockScope lock = SessionLockScope.lockForUI(session, ui)) {
+            return synchronizedHandleRequest(session, request, response);
+        } catch (IOException | RuntimeException e) {
+            throw withFailedUI(e, ui);
+        }
+    }
+
+    /**
+     * Releases UI locks the current thread acquired while handling the request
+     * with the session lock, e.g. for a UI created during bootstrap. Must be
+     * called before the session lock is released.
+     */
+    private static void releaseUILocks(VaadinSession session) {
+        if (!session.isUILockingEnabled()) {
+            return;
+        }
+        for (UI ui : session.getUIs()) {
+            UIInternals internals = ui.getInternals();
+            while (internals.hasUILock()) {
+                internals.unlockUI();
+            }
+        }
+    }
+
+    /**
+     * Checks whether the request targets a single UI and can therefore be
+     * handled while holding only the lock of that UI instead of the session
+     * lock, when the session uses {@link VaadinSession#isUILockingEnabled() UI
+     * locking}. The UI is resolved with
+     * {@link VaadinService#findUI(VaadinSession, VaadinRequest)}. If no UI is
+     * found, the request is handled with the session lock.
+     * <p>
+     * Handlers returning {@code true} must only access the state of that UI and
+     * thread-safe session state.
+     *
+     * @return {@code true} if the UI lock is sufficient, {@code false} by
+     *         default
+     */
+    protected boolean canHandleWithUILock() {
+        return false;
     }
 
     /**

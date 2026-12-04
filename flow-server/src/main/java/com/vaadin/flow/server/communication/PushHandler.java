@@ -359,7 +359,12 @@ public class PushHandler {
             }
             cleanDisconnectedUuidBuffer(resource);
 
-            try (SessionLockScope lock = SessionLockScope.lock(session)
+            // With UI locking, only the UI is locked, see VaadinSession
+            UI lockedUI = session.isUILockingEnabled()
+                    ? service.findUI(session, vaadinRequest)
+                    : null;
+            try (SessionLockScope lock = SessionLockScope
+                    .lockForUI(session, lockedUI)
                     .onUnlockFailure(PushHandler::logUnlockFailure)) {
                 UI ui = null;
                 /*
@@ -368,7 +373,8 @@ public class PushHandler {
                  * needs the lock.
                  */
                 try {
-                    ui = service.findUI(vaadinRequest);
+                    ui = session.isUILockingEnabled() ? lockedUI
+                            : service.findUI(vaadinRequest);
                     assert UI.getCurrent() == ui;
 
                     if (ui == null) {
@@ -529,13 +535,19 @@ public class PushHandler {
             return null;
         }
 
-        try (SessionLockScope lock = SessionLockScope.lock(session)
+        // With UI locking, only the UI is locked, see VaadinSession
+        UI lockedUI = session.isUILockingEnabled()
+                ? findUIForDisconnect(service, session, vaadinRequest, resource)
+                : null;
+        try (SessionLockScope lock = SessionLockScope
+                .lockForUI(session, lockedUI)
                 .onUnlockFailure(PushHandler::logUnlockFailure)) {
             UI ui;
             try {
                 VaadinSession.setCurrent(session);
                 // Sets UI.currentInstance
-                ui = service.findUI(vaadinRequest);
+                ui = session.isUILockingEnabled() ? lockedUI
+                        : service.findUI(vaadinRequest);
                 if (ui == null) {
                     /*
                      * UI not found, could be because FF has asynchronously
@@ -614,6 +626,22 @@ public class PushHandler {
     private static void logUnlockFailure(RuntimeException e) {
         getLogger().warn("Error while unlocking session", e);
         // can't call ErrorHandler, we (hopefully) don't have a lock
+    }
+
+    /**
+     * Finds the UI of a disconnect event without any lock, falling back to the
+     * UI using the given resource, see
+     * {@link #findUiUsingResource(AtmosphereResource, Collection)}.
+     */
+    private static UI findUIForDisconnect(VaadinService service,
+            VaadinSession session, VaadinRequest request,
+            AtmosphereResource resource) {
+        UI ui = service.findUI(session, request);
+        if (ui == null) {
+            ui = findUiUsingResource(resource, session.getUIsWithoutLock());
+            UI.setCurrent(ui);
+        }
+        return ui;
     }
 
     private static UI findUiUsingResource(AtmosphereResource resource,
