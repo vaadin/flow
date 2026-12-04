@@ -196,6 +196,56 @@ class ReflectionsClassFinderTest {
                 "Should find class with repeatable NpmPackage annotations through container");
     }
 
+    @Test
+    void indirectSubclass_foundBySupertypesAndInheritedAnnotation()
+            throws Exception {
+        String pkg = "com.vaadin.flow.test.indirect";
+        Path sources = externalModules.resolve("indirect-test/src");
+        Path sourcePkg = Files
+                .createDirectories(sources.resolve(pkg.replace('.', '/')));
+        File buildDir = Files
+                .createDirectories(
+                        externalModules.resolve("indirect-test/target"))
+                .toFile();
+        Files.writeString(sourcePkg.resolve("Marker.java"),
+                "package " + pkg + ";\n\npublic interface Marker {\n}\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(sourcePkg.resolve("Base.java"), "package " + pkg
+                + ";\n\nimport com.vaadin.flow.component.Component;\n"
+                + "import com.vaadin.flow.component.dependency.NpmPackage;\n\n"
+                + "@NpmPackage(value = \"@vaadin/something\", version = \"1.0.0\")\n"
+                + "public class Base extends Component implements Marker {\n}\n",
+                StandardCharsets.UTF_8);
+        Path subSource = sourcePkg.resolve("Sub.java");
+        Files.writeString(subSource,
+                "package " + pkg + ";\n\npublic class Sub extends Base {\n}\n",
+                StandardCharsets.UTF_8);
+        compile(subSource.toFile(), sources.toFile(), buildDir);
+        URL moduleUrl = buildDir.toURI().toURL();
+        ClassLoader classLoader = new URLClassLoader(new URL[] { moduleUrl },
+                Thread.currentThread().getContextClassLoader());
+
+        ReflectionsClassFinder finder = new ReflectionsClassFinder(classLoader,
+                moduleUrl);
+
+        List<String> expected = List.of(pkg + ".Base", pkg + ".Sub");
+        assertEquals(expected, toList(finder.getSubTypesOf(Component.class)));
+        assertEquals(expected, toList(
+                finder.getSubTypesOf(classLoader.loadClass(pkg + ".Marker"))));
+        assertTrue(finder.shouldInspectClass(pkg + ".Sub"));
+        // Component is only known as a supertype outside the scanned URLs
+        assertFalse(finder.shouldInspectClass(Component.class.getName()));
+
+        // @Inherited is only known when the annotation type is scanned too
+        ReflectionsClassFinder finderWithFlowServer = new ReflectionsClassFinder(
+                classLoader, moduleUrl, NpmPackage.class.getProtectionDomain()
+                        .getCodeSource().getLocation());
+        assertEquals(expected,
+                toList(finderWithFlowServer
+                        .getAnnotatedClasses(NpmPackage.class)).stream()
+                        .filter(name -> name.startsWith(pkg)).toList());
+    }
+
     private URL createRepeatableAnnotationTestModule() throws IOException {
         String pkg = "com.vaadin.flow.test.repeatable";
         String className = "ComponentWithMultipleNpmPackages";
