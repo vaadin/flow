@@ -222,6 +222,10 @@
             <!-- The daemon owns this process and decides when a change goes
                  live, so nothing else may push to the browser on its own. -->
             <server-arg>-Dvaadin.frontend.hotdeploy=false</server-arg>
+            <server-arg>-Dvaadin.devmode.hostsAllowed=${vaadin.devmode.hostsAllowed}</server-arg>
+            <!-- JBoss listens only on 127.0.0.1 by default. A browser on the
+                 Selenium hub opens the application at this machine's address. -->
+            <server-arg>-Djboss.bind.address=0.0.0.0</server-arg>
           </server-args>
         </configuration>
         <executions>
