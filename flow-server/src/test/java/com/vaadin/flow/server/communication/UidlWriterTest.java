@@ -753,9 +753,7 @@ class UidlWriterTest {
         UI ui = initializeUIForDependenciesTest(new TestUI());
         UidlWriter uidlWriter = new UidlWriter();
 
-        ui.enableViewTransition();
-        assertTrue(ui.getInternals().isViewTransitionRequested(),
-                "View transition should be requested after enabling it");
+        ui.getInternals().setViewTransitionRequested(true);
 
         ObjectNode response = uidlWriter.createUidl(ui, false);
         assertTrue(response.has("meta"), "Response should contain meta");

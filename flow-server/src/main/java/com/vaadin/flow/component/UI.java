@@ -33,6 +33,9 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.BaseJsonNode;
 
+import com.vaadin.experimental.CoreFeatureFlagProvider;
+import com.vaadin.experimental.DisabledFeatureException;
+import com.vaadin.experimental.FeatureFlags;
 import com.vaadin.flow.component.internal.JavaScriptNavigationStateRenderer;
 import com.vaadin.flow.component.internal.PrebuiltEventData;
 import com.vaadin.flow.component.internal.UIInternalUpdater;
@@ -950,12 +953,27 @@ public class UI extends Component
      * without any transition. Among the supported browsers, this is the case
      * for Safari 17 (the API is available from Safari 18) and for Firefox
      * versions before 144, including the current Firefox ESR.
+     * <p>
+     * This is an experimental feature that needs to be enabled with the
+     * {@code com.vaadin.experimental.viewTransitions} feature flag, for example
+     * by adding {@code com.vaadin.experimental.viewTransitions=true} to
+     * {@code src/main/resources/vaadin-featureflags.properties}.
      *
+     * @throws DisabledFeatureException
+     *             if the view transitions feature flag is not enabled
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API">View
      *      Transition API</a>
      */
     public void enableViewTransition() {
+        VaadinSession session = getSession();
+        VaadinService service = session == null ? VaadinService.getCurrent()
+                : session.getService();
+        if (service == null || !FeatureFlags.get(service.getContext())
+                .isEnabled(CoreFeatureFlagProvider.VIEW_TRANSITIONS)) {
+            throw new DisabledFeatureException(
+                    CoreFeatureFlagProvider.VIEW_TRANSITIONS);
+        }
         getInternals().setViewTransitionRequested(true);
     }
 
