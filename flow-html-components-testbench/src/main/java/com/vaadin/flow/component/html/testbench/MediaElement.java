@@ -22,6 +22,8 @@ import com.vaadin.testbench.TestBenchElement;
  * {@link VideoElement} and {@link AudioElement}. It drives the player the way a
  * script on the page would, so it also works for a player whose controls are
  * hidden.
+ * 
+ * @since 25.4
  */
 public abstract class MediaElement extends TestBenchElement {
 

@@ -30,8 +30,12 @@ package com.vaadin.flow.server;
  * {@link com.vaadin.flow.dom.Element#executeJs(String, Object...)}, because the
  * browser has to compile it, which a strict policy blocks. This applies to the
  * calls that Vaadin itself makes as well, and in development mode as much as in
- * production mode. The {@link #STRICT} mode also sends the Content Security
- * Policy header in production mode.
+ * production mode. Both modes also send the Content Security Policy that a
+ * Vaadin page needs. The {@link #STRICT} mode sends it in production mode as a
+ * {@code Content-Security-Policy} header, which the browser enforces. In
+ * development mode, and in the {@link #WARN} mode, it is sent as a
+ * {@code Content-Security-Policy-Report-Only} header, which the browser only
+ * reports on.
  *
  * @since 25.4
  */
@@ -50,6 +54,31 @@ public enum ContentSecurityPolicyMode {
      * and the warning says so. A warning is logged once per call site, or, when
      * a component reports what the JavaScript belongs to, once per call site
      * and reported part, such as a chart option.
+     * <p>
+     * Vaadin also sends the policy of the {@link #STRICT} mode, with a new
+     * nonce on the scripts of every index HTML response, but as a
+     * {@code Content-Security-Policy-Report-Only} header. The browser then
+     * reports in its console what the policy would block, such as inline
+     * scripts, {@code eval} in client-side code or resources from other
+     * origins, but still runs and loads it. A {@code report-uri} directive
+     * added through
+     * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
+     * also sends the reports to a collector of the application. A
+     * {@code report-to} directive only names an endpoint group, which the
+     * application also declares in a {@code Reporting-Endpoints} response
+     * header. Switching to the {@link #STRICT} mode then enforces the same
+     * policy. The header is sent in development mode too, since a report-only
+     * policy blocks nothing that the development server and the development
+     * tools need, so the reports show up during development. No header is sent
+     * if the response already has a {@code Content-Security-Policy-Report-Only}
+     * header, which is logged as a warning once. An enforced
+     * {@code Content-Security-Policy} header that the application sends is left
+     * as it is.
+     * <p>
+     * When an integration with a security framework provides the nonce, as
+     * described for the {@link #STRICT} mode, Vaadin puts that nonce on the
+     * scripts and sends no policy of its own in this mode either. To get the
+     * reports, configure the policy of the security framework as report-only.
      */
     WARN,
     /**
@@ -64,8 +93,16 @@ public enum ContentSecurityPolicyMode {
      * that nonce and the scripts they load. Applications adjust the policy
      * through
      * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}.
-     * No header is sent in development mode, because the development server and
-     * the development tools need {@code eval}.
+     * <p>
+     * In development mode, the same policy is sent as a
+     * {@code Content-Security-Policy-Report-Only} header, with the nonce on the
+     * scripts, because the development server and the development tools need
+     * {@code eval}. The browser then reports in its console what the policy
+     * would block in production mode, such as inline scripts, {@code eval} in
+     * client-side code or resources from other origins, without blocking it. As
+     * in the {@link #WARN} mode, no header is sent if the response already has
+     * a {@code Content-Security-Policy-Report-Only} header, which is logged as
+     * a warning once.
      * <p>
      * An integration with a security framework, such as the one for Spring
      * Security in vaadin-spring, can provide the nonce instead. This is the

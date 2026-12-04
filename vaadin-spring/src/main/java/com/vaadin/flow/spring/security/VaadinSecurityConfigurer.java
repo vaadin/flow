@@ -685,11 +685,15 @@ public final class VaadinSecurityConfigurer
      * policy is added and the default headers stay off.
      * <p>
      * Only use it when the strict mode is enabled: in the other modes Vaadin
-     * runs JavaScript in ways that the policy blocks.
+     * runs JavaScript in ways that the policy blocks. In the
+     * {@code vaadin.contentSecurityPolicy=warn} mode, send the policy as
+     * report-only instead, see
+     * {@link #contentSecurityPolicy(Consumer, Customizer)}.
      *
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)
      * @see #contentSecurityPolicy(Consumer, Customizer)
+     * @since 25.4
      */
     public VaadinSecurityConfigurer contentSecurityPolicy() {
         return contentSecurityPolicy(policy -> {
@@ -720,6 +724,7 @@ public final class VaadinSecurityConfigurer
      *            changes the policy before it is given to Spring Security, not
      *            null
      * @return this configurer, for chaining
+     * @since 25.4
      */
     public VaadinSecurityConfigurer contentSecurityPolicy(
             Consumer<ContentSecurityPolicy> policyCustomizer) {
@@ -731,7 +736,8 @@ public final class VaadinSecurityConfigurer
      * Configures Spring Security to send the Content Security Policy that a
      * Vaadin page needs when the application runs with
      * {@code vaadin.contentSecurityPolicy=strict}, with the changes of the
-     * given customizers.
+     * given customizers. With {@code vaadin.contentSecurityPolicy=warn}, use
+     * the second customizer to send the policy as report-only.
      * <p>
      * The second customizer sets the other options of the Content Security
      * Policy of Spring Security, such as the requests the policy is sent for:
@@ -743,6 +749,16 @@ public final class VaadinSecurityConfigurer
      *
      * It runs after the policy directives are set, so directives it sets
      * replace the policy.
+     * <p>
+     * The configurer does not read the Content Security Policy mode of Vaadin,
+     * so with {@code vaadin.contentSecurityPolicy=warn} the application asks
+     * for a report-only policy itself. The browser then reports what the policy
+     * would block in the strict mode without blocking it:
+     *
+     * <pre>
+     * http.with(vaadin(), vaadin -&gt; vaadin.contentSecurityPolicy(policy -&gt; {
+     * }, config -&gt; config.reportOnly()));
+     * </pre>
      * <p>
      * These options can leave Vaadin pages without the protection of the strict
      * mode, and nothing reports it: a Vaadin page of a request that the request
@@ -757,6 +773,7 @@ public final class VaadinSecurityConfigurer
      *            sets other options of the Content Security Policy
      *            configuration of Spring Security, not null
      * @return this configurer, for chaining
+     * @since 25.4
      */
     public VaadinSecurityConfigurer contentSecurityPolicy(
             Consumer<ContentSecurityPolicy> policyCustomizer,

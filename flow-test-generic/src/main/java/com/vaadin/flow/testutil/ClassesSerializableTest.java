@@ -283,7 +283,7 @@ public abstract class ClassesSerializableTest extends ClassFinder {
 
                 // Static Utilities
                 "com\\.vaadin\\.flow\\.component\\.wakelock\\.WakeLock",
-                "com\\.vaadin\\.flow\\.js\\.JsDefinitionProxy",
+                "com\\.vaadin\\.flow\\.js\\.internal\\.JsDefinitionProxy",
 
                 // Flow client classes
                 "com\\.vaadin\\.client\\..*",
