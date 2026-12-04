@@ -36,6 +36,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.HasValue;
@@ -584,6 +586,61 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
 
         ageField.setValue("20");
         assertTrue(binder.getChangedBindings().isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void changeDetection_writeBean_writtenValueBecomesNewOriginalValue(
+            boolean changeDetectionEnabled) throws ValidationException {
+        Person person = new Person();
+        person.setFirstName("Foo");
+
+        Binder<Person> binder = new Binder<>();
+        BindingBuilder<Person, String> builder = binder.forField(nameField);
+        if (changeDetectionEnabled) {
+            binder.setChangeDetectionEnabled(true);
+        } else {
+            // An equality predicate alone also enables revert detection
+            builder.withEqualityPredicate(Objects::equals);
+        }
+        Binding<Person, String> binding = builder.bind(Person::getFirstName,
+                Person::setFirstName);
+        binder.withValidator(p -> !"Invalid".equals(p.getFirstName()),
+                "Invalid name");
+
+        binder.readBean(person);
+        nameField.setValue("Bar");
+        binder.writeBean(person);
+        assertFalse(binder.hasChanges());
+
+        nameField.setValue("Foo");
+        assertTrue(binder.hasChanges());
+
+        nameField.setValue("Bar");
+        assertFalse(binder.hasChanges());
+
+        // A failed write keeps the previous baseline
+        nameField.setValue("Invalid");
+        assertThrows(ValidationException.class, () -> binder.writeBean(person));
+        nameField.setValue("Bar");
+        assertFalse(binder.hasChanges());
+
+        // A read-only binding writes nothing, so it keeps the bean's value as
+        // its baseline
+        nameField.setValue("Baz");
+        binding.setReadOnly(true);
+        binder.writeBean(person);
+        assertEquals("Bar", person.getFirstName());
+        nameField.setValue("Bar");
+        assertFalse(binder.hasChanges());
+
+        // A draft write keeps the previous baseline
+        binding.setReadOnly(false);
+        nameField.setValue("Draft");
+        binder.writeBeanAsDraft(person);
+        assertEquals("Draft", person.getFirstName());
+        nameField.setValue("Bar");
+        assertFalse(binder.hasChanges());
     }
 
     @Test
@@ -2973,6 +3030,34 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
         // Check that invalid record writing fails
         ageField.setValue("invalid value");
         assertThrows(ValidationException.class, () -> binder.writeRecord());
+    }
+
+    @Test
+    void changeDetection_writeRecord_writtenValueBecomesNewOriginalValue()
+            throws ValidationException {
+        Binder<TestRecord> binder = new Binder<>(TestRecord.class);
+        binder.setChangeDetectionEnabled(true);
+        TestTextField nameField = new TestTextField();
+        TestTextField ageField = new TestTextField();
+        binder.forField(ageField)
+                .withConverter(
+                        new StringToIntegerConverter(0, "Failed to convert"))
+                .bind("age");
+        binder.forField(nameField).bind("name");
+        binder.readRecord(new TestRecord("Foo", 42));
+
+        nameField.setValue("Bar");
+        ageField.setValue("43");
+        binder.writeRecord();
+        assertFalse(binder.hasChanges());
+
+        nameField.setValue("Foo");
+        ageField.setValue("42");
+        assertTrue(binder.hasChanges());
+
+        nameField.setValue("Bar");
+        ageField.setValue("43");
+        assertFalse(binder.hasChanges());
     }
 
     private TestTextField createNullRejectingFieldWithEmptyValue(
