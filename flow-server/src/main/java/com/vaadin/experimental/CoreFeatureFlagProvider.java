@@ -47,7 +47,7 @@ public class CoreFeatureFlagProvider implements FeatureFlagProvider {
 
     public static final Feature VIEW_TRANSITIONS = new Feature(
             "View transitions for server updates", "viewTransitions",
-            "https://github.com/vaadin/flow/pull/24816", false, null);
+            "https://github.com/vaadin/flow/issues/27688", false, null);
 
     @Override
     public List<Feature> getFeatures() {
