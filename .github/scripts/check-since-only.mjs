@@ -42,8 +42,9 @@ function normalize(text) {
 }
 
 /**
- * Tells whether the two versions of a Java source file differ only in Javadoc
- * @since tags and the comment lines that carry nothing but such a tag.
+ * Tells whether the two versions of a Java source file differ only in their
+ * Javadoc {@code @since} tags and the comment lines that carry nothing but
+ * such a tag.
  */
 export function onlySinceChanged(before, after) {
     return normalize(before) === normalize(after);
@@ -78,6 +79,8 @@ function main() {
     }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+// The real path, because import.meta.url resolves symbolic links and a script
+// that does not run would exit with 0, which means "merge without a review".
+if (import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
     main();
 }

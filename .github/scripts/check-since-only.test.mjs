@@ -1,7 +1,14 @@
 // Run with: node --test .github/scripts/check-since-only.test.mjs
 import test from 'node:test';
 import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { onlySinceChanged } from './check-since-only.mjs';
+
+const SCRIPT = fileURLToPath(new URL('./check-since-only.mjs', import.meta.url));
 
 const BASE = `package com.example;
 
@@ -69,8 +76,36 @@ for (const [name, after] of Object.entries(rejected)) {
     });
 }
 
-test('accepts a changed and a removed tag', () => {
+test('accepts a changed tag', () => {
     const tagged = edit(' * A greeter.\n', ' * A greeter.\n *\n * @since 1.0.\n');
     assert.strictEqual(onlySinceChanged(tagged, tagged.replace('1.0.', '25.4')), true);
-    assert.strictEqual(onlySinceChanged(tagged, BASE), true);
+});
+
+test('checks the uncommitted changes of the repository it runs in', (t) => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'since-only-'));
+    t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+    const git = (...args) => execFileSync('git', args, { cwd: repo });
+    const write = (file, text) => fs.writeFileSync(path.join(repo, file), text);
+    const run = () => spawnSync('node', [SCRIPT], { cwd: repo, encoding: 'utf8' });
+
+    git('init', '-q');
+    write('Greeter.java', BASE);
+    write('Gone.java', BASE);
+    git('add', '.');
+    git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'base');
+
+    write('Greeter.java', accepted['a Javadoc added only to carry a tag']);
+    let result = run();
+    assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+
+    write('Greeter.java', rejected['a changed code line']);
+    write('New.java', BASE);
+    fs.rmSync(path.join(repo, 'Gone.java'));
+    result = run();
+    assert.strictEqual(result.status, 1, result.stderr);
+    assert.deepStrictEqual(result.stdout.trim().split('\n').sort(), [
+        'Gone.java (deleted)',
+        'Greeter.java',
+        'New.java (new file)',
+    ]);
 });
