@@ -228,8 +228,10 @@ class DAUVaadinRequestInterceptorTest {
                 .setShell(FakeAppShell.class);
         VaadinService.setCurrent(service);
         try {
+            // The leading slash of BASE_ICON_PATH is ignored, so browsers
+            // request the icons at /my/icons/..., not //my/icons/...
             for (String resourcePath : HandlerHelper
-                    .getIconVariants(BASE_ICON_PATH)) {
+                    .getIconVariants(BASE_ICON_PATH.substring(1))) {
                 assertCookieNotCreated(request -> {
                     when(request.getService()).thenReturn(service);
                     when(request.getPathInfo()).thenReturn(resourcePath);

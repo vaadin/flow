@@ -40,4 +40,16 @@ class PwaConfigurationTest {
         assertFalse(pwaConfiguration.isOfflinePathEnabled());
         assertEquals("", pwaConfiguration.getOfflinePath());
     }
+
+    @PWA(name = "name", shortName = "shortName", iconPath = "/icons/custom.png")
+    static class AppWithLeadingSlashIcon {
+    }
+
+    @Test
+    void pwaIconPathWithLeadingSlash_slashIsIgnored() {
+        PwaConfiguration pwaConfiguration = new PwaConfiguration(
+                AppWithLeadingSlashIcon.class.getAnnotation(PWA.class));
+        assertEquals("icons/custom.png", pwaConfiguration.getIconPath());
+        assertEquals("/icons/custom.png", pwaConfiguration.relIconPath());
+    }
 }

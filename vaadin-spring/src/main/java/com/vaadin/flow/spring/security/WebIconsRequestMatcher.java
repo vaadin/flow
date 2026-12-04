@@ -139,16 +139,18 @@ public class WebIconsRequestMatcher implements RequestMatcher {
         PWA pwa = pwaAnnotatedClass != null
                 ? pwaAnnotatedClass.getAnnotation(PWA.class)
                 : null;
-        if (pwa != null
-                && !PwaConfiguration.DEFAULT_ICON.equals(pwa.iconPath())) {
+        PwaConfiguration pwaConfiguration = pwa != null
+                ? new PwaConfiguration(pwa)
+                : null;
+        if (pwaConfiguration != null && !PwaConfiguration.DEFAULT_ICON
+                .equals(pwaConfiguration.getIconPath())) {
 
             // Base icon is not served by PwaHandler, so it is not aware of
             // urlMapping
-            String baseIconPrefix = pwa.iconPath().startsWith("/") ? "" : "/";
-            paths.add(baseIconPrefix + pwa.iconPath());
+            paths.add(pwaConfiguration.relIconPath());
 
-            HandlerHelper.getIconVariants(pwa.iconPath()).stream()
-                    .map(urlMapper)
+            HandlerHelper.getIconVariants(pwaConfiguration.getIconPath())
+                    .stream().map(urlMapper)
                     .collect(Collectors.toCollection(() -> paths));
         }
 
