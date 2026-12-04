@@ -6,7 +6,8 @@
 //   node .github/scripts/check-since-only.mjs
 //
 // Exit 0 means only @since tags changed. Exit 1 means something else changed,
-// and every file that did is printed.
+// and every file that did is printed. The comparison is tested by
+// check-since-only.test.mjs.
 //
 // The check compares each changed file with its committed version after
 // removing @since lines, bare ` *` lines and the Javadoc comments that are
@@ -16,6 +17,7 @@
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 // A line that starts with `* @since` and does not end the comment is Javadoc
 // whatever follows the tag: as code it would not compile.
@@ -39,31 +41,43 @@ function normalize(text) {
     return result.join('\n');
 }
 
+/**
+ * Tells whether the two versions of a Java source file differ only in Javadoc
+ * @since tags and the comment lines that carry nothing but such a tag.
+ */
+export function onlySinceChanged(before, after) {
+    return normalize(before) === normalize(after);
+}
+
 function git(...args) {
     return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
 }
 
-const unexpected = [];
-for (const file of git('ls-files', '--others', '--exclude-standard', '--', '*.java')
-    .split('\n')
-    .filter(Boolean)) {
-    unexpected.push(`${file} (new file)`);
-}
-for (const file of git('diff', 'HEAD', '--name-only', '--', '*.java')
-    .split('\n')
-    .filter(Boolean)) {
-    if (!fs.existsSync(file)) {
-        unexpected.push(`${file} (deleted)`);
-        continue;
+function main() {
+    const unexpected = [];
+    for (const file of git('ls-files', '--others', '--exclude-standard', '--', '*.java')
+        .split('\n')
+        .filter(Boolean)) {
+        unexpected.push(`${file} (new file)`);
     }
-    const before = normalize(git('show', `HEAD:${file}`));
-    const after = normalize(fs.readFileSync(file, 'utf8'));
-    if (before !== after) {
-        unexpected.push(file);
+    for (const file of git('diff', 'HEAD', '--name-only', '--', '*.java')
+        .split('\n')
+        .filter(Boolean)) {
+        if (!fs.existsSync(file)) {
+            unexpected.push(`${file} (deleted)`);
+            continue;
+        }
+        if (!onlySinceChanged(git('show', `HEAD:${file}`), fs.readFileSync(file, 'utf8'))) {
+            unexpected.push(file);
+        }
+    }
+
+    if (unexpected.length > 0) {
+        console.log(unexpected.join('\n'));
+        process.exit(1);
     }
 }
 
-if (unexpected.length > 0) {
-    console.log(unexpected.join('\n'));
-    process.exit(1);
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+    main();
 }
