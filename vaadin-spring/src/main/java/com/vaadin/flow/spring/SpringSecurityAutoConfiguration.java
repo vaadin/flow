@@ -126,6 +126,7 @@ public class SpringSecurityAutoConfiguration {
      * through {@link com.vaadin.flow.di.Lookup}.
      *
      * @return the provider of the nonce of Spring Security
+     * @since 25.4
      */
     @Bean
     public SpringSecurityContentSecurityPolicyNonceProvider springSecurityContentSecurityPolicyNonceProvider() {

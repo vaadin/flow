@@ -2068,7 +2068,11 @@ public class Element extends Node<Element> {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the JavaScript in a {@link JsInvokers}
+     *             interface and call it through {@link #executeJs(Class)}.
      */
+    @Deprecated(since = "25.4")
     public PendingJavaScriptResult executeJs(String expression,
             @Nullable Object @Nullable... parameters) {
         @Nullable
@@ -2216,7 +2220,9 @@ public class Element extends Node<Element> {
      * Asynchronously runs the given JavaScript expression in the browser in the
      * context of this element.
      *
-     * @deprecated Use {@link #executeJs(String, Object...)} instead. This
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the JavaScript in a {@link JsInvokers}
+     *             interface and call it through {@link #executeJs(Class)}. This
      *             method exists only for binary compatibility.
      * @param expression
      *            the JavaScript expression to invoke
@@ -2278,7 +2284,12 @@ public class Element extends Node<Element> {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the initializer as a {@link JsFunction} in a
+     *             {@link JsSnippets} interface and add it with
+     *             {@link #addJsInitializer(JsFunction)}.
      */
+    @Deprecated(since = "25.4")
     @SuppressForbidden
     public Registration addJsInitializer(String expression,
             @Nullable Object @Nullable... parameters) {
