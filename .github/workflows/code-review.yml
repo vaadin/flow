@@ -22,7 +22,7 @@ jobs:
   check:
     # Eligibility is a cheap `if` pre-filter plus an authoritative repository
     # permission check in the job, the same admin/maintain/write rule the other
-    # comment-triggered bots in this repository (doc-bot, diagram-bot) use.
+    # comment-triggered bots in this repository (doc-bot) use.
     # Requested reviews (comment, review request) only check who asked. Auto
     # triggers (opened, ready for review) additionally skip drafts, chore PRs,
     # and known bots. Pull request events from forks are skipped, since they
