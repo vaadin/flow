@@ -30,6 +30,12 @@ exact, no fluff.
     old behaviour, such as a crash, an exception on input the API never
     supported, or obviously wrong output nobody works around. Most bug fixes
     are like this and stay a plain `fix:`
+  - As an exception to the rule above, a new side effect of a fix does not
+    need `!` when it reaches only a non-default mode, meaning a configuration
+    the application chose such as the client router it uses, and the
+    application can switch it off with a setting without leaving that mode.
+    List it as a risk, with that setting, instead. A side effect that can only
+    be avoided by changing modes is a migration and gets `!`
 - Start with an imperative verb — "add", "fix", "remove" — not "added", "adds", "adding"
 - Use English articles only when omitting them would be ambiguous
   - Good: `fix: handle null in parser`
@@ -199,8 +205,8 @@ would hide that the author checked at all.
 
 | Flag | Icon | Look for |
 |---|---|---|
-| Breaking change | ⚠️ | a signature, default, thrown exception or contract that a reasonable caller or subclass could have depended on — the title gets `!` (see the subject line rules) |
-| Behaviour change | ⚠️ | same API, different outcome — including "it was wrong before"; the title gets `!` only when a reasonable caller or subclass could have depended on the old outcome (see the subject line rules) |
+| Breaking change | ⚠️ | a signature, default, thrown exception or contract that a reasonable caller or subclass could have depended on — the title gets `!` (see the subject line rules, including the exception for a side effect a setting turns off) |
+| Behaviour change | ⚠️ | same API, different outcome — including "it was wrong before"; the title gets `!` only when a reasonable caller or subclass could have depended on the old outcome (see the subject line rules, including the exception for a side effect a setting turns off) |
 | Public API | ⚠️ | additions, `protected` members that subclasses override, deprecations |
 | Security | 🔒 | authentication, authorization, permit lists, path matching, input trusted from the client |
 | Memory & leaks | 🧠 | anything held per UI, per session or per binder; who releases it |

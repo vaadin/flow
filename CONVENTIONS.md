@@ -274,6 +274,34 @@ calling it usually triggers a permission prompt.
 Update both sides in the same PR when a change touches the client-server
 protocol or a DOM event contract.
 
+Move the browser between the history entries that already exist, with
+`history.go()`, instead of writing a URL into an entry or pushing an entry the
+router did not ask for. Rewriting an entry loses the URL the user had there,
+and a pushed entry drops every entry ahead of it. See
+`guidelines/browser-integration.md`.
+
+Keep what belongs to a history entry in that entry's `history.state`, not in
+client memory, so that a reload leaves no entry behind with a wrong URL or
+state.
+
+Take a URL from the browser (`window.location` or the router's location),
+never one rebuilt from the server's location, which re-encodes and reorders
+the query and drops the fragment.
+
+A change made for one client router leaves the behaviour of the other
+unchanged. Turn code on or off for a router with an explicit option that the
+generated entry point passes, as `Flow.tsx` passes `trackHistory: false`, not
+by looking at what the router hands to Flow. Patch a browser global such as
+`history.pushState` only behind such an option, never unconditionally in
+client code both routers load. See `guidelines/browser-integration.md`.
+
+Tie client-side navigation state to the view that is shown, not to the latest
+navigation. A second back press or link click can start a navigation before
+the server has answered the first one.
+
+Give every wait for a browser event a timeout that releases what the wait
+holds. An event that never comes must not block the application.
+
 Prefer parameters over variants in anything the build generates for the
 client: one parameterized entry rather than one entry per case, since every
 entry is content the bundle carries and the client has to look up.
@@ -553,6 +581,13 @@ exercises the same area and extend it. Put a new one in the module
 [flow-tests/README.md](flow-tests/README.md) selects — `flow-tests/test-default/`
 for the default configuration. Exercise both the happy path and the error
 branch.
+
+Check a change to client-side routing or history against back, forward and a
+multi-step `history.go(-n)`; proceeding and cancelling a postponed navigation;
+a reload while a navigation is postponed; two navigations before the server
+answers; a URL with a query string and a fragment; and both router modes,
+React Router in `flow-tests/test-default/` and vaadin-router in
+`flow-tests/test-vaadin-router/`. See `guidelines/testing.md`.
 
 In an integration test, wait for the expected state with `waitUntil(...)` or
 `waitForElementPresent(...)` after an action that updates the page

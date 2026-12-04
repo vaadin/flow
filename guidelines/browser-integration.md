@@ -145,3 +145,48 @@ which defeats the point of probing. Useful primitives that do not:
   above, plus a `vaadin-xxx-availability-change` event for subsequent
   changes.
 
+## Browser history and the client routers
+
+The rules are in the Client-Side JavaScript section of
+[`CONVENTIONS.md`](../CONVENTIONS.md#client-side-javascript). How Flow sits
+between the browser and the router is in
+[`flow-client/ARCHITECTURE.md`](../flow-client/ARCHITECTURE.md).
+
+- **Why Flow moves between entries instead of writing them.** When the user
+  presses back or forward, the browser has already moved to the target entry
+  and shows its URL before Flow hears about it. If the server then postpones
+  or cancels the navigation, rewriting the target entry with the active
+  view's URL and pushing a new entry for it looks like a fix for one step
+  back. It is not: after a cancelled forward the entries ahead are gone, after
+  a cancelled `history.go(-2)` the entry in between is gone, and back leads to
+  the target the user just cancelled. Going back to the active view's own
+  entry with `history.go(delta)` and leaving the history alone on cancel
+  keeps every entry, its URL and its state as they were.
+- **Knowing how far the browser moved.** The History API does not say how
+  many steps a `popstate` moved, so the entries carry their position in
+  `history.state`, the way React Router stores `idx`. Flow records the
+  position as each entry is created, by wrapping `history.pushState` and
+  `history.replaceState`, rather than guessing from the router's events
+  afterwards, which cannot tell a push from a replace.
+- **Why state lives in the entry.** A reload keeps the session history but
+  drops every client variable. A map from entry ids to the URLs Flow changed
+  survives neither the reload nor a counter that starts again at 1, so the
+  entry keeps the wrong URL for good.
+- **Listener order on `window`.** A `popstate` event is dispatched at
+  `window`, so every listener runs in the at-target phase and the capture flag
+  does not change the order: the listener added first runs first. Code that
+  has to see the event before the router does adds its listener when its own
+  module loads, before an entry point can create the router.
+- **One engine, two routers.** `Flow.ts` serves both React Router and
+  vaadin-router, and React Router already returns the browser to the active
+  entry itself. A fix for vaadin-router that also runs in React mode puts
+  Flow's keys into React Router's `{usr, key, idx}` state, or pushes entries
+  whose `idx` React Router cannot read. Deciding the mode by the shape of the
+  route context works until someone changes how `Flow.tsx` calls the route,
+  while an option in the generated `Flow.tsx` is visible to whoever edits it.
+- **Overlapping navigations.** `flowNavigate` replaces the callbacks of the
+  container on every navigation, so the server's answer to the first of two
+  quick back presses runs the second navigation's callback. State taken from
+  the navigation (its `from`) is then a postponed target, not the view that is
+  shown. State kept for the active view, set when a navigation completes,
+  stays right however many navigations overlap.
