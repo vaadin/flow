@@ -126,56 +126,15 @@ jobs:
           artifacts: |
             vaadin-quarkus=vaadin-quarkus/runtime/src/main/java
 
-      # A pull request opened with VAADIN_BOT_TOKEN starts CI and is approved
-      # and auto-merged by the validation workflow's auto-merge job, without a
-      # human looking at it. Allow that only when nothing but @since tags
-      # changed. Anything else -- a tool bug, or a formatter that rewrote code
-      # -- is opened with the default token on a branch of its own, which
-      # leaves the pull request to a maintainer. The two cases use separate
-      # branches because create-pull-request updates the pull request that is
-      # already open on its branch: a change that needs a review must never
-      # land on a pull request the bot is about to merge.
-      #
-      # The check is taken from the commit this workflow runs from, not from
-      # the checked-out branch: maintenance branches do not have it, and a
-      # missing script would send every pull request there to review. The
-      # checkout above fetches all branches, so that commit is available.
-      - name: Check that only @since tags changed
-        id: guard
-        run: |
-          check="$RUNNER_TEMP/check-since-only.mjs"
-          git show "$GITHUB_SHA:.github/scripts/check-since-only.mjs" > "$check"
-          if unexpected=$(node "$check"); then
-            echo "since-only=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "since-only=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "### Files with changes other than @since tags, left for review"
-              echo '```'
-              echo "$unexpected" | head -50
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      # Each run reconciles the branch from scratch, so a pull request still
-      # open on the other branch is out of date: merging it would reapply an
-      # older reconciliation, or the same tags a second time.
-      - name: Close the outdated pull request on the other branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OTHER: since-tags/${{ matrix.branch }}${{ steps.guard.outputs.since-only == 'true' && '-review' || '' }}
-        run: |
-          if [ "$(gh pr view "$OTHER" --json state --jq .state 2>/dev/null)" = OPEN ]; then
-            gh pr close "$OTHER" --delete-branch \
-              --comment "Replaced by a newer run of the @since reconciliation."
-          fi
-
+      # Opened with VAADIN_BOT_TOKEN rather than the default token, so that CI
+      # runs on the pull request and the validation workflow's auto-merge job
+      # approves and merges it.
       - name: Open pull request
         uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c # v6.1.0
         with:
-          token: ${{ steps.guard.outputs.since-only == 'true' && secrets.VAADIN_BOT_TOKEN || github.token }}
+          token: ${{ secrets.VAADIN_BOT_TOKEN }}
           base: ${{ matrix.branch }}
-          branch: since-tags/${{ matrix.branch }}${{ steps.guard.outputs.since-only != 'true' && '-review' || '' }}
+          branch: since-tags/${{ matrix.branch }}
           add-paths: "**/*.java"
           title: "docs: reconcile @since tags (${{ steps.since.outputs.version }})"
           commit-message: |

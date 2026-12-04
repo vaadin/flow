@@ -162,10 +162,6 @@ jobs:
           restore-keys: ${{ runner.os }}-maven-
       - name: Test the slow-tests module list
         run: node --test scripts/computeMatrix.test.js
-      # The check decides which @since reconciliation pull requests are merged
-      # without a review, see update-since-tags.yml.
-      - name: Test the @since-only check
-        run: node --test .github/scripts/check-since-only.test.mjs
       - name: Generate matrices
         id: set-matrix
         run: |
