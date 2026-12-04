@@ -197,8 +197,51 @@ public interface DomListenerRegistration extends Registration {
      *             Security Policy mode, unless the filter is a property path or
      *             is listed in
      *             {@link com.vaadin.flow.js.JsStringFallback#filters()}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Use {@link #setFilterByProperty(String)} for a
+     *             property path, and a {@link DomEventFilter} with
+     *             {@link #setFilterExpression(DomEventFilter)} for any other
+     *             filter.
      */
+    @Deprecated(since = "25.4")
     DomListenerRegistration setFilter(String filter);
+
+    /**
+     * Filters events to this listener by the value of a property. When an event
+     * is fired in the browser, the browser reads the property at the given path
+     * and sends the event to the server only if its value is truthy. The path
+     * is <code>event</code>, which refers to the fired event, or
+     * <code>element</code>, which refers to this element, followed by property
+     * names that each start with <code>.</code> or <code>?.</code>, for example
+     * <code>event.isTrusted</code> or <code>event.key?.length</code>.
+     * <p>
+     * The browser reads the path without compiling anything, so this also works
+     * with a Content Security Policy that does not allow
+     * <code>unsafe-eval</code>. To filter events in other ways, declare the
+     * filter in a {@link com.vaadin.flow.js.JsSnippets} interface and use
+     * {@link #setFilterExpression(DomEventFilter)}.
+     * <p>
+     * Any previous filter for this registration is discarded, also one set with
+     * {@link #setFilterExpression(DomEventFilter)}. {@link #getFilter()}
+     * returns the path.
+     *
+     * @param propertyPath
+     *            the property path, or <code>null</code> to clear the filter
+     * @return this registration, for chaining
+     * @throws IllegalArgumentException
+     *             if the string is not a property path
+     */
+    // A property path is never compiled or reported by setFilter(String)
+    @SuppressWarnings("deprecation")
+    @SuppressForbidden
+    default DomListenerRegistration setFilterByProperty(String propertyPath) {
+        if (propertyPath != null
+                && !ElementListenerMap.isPropertyPath(propertyPath)) {
+            throw notPropertyPath(propertyPath,
+                    "Declare other filters in a JsSnippets interface and set them as a DomEventFilter.");
+        }
+        return setFilter(propertyPath);
+    }
 
     /**
      * Sets declared JavaScript that filters the events for this listener. When
@@ -212,11 +255,11 @@ public interface DomListenerRegistration extends Registration {
      * </pre>
      * <p>
      * The browser does not compile any JavaScript from a string, unlike with
-     * {@link #setFilter(String)}. So this also works with a Content Security
-     * Policy that does not allow <code>unsafe-eval</code>.
+     * the deprecated {@link #setFilter(String)}. So this also works with a
+     * Content Security Policy that does not allow <code>unsafe-eval</code>.
      * <p>
      * Any previous filter for this registration is discarded, also one set with
-     * {@link #setFilter(String)}.
+     * {@link #setFilterByProperty(String)}.
      *
      * @param filter
      *            the filter, or <code>null</code> to clear the filter
@@ -239,7 +282,7 @@ public interface DomListenerRegistration extends Registration {
      * {@link #setFilterExpression(DomEventFilter)}, because such a filter has
      * no expression.
      *
-     * @see #setFilter(String)
+     * @see #setFilterByProperty(String)
      *
      * @return the current filter expression, or <code>null</code> if no filter
      *         is in use
@@ -613,22 +656,39 @@ public interface DomListenerRegistration extends Registration {
     private static String requirePropertyPath(String path) {
         Objects.requireNonNull(path, "Event data path cannot be null");
         if (!ElementListenerMap.isPropertyPath(path)) {
-            throw new IllegalArgumentException("'" + path
-                    + "' is not a property path, which is 'event' or 'element' followed by property names that each start with '.' or '?.'. Declare other event data in a JsSnippets interface and add it as a DomEventData.");
+            throw notPropertyPath(path,
+                    "Declare other event data in a JsSnippets interface and add it as a DomEventData.");
         }
         return path;
     }
 
     /**
+     * Creates the exception for a string that is not a property path.
+     *
+     * @param value
+     *            the string that is not a property path
+     * @param alternative
+     *            what to do instead, appended to the message
+     * @return the exception to throw
+     */
+    private static IllegalArgumentException notPropertyPath(String value,
+            String alternative) {
+        return new IllegalArgumentException("'" + value
+                + "' is not a property path, which is 'event' or 'element' followed by property names that each start with '.' or '?.'. "
+                + alternative);
+    }
+
+    /**
      * Stops propagation of the event to upper level DOM elements.
      * <p>
-     * When used with {@link #setFilter(String)} or
+     * When used with {@link #setFilterByProperty(String)} or
      * {@link #setFilterExpression(DomEventFilter)}, stopPropagation will only
      * be called when the filter condition is met. For example, if you set a
      * filter for specific keys, stopPropagation will only apply to those keys.
      * <p>
-     * Nothing is compiled from a string in the browser, unless the filter is
-     * set with {@link #setFilter(String)}. So without a filter, or with a
+     * Nothing is compiled from a string in the browser, unless the filter is an
+     * expression set with the deprecated {@link #setFilter(String)}. So without
+     * a filter, with {@link #setFilterByProperty(String)} or with a
      * {@link DomEventFilter}, this works under a Content Security Policy
      * without <code>unsafe-eval</code>.
      *
@@ -649,13 +709,14 @@ public interface DomListenerRegistration extends Registration {
      * as shortcut action on key press or context menu on "right click". This
      * might not be possible for some events.
      * <p>
-     * When used with {@link #setFilter(String)} or
+     * When used with {@link #setFilterByProperty(String)} or
      * {@link #setFilterExpression(DomEventFilter)}, preventDefault will only be
      * called when the filter condition is met. For example, if you set a filter
      * for specific keys, preventDefault will only apply to those keys.
      * <p>
-     * Nothing is compiled from a string in the browser, unless the filter is
-     * set with {@link #setFilter(String)}. So without a filter, or with a
+     * Nothing is compiled from a string in the browser, unless the filter is an
+     * expression set with the deprecated {@link #setFilter(String)}. So without
+     * a filter, with {@link #setFilterByProperty(String)} or with a
      * {@link DomEventFilter}, this works under a Content Security Policy
      * without <code>unsafe-eval</code>.
      *

@@ -531,6 +531,16 @@ public class ElementListenerMap extends NodeMap {
             return this;
         }
 
+        /**
+         * {@inheritDoc}
+         *
+         * @deprecated JavaScript that is sent as a string is compiled by the
+         *             browser. Use {@link #setFilterByProperty(String)} for a
+         *             property path, and a {@link DomEventFilter} with
+         *             {@link #setFilterExpression(DomEventFilter)} for any
+         *             other filter.
+         */
+        @Deprecated(since = "25.4")
         @Override
         public DomListenerRegistration setFilter(String filter) {
             if (filter != null && !isPropertyPath(filter)) {

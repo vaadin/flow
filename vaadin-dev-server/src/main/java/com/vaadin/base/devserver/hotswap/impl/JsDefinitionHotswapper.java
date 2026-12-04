@@ -28,7 +28,6 @@ import org.slf4j.LoggerFactory;
 
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.base.devserver.hotswap.VaadinHotswapper;
-import com.vaadin.base.devserver.startup.DevModeInitializer;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
@@ -36,10 +35,10 @@ import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractConfiguration;
 import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
@@ -158,10 +157,11 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
     private static void updateStringFallbacks(VaadinService service,
             Set<Class<?>> changed) {
         try {
-            if (TaskGenerateJsDefinitions.updateStringFallbacks(
-                    DevModeInitializer.getServletResourceOutputDirectory(
-                            service.getDeploymentConfiguration()),
-                    changed)) {
+            if (TaskGenerateJsDefinitions
+                    .updateStringFallbacks(
+                            FrontendUtils.getServletResourceOutputDirectory(
+                                    service.getDeploymentConfiguration()),
+                            changed)) {
                 JsStringFallbacks.reloadFallbacks(service);
             }
         } catch (UncheckedIOException e) {
