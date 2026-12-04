@@ -126,9 +126,39 @@ jobs:
           artifacts: |
             vaadin-quarkus=vaadin-quarkus/runtime/src/main/java
 
+      # A pull request opened with VAADIN_BOT_TOKEN starts CI and is approved
+      # and auto-merged by the validation workflow's auto-merge job, without a
+      # human looking at it. Allow that only when every changed line is a
+      # Javadoc @since tag or the bare comment lines the tool wraps a new tag
+      # in. Anything else -- a tool bug, or a formatter that rewrote code --
+      # is opened with the default token instead, which leaves the pull
+      # request to a maintainer.
+      - name: Check that only @since tags changed
+        id: guard
+        run: |
+          unexpected=$(git diff -U0 -- '*.java' \
+            | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' \
+            | grep -vE '^[+-][[:blank:]]*(/\*\*|\*/|\*)[[:blank:]]*$' \
+            | grep -vE '^[+-][[:blank:]]*\*[[:blank:]]*@since([[:blank:]].*)?$' \
+            || true)
+          unexpected+=$(git ls-files --others --exclude-standard -- '*.java' \
+            | sed 's/^/new file: /')
+          if [ -z "$unexpected" ]; then
+            echo "since-only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "since-only=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Changes other than @since tags, left for manual review"
+              echo '```'
+              echo "$unexpected" | head -50
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Open pull request
         uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c # v6.1.0
         with:
+          token: ${{ steps.guard.outputs.since-only == 'true' && secrets.VAADIN_BOT_TOKEN || github.token }}
           base: ${{ matrix.branch }}
           branch: since-tags/${{ matrix.branch }}
           add-paths: "**/*.java"
