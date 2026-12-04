@@ -21,6 +21,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.Collections;
@@ -28,9 +29,11 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.atmosphere.cpr.AtmosphereResource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.server.HandlerHelper;
@@ -41,6 +44,7 @@ import com.vaadin.flow.server.VaadinServletResponse;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.shared.ApplicationConstants;
 
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEFAULTS;
@@ -53,6 +57,7 @@ import static org.mockito.Mockito.when;
 class PushRequestHandlerTest {
 
     private VaadinServletService service;
+    private PushHandler pushHandler;
     private PushRequestHandler handler;
 
     @BeforeEach
@@ -86,7 +91,14 @@ class PushRequestHandlerTest {
         when(service.getServlet()).thenReturn(servlet);
         when(service.getDeploymentConfiguration()).thenReturn(configuration);
 
-        handler = new PushRequestHandler(service);
+        pushHandler = mock(PushHandler.class);
+        handler = new PushRequestHandler(service) {
+            @Override
+            protected PushHandler createPushHandler(
+                    VaadinServletService service) {
+                return pushHandler;
+            }
+        };
     }
 
     @AfterEach
@@ -97,6 +109,43 @@ class PushRequestHandlerTest {
     @Test
     void handleSessionExpired_sessionInvalidated_noNewHttpSessionCreated()
             throws Exception {
+        HttpServletRequest httpRequest = createPushRequest("close");
+        when(httpRequest.getRequestedSessionId()).thenReturn("expired");
+        // The session of the request has been invalidated: only a call that
+        // is allowed to create a session returns one
+        when(httpRequest.getSession(true))
+                .thenAnswer(i -> mock(HttpSession.class));
+        when(httpRequest.getSession()).thenAnswer(i -> mock(HttpSession.class));
+
+        handler.handleSessionExpired(
+                new VaadinServletRequest(httpRequest, service),
+                createResponse());
+
+        verify(httpRequest, never()).getSession(true);
+        verify(httpRequest, never()).getSession();
+    }
+
+    @Test
+    void handleRequest_validSession_pushUsesExistingSession() throws Exception {
+        HttpServletRequest httpRequest = createPushRequest("long-polling");
+        HttpSession existingSession = mock(HttpSession.class);
+        when(httpRequest.getSession(false)).thenReturn(existingSession);
+        when(httpRequest.getSession(true)).thenReturn(existingSession);
+        when(httpRequest.getSession()).thenReturn(existingSession);
+
+        handler.handleRequest(null,
+                new VaadinServletRequest(httpRequest, service),
+                createResponse());
+
+        ArgumentCaptor<AtmosphereResource> resource = ArgumentCaptor
+                .forClass(AtmosphereResource.class);
+        verify(pushHandler).onMessage(resource.capture());
+        assertSame(existingSession, resource.getValue().session(false));
+        verify(httpRequest, never()).getSession(true);
+        verify(httpRequest, never()).getSession();
+    }
+
+    private static HttpServletRequest createPushRequest(String transport) {
         HttpServletRequest httpRequest = mock(HttpServletRequest.class,
                 i -> Enumeration.class.equals(i.getMethod().getReturnType())
                         ? Collections.emptyEnumeration()
@@ -106,29 +155,20 @@ class PushRequestHandlerTest {
                 .getParameter(ApplicationConstants.REQUEST_TYPE_PARAMETER))
                 .thenReturn(HandlerHelper.RequestType.PUSH.getIdentifier());
         when(httpRequest.getParameter("X-Atmosphere-Transport"))
-                .thenReturn("close");
+                .thenReturn(transport);
         when(httpRequest.getRequestURI()).thenReturn("/VAADIN/push");
         when(httpRequest.getRequestURL())
                 .thenReturn(new StringBuffer("http://localhost/VAADIN/push"));
         when(httpRequest.getContextPath()).thenReturn("");
         when(httpRequest.getServletPath()).thenReturn("");
         when(httpRequest.getPathInfo()).thenReturn("/VAADIN/push");
-        when(httpRequest.getRequestedSessionId()).thenReturn("expired");
-        // The session of the request has been invalidated: only a call that
-        // is allowed to create a session returns one
-        when(httpRequest.getSession(true))
-                .thenAnswer(i -> mock(HttpSession.class));
-        when(httpRequest.getSession()).thenAnswer(i -> mock(HttpSession.class));
+        return httpRequest;
+    }
 
+    private VaadinServletResponse createResponse() throws IOException {
         HttpServletResponse httpResponse = mock(HttpServletResponse.class);
         when(httpResponse.getWriter())
                 .thenReturn(new PrintWriter(new StringWriter()));
-
-        handler.handleSessionExpired(
-                new VaadinServletRequest(httpRequest, service),
-                new VaadinServletResponse(httpResponse, service));
-
-        verify(httpRequest, never()).getSession(true);
-        verify(httpRequest, never()).getSession();
+        return new VaadinServletResponse(httpResponse, service);
     }
 }
