@@ -188,18 +188,23 @@ annotating existing classes in the Nullability section of
   so a variable declared as `SerializableFunction<UI, Registration>` no longer
   fits in Kotlin or under NullAway, and neither does a Kotlin or null-marked
   Java override with the old type argument.
-- **When `@NullUnmarked` is the right tool.** `Element.bindText(Signal<String>)`
-  accepts a signal whose value may be `null`, but in a null-marked class
-  `Signal<String>` says the value never is, so a Kotlin caller holding a
-  `Signal<String?>` cannot pass it. `Signal<@Nullable String>` lets that caller
-  in but shuts out the `Signal<String>` most callers hold, and it changes the
-  returned `SignalBinding<String>` too. `Signal<? extends @Nullable String>`
-  accepts both but breaks overrides, as above. `@NullUnmarked` on the method
-  leaves the parameter's nullness unspecified, so Kotlin accepts both kinds of
-  signal and the signature stays as it is. The cost is that it turns off
-  checking for every parameter and the return type of the method, so it is only
-  for methods where no annotation works, with a comment on each saying why, so
-  that nobody later "fixes" it by annotating the type argument.
+- **When `@NullUnmarked` is the right tool.** `Element.bindText` accepts a
+  signal whose value may be `null`, so its accurate type is
+  `Signal<@Nullable String>`, and a new method would declare exactly that.
+  Retrofitting it breaks the most common call, though: type arguments are
+  invariant, so a Kotlin or NullAway caller passing a `ValueSignal<String>` gets
+  a type mismatch (plain `javac` ignores the annotation). Leaving
+  `Signal<String>` in a null-marked class is wrong the other way: it says the
+  value is never `null`, so a Kotlin caller holding a `Signal<String?>` cannot
+  pass it. `Signal<? extends @Nullable String>` accepts both but breaks
+  overrides, as above. `@NullUnmarked` on the method leaves the parameter's
+  nullness unspecified, so both kinds of signal are accepted and the signature
+  stays as it is. An override in a null-marked subclass is best left
+  `@NullUnmarked` too, so that callers going through the subclass type are not
+  broken in the same way. The cost is that it turns off checking for every
+  parameter and the return type of the method, so it is only for methods where
+  no annotation works, with a comment on each saying why. A major version, where
+  source breaks are allowed, can switch to `Signal<@Nullable String>`.
 - **Overloads keep their delegation.** If `getProperty(String)` delegates to
   `getProperty(String, String)`, a subclass may override either one and rely
   on the other going through it. Splitting the two to give them different
