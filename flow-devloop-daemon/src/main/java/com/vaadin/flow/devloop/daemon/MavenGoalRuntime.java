@@ -178,6 +178,11 @@ final class MavenGoalRuntime implements AppRuntime {
         // JetBrains Runtime that Jvm chose is the one the application runs on -
         // and with it, enhanced class redefinition.
         environment.put("JAVA_HOME", launch.appJvm().home().toString());
+        // The same for JDK_HOME, which a forked server's plugin can read
+        // before JAVA_HOME. Payara Server's does, so an inherited JDK_HOME -
+        // a CI agent sets one to its own Java 8 - started the server on that
+        // JDK, which refused the loop's --add-opens and never started.
+        environment.put("JDK_HOME", launch.appJvm().home().toString());
         // And first on the PATH, for the forked servers: a plugin that is given
         // no java of its own runs the first one it finds there, whatever
         // JAVA_HOME says. Payara Micro's does, and on Linux that was a JDK
