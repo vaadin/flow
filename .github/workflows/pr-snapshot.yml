@@ -150,6 +150,14 @@ jobs:
         run: |
           echo "Building $VERSION" | tee -a $GITHUB_STEP_SUMMARY
           ./scripts/computeMatrix.js set-version --version="$VERSION"
+      - name: Route Gradle through the Central mirror
+        # The deploy below builds flow-gradle-plugin, which exec-maven-plugin
+        # builds with Gradle, as in the unit-tests job in validation.yml.
+        # Without this, its plugin resolution goes to Central via the Plugin
+        # Portal and fails with 429.
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
       - name: Build and deploy the snapshot
         id: deploy
         env:

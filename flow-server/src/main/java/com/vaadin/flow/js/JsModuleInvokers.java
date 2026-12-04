@@ -121,6 +121,7 @@ import com.vaadin.flow.dom.Element;
  * @see JsDefinition
  * @see JsDefinitionImport
  * @see Page#executeModuleJs(Class)
+ * @since 25.4
  */
 public interface JsModuleInvokers extends Serializable {
 }

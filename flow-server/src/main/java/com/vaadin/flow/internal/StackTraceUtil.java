@@ -58,4 +58,19 @@ public final class StackTraceUtil {
         }
         return true;
     }
+
+    /**
+     * Checks whether the given class is part of Flow. Flow code that runs on
+     * its own, such as writing the response, counts as application code for
+     * {@link #isApplicationClass(String)}, but it is not code that the
+     * developer writes.
+     *
+     * @param className
+     *            the fully qualified name of the class, not <code>null</code>
+     * @return <code>true</code> if the class is in a Flow package,
+     *         <code>false</code> otherwise
+     */
+    static boolean isFlowClass(String className) {
+        return className.startsWith("com.vaadin.flow.");
+    }
 }
