@@ -316,6 +316,6 @@ Configuration:
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | secret | Key the review runs with. |
+| `FLOW_ANTHROPIC_API_KEY` | secret | Key the review runs with. |
 | `VAADIN_REVIEW_BOT` | secret | Token of the `vaadin-review-bot` account, used to post the review and react to the trigger. Without it both fall back to the workflow token. |
 | `CLAUDE_DEBUG` | variable (optional) | Set to `true` to upload the full execution log as a run artifact. It contains every tool call and its result, so it is world-readable on this public repository. |

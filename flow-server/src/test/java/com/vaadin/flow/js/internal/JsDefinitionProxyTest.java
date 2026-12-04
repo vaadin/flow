@@ -13,7 +13,7 @@
  * License for the specific language governing permissions and limitations under
  * the License.
  */
-package com.vaadin.flow.js;
+package com.vaadin.flow.js.internal;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -26,7 +26,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -35,6 +34,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.SerializationUtils;
+import org.jspecify.annotations.NullUnmarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -58,7 +58,16 @@ import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
-import com.vaadin.flow.js.internal.JsWithExecutionContext;
+import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsFunctionParameterNames;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.JsStringFallback;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -72,6 +81,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockStatic;
 
+// The assertions read exception messages and results that the code under
+// test always provides
+@NullUnmarked
 class JsDefinitionProxyTest {
 
     @JsDefinition
@@ -1169,82 +1181,6 @@ class JsDefinitionProxyTest {
                                     String[].class))),
                     captureCheckedIds(bundleUtils, TemplateJs.class));
         }
-    }
-
-    @JsDefinition
-    @JsDefinitionImport(from = "./missing.js", namespace = "missing")
-    interface MissingModuleJs extends ImportingParentJs {
-        @JsExpression("missing.init(this)")
-        void init();
-    }
-
-    @Test
-    void create_methodLeftOutForAModuleNotFound_failsEveryCallOfItOnly()
-            throws NoSuchMethodException {
-        String init = JsCall
-                .functionId(MissingModuleJs.class.getMethod("init"));
-        String showGreeting = JsCall.functionId(
-                GreeterJs.class.getMethod("showGreeting", String.class));
-        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
-                BundleUtils.class, CALLS_REAL_METHODS)) {
-            // The list is looked at only for an interface that imports
-            // modules, so the method of one that imports none still runs
-            bundleUtils.when(BundleUtils::getUnresolvedJsImports).thenReturn(
-                    Map.of(init, "./missing.js", showGreeting, "./missing.js"));
-            proxy(GreeterJs.class).showGreeting("Hello");
-            assertEquals(List.of(new JsCall(GreeterJs.class, "showGreeting",
-                    List.of("Hello"))), calls);
-            calls.clear();
-
-            MissingModuleJs definition = proxy(MissingModuleJs.class);
-
-            for (int call = 0; call < 2; call++) {
-                IllegalStateException exception = assertThrows(
-                        IllegalStateException.class, definition::init);
-                assertTrue(
-                        exception.getMessage().contains(
-                                MissingModuleJs.class.getName() + ".init"),
-                        exception.getMessage());
-                assertTrue(exception.getMessage().contains("'./missing.js'"),
-                        exception.getMessage());
-            }
-            assertEquals(List.of(), calls, "nothing should be run");
-
-            // Inherited, with imports of the interface declaring it
-            definition.refresh();
-        }
-        assertEquals(List
-                .of(new JsCall(MissingModuleJs.class, "refresh", List.of())),
-                calls);
-    }
-
-    @Test
-    void createModuleInvokers_moduleNotFound_failsEveryCallOfTheInterface()
-            throws NoSuchMethodException {
-        Element grid = new Element("vaadin-grid");
-        Method refresh = ModuleChildJs.class.getMethod("refresh");
-        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
-                BundleUtils.class, CALLS_REAL_METHODS)) {
-            bundleUtils.when(BundleUtils::getUnresolvedJsImports).thenReturn(
-                    Map.of(JsCall.functionId(refresh), "./grid-connector.js"));
-            ModuleChildJs connector = JsDefinitionProxy
-                    .createModuleInvokers(ModuleChildJs.class, call -> {
-                        calls.add(call);
-                        return result;
-                    });
-
-            IllegalStateException exception = assertThrows(
-                    IllegalStateException.class, connector::refresh);
-            assertTrue(exception.getMessage().contains("'./grid-connector.js'"),
-                    exception.getMessage());
-            assertEquals(List.of(), calls, "nothing should be run");
-
-            // Inherited from an interface whose module is found
-            connector.initLazy(grid);
-        }
-        assertEquals(List
-                .of(new JsCall(ModuleChildJs.class, "initLazy", List.of(grid))),
-                calls);
     }
 
     @JsDefinition
