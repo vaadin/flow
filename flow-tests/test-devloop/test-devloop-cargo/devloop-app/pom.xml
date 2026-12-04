@@ -190,6 +190,7 @@
                    live, so nothing else may push to the browser on its own. -->
               <vaadin.frontend.hotdeploy>false</vaadin.frontend.hotdeploy>
               <vaadin.contentSecurityPolicy>${vaadin.contentSecurityPolicy}</vaadin.contentSecurityPolicy>
+              <vaadin.devmode.hostsAllowed>${vaadin.devmode.hostsAllowed}</vaadin.devmode.hostsAllowed>
             </systemProperties>
           </container>
           <configuration>
