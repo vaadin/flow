@@ -53,6 +53,7 @@ import com.vaadin.flow.spring.security.NavigationAccessControlInitializer;
 import com.vaadin.flow.spring.security.RequestUtil;
 import com.vaadin.flow.spring.security.SpringAccessPathChecker;
 import com.vaadin.flow.spring.security.SpringNavigationAccessControl;
+import com.vaadin.flow.spring.security.SpringSecurityContentSecurityPolicyNonceProvider;
 import com.vaadin.flow.spring.security.VaadinAwareSecurityContextHolderStrategy;
 import com.vaadin.flow.spring.security.VaadinDefaultRequestCache;
 import com.vaadin.flow.spring.security.VaadinRolePrefixHolder;
@@ -116,6 +117,20 @@ public class SpringSecurityAutoConfiguration {
     @Bean
     public VaadinDefaultRequestCache vaadinDefaultRequestCache() {
         return new VaadinDefaultRequestCache();
+    }
+
+    /**
+     * Makes Vaadin use the Content Security Policy nonce of Spring Security, in
+     * every Content Security Policy mode of Vaadin, so that the policy
+     * configured in Spring Security is sent with Vaadin pages. Vaadin finds it
+     * through {@link com.vaadin.flow.di.Lookup}.
+     *
+     * @return the provider of the nonce of Spring Security
+     * @since 25.4
+     */
+    @Bean
+    public SpringSecurityContentSecurityPolicyNonceProvider springSecurityContentSecurityPolicyNonceProvider() {
+        return new SpringSecurityContentSecurityPolicyNonceProvider();
     }
 
     /**
@@ -250,8 +265,8 @@ public class SpringSecurityAutoConfiguration {
      * Makes the default access annotation checker available for security
      * configuration.
      * <p>
-     * Fusion makes this bean available by default but if Fusion is excluded
-     * from the project, we make it available here
+     * Hilla makes this bean available by default but if Hilla is excluded from
+     * the project, we make it available here
      *
      * @return the default access annotation checker
      * @since 18.0

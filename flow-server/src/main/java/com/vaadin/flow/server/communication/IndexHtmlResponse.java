@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.server.ContentSecurityPolicy;
-import com.vaadin.flow.server.CspMode;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.VaadinResponse;
 
@@ -38,7 +38,7 @@ public class IndexHtmlResponse {
     private final VaadinRequest vaadinRequest;
     private final VaadinResponse vaadinResponse;
     private final Document document;
-    private @Nullable String cspNonce;
+    private @Nullable String contentSecurityPolicyNonce;
     private @Nullable ContentSecurityPolicy contentSecurityPolicy;
 
     /**
@@ -125,57 +125,82 @@ public class IndexHtmlResponse {
      * {@code script-src} directive of the Content Security Policy.
      * <p>
      * A new nonce is created for every response when the application runs with
-     * the {@link CspMode#STRICT} mode. Scripts added by an
+     * the {@link ContentSecurityPolicyMode#STRICT} or
+     * {@link ContentSecurityPolicyMode#WARN} mode. An integration with a
+     * security framework, such as the one for Spring Security in
+     * {@code vaadin-spring}, can provide the nonce of the policy of that
+     * framework, which is then used instead, in every mode. Scripts added by an
      * {@link IndexHtmlRequestListener} get the nonce automatically, but the
-     * value can also be used for other content that needs it. The nonce is not
-     * put on the scripts in development mode.
+     * value can also be used for other content that needs it. A nonce created
+     * by Vaadin is not put on the scripts when Vaadin does not send its
+     * report-only policy because the response already has a
+     * {@code Content-Security-Policy-Report-Only} header, see
+     * {@link #getContentSecurityPolicy()}. No policy that is sent then uses the
+     * nonce.
      *
-     * @return the nonce, or {@code null} if the mode is not
-     *         {@link CspMode#STRICT}
+     * @return the nonce, or {@code null} if the mode is
+     *         {@link ContentSecurityPolicyMode#OFF} and no nonce is provided
      * @since 25.4
      */
-    public @Nullable String getCspNonce() {
-        return cspNonce;
+    public @Nullable String getContentSecurityPolicyNonce() {
+        return contentSecurityPolicyNonce;
     }
 
     /**
      * Gets the Content Security Policy that is sent with this response.
      * <p>
      * The policy is created when the application runs with the
-     * {@link CspMode#STRICT} mode. An {@link IndexHtmlRequestListener} can add
-     * or override directives for resources of the application, such as
-     * {@code connect-src}, {@code img-src}, {@code frame-src} or
-     * {@code report-to}.
+     * {@link ContentSecurityPolicyMode#STRICT} mode, where it is sent as a
+     * {@code Content-Security-Policy} header in production mode, or with the
+     * {@link ContentSecurityPolicyMode#WARN} mode, where the same policy is
+     * sent as a {@code Content-Security-Policy-Report-Only} header, so that the
+     * browser reports what it would block without blocking it. An
+     * {@link IndexHtmlRequestListener} can add or override directives for
+     * resources of the application, such as {@code connect-src},
+     * {@code img-src}, {@code frame-src} or {@code report-uri}.
      * <p>
-     * Do not change {@code script-src}: it holds the nonce and
+     * Do not change {@code script-src}, and do not add {@code script-src-elem}
+     * or {@code script-src-attr}: {@code script-src} holds the nonce and
      * {@code 'strict-dynamic'}, so replacing it with
      * {@link ContentSecurityPolicy#setDirective(String, String...)} blocks
-     * every script of the page, and host sources added to it are ignored by the
-     * browser. To load a script from another origin, add a {@code <script>}
-     * element to the document, which gets the nonce, or load it from a script
-     * that is already trusted.
+     * every script of the page, and host sources added to it, or to a
+     * {@code script-src-elem} that copies it, are ignored by the browser. To
+     * load a script from another origin, add a {@code <script>} element to the
+     * document, which gets the nonce, or load it from a script that is already
+     * trusted.
      * <p>
-     * The header is written after all listeners have run. It is not written in
-     * development mode, because the development server and the development
-     * tools need {@code eval}. In production mode, the request fails with an
-     * {@link IllegalStateException} if the response already has a
+     * The header is written after all listeners have run. The
+     * {@link ContentSecurityPolicyMode#STRICT} mode sends the policy as a
+     * {@code Content-Security-Policy-Report-Only} header in development mode,
+     * because the development server and the development tools need
+     * {@code eval}, and a report-only policy blocks nothing. In production mode
+     * and the {@link ContentSecurityPolicyMode#STRICT} mode, the request fails
+     * with an {@link IllegalStateException} if the response already has a
      * {@code Content-Security-Policy} header when the page is written, for
-     * example from a servlet filter that runs before Vaadin. A filter that
-     * writes its header only when the response is committed, such as Spring
-     * Security's {@code HeaderWriterFilter} by default, cannot be detected; its
-     * policy should be configured here instead.
+     * example from a servlet filter that runs before Vaadin. When the policy is
+     * sent as report-only, a {@code Content-Security-Policy-Report-Only} header
+     * that the response already has is kept, and the policy of Vaadin is not
+     * sent, which is logged as a warning once. A
+     * {@code Content-Security-Policy} header that the response already has is
+     * enforced next to the report-only policy.
+     * <p>
+     * There is no policy to adjust when the application sends its own with a
+     * nonce it shares with Vaadin, which an integration with a security
+     * framework can make possible. That policy is sent with the page as
+     * configured, and is adjusted where it is configured.
      *
-     * @return the mutable policy, or {@code null} if the mode is not
-     *         {@link CspMode#STRICT}
+     * @return the mutable policy, or {@code null} if the mode is
+     *         {@link ContentSecurityPolicyMode#OFF} or if the policy is not
+     *         sent by Vaadin
      * @since 25.4
      */
     public @Nullable ContentSecurityPolicy getContentSecurityPolicy() {
         return contentSecurityPolicy;
     }
 
-    void setContentSecurityPolicy(String cspNonce,
-            ContentSecurityPolicy contentSecurityPolicy) {
-        this.cspNonce = cspNonce;
+    void setContentSecurityPolicy(String contentSecurityPolicyNonce,
+            @Nullable ContentSecurityPolicy contentSecurityPolicy) {
+        this.contentSecurityPolicyNonce = contentSecurityPolicyNonce;
         this.contentSecurityPolicy = contentSecurityPolicy;
     }
 }

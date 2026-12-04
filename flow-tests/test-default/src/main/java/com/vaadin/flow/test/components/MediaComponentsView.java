@@ -19,10 +19,14 @@ import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
 
 import com.vaadin.flow.component.html.Audio;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Media.Preload;
+import com.vaadin.flow.component.html.NativeButton;
+import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.html.Video;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.server.streams.DownloadHandler;
@@ -32,7 +36,8 @@ import com.vaadin.flow.server.streams.DownloadResponse;
 public class MediaComponentsView extends Div {
 
     static final int SAMPLE_RATE = 8000;
-    static final int SAMPLE_COUNT = SAMPLE_RATE / 2;
+    // long enough to see the player playing and to pause it before it ends
+    static final int SAMPLE_COUNT = SAMPLE_RATE * 3;
 
     static final String POSTER_PAYLOAD = """
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">\
@@ -41,7 +46,6 @@ public class MediaComponentsView extends Div {
     public MediaComponentsView() {
         Audio audio = new Audio();
         audio.setId("audio-player");
-        audio.setControlsVisible(true);
         audio.setPreload(Preload.AUTO);
         audio.addSource(DownloadHandler.fromInputStream(event -> {
             byte[] wav = createSilentWav();
@@ -49,11 +53,76 @@ public class MediaComponentsView extends Div {
                     "silence.wav", "audio/wav", wav.length);
         }), "audio/wav");
 
+        // A data URL rather than the download handler, because the browser
+        // only seeks in a file it can fetch any part of, and the download
+        // handler does not serve ranges
+        Audio playback = new Audio();
+        playback.setId("playback-audio");
+        playback.setPreload(Preload.AUTO);
+        playback.addSource(
+                "data:audio/wav;base64,"
+                        + Base64.getEncoder().encodeToString(createSilentWav()),
+                "audio/wav");
+
+        Span audioState = new Span(
+                playback.playbackStateSignal().map(Enum::name));
+        audioState.setId("audio-state");
+        Span audioError = new Span();
+        audioError.setId("audio-error");
+        NativeButton play = new NativeButton("Play", event -> playback
+                .play(error -> audioError.setText(error.code().name())));
+        play.setId("play-audio");
+        NativeButton pause = new NativeButton("Pause",
+                event -> playback.pause());
+        pause.setId("pause-audio");
+        NativeButton seekToEnd = new NativeButton("Seek to end",
+                event -> playback.seek(Duration
+                        .ofMillis(SAMPLE_COUNT * 1000L / SAMPLE_RATE - 200)));
+        seekToEnd.setId("seek-audio-to-end");
+        // past the end, which the browser clamps to the end
+        NativeButton seekPastEnd = new NativeButton("Seek past end",
+                event -> playback.seek(Duration.ofMinutes(1)));
+        seekPastEnd.setId("seek-audio-past-end");
+
+        // A player of its own, started as soon as the view opens, before the
+        // visitor has interacted with the page, so the browser refuses to play
+        // the sound. Disabled, since the refusal is reported also then.
+        Audio autoplayed = new Audio();
+        autoplayed.setId("autoplayed-audio");
+        autoplayed.getElement().setEnabled(false);
+        autoplayed.addSource(
+                "data:audio/wav;base64,"
+                        + Base64.getEncoder().encodeToString(createSilentWav()),
+                "audio/wav");
+        Span autoplayError = new Span();
+        autoplayError.setId("autoplay-error");
+        autoplayed.play(error -> autoplayError.setText(error.code().name()));
+
+        // load() makes the player wait for data, so the pause interrupts the
+        // play request before it settles
+        NativeButton serverPlayInterrupted = new NativeButton(
+                "Play and pause from the server", event -> {
+                    playback.load();
+                    playback.play(
+                            error -> audioError.setText(error.code().name()));
+                    playback.pause();
+                });
+        serverPlayInterrupted.setId("server-play-interrupted");
+        NativeButton playFromTwoSeconds = new NativeButton("Play from 0:02",
+                event -> {
+                    playback.seek(Duration.ofSeconds(2));
+                    playback.play(
+                            error -> audioError.setText(error.code().name()));
+                });
+        playFromTwoSeconds.setId("play-audio-from-two-seconds");
+        NativeButton reload = new NativeButton("Reload",
+                event -> playback.load());
+        reload.setId("reload-audio");
+
         // None of the sources can be played, so the browser has to end up
         // reporting that it found nothing to play
         Video video = new Video();
         video.setId("video-player");
-        video.setControlsVisible(true);
         video.setMuted(true);
         video.setPreload(Preload.METADATA);
         video.setPoster(DownloadHandler.fromInputStream(event -> {
@@ -64,11 +133,13 @@ public class MediaComponentsView extends Div {
         video.addSource("there-is-no-such-file.webm", "video/webm");
         video.addSource("there-is-no-such-file.mp4", "video/mp4");
 
-        add(audio, video);
+        add(audio, playback, audioState, audioError, play, pause, seekToEnd,
+                seekPastEnd, serverPlayInterrupted, playFromTwoSeconds, reload,
+                autoplayed, autoplayError, video);
     }
 
     /**
-     * Builds half a second of silence as an 8-bit mono PCM WAVE file, so that
+     * Builds three seconds of silence as an 8-bit mono PCM WAVE file, so that
      * the view has a media file the browser really can decode without one being
      * committed to the repository.
      */

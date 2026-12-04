@@ -15,17 +15,33 @@
  */
 package com.vaadin.flow.component.html;
 
+import java.io.Serializable;
+import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.HasAriaLabel;
 import com.vaadin.flow.component.HasComponents;
 import com.vaadin.flow.component.HtmlComponent;
+import com.vaadin.flow.component.page.PendingJavaScriptResult;
+import com.vaadin.flow.dom.DisabledUpdateMode;
+import com.vaadin.flow.dom.DomEventData;
+import com.vaadin.flow.dom.DomListenerRegistration;
+import com.vaadin.flow.dom.Element;
+import com.vaadin.flow.function.SerializableConsumer;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.server.streams.DownloadHandler;
+import com.vaadin.flow.signals.Signal;
+import com.vaadin.flow.signals.local.ValueSignal;
 
 /**
  * Base class for the two media players the browser has built in: {@link Video}
@@ -42,13 +58,35 @@ import com.vaadin.flow.server.streams.DownloadHandler;
  * Video video = new Video();
  * video.addSource("/intro.webm", "video/webm");
  * video.addSource("/intro.mp4", "video/mp4");
- * video.setControlsVisible(true);
  * </pre>
  *
  * Besides the sources, the elements accept <code>&lt;track&gt;</code> elements
  * for subtitles and captions, and fallback content that a browser without media
  * support shows instead of the player. Both can be added as children too; HTML
  * expects them after the sources.
+ * <p>
+ * The application can also drive the player itself. {@link #play()},
+ * {@link #pause()}, {@link #seek(Duration)} and {@link #load()} control it from
+ * the server, and {@link #playbackStateSignal()} tells whether the player is
+ * playing, also when the visitor started or stopped it through the browser's
+ * controls.
+ * <p>
+ * Browsers only let a player with sound start after an interaction of the
+ * visitor, such as a click, so start it from a click listener; Safari only
+ * allows it for a few seconds after the click. A {@link #setMuted(boolean)
+ * muted} player, or one the visitor has already started once, can be started at
+ * any time, such as for moving on to the next item of a playlist when one ends.
+ * Use {@link #play(SerializableConsumer)} to be told when the browser refuses.
+ *
+ * <pre>
+ * NativeButton playIntro = new NativeButton("Play intro",
+ *         event -&gt; video.play());
+ * Signal.effect(video, () -&gt; {
+ *     if (video.playbackStateSignal().get() == PlaybackState.ENDED) {
+ *         showReplayButton();
+ *     }
+ * });
+ * </pre>
  *
  * @see <a href=
  *      "https://developer.mozilla.org/en-US/docs/Web/HTML/Guides/Audio_and_video_delivery">MDN:
@@ -62,8 +100,33 @@ public abstract class Media extends HtmlComponent
     private static final String AUTOPLAY_ATTRIBUTE = "autoplay";
     private static final String CONTROLS_ATTRIBUTE = "controls";
     private static final String LOOP_ATTRIBUTE = "loop";
-    private static final String MUTED_ATTRIBUTE = "muted";
+    private static final String MUTED_PROPERTY = "muted";
     private static final String PRELOAD_ATTRIBUTE = "preload";
+
+    private static final DomEventData<PlaybackState> PLAYBACK_STATE = JsSnippets
+            .of(PlaybackStateJs.class).readPlaybackState();
+
+    /*
+     * Fired on the player by PlaybackJs.reportPlaybackState(), which declares
+     * the same name, to make it report its state. An event rather than a return
+     * value, so that the answer gets through also while the player is disabled.
+     */
+    private static final String REPORT_PLAYBACK_STATE_EVENT = "vaadin-report-playback-state";
+
+    private static final String SEEKED_EVENT = "seeked";
+
+    private static final int SEEKED_DEBOUNCE_MILLIS = 100;
+
+    /*
+     * The events after which paused or ended may have changed: a source change
+     * fires emptied, and seeking away from the end clears ended without a play
+     * or pause event. Also the event that asks the player for its state.
+     */
+    private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
+            "pause", "ended", "emptied", SEEKED_EVENT,
+            REPORT_PLAYBACK_STATE_EVENT);
+
+    private @Nullable Signal<PlaybackState> playbackState;
 
     /**
      * How much of the media file the browser should fetch before playback is
@@ -126,26 +189,140 @@ public abstract class Media extends HtmlComponent
     }
 
     /**
-     * Creates a media component without any source.
+     * Whether the player is playing, as {@link #playbackStateSignal()} reports
+     * it.
+     */
+    public enum PlaybackState {
+        /**
+         * The component is not attached, so there is no player in the browser,
+         * or the browser has not reported the state yet.
+         * <p>
+         * Whether the player is playing is not known then; it may already be,
+         * such as an autoplaying player during the first round trip. A
+         * play/pause button usually treats this state like {@link #PAUSED} and
+         * offers to play, which is the right choice in most cases.
+         */
+        UNKNOWN,
+
+        /**
+         * Playback is stopped before the end of the recording: it has not
+         * started yet, or it has been paused.
+         */
+        PAUSED,
+
+        /**
+         * Playback has been started and not paused since. The player may still
+         * be waiting for data before the picture or the sound actually moves.
+         * <p>
+         * This is what the browser reports, also for a player that was told to
+         * play but none of whose sources can be loaded: such a player stays in
+         * this state without ever moving, and Chrome does not report the play
+         * request as failed either.
+         */
+        PLAYING,
+
+        /**
+         * The position is at the end of the recording, so the playback has
+         * stopped: it played to the end, or a paused player was moved there,
+         * for example with {@link Media#seek(Duration)} or the browser's
+         * timeline. Moving the position away from the end leaves this state. A
+         * player that {@link Media#setLoop(boolean) loops} never ends.
+         */
+        ENDED
+    }
+
+    /**
+     * Why the browser refused to start the playback, as reported to the
+     * callback of {@link Media#play(SerializableConsumer)}.
+     */
+    public enum PlaybackErrorCode {
+        /**
+         * The browser did not allow the playback to start. This is what happens
+         * to a player with sound that {@link Media#play()} starts without the
+         * visitor having started it first, and it can also come from the
+         * browser's autoplay settings or a policy of the page. Muting the
+         * player, or starting it from a click listener, lets it start; Safari
+         * allows the latter only for a few seconds after the click.
+         */
+        NOT_ALLOWED,
+
+        /**
+         * None of the sources can be played, because the files cannot be loaded
+         * or the browser cannot decode any of the formats.
+         */
+        NOT_SUPPORTED,
+
+        /**
+         * The playback failed for a reason that does not match a more specific
+         * code. See {@link PlaybackError#message()} for what the browser said.
+         */
+        UNKNOWN
+    }
+
+    /**
+     * The reason why the browser refused to start the playback, as reported to
+     * the callback of {@link Media#play(SerializableConsumer)}.
+     *
+     * @param code
+     *            the reason, not <code>null</code>
+     * @param message
+     *            the browser's description of the failure, for diagnostics; not
+     *            <code>null</code> but may be empty
+     */
+    public record PlaybackError(PlaybackErrorCode code,
+            String message) implements Serializable {
+
+        /**
+         * Creates a playback error.
+         *
+         * @param code
+         *            the reason, not <code>null</code>
+         * @param message
+         *            the browser's description of the failure, not
+         *            <code>null</code>
+         */
+        public PlaybackError {
+            Objects.requireNonNull(code, "code must not be null");
+            Objects.requireNonNull(message, "message must not be null");
+        }
+    }
+
+    /*
+     * What the browser answers to a play request from the server: null when the
+     * playback started or was interrupted, otherwise the name and message of
+     * the error.
+     */
+    private record PlayResult(@Nullable String name,
+            @Nullable String message) implements Serializable {
+    }
+
+    /**
+     * Creates a media component without any source. The browser's playback
+     * controls are shown.
      */
     protected Media() {
         super();
+        getElement().setAttribute(CONTROLS_ATTRIBUTE, true);
     }
 
     /**
      * Creates a media component that plays the first of the given sources the
-     * browser can decode.
+     * browser can decode. The browser's playback controls are shown.
      *
      * @param sources
      *            the same recording in one or more file formats
      */
     protected Media(Source... sources) {
-        super();
+        this();
         add(sources);
     }
 
     /**
      * Adds a source for the media file at the given URL.
+     * <p>
+     * The browser picks one of the sources only when the player is created or
+     * {@link #load() loaded}, so a player that is already attached keeps
+     * playing its old source until {@link #load()} is called.
      *
      * @param src
      *            the URL of the media file
@@ -166,6 +343,10 @@ public abstract class Media extends HtmlComponent
      * Adds a source for the media file that the given download handler serves.
      * This is the version to use for a file the application produces itself,
      * rather than one that is served from a URL of its own.
+     * <p>
+     * The browser picks one of the sources only when the player is created or
+     * {@link #load() loaded}, so a player that is already attached keeps
+     * playing its old source until {@link #load()} is called.
      *
      * @param downloadHandler
      *            the download handler that serves the media file, not
@@ -197,9 +378,12 @@ public abstract class Media extends HtmlComponent
 
     /**
      * Sets whether the browser shows its own playback controls — a play button,
-     * a timeline, a volume slider. Without them, nothing on the page starts the
-     * playback, so turn them on unless the application drives the player
-     * itself.
+     * a timeline, a volume slider. The controls are shown by default. Without
+     * them, the visitor cannot start the playback through the player itself, so
+     * hide them only when something else starts it: {@link #play()} from the
+     * server, such as from the click listener of a button, or
+     * {@link #setAutoplay(boolean) autoplay}, such as for a muted background
+     * video.
      * <p>
      * The controls are the browser's, so they do not look the same everywhere
      * and cannot be styled through the application theme.
@@ -269,27 +453,36 @@ public abstract class Media extends HtmlComponent
     }
 
     /**
-     * Sets whether the recording is silent when the player is first shown.
+     * Sets whether the player is muted. The change takes effect right away,
+     * also on a player that is already playing. A player that should
+     * {@link #setAutoplay(boolean) autoplay} usually has to be muted, because
+     * most browsers block autoplay with sound.
      * <p>
-     * This is the initial state only. Once the visitor has unmuted the player
-     * through the browser's controls, the browser stops reading this attribute,
-     * and setting it again does not mute the player a second time.
+     * The visitor can still mute and unmute the player through the browser's
+     * controls. That change is not sent to the server, so {@link #isMuted()}
+     * keeps returning the value set here. Setting the same value again does not
+     * undo what the visitor chose, but the value set here is applied again
+     * whenever the browser creates the element anew, such as when the component
+     * is removed and added back.
      *
      * @param muted
-     *            <code>true</code> to start the player muted
+     *            <code>true</code> to mute the player
      */
     public void setMuted(boolean muted) {
-        getElement().setAttribute(MUTED_ATTRIBUTE, muted);
+        // Not the muted attribute: it only sets the default muted state, which
+        // the browser applies when it parses HTML, not to an element created
+        // by script as Flow does
+        getElement().setProperty(MUTED_PROPERTY, muted);
     }
 
     /**
-     * Gets whether the player starts muted.
+     * Gets whether the player has been muted from the server.
      *
-     * @return <code>true</code> if the player starts muted
+     * @return <code>true</code> if the player has been muted
      * @see #setMuted(boolean)
      */
     public boolean isMuted() {
-        return getElement().hasAttribute(MUTED_ATTRIBUTE);
+        return getElement().getProperty(MUTED_PROPERTY, false);
     }
 
     /**
@@ -317,5 +510,370 @@ public abstract class Media extends HtmlComponent
      */
     public @Nullable Preload getPreload() {
         return Preload.fromValue(getElement().getAttribute(PRELOAD_ATTRIBUTE));
+    }
+
+    /**
+     * Starts the playback from the server, or resumes it where it was paused. A
+     * player that has reached the end starts over from the beginning.
+     * <p>
+     * The browser only lets a player with sound start after an interaction of
+     * the visitor, so call this from a click listener, such as of a "Play"
+     * button. Safari only allows it for a few seconds after the click, so a
+     * slow round trip can make it refuse. A {@link #setMuted(boolean) muted}
+     * player, or one the visitor has already started once, can be started at
+     * any time, such as for moving on to the next item of a playlist when one
+     * ends.
+     * <p>
+     * For a single button that both plays and pauses, choose by the current
+     * state in its click listener:
+     *
+     * <pre>{@code
+     * NativeButton toggle = new NativeButton("Play", event -> {
+     *     if (video.playbackStateSignal().peek() == PlaybackState.PLAYING) {
+     *         video.pause();
+     *     } else {
+     *         video.play();
+     *     }
+     * });
+     * Signal.effect(toggle, () -> toggle.setText(
+     *         video.playbackStateSignal().get() == PlaybackState.PLAYING ? "Pause"
+     *                 : "Play"));
+     * }</pre>
+     *
+     * To start from a position, such as for a chapter list, call
+     * {@link #seek(Duration)} right before this method. The browser receives
+     * both in the same response, in the order they were made, so the player
+     * does not play from its old position first. The exception is a player that
+     * is disabled and hidden, as described in
+     * {@link #play(SerializableConsumer)}:
+     *
+     * <pre>{@code
+     * NativeButton chapter = new NativeButton("Chapter 2", event -> {
+     *     video.seek(Duration.ofSeconds(95));
+     *     video.play();
+     * });
+     * }</pre>
+     *
+     * This method ignores a refusal; use {@link #play(SerializableConsumer)} to
+     * be told about it, and {@link #playbackStateSignal()} to see what the
+     * player is doing. When the component is not attached, the playback starts
+     * once it is.
+     *
+     * @see #pause()
+     */
+    public void play() {
+        startPlayback(null);
+    }
+
+    /**
+     * Starts the playback from the server, or resumes it where it was paused,
+     * and reports to the given callback when the browser refuses to. A player
+     * that has reached the end starts over from the beginning.
+     * <p>
+     * See {@link #play()} for when the browser allows the playback to start.
+     * When the browser refuses, the callback runs with the reason, typically
+     * {@link PlaybackErrorCode#NOT_ALLOWED} for a player with sound that the
+     * visitor has not started. A play request that {@link #pause()} or a change
+     * of sources interrupts is not an error, and the callback does not run for
+     * it.
+     * <p>
+     * A refusal is reported also for a player that is disabled when this method
+     * is called, but not for one that becomes disabled only later, before the
+     * browser has answered. For a player that is disabled when this method is
+     * called, the request is also sent while the player is hidden, without
+     * waiting for its other calls, such as {@link #load()}, that do wait.
+     *
+     * @param onError
+     *            the callback to run, with the session lock held, if the
+     *            browser refuses to start the playback, not <code>null</code>
+     */
+    public void play(SerializableConsumer<PlaybackError> onError) {
+        Objects.requireNonNull(onError, "onError must not be null");
+        startPlayback(onError);
+    }
+
+    private void startPlayback(
+            @Nullable SerializableConsumer<PlaybackError> onError) {
+        if (getElement().isEnabled()) {
+            // Like the player's other calls, so that it waits with them while
+            // the player is hidden and runs in the order they were made
+            handlePlayResult(getElement().executeJs(StartPlaybackJs.class)
+                    .play(getElement()), onError);
+        } else {
+            // Through the page, because the answer to a call of a disabled
+            // element is dropped while the player plays on. Queued the way the
+            // element's own calls are, so that the calls run in the order they
+            // were made, such as load() before play(). Unlike those, it does
+            // not wait while the player is hidden.
+            getElement().getNode()
+                    .runWhenAttached(ui -> ui.beforeClientResponse(this,
+                            context -> handlePlayResult(ui.getPage()
+                                    .executeJs(StartPlaybackJs.class)
+                                    .play(getElement()), onError)));
+        }
+    }
+
+    private void handlePlayResult(PendingJavaScriptResult pending,
+            @Nullable SerializableConsumer<PlaybackError> onError) {
+        pending.then(PlayResult.class, result -> {
+            if (result == null) {
+                return;
+            }
+            PlaybackError playbackError = toPlaybackError(result.name(),
+                    result.message());
+            if (onError != null) {
+                onError.accept(playbackError);
+            } else {
+                LoggerFactory.getLogger(Media.class).debug(
+                        "The browser refused to start the playback: {}",
+                        playbackError);
+            }
+        }, error -> {
+            if (onError != null) {
+                onError.accept(
+                        new PlaybackError(PlaybackErrorCode.UNKNOWN, error));
+            } else {
+                LoggerFactory.getLogger(Media.class)
+                        .debug("Starting the playback failed: {}", error);
+            }
+        });
+    }
+
+    /*
+     * Maps the name of the DOMException that a play request was rejected with
+     * to the reason reported to the application.
+     */
+    private static PlaybackError toPlaybackError(@Nullable String name,
+            @Nullable String message) {
+        PlaybackErrorCode code;
+        if ("NotAllowedError".equals(name)) {
+            code = PlaybackErrorCode.NOT_ALLOWED;
+        } else if ("NotSupportedError".equals(name)) {
+            code = PlaybackErrorCode.NOT_SUPPORTED;
+        } else {
+            code = PlaybackErrorCode.UNKNOWN;
+        }
+        return new PlaybackError(code, message == null ? "" : message);
+    }
+
+    /**
+     * Pauses the playback, keeping the position so that starting it again
+     * resumes where it stopped. Pausing a player that is not playing does
+     * nothing.
+     *
+     * @see #play()
+     */
+    public void pause() {
+        getElement().executeJs(PlaybackJs.class).pause();
+    }
+
+    /**
+     * Moves the playback to the given position, counted from the beginning of
+     * the recording. A player that is playing goes on playing from there, and a
+     * paused one stays paused. Moving a paused player to the end of the
+     * recording makes {@link #playbackStateSignal()} report
+     * {@link PlaybackState#ENDED ENDED}, as the browser considers the playback
+     * ended whenever the position is at the end.
+     * <p>
+     * The browser clamps a position past the end of the recording to the end.
+     * When the browser does not yet know how long the recording is, the move
+     * happens once it does.
+     *
+     * @param position
+     *            the position to move to, not <code>null</code> nor negative
+     * @throws IllegalArgumentException
+     *             if the position is negative
+     */
+    public void seek(Duration position) {
+        getElement().executeJs(PlaybackJs.class).seek(toSeconds(position));
+    }
+
+    /*
+     * Converts a position to the seconds that currentTime takes, after checking
+     * that it is a position at all.
+     */
+    private static double toSeconds(Duration position) {
+        Objects.requireNonNull(position, "position must not be null");
+        if (position.isNegative()) {
+            throw new IllegalArgumentException(
+                    "position must not be negative: " + position);
+        }
+        return position.getSeconds() + position.getNano() / 1e9;
+    }
+
+    /**
+     * Makes the player load its sources again, from the start. Call this after
+     * changing the sources of a player that is attached: the browser picks one
+     * of the sources only when the player is created or loaded, so it keeps
+     * playing the old one until then.
+     * <p>
+     * Loading stops the playback and moves the position to the beginning. A
+     * player that {@link #setAutoplay(boolean) autoplays} starts again once
+     * loaded; otherwise start it with {@link #play()}, which also works right
+     * after this call. A play request that is still pending when the player
+     * loads is interrupted, which is not reported as an error.
+     *
+     * <pre>
+     * video.getSources().forEach(video::remove);
+     * video.addSource(nextEpisode.url(), "video/mp4");
+     * video.load();
+     * video.play();
+     * </pre>
+     */
+    public void load() {
+        getElement().executeJs(PlaybackJs.class).load();
+    }
+
+    /**
+     * Returns a read-only signal that tells whether the player is playing. It
+     * follows what the player in the browser does, whether the playback was
+     * started by {@link #play()} from the server, by the visitor through the
+     * browser's controls, or by {@link #setAutoplay(boolean) autoplay}.
+     * <p>
+     * The signal is {@link PlaybackState#UNKNOWN UNKNOWN} while the component
+     * is not attached and until the browser has reported the state, which takes
+     * a round trip after the component is attached or after the signal is first
+     * asked for. The browser only reports changes once the signal has been
+     * asked for, so a player whose state nobody observes causes no extra
+     * traffic.
+     * <p>
+     * Use {@code Signal.effect(owner, ...)} to react to changes, and
+     * {@code peek()} for a snapshot outside a reactive context:
+     *
+     * <pre>
+     * Signal.effect(this, () -&gt; playButton.setText(
+     *         video.playbackStateSignal().get() == PlaybackState.PLAYING ? "Pause"
+     *                 : "Play"));
+     * </pre>
+     *
+     * @return the read-only playback state signal, not <code>null</code>
+     */
+    public Signal<PlaybackState> playbackStateSignal() {
+        if (playbackState == null) {
+            ValueSignal<PlaybackState> state = new ValueSignal<>(
+                    PlaybackState.UNKNOWN);
+            playbackState = state.asReadonly();
+            trackPlaybackState(state);
+        }
+        return playbackState;
+    }
+
+    private void trackPlaybackState(ValueSignal<PlaybackState> state) {
+        for (String event : PLAYBACK_STATE_EVENTS) {
+            DomListenerRegistration registration = getElement()
+                    .addEventListener(event, domEvent -> {
+                        PlaybackState reported = domEvent
+                                .getEventData(PLAYBACK_STATE);
+                        if (reported != null) {
+                            state.set(reported);
+                        }
+                    });
+            if (SEEKED_EVENT.equals(event)) {
+                // Dragging the browser's timeline fires seeked over and over.
+                // The client sends a pending seeked before any other event, so
+                // the order of the reported states is kept.
+                registration.debounce(SEEKED_DEBOUNCE_MILLIS);
+            }
+            registration.addEventData(PLAYBACK_STATE)
+                    // The player goes on playing behind a modal dialog and
+                    // while disabled, and the state must follow it
+                    .allowInert()
+                    .setDisabledUpdateMode(DisabledUpdateMode.ALWAYS);
+        }
+        addAttachListener(event -> readPlaybackState());
+        addDetachListener(event -> state.set(PlaybackState.UNKNOWN));
+        if (isAttached()) {
+            readPlaybackState();
+        }
+    }
+
+    /*
+     * Asks the browser for the state of a player that has just appeared,
+     * because a reattached component gets a new player and a component moved
+     * within the page keeps playing without firing any event.
+     */
+    private void readPlaybackState() {
+        getElement().executeJs(PlaybackJs.class).reportPlaybackState();
+    }
+
+    /**
+     * How a media component starts the playback from the server, as a
+     * JavaScript definition for {@link Element#executeJs(Class)} and, while the
+     * player is disabled,
+     * {@link com.vaadin.flow.component.page.Page#executeJs(Class)}, through
+     * which the answer gets through also then.
+     */
+    @JsDefinition
+    public interface StartPlaybackJs extends JsInvokers {
+
+        /**
+         * Starts the playback of a player. An interrupted request, which the
+         * browser reports as an <code>AbortError</code> when the playback is
+         * paused or the source changes before it has started, is the expected
+         * outcome of those calls, not a failure.
+         *
+         * @param media
+         *            the media element to start
+         * @return the pending result, which answers with <code>null</code> when
+         *         the playback started or was interrupted, or else with the
+         *         name and the message of the error
+         */
+        @JsExpression("return $0.play().then(() => null, e => e.name === 'AbortError' ? null : { name: e.name, message: e.message });")
+        PendingJavaScriptResult play(Element media);
+    }
+
+    /**
+     * The playback operations of a media component, as JavaScript definitions
+     * for {@link Element#executeJs(Class)}.
+     */
+    @JsDefinition
+    public interface PlaybackJs extends JsInvokers {
+
+        /**
+         * Pauses the playback.
+         */
+        @JsExpression("this.pause()")
+        void pause();
+
+        /**
+         * Moves the playback to a position.
+         *
+         * @param seconds
+         *            the position in seconds from the beginning
+         */
+        @JsExpression("this.currentTime = $0")
+        void seek(double seconds);
+
+        /**
+         * Loads the sources of the player again.
+         */
+        @JsExpression("this.load()")
+        void load();
+
+        /**
+         * Makes the player report its state, by firing an event on it that the
+         * component listens to while its {@link Media#playbackStateSignal()} is
+         * in use.
+         */
+        @JsExpression("this.dispatchEvent(new Event('vaadin-report-playback-state'))")
+        void reportPlaybackState();
+    }
+
+    /**
+     * The event data a media component sends with the events after which the
+     * playback state may have changed, as JavaScript definitions for
+     * {@link JsSnippets#of(Class)}.
+     */
+    @JsDefinition
+    public interface PlaybackStateJs extends JsSnippets {
+
+        /**
+         * Event data that reads whether the player is playing.
+         *
+         * @return the event data, which is the name of a {@link PlaybackState}
+         *         constant
+         */
+        @JsExpression("return element.ended ? 'ENDED' : element.paused ? 'PAUSED' : 'PLAYING';")
+        DomEventData<PlaybackState> readPlaybackState();
     }
 }

@@ -19,7 +19,7 @@
   <parent>
     <groupId>com.vaadin</groupId>
     <artifactId>vaadin-spring-tests</artifactId>
-    <version>25.4-SNAPSHOT</version>
+    <version>25.5-SNAPSHOT</version>
   </parent>
   <artifactId>vaadin-test-spring-native</artifactId>
   <name>Vaadin Spring Boot native image integration tests</name>
@@ -31,12 +31,13 @@
        .github/workflows/spring-native.yml does this nightly. Locally, with
        GraalVM on the path:
 
-         mvn verify -pl flow-tests/vaadin-spring-tests/test-spring-native -Dnative
+         mvn verify -pl flow-tests/vaadin-spring-tests/test-spring-native-addon,flow-tests/vaadin-spring-tests/test-spring-native -Dnative
 
        Without -Dnative, building this pom directly runs the same ITs on the
        JVM, which is quicker while writing a test and tells a native-only
-       problem apart from a general one:
+       problem apart from a general one. It needs the add-on installed first:
 
+         mvn install -f flow-tests/vaadin-spring-tests/test-spring-native-addon/pom.xml
          mvn verify -f flow-tests/vaadin-spring-tests/test-spring-native/pom.xml
   -->
 
@@ -45,7 +46,7 @@
     <!-- Neither the Spring Boot bom nor the Flow poms manage the GraalVM
          build tools. Keep this in step with native-build-tools-plugin.version
          in spring-boot-dependencies for spring.boot.version. -->
-    <native-maven-plugin.version>1.1.18</native-maven-plugin.version>
+    <native-maven-plugin.version>1.1.20</native-maven-plugin.version>
   </properties>
 
   <dependencies>
@@ -62,6 +63,11 @@
     <dependency>
       <groupId>com.vaadin</groupId>
       <artifactId>flow-lit-template</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.vaadin</groupId>
+      <artifactId>vaadin-test-spring-native-addon</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>
@@ -204,6 +210,9 @@
                 <phase>pre-integration-test</phase>
                 <configuration>
                   <executable>${project.build.directory}/${project.artifactId}</executable>
+                  <arguments>
+                    <argument>-Dvaadin.contentSecurityPolicy=${vaadin.contentSecurityPolicy}</argument>
+                  </arguments>
                   <async>true</async>
                   <asyncDestroyOnShutdown>true</asyncDestroyOnShutdown>
                 </configuration>
