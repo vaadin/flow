@@ -35,6 +35,7 @@ import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.DomListenerRegistration;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.function.SerializableConsumer;
+import com.vaadin.flow.function.SerializableRunnable;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
@@ -69,7 +70,10 @@ import com.vaadin.flow.signals.local.ValueSignal;
  * {@link #pause()}, {@link #seek(Duration)} and {@link #load()} control it from
  * the server, and {@link #playbackStateSignal()} tells whether the player is
  * playing, also when the visitor started or stopped it through the browser's
- * controls.
+ * controls. {@link #currentTimeSignal()}, {@link #durationSignal()},
+ * {@link #mutedSignal()} and {@link #volumeSignal()} follow the position, the
+ * length, and the sound of the player in the same way, which is what custom
+ * controls are built from.
  * <p>
  * Browsers only let a player with sound start after an interaction of the
  * visitor, such as a click, so start it from a click listener; Safari only
@@ -103,19 +107,37 @@ public abstract class Media extends HtmlComponent
     private static final String MUTED_PROPERTY = "muted";
     private static final String PRELOAD_ATTRIBUTE = "preload";
 
-    private static final DomEventData<PlaybackState> PLAYBACK_STATE = JsSnippets
-            .of(PlaybackStateJs.class).readPlaybackState();
+    private static final String VOLUME_PROPERTY = "volume";
+
+    private static final PlayerStateJs STATE_JS = JsSnippets
+            .of(PlayerStateJs.class);
+
+    private static final DomEventData<PlaybackState> PLAYBACK_STATE = STATE_JS
+            .readPlaybackState();
+
+    private static final DomEventData<Double> CURRENT_TIME = STATE_JS
+            .readCurrentTime();
+
+    private static final DomEventData<String> DURATION = STATE_JS
+            .readDuration();
+
+    private static final Duration DEFAULT_TIME_UPDATE_INTERVAL = Duration
+            .ofSeconds(1);
 
     /*
-     * Fired on the player by PlaybackJs.reportPlaybackState(), which declares
-     * the same name, to make it report its state. An event rather than a return
-     * value, so that the answer gets through also while the player is disabled.
+     * Fired on the player by PlaybackJs.reportState(), which declares the same
+     * name, to make it report its state. An event rather than a return value,
+     * so that the answer gets through also while the player is disabled.
      */
-    private static final String REPORT_PLAYBACK_STATE_EVENT = "vaadin-report-playback-state";
+    private static final String REPORT_STATE_EVENT = "vaadin-report-media-state";
 
     private static final String SEEKED_EVENT = "seeked";
 
-    private static final int SEEKED_DEBOUNCE_MILLIS = 100;
+    private static final String EMPTIED_EVENT = "emptied";
+
+    private static final int DRAG_DEBOUNCE_MILLIS = 100;
+
+    private static final String VOLUME_CHANGE_EVENT = "volumechange";
 
     /*
      * The events after which paused or ended may have changed: a source change
@@ -123,10 +145,42 @@ public abstract class Media extends HtmlComponent
      * or pause event. Also the event that asks the player for its state.
      */
     private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
-            "pause", "ended", "emptied", SEEKED_EVENT,
-            REPORT_PLAYBACK_STATE_EVENT);
+            "pause", "ended", EMPTIED_EVENT, SEEKED_EVENT, REPORT_STATE_EVENT);
+
+    /*
+     * The events after which the position may have changed in other ways than
+     * by playing on, so that the throttled timeupdate would report it late or
+     * not at all. Also the event that asks the player for its state.
+     */
+    private static final List<String> CURRENT_TIME_EVENTS = List.of("pause",
+            "ended", EMPTIED_EVENT, SEEKED_EVENT, REPORT_STATE_EVENT);
+
+    private static final List<String> DURATION_EVENTS = List
+            .of("durationchange", EMPTIED_EVENT, REPORT_STATE_EVENT);
 
     private @Nullable Signal<PlaybackState> playbackState;
+
+    private @Nullable Signal<Position> currentTime;
+
+    private @Nullable Signal<Length> lengthSignal;
+
+    private @Nullable Signal<Boolean> muted;
+
+    private @Nullable Signal<Double> volume;
+
+    private Duration timeUpdateInterval = DEFAULT_TIME_UPDATE_INTERVAL;
+
+    private @Nullable DomListenerRegistration timeUpdateRegistration;
+
+    private boolean reportsStateOnAttach;
+
+    private boolean reportPending;
+
+    private boolean syncsSound;
+
+    private int reportRequest;
+
+    private boolean cancelsPendingReportOnDetach;
 
     /**
      * How much of the media file the browser should fetch before playback is
@@ -229,6 +283,89 @@ public abstract class Media extends HtmlComponent
          * player that {@link Media#setLoop(boolean) loops} never ends.
          */
         ENDED
+    }
+
+    /**
+     * The position of the playback, as {@link #currentTimeSignal()} reports it:
+     * {@link Unknown} until the browser has reported it, or {@link Known} with
+     * the position.
+     */
+    public sealed interface Position extends Serializable {
+
+        /**
+         * The browser has not reported the position yet, or the component is
+         * not attached.
+         */
+        record Unknown() implements Position {
+        }
+
+        /**
+         * The position of the playback.
+         *
+         * @param position
+         *            the position, counted from the beginning of the recording,
+         *            not <code>null</code>
+         */
+        record Known(Duration position) implements Position {
+
+            /**
+             * Creates a known position.
+             *
+             * @param position
+             *            the position, not <code>null</code>
+             */
+            public Known {
+                Objects.requireNonNull(position, "position must not be null");
+            }
+        }
+    }
+
+    /**
+     * The length of the recording, as {@link #durationSignal()} reports it:
+     * {@link Unknown} until the browser knows it, {@link Live} for a live
+     * stream, which has no length, or {@link Known} with the length.
+     *
+     * <pre>
+     * String text = switch (video.durationSignal().get()) {
+     * case Media.Length.Known known -&gt; format(known.duration());
+     * case Media.Length.Live live -&gt; "Live";
+     * case Media.Length.Unknown unknown -&gt; "";
+     * };
+     * </pre>
+     */
+    public sealed interface Length extends Serializable {
+
+        /**
+         * The browser does not know the length yet, or the component is not
+         * attached.
+         */
+        record Unknown() implements Length {
+        }
+
+        /**
+         * The recording is a live stream, which has no length.
+         */
+        record Live() implements Length {
+        }
+
+        /**
+         * The length of a recording.
+         *
+         * @param duration
+         *            the length, not <code>null</code>
+         */
+        record Known(Duration duration) implements Length {
+
+            /**
+             * Creates a known length.
+             *
+             * @param duration
+             *            the length, not <code>null</code>
+             */
+            public Known {
+                Objects.requireNonNull(duration, "duration must not be null");
+            }
+        }
     }
 
     /**
@@ -459,11 +596,12 @@ public abstract class Media extends HtmlComponent
      * most browsers block autoplay with sound.
      * <p>
      * The visitor can still mute and unmute the player through the browser's
-     * controls. That change is not sent to the server, so {@link #isMuted()}
-     * keeps returning the value set here. Setting the same value again does not
-     * undo what the visitor chose, but the value set here is applied again
-     * whenever the browser creates the element anew, such as when the component
-     * is removed and added back.
+     * controls. That change is sent to the server only once
+     * {@link #mutedSignal()} or {@link #volumeSignal()} has been asked for;
+     * until then, {@link #isMuted()} keeps returning the value set here, and
+     * setting the same value again does not undo what the visitor chose. The
+     * value is applied again whenever the browser creates the element anew,
+     * such as when the component is removed and added back.
      *
      * @param muted
      *            <code>true</code> to mute the player
@@ -476,7 +614,10 @@ public abstract class Media extends HtmlComponent
     }
 
     /**
-     * Gets whether the player has been muted from the server.
+     * Gets whether the player has been muted with {@link #setMuted(boolean)}. A
+     * change the visitor makes through the browser's controls is reflected here
+     * only once {@link #mutedSignal()} or {@link #volumeSignal()} has been
+     * asked for.
      *
      * @return <code>true</code> if the player has been muted
      * @see #setMuted(boolean)
@@ -760,40 +901,352 @@ public abstract class Media extends HtmlComponent
 
     private void trackPlaybackState(ValueSignal<PlaybackState> state) {
         for (String event : PLAYBACK_STATE_EVENTS) {
-            DomListenerRegistration registration = getElement()
-                    .addEventListener(event, domEvent -> {
-                        PlaybackState reported = domEvent
-                                .getEventData(PLAYBACK_STATE);
-                        if (reported != null) {
-                            state.set(reported);
-                        }
-                    });
-            if (SEEKED_EVENT.equals(event)) {
-                // Dragging the browser's timeline fires seeked over and over.
-                // The client sends a pending seeked before any other event, so
-                // the order of the reported states is kept.
-                registration.debounce(SEEKED_DEBOUNCE_MILLIS);
-            }
-            registration.addEventData(PLAYBACK_STATE)
-                    // The player goes on playing behind a modal dialog and
-                    // while disabled, and the state must follow it
-                    .allowInert()
-                    .setDisabledUpdateMode(DisabledUpdateMode.ALWAYS);
+            listen(event, PLAYBACK_STATE, reported -> {
+                if (reported != null) {
+                    state.set(reported);
+                }
+            });
         }
-        addAttachListener(event -> readPlaybackState());
-        addDetachListener(event -> state.set(PlaybackState.UNKNOWN));
+        reportStateOnAttach(() -> state.set(PlaybackState.UNKNOWN));
+    }
+
+    /**
+     * Returns a read-only signal with the current position of the playback,
+     * counted from the beginning of the recording.
+     * <p>
+     * While the player is playing, the browser reports the position several
+     * times a second, and the signal follows it at most once per
+     * {@link #setTimeUpdateInterval(Duration) time update interval}, one second
+     * by default. When the position changes in other ways — the playback is
+     * paused, moved with {@link #seek(Duration)} or the browser's timeline,
+     * reaches the end, or the player is loaded again — the signal gets the
+     * exact position right away. Use it for a time display or to remember where
+     * the visitor stopped:
+     *
+     * <pre>
+     * Signal.effect(this, () -&gt; {
+     *     if (video.playbackStateSignal().get() == PlaybackState.PAUSED
+     *             &amp;&amp; video.currentTimeSignal()
+     *                     .get() instanceof Media.Position.Known known) {
+     *         savePosition(known.position());
+     *     }
+     * });
+     * </pre>
+     * <p>
+     * The signal is {@link Position.Unknown} while the component is not
+     * attached and until the browser has reported the position. The browser
+     * only reports the position once the signal has been asked for. Use
+     * {@code Signal.effect(owner, ...)} or a binding to react to changes, and
+     * {@code peek()} for a snapshot outside a reactive context.
+     *
+     * @return the read-only position signal, not <code>null</code>
+     * @see #seek(Duration)
+     */
+    public Signal<Position> currentTimeSignal() {
+        if (currentTime == null) {
+            ValueSignal<Position> time = new ValueSignal<>(
+                    new Position.Unknown());
+            currentTime = time.asReadonly();
+            SerializableConsumer<@Nullable Double> update = seconds -> {
+                if (seconds != null) {
+                    time.set(new Position.Known(toDuration(seconds)));
+                }
+            };
+            timeUpdateRegistration = listen("timeupdate", CURRENT_TIME, update)
+                    .throttle(toMillis(timeUpdateInterval));
+            for (String event : CURRENT_TIME_EVENTS) {
+                listen(event, CURRENT_TIME, update);
+            }
+            reportStateOnAttach(() -> time.set(new Position.Unknown()));
+        }
+        return currentTime;
+    }
+
+    /**
+     * Sets how often {@link #currentTimeSignal()} follows the position while
+     * the player is playing. Each update is a round trip to the server, so a
+     * longer interval means less traffic. One second, the default, suits a time
+     * display that shows whole seconds; remembering where the visitor stopped
+     * is fine with a longer one, since pausing, seeking and reaching the end
+     * always update the position right away.
+     *
+     * @param interval
+     *            the shortest time between two updates while playing, not
+     *            <code>null</code>, at least one millisecond
+     * @throws IllegalArgumentException
+     *             if the interval is shorter than a millisecond
+     */
+    public void setTimeUpdateInterval(Duration interval) {
+        Objects.requireNonNull(interval, "interval must not be null");
+        if (interval.compareTo(Duration.ofMillis(1)) < 0) {
+            throw new IllegalArgumentException(
+                    "interval must be at least one millisecond: " + interval);
+        }
+        timeUpdateInterval = interval;
+        if (timeUpdateRegistration != null) {
+            timeUpdateRegistration.throttle(toMillis(interval));
+        }
+    }
+
+    /**
+     * Gets how often {@link #currentTimeSignal()} follows the position while
+     * the player is playing.
+     *
+     * @return the time update interval, not <code>null</code>
+     * @see #setTimeUpdateInterval(Duration)
+     */
+    public Duration getTimeUpdateInterval() {
+        return timeUpdateInterval;
+    }
+
+    /**
+     * Returns a read-only signal with the length of the recording.
+     * <p>
+     * The signal is {@link Length.Unknown} until the browser has loaded enough
+     * of the file to know the length, and while the component is not attached;
+     * it is {@link Length.Live} for a live stream, which has no length. The
+     * browser only reports the length once the signal has been asked for; set
+     * {@link #setPreload(Preload) preload} to {@link Preload#METADATA} or
+     * {@link Preload#AUTO} to have it known before the playback starts.
+     * <p>
+     * Use {@code Signal.effect(owner, ...)} or a binding to react to changes,
+     * and {@code peek()} for a snapshot outside a reactive context.
+     *
+     * @return the read-only length signal, not <code>null</code>
+     */
+    public Signal<Length> durationSignal() {
+        if (lengthSignal == null) {
+            ValueSignal<Length> length = new ValueSignal<>(
+                    new Length.Unknown());
+            lengthSignal = length.asReadonly();
+            for (String event : DURATION_EVENTS) {
+                listen(event, DURATION, reported -> {
+                    if (reported != null) {
+                        length.set(toLength(reported));
+                    }
+                });
+            }
+            reportStateOnAttach(() -> length.set(new Length.Unknown()));
+        }
+        return lengthSignal;
+    }
+
+    /*
+     * Reads the length as the browser reports it: the duration property as a
+     * string, so that a live stream's Infinity and an unknown length's NaN get
+     * through.
+     */
+    private static Length toLength(String reported) {
+        if ("Infinity".equals(reported)) {
+            return new Length.Live();
+        }
+        try {
+            double seconds = Double.parseDouble(reported);
+            return Double.isFinite(seconds)
+                    ? new Length.Known(toDuration(seconds))
+                    : new Length.Unknown();
+        } catch (NumberFormatException e) {
+            return new Length.Unknown();
+        }
+    }
+
+    /**
+     * Returns a read-only signal that tells whether the player is muted. It
+     * follows {@link #setMuted(boolean)}, and also the visitor muting or
+     * unmuting the player through the browser's controls: once this signal or
+     * {@link #volumeSignal()} has been asked for, such a change is sent to the
+     * server, so {@link #isMuted()} returns it as well and a later
+     * {@link #setMuted(boolean)} can undo it.
+     * <p>
+     * Use {@code Signal.effect(owner, ...)} or a binding to react to changes,
+     * and {@code peek()} for a snapshot outside a reactive context.
+     *
+     * @return the read-only muted signal, not <code>null</code>
+     */
+    public Signal<Boolean> mutedSignal() {
+        if (muted == null) {
+            ValueSignal<Boolean> live = new ValueSignal<>(isMuted());
+            muted = live.asReadonly();
+            syncFromPlayer(MUTED_PROPERTY, () -> live.set(isMuted()));
+        }
+        return muted;
+    }
+
+    /**
+     * Sets the volume of the player, from <code>0</code> for silent to
+     * <code>1</code> for full volume, the default. The change takes effect
+     * right away, also on a player that is already playing. Muting the player
+     * with {@link #setMuted(boolean)} keeps the volume.
+     * <p>
+     * The visitor can still change the volume through the browser's controls.
+     * That change is sent to the server only once {@link #volumeSignal()} or
+     * {@link #mutedSignal()} has been asked for; until then,
+     * {@link #getVolume()} keeps returning the value set here, and setting the
+     * same value again does not undo what the visitor chose. The value is
+     * applied again whenever the browser creates the element anew, such as when
+     * the component is removed and added back.
+     * <p>
+     * Some browsers, such as Safari on iOS, do not let a page change the volume
+     * and always play at full volume; muting works there.
+     *
+     * @param volume
+     *            the volume, from <code>0</code> to <code>1</code>
+     * @throws IllegalArgumentException
+     *             if the volume is not between <code>0</code> and
+     *             <code>1</code>
+     */
+    public void setVolume(double volume) {
+        if (!(volume >= 0 && volume <= 1)) {
+            throw new IllegalArgumentException(
+                    "volume must be between 0 and 1: " + volume);
+        }
+        getElement().setProperty(VOLUME_PROPERTY, volume);
+    }
+
+    /**
+     * Gets the volume set with {@link #setVolume(double)}. A change the visitor
+     * makes through the browser's controls is reflected here only once
+     * {@link #mutedSignal()} or {@link #volumeSignal()} has been asked for.
+     *
+     * @return the volume, from <code>0</code> to <code>1</code>
+     */
+    public double getVolume() {
+        // The browser keeps the volume between 0 and 1, but the value
+        // synchronized from it is not checked otherwise
+        double value = getElement().getProperty(VOLUME_PROPERTY, 1.0);
+        return Double.isFinite(value) ? Math.clamp(value, 0.0, 1.0) : 1.0;
+    }
+
+    /**
+     * Returns a read-only signal with the volume of the player, from
+     * <code>0</code> to <code>1</code>. It follows {@link #setVolume(double)},
+     * and also the visitor changing the volume through the browser's controls:
+     * once this signal or {@link #mutedSignal()} has been asked for, such a
+     * change is sent to the server, so {@link #getVolume()} returns it as well
+     * and a later {@link #setVolume(double)} can undo it. Muting does not
+     * change the volume; see {@link #mutedSignal()}.
+     * <p>
+     * Use {@code Signal.effect(owner, ...)} or a binding to react to changes,
+     * and {@code peek()} for a snapshot outside a reactive context.
+     *
+     * @return the read-only volume signal, not <code>null</code>
+     */
+    public Signal<Double> volumeSignal() {
+        if (volume == null) {
+            ValueSignal<Double> live = new ValueSignal<>(getVolume());
+            volume = live.asReadonly();
+            syncFromPlayer(VOLUME_PROPERTY, () -> live.set(getVolume()));
+        }
+        return volume;
+    }
+
+    /*
+     * Runs the given update whenever the property changes, from the server or
+     * the browser, and makes the browser send the muted and volume properties,
+     * which the visitor can change through the browser's controls. They are
+     * synchronized rather than set on the server, so that a value is not sent
+     * back to the browser, where it could undo a newer change by the visitor.
+     */
+    private void syncFromPlayer(String property, SerializableRunnable update) {
+        getElement().addPropertyChangeListener(property, event -> update.run());
+        if (!syncsSound) {
+            syncsSound = true;
+            // The browser fires volumechange for both. Also on the event that
+            // asks for the state, as the visitor may have changed the sound
+            // before the signal was asked for.
+            for (String event : List.of(VOLUME_CHANGE_EVENT,
+                    REPORT_STATE_EVENT)) {
+                // Not debounced or throttled like seeked, although dragging
+                // the volume slider fires volumechange over and over: the
+                // client then loses property values it buffers for the event
+                getElement().addEventListener(event, domEvent -> {
+                }).synchronizeProperty(MUTED_PROPERTY)
+                        .synchronizeProperty(VOLUME_PROPERTY).allowInert()
+                        .setDisabledUpdateMode(DisabledUpdateMode.ALWAYS);
+            }
+        }
         if (isAttached()) {
-            readPlaybackState();
+            reportState();
         }
     }
 
     /*
-     * Asks the browser for the state of a player that has just appeared,
-     * because a reattached component gets a new player and a component moved
-     * within the page keeps playing without firing any event.
+     * Listens to an event of the player and hands the value it reports to the
+     * given consumer. The value is reported also behind a modal dialog and
+     * while the player is disabled, since the player keeps playing then.
      */
-    private void readPlaybackState() {
-        getElement().executeJs(PlaybackJs.class).reportPlaybackState();
+    private <T> DomListenerRegistration listen(String event,
+            DomEventData<T> data, SerializableConsumer<@Nullable T> onValue) {
+        DomListenerRegistration registration = getElement().addEventListener(
+                event, domEvent -> onValue.accept(domEvent.getEventData(data)));
+        if (SEEKED_EVENT.equals(event)) {
+            // Dragging the browser's timeline fires seeked over and over. The
+            // client sends a pending seeked before any other event, so the
+            // order of the reported values is kept.
+            registration.debounce(DRAG_DEBOUNCE_MILLIS);
+        }
+        return registration.addEventData(data).allowInert()
+                .setDisabledUpdateMode(DisabledUpdateMode.ALWAYS);
+    }
+
+    /*
+     * Asks the browser for the state of the player now, if it is attached, and
+     * each time it is attached again, because a reattached component gets a new
+     * player and a component moved within the page keeps playing without firing
+     * any event. The given reset runs on detach.
+     */
+    private void reportStateOnAttach(SerializableRunnable reset) {
+        addDetachListener(event -> reset.run());
+        if (!reportsStateOnAttach) {
+            reportsStateOnAttach = true;
+            addAttachListener(event -> reportState());
+        }
+        if (isAttached()) {
+            reportState();
+        }
+    }
+
+    /*
+     * One report serves every signal in use, so the requests made during one
+     * round trip, such as by asking for several signals at once, are merged
+     * into one.
+     */
+    private void reportState() {
+        if (reportPending) {
+            return;
+        }
+        reportPending = true;
+        int request = ++reportRequest;
+        if (!cancelsPendingReportOnDetach) {
+            cancelsPendingReportOnDetach = true;
+            // A request still waiting for the response is either dropped,
+            // when the component moves to another UI, or run on a later
+            // attach, which asks again anyway
+            addDetachListener(event -> {
+                reportPending = false;
+                reportRequest++;
+            });
+        }
+        getElement().getNode().runWhenAttached(
+                ui -> ui.beforeClientResponse(this, context -> {
+                    if (request == reportRequest) {
+                        reportPending = false;
+                        getElement().executeJs(PlaybackJs.class).reportState();
+                    }
+                }));
+    }
+
+    private static Duration toDuration(double seconds) {
+        if (Double.isNaN(seconds) || seconds <= 0) {
+            return Duration.ZERO;
+        }
+        return Duration.ofNanos(Math.round(seconds * 1e9));
+    }
+
+    private static int toMillis(Duration interval) {
+        Duration longest = Duration.ofMillis(Integer.MAX_VALUE);
+        return interval.compareTo(longest) > 0 ? Integer.MAX_VALUE
+                : (int) interval.toMillis();
     }
 
     /**
@@ -852,20 +1305,20 @@ public abstract class Media extends HtmlComponent
 
         /**
          * Makes the player report its state, by firing an event on it that the
-         * component listens to while its {@link Media#playbackStateSignal()} is
-         * in use.
+         * component listens to while any of its state signals, such as
+         * {@link Media#playbackStateSignal()}, is in use.
          */
-        @JsExpression("this.dispatchEvent(new Event('vaadin-report-playback-state'))")
-        void reportPlaybackState();
+        @JsExpression("this.dispatchEvent(new Event('vaadin-report-media-state'))")
+        void reportState();
     }
 
     /**
      * The event data a media component sends with the events after which the
-     * playback state may have changed, as JavaScript definitions for
+     * state of the player may have changed, as JavaScript definitions for
      * {@link JsSnippets#of(Class)}.
      */
     @JsDefinition
-    public interface PlaybackStateJs extends JsSnippets {
+    public interface PlayerStateJs extends JsSnippets {
 
         /**
          * Event data that reads whether the player is playing.
@@ -875,5 +1328,24 @@ public abstract class Media extends HtmlComponent
          */
         @JsExpression("return element.ended ? 'ENDED' : element.paused ? 'PAUSED' : 'PLAYING';")
         DomEventData<PlaybackState> readPlaybackState();
+
+        /**
+         * Event data that reads the position of the playback.
+         *
+         * @return the event data, which is the position in seconds from the
+         *         beginning
+         */
+        @JsExpression("return element.currentTime;")
+        DomEventData<Double> readCurrentTime();
+
+        /**
+         * Event data that reads the length of the recording.
+         *
+         * @return the event data, which is the length in seconds as a string:
+         *         <code>NaN</code> while it is not known, and
+         *         <code>Infinity</code> for a live stream
+         */
+        @JsExpression("return String(element.duration);")
+        DomEventData<String> readDuration();
     }
 }

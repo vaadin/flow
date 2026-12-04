@@ -80,6 +80,7 @@ class HtmlComponentSmokeTest {
         testValues.put(HasText.WhiteSpace.class, HasText.WhiteSpace.PRE_LINE);
         testValues.put(TableHeaderCell.Scope.class, TableHeaderCell.Scope.COL);
         testValues.put(Media.Preload.class, Media.Preload.METADATA);
+        testValues.put(double.class, 0.5);
         testValues.put(NativeForm.Method.class, NativeForm.Method.POST);
         testValues.put(NativeForm.Enctype.class, NativeForm.Enctype.MULTIPART);
         testValues.put(NativeButton.Type.class, NativeButton.Type.RESET);
@@ -216,6 +217,13 @@ class HtmlComponentSmokeTest {
     }
 
     private static boolean isSpecialSetter(Method method) {
+        // a setting of the server side that the element does not hold;
+        // MediaTest covers it
+        if (method.getDeclaringClass() == Media.class
+                && method.getName().equals("setTimeUpdateInterval")) {
+            return true;
+        }
+
         if (method.getDeclaringClass() == NativeLabel.class
                 && method.getName().equals("setFor")
                 && method.getParameterTypes()[0] == Component.class) {
