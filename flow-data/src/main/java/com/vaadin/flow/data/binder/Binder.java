@@ -16,6 +16,7 @@
 package com.vaadin.flow.data.binder;
 
 import java.io.Serializable;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.RecordComponent;
@@ -3088,9 +3089,14 @@ public class Binder<BEAN> implements Serializable {
             final List<Object> convertedValues = new ArrayList<>();
             values.forEach(value -> value.ifOk(convertedValues::add));
 
+            Constructor<?> constructor = beanType.getDeclaredConstructors()[0];
+            if (!constructor.canAccess(null)) {
+                // the record type does not need to be public
+                ReflectTools.makeAccessible(constructor);
+            }
             try {
-                record = beanType.cast(beanType.getDeclaredConstructors()[0]
-                        .newInstance(convertedValues.toArray()));
+                record = beanType.cast(
+                        constructor.newInstance(convertedValues.toArray()));
             } catch (Exception e) {
                 throw ReflectTools.convertInstantiationException(e, beanType);
             }
