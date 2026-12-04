@@ -194,6 +194,10 @@ abstract class AbstractDevLoopIT {
      * with a doubled slash. Read from the pom alone because nothing passes it
      * on the command line, so an IDE run gets the same answer as a Maven run.
      */
+    private static String contextPath() {
+        return readPomProperty("devloop.context.path").orElse("");
+    }
+
     /**
      * Where the application is served for a client on the given host name, with
      * no trailing slash. A browser on the Selenium hub needs this machine's
@@ -205,10 +209,6 @@ abstract class AbstractDevLoopIT {
      */
     static String rootUrl(String hostname) {
         return "http://" + hostname + ":" + SERVER_PORT + contextPath();
-    }
-
-    private static String contextPath() {
-        return readPomProperty("devloop.context.path").orElse("");
     }
 
     private static Optional<String> readPomProperty(String name) {

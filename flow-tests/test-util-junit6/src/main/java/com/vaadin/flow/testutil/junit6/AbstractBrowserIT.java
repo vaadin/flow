@@ -17,6 +17,7 @@ package com.vaadin.flow.testutil.junit6;
 
 import java.net.MalformedURLException;
 import java.net.URI;
+import java.net.URL;
 
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
@@ -63,32 +64,45 @@ public abstract class AbstractBrowserIT extends BrowserTestBase
 
     /**
      * Supplies the Chrome driver used by TestBench: a remote one on the hub
-     * when {@link #USE_HUB} is set, a local one otherwise. The same headless
-     * options as the JUnit 4 {@code ChromeBrowserTest} are applied to the local
-     * driver so the tests run reliably in CI and other headless/container
-     * environments.
+     * when {@link #USE_HUB} is set, a local one otherwise. Both get the same
+     * headless options as the JUnit 4 {@code ChromeBrowserTest}, so the tests
+     * run reliably in CI and other headless/container environments.
      *
      * @return a configured Chrome {@link WebDriver}
      */
     @Override
     public WebDriver createDriver() {
+        ChromeOptions options = createHeadlessChromeOptions();
         if (USE_HUB) {
-            String hub = "http://" + Parameters.getHubHostname() + ":"
-                    + Parameters.getHubPort() + "/wd/hub";
-            try {
-                return new RemoteWebDriver(URI.create(hub).toURL(),
-                        new ChromeOptions());
-            } catch (MalformedURLException e) {
-                throw new IllegalStateException("invalid hub URL " + hub, e);
-            }
+            return new RemoteWebDriver(getHubURL(), options);
         }
+        return new ChromeDriver(options);
+    }
+
+    private static ChromeOptions createHeadlessChromeOptions() {
         ChromeOptions options = new ChromeOptions();
         options.addArguments("--headless=new", "--disable-gpu",
                 "--disable-backgrounding-occluded-windows");
         // Required when running in CI/containers that disable the Chrome
         // sandbox (no unprivileged user namespaces) and have a small /dev/shm.
         options.addArguments("--no-sandbox", "--disable-dev-shm-usage");
-        return new ChromeDriver(options);
+        return options;
+    }
+
+    private static URL getHubURL() {
+        // Fall back to localhost, the @RunOnHub default, when no hub host
+        // name is given, instead of "http://null:4444/wd/hub".
+        String hostname = Parameters.getHubHostname();
+        if (hostname == null || hostname.isBlank()) {
+            hostname = "localhost";
+        }
+        String hub = "http://" + hostname + ":" + Parameters.getHubPort()
+                + "/wd/hub";
+        try {
+            return URI.create(hub).toURL();
+        } catch (MalformedURLException e) {
+            throw new IllegalStateException("invalid hub URL " + hub, e);
+        }
     }
 
     /**
