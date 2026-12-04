@@ -128,27 +128,22 @@ jobs:
 
       # A pull request opened with VAADIN_BOT_TOKEN starts CI and is approved
       # and auto-merged by the validation workflow's auto-merge job, without a
-      # human looking at it. Allow that only when every changed line is a
-      # Javadoc @since tag or the bare comment lines the tool wraps a new tag
-      # in. Anything else -- a tool bug, or a formatter that rewrote code --
-      # is opened with the default token instead, which leaves the pull
-      # request to a maintainer.
+      # human looking at it. Allow that only when nothing but @since tags
+      # changed. Anything else -- a tool bug, or a formatter that rewrote code
+      # -- is opened with the default token on a branch of its own, which
+      # leaves the pull request to a maintainer. The two cases use separate
+      # branches because create-pull-request updates the pull request that is
+      # already open on its branch: a change that needs a review must never
+      # land on a pull request the bot is about to merge.
       - name: Check that only @since tags changed
         id: guard
         run: |
-          unexpected=$(git diff -U0 -- '*.java' \
-            | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' \
-            | grep -vE '^[+-][[:blank:]]*(/\*\*|\*/|\*)[[:blank:]]*$' \
-            | grep -vE '^[+-][[:blank:]]*\*[[:blank:]]*@since([[:blank:]].*)?$' \
-            || true)
-          unexpected+=$(git ls-files --others --exclude-standard -- '*.java' \
-            | sed 's/^/new file: /')
-          if [ -z "$unexpected" ]; then
+          if unexpected=$(node .github/scripts/check-since-only.mjs); then
             echo "since-only=true" >> "$GITHUB_OUTPUT"
           else
             echo "since-only=false" >> "$GITHUB_OUTPUT"
             {
-              echo "### Changes other than @since tags, left for manual review"
+              echo "### Files with changes other than @since tags, left for review"
               echo '```'
               echo "$unexpected" | head -50
               echo '```'
@@ -160,7 +155,7 @@ jobs:
         with:
           token: ${{ steps.guard.outputs.since-only == 'true' && secrets.VAADIN_BOT_TOKEN || github.token }}
           base: ${{ matrix.branch }}
-          branch: since-tags/${{ matrix.branch }}
+          branch: since-tags/${{ matrix.branch }}${{ steps.guard.outputs.since-only != 'true' && '-review' || '' }}
           add-paths: "**/*.java"
           title: "docs: reconcile @since tags (${{ steps.since.outputs.version }})"
           commit-message: |
