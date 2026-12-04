@@ -32,6 +32,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.Logger;
 
+import com.vaadin.experimental.CoreFeatureFlagProvider;
+import com.vaadin.experimental.DisabledFeatureException;
+import com.vaadin.experimental.FeatureFlags;
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.page.History;
 import com.vaadin.flow.component.page.History.HistoryStateChangeEvent;
@@ -2042,5 +2045,59 @@ public class UITest {
             ui.getInternals().getStateTree().collectChanges(nodeChange -> {
             });
         }
+    }
+
+    @Test
+    public void enableViewTransition_featureFlagDisabled_throws() {
+        MockVaadinSession session = new MockVaadinSession(
+                new MockVaadinServletService());
+        session.lock();
+        MockUI ui = new MockUI(session);
+
+        DisabledFeatureException exception = assertThrows(
+                DisabledFeatureException.class, ui::enableViewTransition);
+        assertTrue(
+                exception.getMessage().contains(
+                        "com.vaadin.experimental.viewTransitions=true"),
+                "The exception should tell how to enable the feature, but was: "
+                        + exception.getMessage());
+        assertFalse(ui.getInternals().isViewTransitionRequested());
+    }
+
+    @Test
+    public void enableViewTransition_noService_throws() {
+        UI ui = new UI();
+
+        assertThrows(DisabledFeatureException.class, ui::enableViewTransition);
+        assertFalse(ui.getInternals().isViewTransitionRequested());
+    }
+
+    @Test
+    public void enableViewTransition_noSessionCurrentServiceFlagEnabled_transitionRequested() {
+        MockVaadinServletService service = new MockVaadinServletService();
+        FeatureFlags.get(service.getContext()).getFeatures().stream()
+                .filter(CoreFeatureFlagProvider.VIEW_TRANSITIONS::equals)
+                .forEach(feature -> feature.setEnabled(true));
+        VaadinService.setCurrent(service);
+        UI ui = new UI();
+
+        ui.enableViewTransition();
+
+        assertTrue(ui.getInternals().isViewTransitionRequested());
+    }
+
+    @Test
+    public void enableViewTransition_featureFlagEnabled_transitionRequested() {
+        MockVaadinServletService service = new MockVaadinServletService();
+        FeatureFlags.get(service.getContext()).getFeatures().stream()
+                .filter(CoreFeatureFlagProvider.VIEW_TRANSITIONS::equals)
+                .forEach(feature -> feature.setEnabled(true));
+        MockVaadinSession session = new MockVaadinSession(service);
+        session.lock();
+        MockUI ui = new MockUI(session);
+
+        ui.enableViewTransition();
+
+        assertTrue(ui.getInternals().isViewTransitionRequested());
     }
 }
