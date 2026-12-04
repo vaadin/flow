@@ -36,4 +36,13 @@ public class DeclaredJsIT extends AbstractCspStrictIT {
                 "declared JavaScript ran"));
         assertNoCspViolations();
     }
+
+    @BrowserTest
+    public void snippetsInJson_runAsFunctionsAtTheirPaths() {
+        open();
+
+        waitUntil(ExpectedConditions.textToBe(By.id("options"),
+                "function in options, second function"));
+        assertNoCspViolations();
+    }
 }
