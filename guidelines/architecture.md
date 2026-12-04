@@ -113,7 +113,10 @@ silently: the code mutates the state tree concurrently with the thread that
 does hold the lock, and nothing fails until the data is corrupted. Signal
 effects are the exception: they run inline only when their UI is current and
 its session is locked by this thread, and otherwise go through `UI.access`, so
-they stay correct even when the promise is broken.
+they stay correct even when the promise is broken. The one inline run that does
+not need a current UI is an effect's first run on attach: attaching already
+holds the session lock, so it runs synchronously on the attaching thread with
+its UI made current.
 
 `UI.accessSynchronously` and `VaadinSession.accessSynchronously` show the shape
 to copy: lock the session, set the current instances with
