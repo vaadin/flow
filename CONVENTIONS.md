@@ -190,9 +190,9 @@ of the signature, as with `Signal<String>` and the returned binding type in
 saying which value may be null and why the type argument is not annotated. See
 `guidelines/design.md`.
 
-Give the same parameter the same nullness across sibling methods: all
-`executeJs`-style varargs methods either accept a `null` array or reject it.
-See `guidelines/design.md`.
+Give the same parameter the same nullness across sibling methods: all methods
+that take JavaScript arguments as varargs, such as `callJsFunction`, either
+accept a `null` array or reject it. See `guidelines/design.md`.
 
 ## `toString()`
 

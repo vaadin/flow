@@ -180,30 +180,39 @@ annotating existing classes in the Nullability section of
   erasure but changes the signature, so an existing override with the old
   parameter type fails with "name clash: … have the same erasure, yet neither
   overrides the other".
-- **An annotated type argument is not equivalent.**
-  `SerializableFunction<UI, @Nullable Registration>` avoids the clash and
-  accepts lambdas, the usual argument, unchanged. Type arguments are invariant, though, so a variable
-  declared as `SerializableFunction<UI, Registration>` no longer fits in Kotlin
-  or under NullAway. Overrides are less affected: a Java override that keeps the
-  old type argument still compiles and is called, as it does for
-  `Component.whenAttached`; only a Kotlin or null-marked Java override gets a
-  nullness mismatch. That rules the annotation out where the argument is usually
-  such a variable, or where it would change more than the parameter:
-  `Element.bindText(Signal<String>)` is called with signals declared elsewhere,
-  and `Signal<@Nullable String>` would also change the returned binding type.
-  `@NullUnmarked` is then the remaining choice. It turns off checking for every
-  parameter and the return type of the method, not just the one type argument,
-  so it stays limited to the methods that need it, and a comment on each says
-  why, so the next person does not "fix" it by annotating the type argument.
+- **An annotated type argument is not equivalent.** Annotating the type argument
+  suits a parameter that callers fill with a lambda, such as
+  `whenAttached(SerializableFunction<UI, @Nullable Registration>)`: a lambda
+  adapts to the expected type, and a plain Java override that keeps the old type
+  argument still compiles and is called. Type arguments are invariant, though,
+  so a variable declared as `SerializableFunction<UI, Registration>` no longer
+  fits in Kotlin or under NullAway, and neither does a Kotlin or null-marked
+  Java override with the old type argument.
+- **When `@NullUnmarked` is the right tool.** `Element.bindText(Signal<String>)`
+  accepts a signal whose value may be `null`, but in a null-marked class
+  `Signal<String>` says the value never is, so a Kotlin caller holding a
+  `Signal<String?>` cannot pass it. `Signal<@Nullable String>` lets that caller
+  in but shuts out the `Signal<String>` most callers hold, and it changes the
+  returned `SignalBinding<String>` too. `Signal<? extends @Nullable String>`
+  accepts both but breaks overrides, as above. `@NullUnmarked` on the method
+  leaves the parameter's nullness unspecified, so Kotlin accepts both kinds of
+  signal and the signature stays as it is. The cost is that it turns off
+  checking for every parameter and the return type of the method, so it is only
+  for methods where no annotation works, with a comment on each saying why, so
+  that nobody later "fixes" it by annotating the type argument.
 - **Overloads keep their delegation.** If `getProperty(String)` delegates to
   `getProperty(String, String)`, a subclass may override either one and rely
   on the other going through it. Splitting the two to give them different
   nullness changes which override takes effect. Check how callers actually use
   an overload before tightening it, too: `getProperty(name, null)` is a common
   idiom, so a non-null `defaultValue` contract would not hold.
-- **Siblings agree.** `executeJs`, `callJsFunction` and `addJsInitializer` all
-  take a varargs array of arguments. A caller should not find that `null` is
-  accepted by one and throws a `NullPointerException` in another.
+- **Siblings agree.** `callJsFunction`, `executeJs(String, Object...)` and
+  `addJsInitializer(String, Object...)` all take a varargs array of JavaScript
+  arguments, and all treat a `null` array as no arguments. The two string-based
+  ones are deprecated, because the strict Content Security Policy mode rejects
+  them unless the string is declared in an interface marked `@JsStringFallback`,
+  but they still ship and keep the same contract. A caller should not find that
+  `null` is accepted by one and throws a `NullPointerException` in another.
 - **Package-level `@NullMarked` covers every class.** With NullAway's
   `OnlyNullMarked`, `@NullMarked` in `package-info.java` makes every class in
   the package checked, and for Kotlin every unannotated type in it becomes
