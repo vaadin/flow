@@ -204,9 +204,9 @@ annotating existing classes in the Nullability section of
   so that callers going through the subclass type are not broken in the same
   way. A major version, where source breaks are allowed, can switch to
   `Signal<@Nullable String>`. Until then, the cost is that `@NullUnmarked` turns
-  off checking for every parameter and the return type of the method, so it is only for
-  methods where no annotation works, with a comment on each saying why, so that
-  nobody "fixes" it by annotating the type argument before then.
+  off checking for every parameter and the return type of the method, so it is
+  only for methods where no annotation works, with a comment on each saying why,
+  so that nobody "fixes" it by annotating the type argument before then.
 - **Overloads keep their delegation.** If `getProperty(String)` delegates to
   `getProperty(String, String)`, a subclass may override either one and rely
   on the other going through it. Splitting the two to give them different
