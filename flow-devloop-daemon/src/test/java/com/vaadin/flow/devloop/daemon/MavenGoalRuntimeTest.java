@@ -445,6 +445,10 @@ class MavenGoalRuntimeTest {
                         .startsWith(launch.appJvm().home().resolve("bin")
                                 + File.pathSeparator),
                 invocation.environment().get("PATH"));
+        // Payara Server's plugin reads JDK_HOME before JAVA_HOME, so an
+        // inherited one must not pick another JDK.
+        assertEquals(launch.appJvm().home().toString(),
+                invocation.environment().get("JDK_HOME"));
         assertFalse(Files.exists(launch.reactor().app().classesDir()
                 .resolve("hotswap-agent.properties")));
     }
