@@ -801,6 +801,16 @@ jobs:
       - name: Create worktree at merge base for API comparison
         run: |
           git worktree add --detach ../base-build "${{ steps.merge-base.outputs.merge_base_sha }}"
+      - name: Route Gradle through the Central mirror
+        # The base build covers the whole reactor, flow-gradle-plugin included,
+        # which exec-maven-plugin builds with Gradle as in the unit-tests job
+        # above. Without this, its plugin resolution goes to Central via the
+        # Plugin Portal and fails with 429. The script comes from the PR
+        # checkout, so the base build gets it even when the merge base
+        # predates it.
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
       - name: Determine base version
         id: base-version
         working-directory: ../base-build
