@@ -18,9 +18,10 @@
 // a 404, so plugins that only the portal hosts still resolve.
 //
 // The Gradle steps in validation.yml and warm-caches.yml pass it with
-// --init-script. The unit-tests job in validation.yml copies it to
-// ~/.gradle/init.d instead, as there exec-maven-plugin starts the
-// flow-gradle-plugin build and cannot pass it. The functionalTest task in flow-gradle-plugin/build.gradle
+// --init-script. The unit-tests and api-diff-labeling jobs in validation.yml
+// and the snapshot job in pr-snapshot.yml copy it to ~/.gradle/init.d
+// instead, as there exec-maven-plugin starts the flow-gradle-plugin build and
+// cannot pass it. The functionalTest task in flow-gradle-plugin/build.gradle
 // hands this script on to the nested TestKit builds, which run under a Gradle
 // user home of their own and so would not see a script in ~/.gradle/init.d.
 // It finds the script among the outer build's init scripts by its file name,
