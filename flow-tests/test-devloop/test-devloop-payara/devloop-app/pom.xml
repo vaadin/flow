@@ -212,6 +212,9 @@
             <option>
               <value>-Dvaadin.frontend.hotdeploy=false</value>
             </option>
+            <option>
+              <value>-Dvaadin.devmode.hostsAllowed=${vaadin.devmode.hostsAllowed}</value>
+            </option>
           </javaCommandLineOptions>
         </configuration>
         <!-- No executions: the daemon owns the application process. -->
