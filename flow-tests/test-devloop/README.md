@@ -107,6 +107,13 @@ mvn -o -pl flow-tests/test-devloop/test-devloop-jetty/devloop-app -Pdevloop-mave
 `-Dit.test=` narrows both executions, so the named ITs run once with each
 compiler.
 
+The browser ITs use a local headless Chrome. To run them on a Selenium hub,
+as the other Flow ITs do in CI, add `-Dtest.use.hub=true` and
+`-Dcom.vaadin.testbench.Parameters.hubHostname=<hub>`. The browser then opens
+the application at this machine's site-local address rather than at
+`localhost`, so every fixture listens on all interfaces and passes
+`vaadin.devmode.hostsAllowed` to let that browser use the dev tools connection.
+
 Each fixture's README has the rest: what it pins and why, how to drive the loop
 by hand, and the patch-and-revert rule the ITs follow so that a failed run never
 leaves the working tree dirty.

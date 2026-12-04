@@ -15,12 +15,19 @@
  */
 package com.vaadin.flow.testutil.junit6;
 
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URL;
+
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.remote.RemoteWebDriver;
 
 import com.vaadin.testbench.BrowserTestBase;
 import com.vaadin.testbench.DriverSupplier;
+import com.vaadin.testbench.IPAddress;
+import com.vaadin.testbench.Parameters;
 
 /**
  * Base class for the integration tests that run on the JUnit Platform.
@@ -30,6 +37,12 @@ import com.vaadin.testbench.DriverSupplier;
  * {@link BrowserTestBase}, supplies a headless Chrome driver and adds the
  * navigation helpers {@link #open(String)} and {@link #getRootURL()}. Tests
  * annotate methods with {@link com.vaadin.testbench.BrowserTest @BrowserTest}.
+ * <p>
+ * With {@code -Dtest.use.hub=true}, as on bender.vaadin.com, the browser runs
+ * on the Selenium hub named by
+ * {@code -Dcom.vaadin.testbench.Parameters.hubHostname} instead, the same as
+ * the JUnit 4 tests, and the application is opened through this machine's site
+ * local address.
  */
 public abstract class AbstractBrowserIT extends BrowserTestBase
         implements DriverSupplier {
@@ -44,21 +57,52 @@ public abstract class AbstractBrowserIT extends BrowserTestBase
             .parseInt(System.getProperty("serverPort", "8888"));
 
     /**
-     * Supplies the local Chrome driver used by TestBench. The same headless
-     * options as the JUnit 4 {@code ChromeBrowserTest} are applied so the tests
+     * Whether the browser runs on the Selenium hub, from the
+     * {@code test.use.hub} system property that the JUnit 4 tests read too.
+     */
+    public static final boolean USE_HUB = Boolean.getBoolean("test.use.hub");
+
+    /**
+     * Supplies the Chrome driver used by TestBench: a remote one on the hub
+     * when {@link #USE_HUB} is set, a local one otherwise. Both get the same
+     * headless options as the JUnit 4 {@code ChromeBrowserTest}, so the tests
      * run reliably in CI and other headless/container environments.
      *
      * @return a configured Chrome {@link WebDriver}
      */
     @Override
     public WebDriver createDriver() {
+        ChromeOptions options = createHeadlessChromeOptions();
+        if (USE_HUB) {
+            return new RemoteWebDriver(getHubURL(), options);
+        }
+        return new ChromeDriver(options);
+    }
+
+    private static ChromeOptions createHeadlessChromeOptions() {
         ChromeOptions options = new ChromeOptions();
         options.addArguments("--headless=new", "--disable-gpu",
                 "--disable-backgrounding-occluded-windows");
         // Required when running in CI/containers that disable the Chrome
         // sandbox (no unprivileged user namespaces) and have a small /dev/shm.
         options.addArguments("--no-sandbox", "--disable-dev-shm-usage");
-        return new ChromeDriver(options);
+        return options;
+    }
+
+    private static URL getHubURL() {
+        // Fall back to localhost, the @RunOnHub default, when no hub host
+        // name is given, instead of "http://null:4444/wd/hub".
+        String hostname = Parameters.getHubHostname();
+        if (hostname == null || hostname.isBlank()) {
+            hostname = "localhost";
+        }
+        String hub = "http://" + hostname + ":" + Parameters.getHubPort()
+                + "/wd/hub";
+        try {
+            return URI.create(hub).toURL();
+        } catch (MalformedURLException e) {
+            throw new IllegalStateException("invalid hub URL " + hub, e);
+        }
     }
 
     /**
@@ -86,6 +130,18 @@ public abstract class AbstractBrowserIT extends BrowserTestBase
      * @return the URL to the root
      */
     protected String getRootURL() {
-        return "http://localhost:" + SERVER_PORT;
+        return "http://" + getDeploymentHostname() + ":" + SERVER_PORT;
+    }
+
+    /**
+     * Returns the host name the browser opens the application on: this
+     * machine's site local address when the browser runs on the hub, as
+     * {@code localhost} there is the hub itself, and {@code localhost}
+     * otherwise.
+     *
+     * @return the host name of the application for the browser
+     */
+    protected String getDeploymentHostname() {
+        return USE_HUB ? IPAddress.findSiteLocalAddress() : "localhost";
     }
 }
