@@ -182,13 +182,13 @@ Keep the existing delegation between overloads when annotating them. Do not
 split overloads to give them different nullness. See `guidelines/design.md`.
 
 When a generic parameter of an existing method needs a nullable type argument,
-annotate the type argument (`SerializableFunction<UI, @Nullable
-Registration>`) if callers usually pass a lambda. If they usually pass a
-variable of the unannotated type, or the annotation would change another part
-of the signature, as with `Signal<String>` and the returned binding type in
-`Element.bindText`, use `@NullUnmarked` on the method, with a short comment
-saying which value may be null and why the type argument is not annotated. See
-`guidelines/design.md`.
+annotate the type argument (`SerializableFunction<UI, @Nullable Registration>`)
+if callers usually pass a lambda. If they usually pass a variable of the
+unannotated type, use a wildcard (`Signal<? extends @Nullable String>`) where
+the wildcard rule above allows it. Use `@NullUnmarked` on the method only when
+neither works, as with the overridable `Element.bindText(Signal<String>)`, and
+add a short comment saying which value may be null and why it is not annotated.
+See `guidelines/design.md`.
 
 Give the same parameter the same nullness across sibling methods: all methods
 that take JavaScript arguments as varargs, such as `callJsFunction`, either
