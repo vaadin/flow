@@ -59,7 +59,7 @@ final class Launch {
      * HotswapAgent plugins the loop will not have running; see
      * {@link #jvmFlags} for what each of them would do. Each entry is the
      * {@code name} of the plugin's {@code @Plugin} annotation, which is not
-     * always the short one: Jackson's is {@code JacksonPlugin}.
+     * always the short one: Jackson's, for one, is {@code JacksonPlugin}.
      */
     static final String DISABLED_HOTSWAP_PLUGINS = "Vaadin,Spring,SpringBoot,Jetty";
 

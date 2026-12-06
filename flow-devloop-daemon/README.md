@@ -873,7 +873,7 @@ competing full page reload, the Spring ones were measured to lose the Spring
 Data repository bean under repeated redefinitions, and Jetty's hooks name
 `org.eclipse.jetty.webapp` and `org.mortbay` classes, which match nothing under
 Jetty 12. The names are the `@Plugin` names, which are not always the short
-ones (Jackson's is `JacksonPlugin`); a wrong one is accepted silently.
+ones (Jackson's, which stays enabled, is `JacksonPlugin`); a wrong one is accepted silently.
 
 **Disabling has to reach every class loader**, because HotswapAgent builds a
 configuration per loader. The JVM flag is `-Dhotswapagent.disablePlugin`, read
