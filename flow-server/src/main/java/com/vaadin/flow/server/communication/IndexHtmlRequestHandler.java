@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -37,6 +38,7 @@ import org.jsoup.nodes.DataNode;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
@@ -47,15 +49,18 @@ import com.vaadin.experimental.Feature;
 import com.vaadin.experimental.FeatureFlags;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.ColorScheme;
+import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.BootstrapHandlerHelper;
 import com.vaadin.flow.internal.BrowserLiveReload;
 import com.vaadin.flow.internal.BrowserLiveReload.Backend;
 import com.vaadin.flow.internal.BrowserLiveReloadAccessor;
+import com.vaadin.flow.internal.ContentSecurityPolicyNonceProvider;
 import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.LocaleUtil;
+import com.vaadin.flow.internal.StrictContentSecurityPolicy;
 import com.vaadin.flow.internal.ThemeUtils;
 import com.vaadin.flow.internal.UsageStatisticsExporter;
 import com.vaadin.flow.internal.springcsrf.SpringCsrfTokenUtil;
@@ -98,12 +103,14 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     private static final String SCRIPT_INITIAL = "initial";
     public static final String LIVE_RELOAD_PORT_ATTR = "livereload.port";
     private static final String CONTENT_SECURITY_POLICY_HEADER = "Content-Security-Policy";
-    private static final String CSP_SELF = "'self'";
-    private static final String CSP_DATA = "data:";
+    private static final String CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER = "Content-Security-Policy-Report-Only";
 
     // Not static: a SecureRandom in a static field would be created at build
     // time in native images that initialize classes at build time (Quarkus)
     private final SecureRandom nonceRandom = new SecureRandom();
+
+    // The header is usually set for every page, so it is reported only once
+    private final AtomicBoolean reportOnlyHeaderPresenceLogged = new AtomicBoolean();
 
     @Override
     public boolean synchronizedHandleRequest(VaadinSession session,
@@ -152,11 +159,18 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                     indexDocument);
         }
 
-        if (config
-                .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT) {
+        // A provided nonce is used in every mode: the policy that allows it is
+        // sent by its provider, which does not know the mode of Vaadin
+        String providedNonce = findProvidedContentSecurityPolicyNonce(request);
+        if (providedNonce != null) {
+            indexHtmlResponse.setContentSecurityPolicy(providedNonce, null);
+        } else if (config
+                .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
+            // The warn mode creates the same policy as the strict mode, so
+            // that the policy it reports on is the one that will be enforced
             String nonce = createContentSecurityPolicyNonce();
             indexHtmlResponse.setContentSecurityPolicy(nonce,
-                    createDefaultContentSecurityPolicy(nonce));
+                    StrictContentSecurityPolicy.create(nonce));
         }
 
         addInitialFlow(initialJson, indexDocument, request);
@@ -258,12 +272,19 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
         addCommercialBanner(service.getDeploymentConfiguration(),
                 indexDocument);
 
-        // The dev server and dev tools need eval, so the policy is only sent
-        // in production mode
-        if (config
-                .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT
-                && config.isProductionMode()) {
-            applyContentSecurityPolicy(indexHtmlResponse);
+        if (indexHtmlResponse.getContentSecurityPolicy() != null) {
+            // The dev server and dev tools need eval, so the policy is only
+            // enforced in production mode. A report-only policy blocks
+            // nothing, so it is sent in development mode too, where the
+            // developer sees its reports.
+            boolean enforced = config.isProductionMode() && config
+                    .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT;
+            applyContentSecurityPolicy(indexHtmlResponse,
+                    config.getContentSecurityPolicyMode(), enforced);
+        } else if (indexHtmlResponse.getContentSecurityPolicyNonce() != null) {
+            // A policy with the nonce is sent by its provider, whatever the
+            // mode, so the scripts need the nonce to run
+            addNonceToScripts(indexHtmlResponse);
         }
 
         try {
@@ -283,29 +304,33 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
         return Base64.getEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private static ContentSecurityPolicy createDefaultContentSecurityPolicy(
-            String nonce) {
-        // 'strict-dynamic' trusts the scripts that nonced scripts load, such
-        // as the chunks of the bundle. connect-src also covers push. Workers
-        // need their own directive since script-src only allows nonced
-        // scripts. connect-src allows data: because vaadin-icon fetches the
-        // src of SvgIcon, which can be a data: URL.
-        return new ContentSecurityPolicy().setDirective("default-src", CSP_SELF)
-                .setDirective("script-src", "'nonce-" + nonce + "'",
-                        "'strict-dynamic'")
-                .setDirective("style-src", CSP_SELF, "'unsafe-inline'")
-                .setDirective("img-src", CSP_SELF, CSP_DATA)
-                .setDirective("font-src", CSP_SELF, CSP_DATA)
-                .setDirective("connect-src", CSP_SELF, CSP_DATA)
-                .setDirective("worker-src", CSP_SELF)
-                .setDirective("object-src", "'none'")
-                .setDirective("base-uri", CSP_SELF);
-    }
-
-    private static void applyContentSecurityPolicy(
-            IndexHtmlResponse indexHtmlResponse) {
+    private void applyContentSecurityPolicy(IndexHtmlResponse indexHtmlResponse,
+            ContentSecurityPolicyMode mode, boolean enforced) {
         VaadinResponse response = indexHtmlResponse.getVaadinResponse();
-        if (response.containsHeader(CONTENT_SECURITY_POLICY_HEADER)) {
+        if (!enforced) {
+            if (response.containsHeader(
+                    CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER)) {
+                // A report-only policy must not break the page, and replacing
+                // the header would drop the reports the application asked for
+                if (getLogger().isWarnEnabled()
+                        && reportOnlyHeaderPresenceLogged.compareAndSet(false,
+                                true)) {
+                    getLogger().warn(
+                            "The response already has a {} header, so Vaadin does "
+                                    + "not send its report-only policy for the "
+                                    + "'{}={}' setting. Remove the code that sets the "
+                                    + "header to test the policy Vaadin enforces "
+                                    + "in the strict mode in production, and "
+                                    + "adjust it through "
+                                    + "IndexHtmlResponse.getContentSecurityPolicy() "
+                                    + "in an IndexHtmlRequestListener instead.",
+                            CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER,
+                            InitParameters.CONTENT_SECURITY_POLICY,
+                            mode.name().toLowerCase(Locale.ROOT));
+                }
+                return;
+            }
+        } else if (response.containsHeader(CONTENT_SECURITY_POLICY_HEADER)) {
             // Sending the page without Vaadin's policy would silently drop
             // the protection the strict mode promises
             throw new IllegalStateException(String.format(
@@ -318,18 +343,48 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                     CONTENT_SECURITY_POLICY_HEADER,
                     InitParameters.CONTENT_SECURITY_POLICY));
         }
-        // Both are created for the strict mode, which the caller checks
-        String nonce = Objects.requireNonNull(
-                indexHtmlResponse.getContentSecurityPolicyNonce());
+        addNonceToScripts(indexHtmlResponse);
+        // The caller checks that there is one
         ContentSecurityPolicy policy = Objects
                 .requireNonNull(indexHtmlResponse.getContentSecurityPolicy());
-        // Done after the listeners have run so that every script in the page
-        // gets the nonce, whichever code added it
+        // The browser reports what the report-only policy would block, but
+        // still loads it
+        response.setHeader(
+                enforced ? CONTENT_SECURITY_POLICY_HEADER
+                        : CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER,
+                policy.toHeaderValue());
+    }
+
+    // Done after the listeners have run so that every script in the page gets
+    // the nonce, whichever code added it
+    private static void addNonceToScripts(IndexHtmlResponse indexHtmlResponse) {
+        // The caller checks that there is one
+        String nonce = Objects.requireNonNull(
+                indexHtmlResponse.getContentSecurityPolicyNonce());
         indexHtmlResponse.getDocument().select(
                 "script, link[rel=modulepreload], link[rel=preload][as=script]")
                 .attr("nonce", nonce);
-        response.setHeader(CONTENT_SECURITY_POLICY_HEADER,
-                policy.toHeaderValue());
+    }
+
+    private @Nullable String findProvidedContentSecurityPolicyNonce(
+            VaadinRequest request) {
+        VaadinContext context = request.getService().getContext();
+        ContentSecurityPolicyNonceProvider provider = context.getAttribute(
+                NonceProviderHolder.class,
+                () -> new NonceProviderHolder(context.getAttribute(Lookup.class)
+                        .lookup(ContentSecurityPolicyNonceProvider.class)))
+                .provider();
+        return provider == null ? null : provider.findNonce(request);
+    }
+
+    /**
+     * Holds the result of looking up the provider of the Content Security
+     * Policy nonce, which is a property of the deployment. Without the holder a
+     * missing provider (the usual case) cannot be remembered, and the lookup
+     * would then run for every bootstrap page.
+     */
+    private record NonceProviderHolder(
+            @Nullable ContentSecurityPolicyNonceProvider provider) {
     }
 
     private void initializeFeatureFlags(Document indexDocument,

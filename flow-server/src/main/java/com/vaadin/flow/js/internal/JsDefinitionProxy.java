@@ -13,7 +13,7 @@
  * License for the specific language governing permissions and limitations under
  * the License.
  */
-package com.vaadin.flow.js;
+package com.vaadin.flow.js.internal;
 
 import java.io.Serializable;
 import java.lang.reflect.GenericArrayType;
@@ -59,8 +59,16 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
-import com.vaadin.flow.js.internal.JsDefinitionImports;
-import com.vaadin.flow.js.internal.JsWithExecutionContext;
+import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsFunctionParameterNames;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.JsStringFallback;
 
 /**
  * Hands out implementations of JavaScript definitions, the interfaces annotated
@@ -124,17 +132,6 @@ public final class JsDefinitionProxy {
     private static final ReflectionCache<Object, Map<Method, JavaType>> resultTypes = ReflectionCache
             .clearedBeforeHotswap(JsDefinitionProxy::collectResultTypes);
 
-    /**
-     * Whether an interface declaring methods of a JavaScript definition imports
-     * modules with {@link JsDefinitionImport}, so that only a call of one of
-     * its methods looks up whether the frontend build left the function out,
-     * which in development mode checks the file that lists them. Cleared before
-     * a redefined class is hotswapped.
-     */
-    private static final ReflectionCache<Object, Boolean> importingInterfaces = ReflectionCache
-            .clearedBeforeHotswap(
-                    type -> !JsDefinitionImports.collect(type).isEmpty());
-
     private static final String RETURN_TYPES = "An interface that extends"
             + " JsInvokers or JsModuleInvokers declares JavaScript to run, with"
             + " methods returning void, JavaScriptResult or"
@@ -151,11 +148,6 @@ public final class JsDefinitionProxy {
      * Creates an implementation of the given JavaScript definition, which hands
      * every call of it to the given function and answers with what the function
      * answers, for a method that declares a result.
-     * <p>
-     * A call of a method that the frontend build left out, because it could not
-     * find a module that the interface declaring the method imports with
-     * {@link JsDefinitionImport}, throws an {@link IllegalStateException}
-     * naming the module instead, as the browser has no function to run.
      *
      * @param <T>
      *            the JavaScript definition type
@@ -547,7 +539,7 @@ public final class JsDefinitionProxy {
             }
             for (JsDefinitionImports.Binding binding : bindings) {
                 String name = binding.name();
-                if (!JsCall.isParameterName(name)
+                if (!JsIdentifiers.isParameterName(name)
                         || JsDefinitionImports.EXECUTION_CONTEXT.equals(name)) {
                     throw new IllegalArgumentException(declarer + " declares '"
                             + name + "' in @JsDefinitionImport(from = \""
@@ -658,7 +650,7 @@ public final class JsDefinitionProxy {
      * raw, a wildcard or refers to a type variable that the definition does not
      * bind to a type, none of which tells what to convert the result to.
      */
-    private static JavaType typedResultType(Method method,
+    private static @Nullable JavaType typedResultType(Method method,
             Class<?> definitionType, TypeFactory types) {
         if (method
                 .getGenericReturnType() instanceof ParameterizedType parameterized) {
@@ -676,8 +668,8 @@ public final class JsDefinitionProxy {
      * interface it inherits as a raw type. A wildcard within a type argument
      * resolves to its upper bound, as Jackson does.
      */
-    private static JavaType resolve(Type type, Class<?> definitionType,
-            TypeFactory types) {
+    private static @Nullable JavaType resolve(Type type,
+            Class<?> definitionType, TypeFactory types) {
         return switch (type) {
         case Class<?> plain -> types.constructType(plain);
         case TypeVariable<?> variable -> {
@@ -699,10 +691,12 @@ public final class JsDefinitionProxy {
                 Type argument = arguments[i] instanceof WildcardType wildcard
                         ? wildcard.getUpperBounds()[0]
                         : arguments[i];
-                resolved[i] = resolve(argument, definitionType, types);
-                if (resolved[i] == null) {
+                JavaType argumentType = resolve(argument, definitionType,
+                        types);
+                if (argumentType == null) {
                     yield null;
                 }
+                resolved[i] = argumentType;
             }
             yield types.constructParametricType(
                     ReflectTools.erase(parameterized), resolved);
@@ -741,7 +735,7 @@ public final class JsDefinitionProxy {
      * @return the factory, or <code>null</code> if the type is not a snippet
      *         type that this class can create
      */
-    private static BiFunction<JsCall, Type, JsSnippet> snippetFactory(
+    private static @Nullable BiFunction<JsCall, Type, JsSnippet> snippetFactory(
             Class<?> returnType) {
         if (returnType == DomEventFilter.class) {
             return (call, genericType) -> DomEventFilter.ofDeclaredCall(call);
@@ -822,21 +816,21 @@ public final class JsDefinitionProxy {
                 Serializable {
 
         @Override
-        public Object invoke(Object proxy, Method method, Object[] args)
-                throws Throwable {
+        public @Nullable Object invoke(Object proxy, Method method,
+                @Nullable Object @Nullable [] args) throws Throwable {
             if (method.getDeclaringClass() == Object.class) {
                 return method.invoke(this, args);
             }
             List<Object> arguments = args == null ? List.of()
                     : Arrays.asList(args);
-            JsCall call = new JsCall(definitionType, method.getName(),
-                    arguments);
-            checkImportsFound(call, method);
-            PendingJavaScriptResult result = runner.apply(call);
+            PendingJavaScriptResult result = runner.apply(
+                    new JsCall(definitionType, method.getName(), arguments));
             Class<?> returnType = method.getReturnType();
             if (returnType == JavaScriptResult.class) {
-                JavaType valueType = resultTypes.get(definitionType)
-                        .get(method);
+                // checkMethods rejects a method whose result type does not
+                // resolve, so every JavaScriptResult method has one
+                JavaType valueType = Objects.requireNonNull(
+                        resultTypes.get(definitionType).get(method));
                 // Not wrapped, because the pending result already is a
                 // JavaScriptResult<JsonNode> and hands a JavaScript null over
                 // as a NullNode, like its own then(Consumer<JsonNode>).
@@ -847,36 +841,6 @@ public final class JsDefinitionProxy {
                         : new TypedJavaScriptResult<>(result, valueType);
             }
             return returnType == void.class ? null : result;
-        }
-
-        /**
-         * Fails a call whose function the frontend build left out because it
-         * could not find a module that the JavaScript imports. Checked for each
-         * call rather than when the definition is handed out, since only the
-         * methods of the interface that declares the import are left out, and
-         * an inherited method with imports that were found still works.
-         */
-        private void checkImportsFound(JsCall call, Method method) {
-            if (!Boolean.TRUE.equals(
-                    importingInterfaces.get(method.getDeclaringClass()))) {
-                return;
-            }
-            Map<String, String> unresolvedImports = BundleUtils
-                    .getUnresolvedJsImports();
-            if (unresolvedImports.isEmpty()) {
-                return;
-            }
-            String module = unresolvedImports.get(call.getFunctionId());
-            if (module != null) {
-                throw new IllegalStateException("Cannot call "
-                        + definitionType.getName() + "." + method.getName()
-                        + ": the frontend build could not find the module '"
-                        + module + "' that "
-                        + method.getDeclaringClass().getName()
-                        + " imports with @JsDefinitionImport, so the JavaScript"
-                        + " of the method was left out of the bundle. The"
-                        + " build log tells why the module was not found.");
-            }
         }
     }
 
@@ -907,8 +871,10 @@ public final class JsDefinitionProxy {
         }
 
         @Override
-        public void then(SerializableConsumer<T> resultHandler,
-                SerializableConsumer<String> errorHandler) {
+        public void then(@Nullable SerializableConsumer<T> resultHandler,
+                @Nullable SerializableConsumer<String> errorHandler) {
+            // Callers outside null-marked code can still pass null, which is
+            // rejected like PendingJavaScriptResult does
             if (resultHandler == null) {
                 throw new IllegalArgumentException(
                         "Result handler cannot be null");
@@ -936,7 +902,8 @@ public final class JsDefinitionProxy {
             JsCall call) implements InvocationHandler, Serializable {
 
         @Override
-        public Object invoke(Object proxy, Method method, Object[] args) {
+        public @Nullable Object invoke(Object proxy, Method method,
+                @Nullable Object[] args) {
             // The type declares no instance methods, so only equals, hashCode
             // and toString of Object reach this
             return switch (method.getName()) {
@@ -981,16 +948,19 @@ public final class JsDefinitionProxy {
                 Serializable {
 
         @Override
-        public Object invoke(Object proxy, Method method, Object[] args)
-                throws Throwable {
+        public @Nullable Object invoke(Object proxy, Method method,
+                @Nullable Object @Nullable [] args) throws Throwable {
             if (method.getDeclaringClass() == Object.class) {
                 return method.invoke(this, args);
             }
             List<Object> arguments = args == null ? List.of()
                     : Arrays.asList(args);
-            return snippetFactory(method.getReturnType()).apply(
-                    new JsCall(definitionType, method.getName(), arguments),
-                    method.getGenericReturnType());
+            // checkMethods only accepts methods that return a snippet type
+            // this class can create
+            return Objects
+                    .requireNonNull(snippetFactory(method.getReturnType()))
+                    .apply(new JsCall(definitionType, method.getName(),
+                            arguments), method.getGenericReturnType());
         }
     }
 }

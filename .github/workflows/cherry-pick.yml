@@ -59,7 +59,7 @@ jobs:
           MAVEN_ARGS: -ntp -B
         with:
           github-token: ${{ secrets.CHERRY_PICK_TOKEN }}
-          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic-api-key: ${{ secrets.FLOW_ANTHROPIC_API_KEY }}
           verify-instructions: |
             - Run the formatter on the affected module(s). The formatter
               differs per branch: if the root pom.xml configures

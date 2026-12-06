@@ -51,12 +51,12 @@ import com.vaadin.flow.internal.UrlUtil;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.ContentSecurityPolicyViolationException;
@@ -462,7 +462,12 @@ public class Page implements Serializable {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare a {@link JsFunction} that returns the
+     *             <code>Promise</code> in a {@link JsSnippets} interface and
+     *             add it with {@link #addDynamicImport(JsFunction)}.
      */
+    @Deprecated(since = "25.4")
     public void addDynamicImport(String expression) {
         JsCall fallback = JsStringFallbacks.findDeclaredFunction(expression,
                 new Object[0]);
@@ -568,12 +573,6 @@ public class Page implements Serializable {
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
      * in Java is not sent to a production browser either.
      * <p>
-     * The interface is checked when the implementation is handed out. The
-     * exception is a method whose JavaScript the build left out because a
-     * module it imports with {@link JsDefinitionImport} can not be found: each
-     * call of it throws an {@link IllegalStateException} that names the module,
-     * while the other methods keep working.
-     * <p>
      * To call the functions of a JavaScript module, use
      * {@link #executeModuleJs(Class)}.
      *
@@ -623,6 +622,11 @@ public class Page implements Serializable {
      * <li>Here, <code>this</code> is the module. With
      * {@link #executeJs(Class)}, <code>this</code> is not a particular
      * object.</li>
+     * <li>Here, the modules that the interface imports are loaded with the
+     * views that use the interface, like a {@link JsModule} of a component. So
+     * a call runs at once, before the calls made after it. With
+     * {@link #executeJs(Class)}, the modules are loaded by the first call,
+     * which then runs after the calls made after it.</li>
      * <li>Here, a method without {@link JsExpression} calls the function of the
      * module with the same name. {@link #executeJs(Class)} refuses such a
      * method.</li>
@@ -693,12 +697,8 @@ public class Page implements Serializable {
      * loaded.
      * <p>
      * When the build can not find the file of a module that the interface
-     * imports, it leaves the methods that the interface declares out of the
-     * bundle and logs an error. Each call of such a method then throws an
-     * {@link IllegalStateException} that names the module. When the missing
-     * file is the module that is <code>this</code>, this applies to every
-     * method that the interface declares. See {@link JsDefinitionImport} for
-     * which files the build checks.
+     * imports, including the module that is <code>this</code>, the build fails.
+     * See {@link JsDefinitionImport} for which files the build checks.
      *
      * @param <T>
      *            the type of the interface
@@ -710,6 +710,7 @@ public class Page implements Serializable {
      *             method returns something other than <code>void</code>,
      *             <code>JavaScriptResult</code> or
      *             <code>PendingJavaScriptResult</code>
+     * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
             Class<T> definitionType) {
@@ -788,7 +789,11 @@ public class Page implements Serializable {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the JavaScript in a {@link JsInvokers}
+     *             interface and call it through {@link #executeJs(Class)}.
      */
+    @Deprecated(since = "25.4")
     @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
             Object... parameters) {
@@ -807,7 +812,9 @@ public class Page implements Serializable {
     /**
      * Executes the given JavaScript expression in the browser.
      *
-     * @deprecated Use {@link #executeJs(String, Object...)} instead. This
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the JavaScript in a {@link JsInvokers}
+     *             interface and call it through {@link #executeJs(Class)}. This
      *             method exists only for binary compatibility.
      * @param expression
      *            the JavaScript expression to execute

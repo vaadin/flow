@@ -51,6 +51,7 @@ import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.configuration.ObjectPostProcessorConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
 import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer.AuthorizedUrl;
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
@@ -113,6 +114,13 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class VaadinSecurityConfigurerTest {
 
+    private static final String CSP_HEADER = "Content-Security-Policy";
+    private static final String DEFAULT_CSP_PATTERN = "default-src 'self'; "
+            + "script-src 'nonce-[A-Za-z0-9+/_-]{22}' 'strict-dynamic'; "
+            + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            + "font-src 'self' data:; connect-src 'self' data:; "
+            + "worker-src 'self'; object-src 'none'; base-uri 'self'";
+
     @Autowired
     private ApplicationContext applicationContext;
 
@@ -155,6 +163,85 @@ class VaadinSecurityConfigurerTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void contentSecurityPolicy_defaultPolicyIsSentWithNonce() throws Exception {
+        configurer.contentSecurityPolicy();
+
+        assertThat(serveAndGetHeaders().getHeaders(CSP_HEADER)).singleElement()
+                .asString().matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @Test
+    void contentSecurityPolicy_changesOfCustomizerAreSent() throws Exception {
+        configurer.contentSecurityPolicy(policy -> policy
+                .addSources("img-src", "https://cdn.example.com")
+                .setDirective("form-action", "'self'"));
+
+        assertThat(serveAndGetHeaders().getHeaders(CSP_HEADER)).singleElement()
+                .asString()
+                .matches(DEFAULT_CSP_PATTERN.replace("img-src 'self' data:",
+                        "img-src 'self' data: https://cdn\\.example\\.com")
+                        + "; form-action 'self'");
+    }
+
+    @Test
+    void contentSecurityPolicy_optionsOfSpringSecurityApply() throws Exception {
+        configurer.contentSecurityPolicy(policy -> {
+        }, config -> config.requestMatchers("/api/**"));
+
+        // The request is for another path, so the policy is not sent
+        assertThat(serveAndGetHeaders().getHeaders(CSP_HEADER)).isEmpty();
+    }
+
+    @Test
+    void contentSecurityPolicy_replacesPolicyOfHttpSecurity() throws Exception {
+        http.headers(headers -> headers.contentSecurityPolicy(
+                policy -> policy.policyDirectives("default-src 'none'")));
+        configurer.contentSecurityPolicy();
+
+        assertThat(serveAndGetHeaders().getHeaders(CSP_HEADER)).singleElement()
+                .asString().matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @Test
+    void contentSecurityPolicy_keepsDefaultHeadersOfSpringSecurity()
+            throws Exception {
+        // As Spring Security sets up the HttpSecurity of an application
+        http.headers(Customizer.withDefaults());
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeader("X-Frame-Options"))
+                .isEqualTo("DENY");
+        assertThat(servedResponse.getHeader("X-Content-Type-Options"))
+                .isEqualTo("nosniff");
+    }
+
+    @Test
+    void contentSecurityPolicy_headersDisabled_onlyPolicyIsSent()
+            throws Exception {
+        http.headers(AbstractHttpConfigurer::disable);
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        // The application asked for the policy, and for no other header
+        assertThat(servedResponse.getHeaderNames()).containsExactly(CSP_HEADER);
+        assertThat(servedResponse.getHeader(CSP_HEADER))
+                .matches(DEFAULT_CSP_PATTERN);
+    }
+
+    private MockHttpServletResponse serveAndGetHeaders() throws Exception {
+        var filters = http.with(configurer.anyRequest(AuthorizedUrl::permitAll),
+                Customizer.withDefaults()).build().getFilters();
+        MockHttpServletResponse servedResponse = new MockHttpServletResponse();
+        new MockFilterChain(new HttpServlet() {
+        }, filters.toArray(Filter[]::new)).doFilter(
+                new MockHttpServletRequest("GET", "/"), servedResponse);
+        return servedResponse;
     }
 
     @Test

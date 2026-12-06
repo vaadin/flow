@@ -14,7 +14,7 @@
 
   <properties>
     <maven.deploy.skip>true</maven.deploy.skip>
-    <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
+    <nimbus-jose-jwt.version>10.11</nimbus-jose-jwt.version>
   </properties>
 
   <dependencyManagement>
@@ -367,6 +367,7 @@
         </property>
       </activation>
       <modules>
+        <module>test-spring-native-addon</module>
         <module>test-spring-native</module>
       </modules>
     </profile>
