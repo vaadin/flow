@@ -69,8 +69,7 @@ class DevLoopJettyStartIT extends AbstractDevLoopIT {
         assertFalse(plugins.contains("Vaadin"), discovered);
         // A list that parsed to nothing would pass the one above vacuously.
         assertTrue(plugins.contains("Hotswapper"), discovered);
-        // Left on: since HotswapAgent 2.0.4 it no longer deadlocks a
-        // container's boot, and it clears Jackson's caches after a redefine.
+        // Left on: it clears Jackson's caches after a redefine.
         assertTrue(plugins.contains("JacksonPlugin"), discovered);
         // And the jar itself, so that the plugins left enabled can find the
         // rest of HotswapAgent from the webapp class loader.
