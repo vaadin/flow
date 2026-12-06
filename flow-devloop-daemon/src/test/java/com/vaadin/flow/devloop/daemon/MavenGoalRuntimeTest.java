@@ -302,7 +302,7 @@ class MavenGoalRuntimeTest {
 
         List<String> passed = MavenGoalRuntime.withCommasInArgFile(List.of(
                 "-javaagent:/ha.jar",
-                "-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty,JacksonPlugin",
+                "-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty",
                 "-XX:+AllowEnhancedClassRedefinition"), file);
 
         assertEquals(
@@ -310,7 +310,7 @@ class MavenGoalRuntimeTest {
                         "-XX:+AllowEnhancedClassRedefinition", "@" + file),
                 passed);
         assertEquals(
-                "\"-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty,JacksonPlugin\"\n",
+                "\"-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty\"\n",
                 Files.readString(file));
     }
 

@@ -67,8 +67,7 @@ class DevLoopJettyStartIT extends AbstractDevLoopIT {
                         discovered.lastIndexOf(']')).split(",\\s*"));
 
         assertFalse(plugins.contains("Vaadin"), discovered);
-        assertFalse(plugins.contains("JacksonPlugin"), discovered);
-        // A list that parsed to nothing would pass the two above vacuously.
+        // A list that parsed to nothing would pass the one above vacuously.
         assertTrue(plugins.contains("Hotswapper"), discovered);
         // And the jar itself, so that the plugins left enabled can find the
         // rest of HotswapAgent from the webapp class loader.

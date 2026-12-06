@@ -468,7 +468,7 @@ which the loop's settings always do.
 `List<String>` — a bare comma split in Plexus's converter, with no escaping
 available. Combined with the rule above, a comma does not divide a flag, it
 deletes most of it:
-`-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty,JacksonPlugin`
+`-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty`
 would arrive as `-Dhotswapagent.disablePlugin=Vaadin`. So
 `ServerPlugin.commaSplitFlags` marks that channel, and `MavenGoalRuntime` moves every comma-bearing flag into a JVM
 argument file under `target/devloop/payara-args.txt`, passing `@<file>` in its
@@ -867,21 +867,13 @@ inventory.
 
 ## HotswapAgent plugins
 
-`Vaadin`, `Spring`, `SpringBoot`, `Jetty` and `JacksonPlugin` are disabled
+`Vaadin`, `Spring`, `SpringBoot` and `Jetty` are disabled
 (`Launch.DISABLED_HOTSWAP_PLUGINS`), and nothing else: the Vaadin one fires a
 competing full page reload, the Spring ones were measured to lose the Spring
-Data repository bean under repeated redefinitions, Jetty's hooks name
+Data repository bean under repeated redefinitions, and Jetty's hooks name
 `org.eclipse.jetty.webapp` and `org.mortbay` classes, which match nothing under
-Jetty 12, and the Jackson one deadlocks a container's boot: it patches the
-container's own copy of Jackson while the JVM holds that container loader's
-lock, and on Payara Micro that lock-order inversion with Hazelcast's bootstrap
-left the odd start hanging until the start timeout. That one is a stopgap: the
-cause is HotswapAgent resolving a plugin's types through the thread context
-class loader (`ClassPool.appendSystemPath()`), fixed in
-[HotswapAgent#681](https://github.com/HotswapProjects/HotswapAgent/pull/681)
-and released in 2.0.4, the pinned version; the entry should go once the Payara
-Micro boot is measured again without it. The names are the `@Plugin` names, which is
-why Jackson's is `JacksonPlugin`; a wrong one is accepted silently.
+Jetty 12. The names are the `@Plugin` names, which are not always the short
+ones (Jackson's is `JacksonPlugin`); a wrong one is accepted silently.
 
 **Disabling has to reach every class loader**, because HotswapAgent builds a
 configuration per loader. The JVM flag is `-Dhotswapagent.disablePlugin`, read

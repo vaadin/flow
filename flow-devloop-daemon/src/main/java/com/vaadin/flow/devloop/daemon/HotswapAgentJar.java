@@ -57,7 +57,10 @@ public final class HotswapAgentJar {
 
     /**
      * Pinned, never "latest": a changing agent would make applies
-     * irreproducible.
+     * irreproducible. Never below 2.0.4 either: earlier releases compile a
+     * plugin's patch through the thread context class loader, and the Jackson
+     * plugin's patch deadlocked Payara Micro's boot that way
+     * (HotswapProjects/HotswapAgent#681).
      * <p>
      * The checksum is of the {@code hotswap-agent-<version>.jar} artifact on
      * Maven Central at {@link #URL}, not of a GitHub release asset of the same
