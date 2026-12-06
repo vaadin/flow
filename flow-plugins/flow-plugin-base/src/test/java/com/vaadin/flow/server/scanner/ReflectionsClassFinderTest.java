@@ -207,19 +207,29 @@ class ReflectionsClassFinderTest {
                 .createDirectories(
                         externalModules.resolve("indirect-test/target"))
                 .toFile();
-        Files.writeString(sourcePkg.resolve("Marker.java"),
-                "package " + pkg + ";\n\npublic interface Marker {\n}\n",
-                StandardCharsets.UTF_8);
-        Files.writeString(sourcePkg.resolve("Base.java"), "package " + pkg
-                + ";\n\nimport com.vaadin.flow.component.Component;\n"
-                + "import com.vaadin.flow.component.dependency.NpmPackage;\n\n"
-                + "@NpmPackage(value = \"@vaadin/something\", version = \"1.0.0\")\n"
-                + "public class Base extends Component implements Marker {\n}\n",
-                StandardCharsets.UTF_8);
+        Files.writeString(sourcePkg.resolve("Marker.java"), """
+                package %s;
+
+                public interface Marker {
+                }
+                """.formatted(pkg), StandardCharsets.UTF_8);
+        Files.writeString(sourcePkg.resolve("Base.java"), """
+                package %s;
+
+                import com.vaadin.flow.component.Component;
+                import com.vaadin.flow.component.dependency.NpmPackage;
+
+                @NpmPackage(value = "@vaadin/something", version = "1.0.0")
+                public class Base extends Component implements Marker {
+                }
+                """.formatted(pkg), StandardCharsets.UTF_8);
         Path subSource = sourcePkg.resolve("Sub.java");
-        Files.writeString(subSource,
-                "package " + pkg + ";\n\npublic class Sub extends Base {\n}\n",
-                StandardCharsets.UTF_8);
+        Files.writeString(subSource, """
+                package %s;
+
+                public class Sub extends Base {
+                }
+                """.formatted(pkg), StandardCharsets.UTF_8);
         compile(subSource.toFile(), sources.toFile(), buildDir);
         URL moduleUrl = buildDir.toURI().toURL();
         ClassLoader classLoader = new URLClassLoader(new URL[] { moduleUrl },
