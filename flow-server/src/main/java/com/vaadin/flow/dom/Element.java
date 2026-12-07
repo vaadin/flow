@@ -2485,9 +2485,11 @@ public class Element extends Node<Element> {
     /**
      * Sets the element visibility value.
      *
-     * Also executes pending javascript invocations, if their execution was
-     * requested while the element was not visible, and the element is now set
-     * as visible.
+     * Also executes pending JavaScript invocations, if their execution was
+     * requested on this element while it was not visible, and the element is
+     * now set as visible. Invocations made through the page are not held while
+     * the element is invisible; see
+     * {@link com.vaadin.flow.component.page.Page#executeJs(Class)}.
      *
      * @param visible
      *            the element visibility value
