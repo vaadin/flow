@@ -242,17 +242,31 @@ class NodeResolverTest {
     }
 
     @Test
-    void globalNode_newerThanMaximumWithoutInstalledNode_warnsHowToUseItAnyway() {
-        int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 1;
+    void globalNode_oddMajorVersionInTheSupportedRange_warnsHowToUseItAnyway() {
+        int oddMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION - 1;
         Logger logger = spy(Logger.class);
 
-        rejectNewerGlobalVersion(newerMajor, logger);
+        rejectGlobalVersion(oddMajor, logger);
 
         ArgumentCaptor<String> format = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Object[]> arguments = ArgumentCaptor
                 .forClass(Object[].class);
         verify(logger).warn(format.capture(), arguments.capture());
-        assertTellsHowToUseNewerNode(format, arguments, newerMajor);
+        assertTellsHowToUseGlobalNode(format, arguments, oddMajor);
+    }
+
+    @Test
+    void globalNode_newerThanMaximumWithoutInstalledNode_warnsHowToUseItAnyway() {
+        int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 1;
+        Logger logger = spy(Logger.class);
+
+        rejectGlobalVersion(newerMajor, logger);
+
+        ArgumentCaptor<String> format = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor
+                .forClass(Object[].class);
+        verify(logger).warn(format.capture(), arguments.capture());
+        assertTellsHowToUseGlobalNode(format, arguments, newerMajor);
     }
 
     @Test
@@ -262,23 +276,23 @@ class NodeResolverTest {
         int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 1;
         Logger logger = spy(Logger.class);
 
-        rejectNewerGlobalVersion(newerMajor, logger);
+        rejectGlobalVersion(newerMajor, logger);
 
         verify(logger, never()).warn(anyString(), any(Object[].class));
         ArgumentCaptor<String> format = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Object[]> arguments = ArgumentCaptor
                 .forClass(Object[].class);
         verify(logger).info(format.capture(), arguments.capture());
-        assertTellsHowToUseNewerNode(format, arguments, newerMajor);
+        assertTellsHowToUseGlobalNode(format, arguments, newerMajor);
     }
 
-    private static void assertTellsHowToUseNewerNode(
+    private static void assertTellsHowToUseGlobalNode(
             ArgumentCaptor<String> format, ArgumentCaptor<Object[]> arguments,
-            int newerMajor) {
+            int major) {
         String message = MessageFormatter
                 .arrayFormat(format.getValue(), arguments.getValue())
                 .getMessage();
-        assertTrue(message.contains("version " + newerMajor + ".x"),
+        assertTrue(message.contains("version " + major + ".x"),
                 "The message should name the global Node.js version: "
                         + message);
         assertTrue(
@@ -291,7 +305,7 @@ class NodeResolverTest {
                         + message);
     }
 
-    private void rejectNewerGlobalVersion(int major, Logger logger) {
+    private void rejectGlobalVersion(int major, Logger logger) {
         NodeResolver resolver = resolver(VERSION);
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
                 LoggerFactory.class, CALLS_REAL_METHODS)) {
