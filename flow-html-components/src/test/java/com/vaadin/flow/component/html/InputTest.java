@@ -62,7 +62,7 @@ class InputTest extends ComponentTest {
         input.setValueChangeMode(null);
         assertFalse(isValueSynchronizedBeforeShortcut(input));
 
-        input.setValueChangeMode(ValueChangeMode.ON_BLUR);
+        input.setValueChangeMode(ValueChangeMode.ON_CHANGE);
         assertTrue(isValueSynchronizedBeforeShortcut(input));
     }
 
