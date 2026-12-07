@@ -222,11 +222,16 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             + " is built with its JavaScript.";
 
     // A dynamic import of a literal path starting with ./, which names a file
-    // of the frontend folder or of a jar. A path with a substitution or an
-    // escape is left alone, as is a method named import. Comments and strings
-    // are not told apart from code.
+    // of the frontend folder or of a jar, with whitespace or block comments,
+    // such as /* @vite-ignore */, around the path. A path with a substitution
+    // or an escape is left alone, as is a method named import. Comments and
+    // strings are not told apart from code.
+    private static final String GAP = "(?:\\s|/\\*.*?\\*/)*";
+
     private static final Pattern DYNAMIC_FILE_IMPORT = Pattern.compile(
-            "((?<![\\w$.])import\\s*\\(\\s*)(['\"`])(\\./[^'\"`$\\\\\\n]*)\\2(?=\\s*[),])");
+            "((?<![\\w$.])import" + GAP + "\\(" + GAP
+                    + ")(['\"`])(\\./[^'\"`$\\\\\\n]*)\\2(?=" + GAP + "[),])",
+            Pattern.DOTALL);
 
     // A name as nameOf renders it, with the interface it names in the group
     private static final Pattern DEFINITION_NAME = Pattern.compile(
@@ -1663,12 +1668,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * The given JavaScript with the module of each dynamic import of a literal
-     * path starting with {@code ./}, which names a file of the frontend folder
-     * or of a jar, replaced by the path the generated file imports it by, as
-     * for a {@link JsDefinitionImport}. Otherwise the path would resolve
-     * against the folder of the generated file. Everything else is left as it
-     * is written.
+     * The given JavaScript with each dynamic import of a literal {@code ./}
+     * path replaced by the path the generated file imports it by, as for a
+     * {@link JsDefinitionImport}. Such a path names a file of the frontend
+     * folder or of a jar, and would otherwise resolve against the folder of the
+     * generated file. Everything else is left as it is written. The quotes are
+     * kept, so an import written inside a string stays a valid string.
      *
      * @param modules
      *            takes each module that is replaced, as it is written
@@ -1678,8 +1683,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         return DYNAMIC_FILE_IMPORT.matcher(expression).replaceAll(match -> {
             String module = match.group(3);
             modules.accept(module);
-            return Matcher.quoteReplacement(match.group(1)
-                    + quote(importResolver.toImport().apply(module)));
+            return Matcher.quoteReplacement(match.group(1) + match.group(2)
+                    + importResolver.toImport().apply(module) + match.group(2));
         });
     }
 

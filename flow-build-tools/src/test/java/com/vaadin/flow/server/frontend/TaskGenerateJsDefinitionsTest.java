@@ -369,10 +369,11 @@ class TaskGenerateJsDefinitionsTest {
         @JsExpression("return import('./addon/dyn.js');")
         JsFunction loadAddon();
 
-        // A file of the project is resolved, in any quotes. An alias, a
-        // package, a computed path, a method named import and a string are
-        // left as written.
-        @JsExpression("return Promise.all([import(\"./project.js\"), import ( `./project.js` , {}), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`), loader.import('./project.js')]).then(() => './addon.js');")
+        // A file of the project is resolved, in the quotes it is written in,
+        // also with a comment for the bundler. An alias, a package, a computed
+        // or escaped path, a method named import and a string are left as
+        // written. An import inside a string is resolved and stays valid.
+        @JsExpression("return Promise.all([import(\"./project.js\"), import ( `./project.js` , {}), import(/* @vite-ignore */ './project.js'), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`), import('./project' + $0), import('./project\\x2ejs'), loader.import('./project.js'), reimport('./project.js')]).then(() => [\"import('./project.js')\", './addon.js']);")
         JsFunction loadProject(String name);
     }
 
@@ -1770,14 +1771,14 @@ class TaskGenerateJsDefinitionsTest {
                                 .getMethod("loadAddon"))
                         + "\"] = function () {",
                 "  return function () {",
-                "return import(\"Frontend/generated/jar-resources/addon/dyn.js\");")),
+                "return import('Frontend/generated/jar-resources/addon/dyn.js');")),
                 content);
         assertTrue(content.contains(
-                "await import(\"Frontend/generated/jar-resources/addon/dyn.js\"); this.ready = true;"),
+                "await import('Frontend/generated/jar-resources/addon/dyn.js'); this.ready = true;"),
                 content);
         // A file of the project; what names no file of either is as written
         assertTrue(content.contains(
-                "return Promise.all([import(\"Frontend/project.js\"), import ( \"Frontend/project.js\" , {}), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`), loader.import('./project.js')]).then(() => './addon.js');"),
+                "return Promise.all([import(\"Frontend/project.js\"), import ( `Frontend/project.js` , {}), import(/* @vite-ignore */ 'Frontend/project.js'), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`), import('./project' + $0), import('./project\\x2ejs'), loader.import('./project.js'), reimport('./project.js')]).then(() => [\"import('Frontend/project.js')\", './addon.js']);"),
                 content);
 
         JsonNode ids = JacksonUtils.getMapper().readTree(
@@ -1785,7 +1786,7 @@ class TaskGenerateJsDefinitionsTest {
                         TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME)
                         .toPath()));
         assertTrue(content.contains(
-                "addon.run(await import(\"Frontend/generated/jar-resources/addon/dyn.js\"));"),
+                "addon.run(await import('Frontend/generated/jar-resources/addon/dyn.js'));"),
                 content);
 
         // Hashed as the modules of @JsDefinitionImport are, with them
