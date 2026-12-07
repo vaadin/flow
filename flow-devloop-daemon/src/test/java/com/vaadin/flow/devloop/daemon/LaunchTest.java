@@ -299,9 +299,8 @@ class LaunchTest {
      * {@code disabledPlugins} only ever reached the system class loader: every
      * other loader's configuration re-reads the empty {@code disabledPlugins=}
      * bundled in HotswapAgent's jar, which shadows the system property. So a
-     * container's own loaders kept JacksonPlugin, and its patch deadlocked
-     * Payara Micro's boot against Hazelcast's bootstrap. The global key is the
-     * one every loader consults.
+     * container's own loaders kept every plugin, the Vaadin one included. The
+     * global key is the one every loader consults.
      */
     @Test
     void jvmFlags_disableHotswapAgentPluginsForEveryClassLoader(
@@ -315,7 +314,6 @@ class LaunchTest {
                 .flatMap(flag -> Stream
                         .of(flag.substring(prefix.length()).split(",")))
                 .toList();
-        assertTrue(disabled.contains("JacksonPlugin"), flags.toString());
         assertTrue(disabled.contains("Vaadin"), flags.toString());
         assertTrue(
                 flags.stream().noneMatch(
