@@ -36,6 +36,12 @@ import com.vaadin.flow.shared.Registration;
  * <p>
  * An empty form field. The type attribute selects the control (text, checkbox,
  * and so on).
+ * <p>
+ * When a keyboard shortcut is triggered while the input has focus, the input
+ * sends its value to the server before the shortcut listener runs, in every
+ * value change mode. So in {@link ValueChangeMode#ON_CHANGE ON_CHANGE} mode a
+ * value change event can fire while the input still has focus. See
+ * {@link com.vaadin.flow.component.ShortcutRegistration}.
  *
  * @see <a href=
  *      "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input">MDN:
