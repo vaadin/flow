@@ -57,8 +57,8 @@ public enum ValueChangeMode {
      * component looses focus.
      * <p>
      * A component may also sync its value right before a keyboard shortcut is
-     * sent to the server, while it still has focus. See
-     * {@link com.vaadin.flow.component.ShortcutRegistration}.
+     * sent to the server, while it still has focus, and again when it then
+     * loses focus. See {@link com.vaadin.flow.component.ShortcutRegistration}.
      *
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/Events/blur">Blur
@@ -78,8 +78,8 @@ public enum ValueChangeMode {
      * component value is committed.
      * <p>
      * A component may also sync its value right before a keyboard shortcut is
-     * sent to the server, while it still has focus. See
-     * {@link com.vaadin.flow.component.ShortcutRegistration}.
+     * sent to the server, while it still has focus, and again when it then
+     * loses focus. See {@link com.vaadin.flow.component.ShortcutRegistration}.
      *
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/Events/change"> Change

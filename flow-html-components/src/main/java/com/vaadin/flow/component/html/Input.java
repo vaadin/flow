@@ -38,9 +38,13 @@ import com.vaadin.flow.shared.Registration;
  * and so on).
  * <p>
  * When a keyboard shortcut is triggered while the input has focus, the input
- * sends its value to the server before the shortcut listener runs, in every
- * value change mode. So in {@link ValueChangeMode#ON_CHANGE ON_CHANGE} mode a
- * value change event can fire while the input still has focus. See
+ * sends its value to the server before the shortcut listener runs. After that,
+ * it sends its value again when it loses focus. This happens in every value
+ * change mode, unless synchronization is turned off with
+ * {@code setValueChangeMode(null)}. So in {@link ValueChangeMode#ON_CHANGE
+ * ON_CHANGE} or {@link ValueChangeMode#ON_BLUR ON_BLUR} mode, a value change
+ * event can fire while the input still has focus, or on blur without a native
+ * {@code change} event. See
  * {@link com.vaadin.flow.component.ShortcutRegistration}.
  *
  * @see <a href=
