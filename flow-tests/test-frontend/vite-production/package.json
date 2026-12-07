@@ -20,12 +20,12 @@
     "react-router": "7.18.7"
   },
   "devDependencies": {
-    "@babel/preset-react": "7.29.7",
-    "@babel/types": "7.29.15",
+    "@babel/preset-react": "7.29.17",
+    "@babel/types": "7.29.17",
     "@preact/signals-react": "3.12.0",
     "@preact/signals-react-transform": "0.8.3",
     "@rollup/plugin-replace": "6.0.3",
-    "@rollup/pluginutils": "5.5.1",
+    "@rollup/pluginutils": "5.6.0",
     "@types/node": "25.9.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
@@ -52,12 +52,12 @@
       "react-router": "7.18.7"
     },
     "devDependencies": {
-      "@babel/preset-react": "7.29.7",
-      "@babel/types": "7.29.15",
+      "@babel/preset-react": "7.29.17",
+      "@babel/types": "7.29.17",
       "@preact/signals-react": "3.12.0",
       "@preact/signals-react-transform": "0.8.3",
       "@rollup/plugin-replace": "6.0.3",
-      "@rollup/pluginutils": "5.5.1",
+      "@rollup/pluginutils": "5.6.0",
       "@types/node": "25.9.12",
       "@types/react": "19.3.3",
       "@types/react-dom": "19.3.0",
@@ -71,7 +71,7 @@
       "vite": "7.3.8",
       "vite-plugin-checker": "0.14.5"
     },
-    "hash": "4c1dfe826a54e73ac177519c35cee3db6fea89901f8690df85b2ca5fa26e4ed4",
+    "hash": "396bda0f913195ade8a243d6a6f60579827393cb95e9e13c023f946ca289bd84",
     "overrides": {
       "@polymer/polymer": "$@polymer/polymer",
       "@vaadin/common-frontend": "$@vaadin/common-frontend",
