@@ -232,7 +232,8 @@ public final class DevCliInstaller {
      * @param info
      *            where progress and the outcome are reported
      * @param warn
-     *            where a warning is reported when the daemon cannot provision
+     *            where a warning is reported when the daemon cannot provision,
+     *            or cannot take {@code resolver}
      * @return the provisioned jar, or empty when that daemon is too old to
      *         carry the provisioning code - in which case a warning has been
      *         reported and the first {@code start} downloads as before
@@ -259,7 +260,8 @@ public final class DevCliInstaller {
                 return Optional.empty();
             }
             String version = (String) provisioner.getField("VERSION").get(null);
-            Path jar = invokeProvision(provisioner, daemonJar, resolver, info);
+            Path jar = invokeProvision(provisioner, daemonJar, resolver, info,
+                    warn);
             info.accept("HotswapAgent " + version + " is ready at " + jar
                     + " - the dev loop needs no network for it");
             return Optional.of(jar);
@@ -282,11 +284,12 @@ public final class DevCliInstaller {
 
     /**
      * Calls the provisioning overload that takes a resolver, or the one that
-     * only downloads when the daemon predates it.
+     * only downloads when the daemon predates it. That fallback is reported as
+     * a warning, since it bypasses the build's repositories.
      */
     private static Path invokeProvision(Class<?> provisioner, Path daemonJar,
-            Function<String, Optional<Path>> resolver, Consumer<String> info)
-            throws ReflectiveOperationException {
+            Function<String, Optional<Path>> resolver, Consumer<String> info,
+            Consumer<String> warn) throws ReflectiveOperationException {
         // Parameter and return types all come from java.base, so the two
         // class loaders agree on them with nothing to adapt between them.
         Function<String, Path> nullableResolver = coordinates -> resolver
@@ -298,6 +301,10 @@ public final class DevCliInstaller {
         } catch (NoSuchMethodException e) {
             LOGGER.debug("{} in {} cannot take a resolver", PROVISIONER,
                     daemonJar, e);
+            warn.accept("The dev-loop daemon in " + daemonJar
+                    + " is older than this plugin and cannot take HotswapAgent "
+                    + "from the build's Maven repositories, so it is "
+                    + "downloaded directly if it is not cached yet");
             return (Path) provisioner.getMethod("provision", Consumer.class)
                     .invoke(null, info);
         }

@@ -50,10 +50,11 @@ import java.util.regex.Pattern;
  * run. So this class name, the {@link #VERSION} field and the signature of
  * {@link #provision(Consumer)} are a contract with
  * {@code DevCliInstaller.provisionHotswapAgent} that no compiler checks -
- * renaming any of them turns the install goal into a no-op that only warns. The
- * same holds for {@link #provision(Consumer, Function)}, which the build
- * prefers when the daemon has it, and for {@link #COORDINATES}, which is what
- * that overload hands the build to resolve.
+ * renaming any of them turns the install goal into a no-op that only warns.
+ * {@link #provision(Consumer, Function)}, which the build prefers when the
+ * daemon has it, is part of that contract too: without it the build falls back
+ * to {@link #provision(Consumer)}, which downloads directly instead of going
+ * through the build's repositories, and only warns about that.
  * <p>
  * This is the only asset the loop downloads. Everything else it needs - the
  * daemon jar, which is also the javaagent - travels in as a project dependency

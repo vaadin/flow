@@ -241,7 +241,11 @@ public class DevCliInstallerTest {
         Assert.assertTrue("the outcome should name the version and the path",
                 info.stream().anyMatch(line -> line
                         .startsWith("HotswapAgent 9.9.9 is ready at")));
-        Assert.assertEquals(List.of(), warnings);
+        // This daemon has no overload that takes a resolver, so the build's
+        // repositories were bypassed; that must not go unnoticed.
+        Assert.assertEquals(1, warnings.size());
+        Assert.assertTrue(warnings.get(0), warnings.get(0)
+                .contains("cannot take HotswapAgent from the build's Maven"));
     }
 
     @Test
