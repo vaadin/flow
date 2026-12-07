@@ -246,6 +246,8 @@ public class DevCliInstallerTest {
         Assert.assertEquals(1, warnings.size());
         Assert.assertTrue(warnings.get(0), warnings.get(0)
                 .contains("cannot take HotswapAgent from the build's Maven"));
+        Assert.assertTrue(warnings.get(0),
+                warnings.get(0).contains(daemon.toString()));
     }
 
     @Test
@@ -283,6 +285,7 @@ public class DevCliInstallerTest {
         Assert.assertEquals(List.of("org.example:agent:jar:9.9.9"), asked);
         Assert.assertEquals(Optional.of(Path.of("m2", "agent-9.9.9.jar")),
                 provisioned);
+        Assert.assertEquals(List.of(), warnings);
     }
 
     @Test
