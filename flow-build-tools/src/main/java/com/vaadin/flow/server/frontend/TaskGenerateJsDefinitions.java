@@ -106,7 +106,11 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * that can not be found stops the build, as a missing {@code @JsModule} file
  * does, see {@link FrontendModuleResolver#findUnresolvableReason(String)}: it
  * is looked for before the frontend build runs, which would stop on it too but
- * without saying which interface declared the import.
+ * without saying which interface declared the import. A dynamic import in the
+ * JavaScript of a method, whose module is a literal path starting with
+ * {@code ./}, is resolved and checked the same way, as the generated file is
+ * not where such a path would otherwise be resolved from, see
+ * {@link JsDynamicImports}.
  * <p>
  * A production build that uses the bytecode scanner renders only the
  * definitions and event types that the scanner reaches from the entry points of
@@ -199,6 +203,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             + " whose methods use the imported names: a definition that"
             + " extends JsInvokers or JsModuleInvokers, or an interface it"
             + " extends.";
+
+    // How a module that a function imports is declared, for what is told
+    // about it
+    private static final String DECLARED_WITH_ANNOTATION = "@JsDefinitionImport";
+
+    private static final String DECLARED_WITH_EXPRESSION = "import() in @JsExpression";
 
     // What to do once a missing module is added, as nothing writes the
     // JavaScript of the definition when it appears
@@ -323,11 +333,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     /**
      * Something to tell about a module that a method of a definition imports:
      * the definition, the method, the interface that declares the import, the
-     * module as it is declared, and why the module can not be found or the npm
-     * package it names that the project does not declare.
+     * module as it is declared, why the module can not be found or the npm
+     * package it names that the project does not declare, and what declares the
+     * import, such as {@code @JsDefinitionImport}.
      */
     record ImportIssue(String definition, String method, String importedBy,
-            String module, String detail) {
+            String module, String detail, String declaredWith) {
     }
 
     /**
@@ -396,7 +407,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 groupByMethods(undeclaredPackages).forEach((issue,
                         methods) -> logger.debug(String.format(
                                 "The module '%s' that %s imports with"
-                                        + " @JsDefinitionImport for %s (%s)"
+                                        + " %s for %s (%s)"
                                         + " names the npm package '%s', which"
                                         + " is not a dependency of the project."
                                         + " Keeping the JavaScript, as the"
@@ -405,8 +416,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                                         + " Vite alias. If it is needed, add it"
                                         + " with @NpmPackage or to package.json",
                                 issue.module(), issue.importedBy(),
-                                issue.definition(), describeMethods(methods),
-                                issue.detail())));
+                                issue.declaredWith(), issue.definition(),
+                                describeMethods(methods), issue.detail())));
             }
         }
 
@@ -457,15 +468,14 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                         ImportIssue issue = entry.getKey();
                         return String.format(
                                 "%s (%s): the module '%s' that %s imports with"
-                                        + " @JsDefinitionImport can not be"
-                                        + " found, as %s",
+                                        + " %s can not be found, as %s",
                                 issue.definition(),
                                 describeMethods(entry.getValue()),
                                 issue.module(),
                                 issue.importedBy().equals(issue.definition())
                                         ? "it"
                                         : issue.importedBy(),
-                                issue.detail());
+                                issue.declaredWith(), issue.detail());
                     }).toList();
             return describeList(items.size() == 1
                     ? "Can not find the module that this JavaScript definition"
@@ -509,10 +519,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         private static Map<ImportIssue, Set<String>> groupByMethods(
                 List<ImportIssue> issues) {
             Map<ImportIssue, Set<String>> grouped = new LinkedHashMap<>();
-            issues.forEach(issue -> grouped.computeIfAbsent(
-                    new ImportIssue(issue.definition(), "", issue.importedBy(),
-                            issue.module(), issue.detail()),
-                    key -> new TreeSet<>()).add(issue.method()));
+            issues.forEach(
+                    issue -> grouped.computeIfAbsent(
+                            new ImportIssue(issue.definition(), "",
+                                    issue.importedBy(), issue.module(),
+                                    issue.detail(), issue.declaredWith()),
+                            key -> new TreeSet<>()).add(issue.method()));
             return grouped;
         }
 
@@ -1537,7 +1549,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                             : "$" + index)
                     .reduce((first, second) -> first + ", " + second)
                     .orElse("");
-            String expression = JsCall.declaredExpression(method);
+            String declared = JsCall.declaredExpression(method);
+            List<JsDynamicImports.Specifier> fileImports = findFileImports(
+                    declared);
+            String expression = resolveDynamicImports(declared, fileImports,
+                    importResolver);
+            List<String> dynamicImports = fileImports.stream()
+                    .map(JsDynamicImports.Specifier::path).toList();
             List<String> function = new ArrayList<>();
             List<String> importPaths = List.of();
             List<ImportIssue> undeclaredPackages = List.of();
@@ -1583,7 +1601,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                             expression, method.getParameterCount()));
                 } else if (!imports.isEmpty()) {
                     unresolved = findUnresolvedImport(definition, method,
-                            imports, importResolver);
+                            imports.stream().map(ModuleImport::from).toList(),
+                            DECLARED_WITH_ANNOTATION, importResolver);
                     undeclaredPackages = findUndeclaredPackages(definition,
                             method, imports, importResolver);
                     importPaths = imports.stream().map(ModuleImport::from)
@@ -1594,6 +1613,18 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     function.add(expression);
                 }
                 function.add("};");
+            }
+            if (unresolved == null) {
+                unresolved = findUnresolvedImport(definition, method,
+                        dynamicImports, DECLARED_WITH_EXPRESSION,
+                        importResolver);
+            }
+            if (!dynamicImports.isEmpty()) {
+                importPaths = Stream
+                        .concat(importPaths.stream(),
+                                dynamicImports.stream()
+                                        .map(importResolver.toImport()))
+                        .toList();
             }
             if (withNames) {
                 function.add(String.format(
@@ -1614,18 +1645,53 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * can.
      */
     private static @Nullable ImportIssue findUnresolvedImport(
-            Class<?> definition, Method method, List<ModuleImport> imports,
-            ImportResolver importResolver) {
-        for (ModuleImport module : imports) {
+            Class<?> definition, Method method, List<String> modules,
+            String declaredWith, ImportResolver importResolver) {
+        for (String module : modules) {
             String reason = importResolver.findUnresolvableReason()
-                    .apply(module.from());
+                    .apply(module);
             if (reason != null) {
                 return new ImportIssue(definition.getName(), method.getName(),
-                        method.getDeclaringClass().getName(), module.from(),
-                        reason);
+                        method.getDeclaringClass().getName(), module, reason,
+                        declaredWith);
             }
         }
         return null;
+    }
+
+    /**
+     * The modules of the dynamic imports in the given JavaScript that name a
+     * file of the frontend folder or of a jar, as a path starting with
+     * {@code ./}, which the generated file would otherwise resolve against its
+     * own folder.
+     */
+    private static List<JsDynamicImports.Specifier> findFileImports(
+            String expression) {
+        return JsDynamicImports.find(expression).stream()
+                .filter(specifier -> specifier.path().startsWith("./"))
+                .toList();
+    }
+
+    /**
+     * The given JavaScript with the module of each of the given dynamic imports
+     * replaced by the path the generated file imports it by, as for a
+     * {@link JsDefinitionImport}. Everything else is left as it is written.
+     */
+    private static String resolveDynamicImports(String expression,
+            List<JsDynamicImports.Specifier> imports,
+            ImportResolver importResolver) {
+        StringBuilder resolved = new StringBuilder();
+        int written = 0;
+        for (JsDynamicImports.Specifier specifier : imports) {
+            String path = importResolver.toImport().apply(specifier.path());
+            if (!path.equals(specifier.path())) {
+                resolved.append(expression, written, specifier.start())
+                        .append(quote(path));
+                written = specifier.end();
+            }
+        }
+        return resolved.append(expression, written, expression.length())
+                .toString();
     }
 
     /**
@@ -1642,7 +1708,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             if (packageName != null) {
                 undeclared.add(new ImportIssue(definition.getName(),
                         method.getName(), method.getDeclaringClass().getName(),
-                        module.from(), packageName));
+                        module.from(), packageName, DECLARED_WITH_ANNOTATION));
             }
         }
         return undeclared;

@@ -364,6 +364,29 @@ class TaskGenerateJsDefinitionsTest {
         void start();
     }
 
+    @JsDefinition
+    public interface DynamicImportJs extends JsSnippets {
+        @JsExpression("return import('./addon/dyn.js');")
+        JsFunction loadAddon();
+
+        // A file of the project is resolved. An alias, a package, a computed
+        // path and a string are left as written.
+        @JsExpression("return Promise.all([import(\"./project.js\"), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`)]).then(() => './addon.js');")
+        JsFunction loadProject(String name);
+    }
+
+    @JsDefinition
+    public interface DynamicImportInvokerJs extends JsInvokers {
+        @JsExpression("await import('./addon/dyn.js'); this.ready = true;")
+        void load();
+    }
+
+    @JsDefinition
+    public interface MissingDynamicImportJs extends JsSnippets {
+        @JsExpression("return import('./missing/dyn.js');")
+        JsFunction load();
+    }
+
     // A default of Flow and one declared with @NpmPackage, which the build
     // writes into package.json after rendering
     @JsDefinition
@@ -1711,6 +1734,80 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
+    void dynamicImportOfAFile_resolvedAsJsModuleIs()
+            throws ExecutionFailedException, IOException,
+            NoSuchMethodException {
+        ClassFinder classFinder = mock(ClassFinder.class);
+        when(classFinder.getAnnotatedClasses(JsDefinition.class)).thenReturn(
+                Set.of(DynamicImportJs.class, DynamicImportInvokerJs.class));
+        when(classFinder.getResource(
+                Constants.RESOURCES_FRONTEND_DEFAULT + "/addon/dyn.js"))
+                .thenReturn(TaskGenerateJsDefinitionsTest.class
+                        .getResource("TaskGenerateJsDefinitionsTest.class"));
+        Options importingOptions = new Options(mock(Lookup.class), classFinder,
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(false);
+
+        new TaskGenerateJsDefinitions(importingOptions).execute();
+
+        String content = Files
+                .readString(new File(new File(frontendFolder, GENERATED),
+                        JS_DEFINITIONS_FILE_NAME).toPath());
+        // A file of a jar, from where the build copies it
+        assertTrue(content.contains(String.join(
+                System.lineSeparator(),
+                "window.Vaadin.Flow.jsSnippets[\""
+                        + JsCall.functionId(DynamicImportJs.class
+                                .getMethod("loadAddon"))
+                        + "\"] = function () {",
+                "  return function () {",
+                "return import(\"Frontend/generated/jar-resources/addon/dyn.js\");")),
+                content);
+        assertTrue(content.contains(
+                "await import(\"Frontend/generated/jar-resources/addon/dyn.js\"); this.ready = true;"),
+                content);
+        // A file of the project; what names no file of either is as written
+        assertTrue(content.contains(
+                "return Promise.all([import(\"Frontend/project.js\"), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`)]).then(() => './addon.js');"),
+                content);
+
+        JsonNode ids = JacksonUtils.getMapper().readTree(
+                Files.readString(new File(new File(frontendFolder, GENERATED),
+                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME)
+                        .toPath()));
+        // Hashed as the modules of @JsDefinitionImport are
+        assertEquals(
+                List.of("Frontend/generated/jar-resources/addon/dyn.js",
+                        "Frontend/project.js"),
+                JacksonUtils
+                        .<JsonNode> stream((ArrayNode) ids
+                                .get(TaskGenerateJsDefinitions.IMPORTS_KEY))
+                        .map(JsonNode::asString).toList());
+    }
+
+    @Test
+    void dynamicImportOfAFileNotFound_failsTheBuildNamingTheInterfaceAndMethod() {
+        Options importingOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(Set.of(MissingDynamicImportJs.class)),
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(true);
+
+        ExecutionFailedException exception = assertThrows(
+                ExecutionFailedException.class,
+                new TaskGenerateJsDefinitions(importingOptions)::execute);
+
+        String message = exception.getMessage();
+        assertTrue(message.contains(MissingDynamicImportJs.class.getName()
+                + " (method load): the module './missing/dyn.js' that it"
+                + " imports with import() in @JsExpression can not be found"),
+                message);
+        assertTrue(message.contains(Constants.RESOURCES_FRONTEND_DEFAULT),
+                message);
+        assertFalse(new File(new File(frontendFolder, GENERATED),
+                JS_DEFINITIONS_FILE_NAME).exists());
+    }
+
+    @Test
     void importOnATypeThatIsNotADefinition_failsTheBuild() {
         ClassFinder classFinder = mock(ClassFinder.class);
         when(classFinder.getAnnotatedClasses(JsDefinitionImport.class))
@@ -1915,12 +2012,14 @@ class TaskGenerateJsDefinitionsTest {
                 List.of(new TaskGenerateJsDefinitions.InvalidDefinition(
                         "b.WrongJs", "b.WrongJs declares 'class' as a name")),
                 List.of(new TaskGenerateJsDefinitions.ImportIssue("c.MissingJs",
-                        "start", "c.MissingJs", "./a.js", "no file a"),
+                        "start", "c.MissingJs", "./a.js", "no file a",
+                        "@JsDefinitionImport"),
                         new TaskGenerateJsDefinitions.ImportIssue("c.MissingJs",
-                                "init", "c.MissingJs", "./a.js", "no file a"),
+                                "init", "c.MissingJs", "./a.js", "no file a",
+                                "@JsDefinitionImport"),
                         new TaskGenerateJsDefinitions.ImportIssue(
                                 "a.ExtendingJs", "run", "a.Mixin", "./b.js",
-                                "no file b")),
+                                "no file b", "@JsDefinitionImport")),
                 List.of("d.ImportOnClass"), List.of());
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito
