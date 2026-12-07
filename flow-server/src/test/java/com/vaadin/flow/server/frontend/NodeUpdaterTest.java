@@ -11,11 +11,17 @@ package com.vaadin.flow.server.frontend;
 import java.io.File;
 import java.io.IOException;
 import java.net.URL;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.IOUtils;
 import org.hamcrest.MatcherAssert;
 import org.hamcrest.core.StringContains;
 import org.junit.Assert;
@@ -150,6 +156,37 @@ public class NodeUpdaterTest {
         Assert.assertEquals("3.2.0", getPolymerVersion(object));
         Assert.assertEquals("3.2.0", getPolymerVersion(
                 object.getObject(NodeUpdater.VAADIN_DEP_KEY)));
+    }
+
+    @Test
+    public void getDefaultDevDependencies_includesPackagesRequiredByWebpackConfig()
+            throws IOException {
+        String webpackConfig = IOUtils.toString(
+                NodeUpdater.class.getResource("/webpack.generated.js"), UTF_8);
+        Set<String> nodeBuiltIns = new HashSet<>(
+                Arrays.asList("fs", "path", "net"));
+        Set<String> defaults = NodeUpdater.getDefaultDevDependencies()
+                .keySet();
+
+        Set<String> required = new HashSet<>();
+        Matcher matcher = Pattern.compile("require\\(['\"]([^'\"]+)['\"]\\)")
+                .matcher(webpackConfig);
+        while (matcher.find()) {
+            String module = matcher.group(1);
+            // @vaadin/ plugins are installed from the flow-frontend folder
+            if (!nodeBuiltIns.contains(module)
+                    && !module.startsWith("@vaadin/")
+                    && !module.startsWith(".")) {
+                required.add(module);
+            }
+        }
+
+        Assert.assertTrue(required.contains("terser-webpack-plugin"));
+        Set<String> missing = new HashSet<>(required);
+        missing.removeAll(defaults);
+        Assert.assertEquals(
+                "Packages required by webpack.generated.js must be default dev dependencies",
+                Collections.emptySet(), missing);
     }
 
     @Test
