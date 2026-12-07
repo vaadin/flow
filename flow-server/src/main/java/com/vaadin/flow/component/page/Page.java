@@ -708,7 +708,9 @@ public class Page implements Serializable {
      * connector is installed on. Send data of a component, such as its items or
      * text, through {@link Element#executeJs(Class)} on its element instead. A
      * call made with this method is queued before those element calls, so the
-     * connector is installed before they run.
+     * connector is normally installed before they run. See
+     * {@link JsModuleInvokers} for the cases where a call waits for its modules
+     * and runs after the calls made after it.
      * <p>
      * The interface can import other modules too. Each of these imports must
      * set <code>defaultExport</code>, <code>namespace</code> or
