@@ -117,7 +117,7 @@ public class FrontendTools {
      * 
      * @since 25.0
      */
-    public static final int MAX_SUPPORTED_NODE_MAJOR_VERSION = 24;
+    public static final int MAX_SUPPORTED_NODE_MAJOR_VERSION = 26;
     private static final int SUPPORTED_NPM_MAJOR_VERSION = 11;
     private static final int SUPPORTED_NPM_MINOR_VERSION = 3;
 
