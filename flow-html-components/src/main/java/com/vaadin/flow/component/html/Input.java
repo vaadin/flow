@@ -217,9 +217,11 @@ public class Input extends AbstractSinglePropertyField<Input, String>
     }
 
     /*
-     * In ON_CHANGE and ON_BLUR mode the value is sent only when the input loses
-     * focus or the user commits it, so a shortcut listener would otherwise see
-     * the old value while the user is still typing.
+     * A keyboard shortcut listener should see what the user has typed. In
+     * ON_CHANGE and ON_BLUR mode the value would otherwise be sent only when
+     * the input loses focus or the user commits it, and in LAZY and TIMEOUT
+     * mode only after the debounce, so the value is sent on vaadin-sync in
+     * every mode.
      */
     private void updateShortcutSync() {
         if (currentMode == null && shortcutSyncRegistration != null) {

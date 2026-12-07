@@ -50,6 +50,8 @@ class InputTest extends ComponentTest {
 
     @Test
     void valueSynchronizedBeforeShortcutInEveryValueChangeMode() {
+        assertFalse(isValueSynchronizedBeforeShortcut(new Input(null)));
+
         Input input = new Input();
         for (ValueChangeMode mode : ValueChangeMode.values()) {
             input.setValueChangeMode(mode);

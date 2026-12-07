@@ -40,7 +40,9 @@ public class ShadowRootShortcutsWithValueChangeModeIT
         open(ValueChangeMode.ON_CHANGE.name());
 
         DivElement div = $(DivElement.class).id("test-element");
-        InputTextElement input = div.$(InputTextElement.class).id("input");
+        // An input that does not send its value on vaadin-sync
+        InputTextElement input = div.$(InputTextElement.class)
+                .id("change-input");
         input.focus();
         input.sendKeys(text);
 

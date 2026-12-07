@@ -125,8 +125,8 @@ public interface ClickNotifier<T extends Component> extends Serializable {
      * Before the shortcut is sent to the server, a {@code vaadin-sync} DOM
      * event is fired on the focused element, so that a field which sends its
      * value only on change or blur can send it before the click event handler
-     * is executed (e.g. when Enter key saves a form). For a component that does
-     * not react to that event,
+     * is executed (e.g. when Enter key saves a form). For a field that does not
+     * synchronize its value on that event,
      * {@link ShortcutRegistration#resetFocusOnActiveElement()} resets focus on
      * the active element before triggering the click event handler, which
      * commits the value by blurring the field.

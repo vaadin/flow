@@ -261,9 +261,11 @@ describe('shortcut origin guards', () => {
     owner.appendChild(field);
     input.focus();
 
-    // The element each sync event was dispatched on
+    // The element each sync event was dispatched on, seen from an ancestor
+    // of the field, so the event has to bubble out of the shadow root
     const syncs: EventTarget[] = [];
-    field.addEventListener('vaadin-sync', (e) => syncs.push(e.composedPath()[0]));
+    const listener = (e: Event) => syncs.push(e.composedPath()[0]);
+    owner.addEventListener('vaadin-sync', listener);
     const options = {
       keys: ['KeyS'],
       requiredModifiers: 'Control',
@@ -285,6 +287,7 @@ describe('shortcut origin guards', () => {
     // Dispatched from the focused input, across the shadow boundary
     expect(syncs.length).to.equal(1);
     expect(syncs[0] === input).to.be.true;
+    owner.removeEventListener('vaadin-sync', listener);
     field.remove();
   });
 

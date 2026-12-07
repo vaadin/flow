@@ -539,11 +539,10 @@ public class ShortcutRegistration implements Registration, Serializable {
     /**
      * Set if shortcut resets focus on active element before triggering shortcut
      * event handler. Reset means to first <code>blur()</code> and then
-     * <code>focus()</code> the element. If element is an input field with a
-     * ValueChangeMode.ON_CHANGE that does not synchronize its value on the
-     * {@code vaadin-sync} event, then resetting focus ensures that value change
-     * event is triggered before shortcut event is handled. Active element is
-     * <code>document.activeElement</code> or
+     * <code>focus()</code> the element. If element is a field that does not
+     * synchronize its value on the {@code vaadin-sync} event, then resetting
+     * focus ensures that value change event is triggered before shortcut event
+     * is handled. Active element is <code>document.activeElement</code> or
      * <code>shadowRoot.activeElement</code> if active element is the
      * <code>shadowRoot</code>.
      *

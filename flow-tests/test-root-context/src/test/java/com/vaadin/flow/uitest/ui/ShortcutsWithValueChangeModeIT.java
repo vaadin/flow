@@ -62,7 +62,8 @@ public class ShortcutsWithValueChangeModeIT extends ChromeBrowserTest {
     public void onChangeValueChange_shortcutExecution_resetFocusOnActiveElement_valueSentToServer() {
         open(ValueChangeMode.ON_CHANGE.name());
 
-        InputTextElement input = $(InputTextElement.class).id("input");
+        // An input that does not send its value on vaadin-sync
+        InputTextElement input = $(InputTextElement.class).id("change-input");
         input.focus();
         input.sendKeys(text);
 
