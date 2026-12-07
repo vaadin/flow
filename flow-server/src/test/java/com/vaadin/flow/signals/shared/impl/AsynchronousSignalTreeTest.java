@@ -221,6 +221,30 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
         assertEquals(List.of(List.of(second)), tree.submitted);
     }
 
+    @ParameterizedTest
+    @MethodSource("applicationFailures")
+    void confirm_resultHandlerAndSubmitThrow_handlerFailureThrown(
+            Exception failure) {
+        AsyncTestTree tree = new AsyncTestTree();
+        SignalCommand second = TestUtil.writeRootValueCommand("second");
+        SignalCommand third = TestUtil.writeRootValueCommand("third");
+        Exception submitFailure = new IllegalStateException("submit");
+
+        tree.commitSingleCommand(TestUtil.writeRootValueCommand("first"),
+                result -> sneakyThrow(failure));
+        tree.commitSingleCommand(second);
+        tree.nextSubmitFailure = submitFailure;
+
+        Exception thrown = assertThrows(Exception.class,
+                tree::confirmSubmitted);
+        assertSame(failure, thrown);
+        assertEquals(List.of(submitFailure), List.of(thrown.getSuppressed()));
+
+        tree.commitSingleCommand(third);
+
+        assertEquals(List.of(List.of(second, third)), tree.submitted);
+    }
+
     @Test
     void confirm_resultHandlerCommits_onlyOneBatchSubmitted() {
         AsyncTestTree tree = new AsyncTestTree();
