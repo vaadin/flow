@@ -26,8 +26,6 @@ import org.junit.jupiter.api.parallel.Isolated;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.WebDriver;
-import org.openqa.selenium.chrome.ChromeDriver;
-import org.openqa.selenium.chrome.ChromeOptions;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
 import com.vaadin.testbench.BrowserTest;
@@ -54,13 +52,7 @@ class DevLoopSpringStatisticsIT extends BrowserTestBase
 
     @Override
     public WebDriver createDriver() {
-        ChromeOptions options = new ChromeOptions();
-        options.addArguments("--headless=new", "--disable-gpu",
-                "--disable-backgrounding-occluded-windows");
-        // Required in CI and containers, which disable the Chrome sandbox and
-        // have a small /dev/shm.
-        options.addArguments("--no-sandbox", "--disable-dev-shm-usage");
-        return new ChromeDriver(options);
+        return DevLoopBrowsers.createDriver();
     }
 
     @BeforeEach
@@ -107,8 +99,9 @@ class DevLoopSpringStatisticsIT extends BrowserTestBase
     }
 
     private void openTheView() {
-        getDriver()
-                .get("http://localhost:" + AbstractDevLoopIT.SERVER_PORT + "/");
+        getDriver().get(
+                AbstractDevLoopIT.rootUrl(DevLoopBrowsers.deploymentHostname())
+                        + "/");
         // The first snapshot after navigating is usually empty - Vaadin renders
         // client-side - so wait for something the view owns.
         new WebDriverWait(getDriver(), Duration.ofMinutes(2))
