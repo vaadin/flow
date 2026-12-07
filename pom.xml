@@ -147,7 +147,7 @@
          repository metadata when modules install in parallel (-T). -->
     <maven.install.plugin.version>3.2.0</maven.install.plugin.version>
     <testbench.version>25.4.0-rc1</testbench.version>
-    <jetty.version>12.1.15</jetty.version>
+    <jetty.version>12.1.16</jetty.version>
     <properties-maven-plugin.version>1.4.0</properties-maven-plugin.version>
     <build-helper-maven-plugin.version>3.9.0</build-helper-maven-plugin.version>
     <maven.version>3.10.2</maven.version>
