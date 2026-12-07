@@ -160,6 +160,7 @@ public class NodeUpdaterTest {
         expectedDependencies.add("webpack");
         expectedDependencies.add("webpack-cli");
         expectedDependencies.add("webpack-dev-server");
+        expectedDependencies.add("terser-webpack-plugin");
         expectedDependencies.add("compression-webpack-plugin");
         expectedDependencies.add("extra-watch-webpack-plugin");
         expectedDependencies.add("webpack-merge");
