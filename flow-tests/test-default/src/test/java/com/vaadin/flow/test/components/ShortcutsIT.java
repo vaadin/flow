@@ -189,7 +189,8 @@ public class ShortcutsIT extends AbstractDefaultIT {
         textField2.sendKeys("value 2");
         sendKeys(Keys.ENTER);
 
-        assertActualEquals("click: ");
+        // the focused input's value is sent before the shortcut fires
+        assertActualEquals("click: value 2");
     }
 
     @BrowserTest
@@ -228,7 +229,8 @@ public class ShortcutsIT extends AbstractDefaultIT {
         textField7.sendKeys("value 7");
         sendKeys(Keys.ENTER);
 
-        assertActualEquals("click5: ");
+        // the focused input's value is sent before the shortcut fires
+        assertActualEquals("click5: value 7");
     }
 
     @BrowserTest

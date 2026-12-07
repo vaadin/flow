@@ -22,6 +22,13 @@
  * popover/modal origin guards (#24974).
  */
 
+// Fired on the focused element right before a matching shortcut is sent to
+// the server. A field that sends its value only on change or blur still has
+// the focus when the shortcut fires, so it would otherwise reach the server
+// only after the shortcut listener has run (#7046). Components listen for it
+// to send their pending input first.
+const SYNC_EVENT = 'vaadin-sync';
+
 // The key and modifiers of a shortcut. Modifier names are those of
 // KeyboardEvent.getModifierState, separated by spaces.
 interface KeyCombination {
@@ -87,6 +94,22 @@ function eventScope(event: Event): Element | null {
 // listenOn element and no longer reflects where the keydown happened.
 function originScope(event: RelayedKeyboardEvent): Element | null {
   return '_vaadinShortcutOriginScope' in event ? (event._vaadinShortcutOriginScope ?? null) : eventScope(event);
+}
+
+// The element that has the focus, looked up through open shadow roots.
+function innermostActiveElement(): Element | null {
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  return active;
+}
+
+// Asks the focused component to send its pending input. The event is
+// dispatched synchronously, so whatever a component sends in response is
+// queued before the shortcut event.
+function dispatchSyncEvent(): void {
+  innermostActiveElement()?.dispatchEvent(new CustomEvent(SYNC_EVENT, { bubbles: true, composed: true }));
 }
 
 function splitModifiers(modifiers: string): string[] {
@@ -177,6 +200,7 @@ const shortcut = {
     if (options.resetFocus) {
       $wnd.Vaadin.Flow.resetFocus();
     }
+    dispatchSyncEvent();
     return true;
   },
 

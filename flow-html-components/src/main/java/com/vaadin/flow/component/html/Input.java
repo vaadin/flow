@@ -29,6 +29,7 @@ import com.vaadin.flow.component.PropertyDescriptors;
 import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.data.value.HasValueChangeMode;
 import com.vaadin.flow.data.value.ValueChangeMode;
+import com.vaadin.flow.shared.Registration;
 
 /**
  * Component representing an <code>&lt;input&gt;</code> element.
@@ -58,6 +59,9 @@ public class Input extends AbstractSinglePropertyField<Input, String>
 
     /** The value change mode currently applied to the element. */
     private ValueChangeMode currentMode;
+
+    /** Synchronizes the value right before a keyboard shortcut is sent. */
+    private Registration shortcutSyncRegistration;
 
     /**
      * Creates a new input without any specific type, with
@@ -209,6 +213,23 @@ public class Input extends AbstractSinglePropertyField<Input, String>
         setSynchronizedEvent(
                 ValueChangeMode.eventForMode(valueChangeMode, "input"));
         applyChangeTimeout();
+        updateShortcutSync();
+    }
+
+    /*
+     * In ON_CHANGE and ON_BLUR mode the value is sent only when the input loses
+     * focus or the user commits it, so a shortcut listener would otherwise see
+     * the old value while the user is still typing.
+     */
+    private void updateShortcutSync() {
+        if (currentMode == null && shortcutSyncRegistration != null) {
+            shortcutSyncRegistration.remove();
+            shortcutSyncRegistration = null;
+        } else if (currentMode != null && shortcutSyncRegistration == null) {
+            shortcutSyncRegistration = getElement()
+                    .addEventListener("vaadin-sync", event -> {
+                    }).synchronizeProperty("value");
+        }
     }
 
     @Override
