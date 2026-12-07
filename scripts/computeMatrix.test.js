@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { getSlowTestModules } = require('./computeMatrix');
+const { getSlowTestModules, splitArray } = require('./computeMatrix');
 
 const TEST_DIR = 'src/test/java/com/vaadin/flow';
 const property = (groups) => `<properties><slowTestGroups>${groups}</slowTestGroups></properties>`;
@@ -61,3 +61,16 @@ for (const pom of ['pom.xml', 'flow-tests/pom.xml']) {
     assert.throws(() => inReactor(files, getSlowTestModules), new RegExp(`^Error: ${escaped}: no slowTestGroups`));
   });
 }
+
+test('splitArray leaves the modules without a position out of slices that have fixed positions', () => {
+  const weights = {
+    'pinned-heavy': { pos: 1, weight: 10 },
+    'pinned-light': { pos: 2, weight: 1 },
+    'free-a': { weight: 3 },
+    'free-b': { weight: 2 }
+  };
+  const parts = splitArray(['pinned-heavy', 'pinned-light', 'free-a', 'free-b', 'free-c', 'free-d'], 4, weights);
+  assert.deepStrictEqual(parts[0], ['pinned-heavy']);
+  assert.deepStrictEqual(parts[1], ['pinned-light']);
+  assert.deepStrictEqual([...parts[2], ...parts[3]].sort(), ['free-a', 'free-b', 'free-c', 'free-d']);
+});
