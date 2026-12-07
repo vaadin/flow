@@ -42,8 +42,8 @@ import java.util.function.Consumer;
  * The build reaches it by name, through a class loader over this jar: the Maven
  * and Gradle plugins must not depend on the daemon, and the version that has to
  * be provisioned is the one in the jar the project resolves and the CLI will
- * run. So this class name, the {@link #VERSION} field and the signature of
- * {@link #provision(Consumer)} are a contract with
+ * run. So this class name, the {@link #VERSION} field and the signatures of
+ * {@link #cachedJar()} and {@link #provision(Consumer)} are a contract with
  * {@code DevCliInstaller.provisionHotswapAgent} that no compiler checks -
  * renaming any of them turns the install goal into a no-op that only warns.
  * <p>

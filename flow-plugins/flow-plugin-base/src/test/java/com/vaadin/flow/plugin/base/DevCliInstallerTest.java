@@ -213,22 +213,10 @@ public class DevCliInstallerTest {
     @Test
     public void provisionHotswapAgent_runsTheProvisionerFromTheGivenJar()
             throws Exception {
-        Path daemon = daemonJar("""
-                package com.vaadin.flow.devloop.daemon;
+        Path daemon = provisioningDaemonJar(Path.of("cache", "ha-9.9.9.jar"));
 
-                public final class HotswapAgentJar {
-                    public static final String VERSION = "9.9.9";
-
-                    public static java.nio.file.Path provision(
-                            java.util.function.Consumer<String> progress) {
-                        progress.accept("provisioning HotswapAgent 9.9.9");
-                        return java.nio.file.Path.of("cache", "ha-9.9.9.jar");
-                    }
-                }
-                """);
-
-        Optional<Path> provisioned = DevCliInstaller
-                .provisionHotswapAgent(daemon, info::add, warnings::add);
+        Optional<Path> provisioned = DevCliInstaller.provisionHotswapAgent(
+                daemon, version -> Optional.empty(), info::add, warnings::add);
 
         // The version reported is the one pinned by the jar that was handed
         // over, not one this plugin knows: the CLI runs the daemon the project
@@ -250,13 +238,58 @@ public class DevCliInstallerTest {
         // installed and correct, and the first start downloads as it used to.
         Path daemon = daemonJar(null);
 
-        Optional<Path> provisioned = DevCliInstaller
-                .provisionHotswapAgent(daemon, info::add, warnings::add);
+        Optional<Path> provisioned = DevCliInstaller.provisionHotswapAgent(
+                daemon, version -> Optional.empty(), info::add, warnings::add);
 
         Assert.assertEquals(Optional.empty(), provisioned);
         Assert.assertEquals(1, warnings.size());
         Assert.assertTrue(warnings.get(0),
                 warnings.get(0).contains("older than this plugin"));
+    }
+
+    @Test
+    public void provisionHotswapAgent_resolvedFromRepository_copiedIntoTheCache()
+            throws Exception {
+        Path cached = temporaryFolder.getRoot().toPath()
+                .resolve("devloop/ha-9.9.9.jar");
+        Path resolved = temporaryFolder.newFile("from-m2.jar").toPath();
+        Files.writeString(resolved, "agent bytes");
+        List<String> requested = new ArrayList<>();
+        Path daemon = provisioningDaemonJar(cached);
+
+        DevCliInstaller.provisionHotswapAgent(daemon, version -> {
+            requested.add(version);
+            return Optional.of(resolved);
+        }, info::add, warnings::add);
+
+        // Copied before provision() runs, so the daemon code finds it cached
+        // and verifies it instead of downloading.
+        Assert.assertEquals(List.of("9.9.9"), requested);
+        Assert.assertEquals("agent bytes", Files.readString(cached));
+    }
+
+    /**
+     * A daemon jar whose provisioner caches at {@code cached} and answers that
+     * path without downloading anything.
+     */
+    private Path provisioningDaemonJar(Path cached) throws Exception {
+        return daemonJar("""
+                package com.vaadin.flow.devloop.daemon;
+
+                public final class HotswapAgentJar {
+                    public static final String VERSION = "9.9.9";
+
+                    public static java.nio.file.Path cachedJar() {
+                        return java.nio.file.Path.of("%s");
+                    }
+
+                    public static java.nio.file.Path provision(
+                            java.util.function.Consumer<String> progress) {
+                        progress.accept("provisioning HotswapAgent 9.9.9");
+                        return cachedJar();
+                    }
+                }
+                """.formatted(cached.toString().replace("\\", "\\\\")));
     }
 
     /**

@@ -115,7 +115,7 @@ The HotswapAgent jar is *not* here: it is cached per machine under
 `~/.vaadin/devloop/`, pinned by version and verified against a SHA-256, so one
 download serves every application and a `mvn clean` does not throw it away.
 `HotswapAgentJar` owns all three facts and is the only code that downloads
-anything.
+anything directly.
 
 It is provisioned by `mvn flow:install-dev-cli`, not by the first `start`, so a
 machine set up while it had network access can run the loop afterwards with
@@ -128,6 +128,9 @@ predates this only gets a warning, and the goal and the `start` can never
 disagree about the version. The daemon still provisions on demand through the
 same code and into the same cache, so a project that never ran the goal is
 unaffected and one that did never downloads twice.
+The goal first resolves `org.hotswapagent:hotswap-agent` through Maven and
+copies it into the cache, so the mirrors, proxies and local repository of the
+build apply; the direct download is the fallback for when that fails.
 `-Dvaadin.devcli.skipHotswapAgent=true` installs the CLI without it; dropping
 the pinned jar into `~/.vaadin/devloop/` by hand works too, since what is
 there is checksum-verified either way.

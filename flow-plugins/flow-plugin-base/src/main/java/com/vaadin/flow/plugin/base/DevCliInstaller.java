@@ -23,6 +23,7 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -31,6 +32,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -198,6 +200,11 @@ public final class DevCliInstaller {
      * {@code ~/.vaadin/devloop}, so one download serves every application on
      * the machine and a {@code mvn clean} does not throw it away.
      * <p>
+     * When the cache does not have the jar yet, it is first taken from the
+     * build tool's own repositories, so that it comes through the mirrors,
+     * proxies and local repository the build is configured with. Only when
+     * those do not have it does the daemon code download it directly.
+     * <p>
      * The work is done by {@code HotswapAgentJar} inside {@code daemonJar},
      * reached through a throwaway class loader rather than by depending on the
      * daemon from here. Two reasons, and the second is the one that decides it.
@@ -218,6 +225,10 @@ public final class DevCliInstaller {
      *
      * @param daemonJar
      *            the {@code flow-devloop-daemon} jar the project resolves
+     * @param resolveFromRepository
+     *            resolves the {@code org.hotswapagent:hotswap-agent} jar of the
+     *            given version through the build tool, or answers empty when it
+     *            cannot
      * @param info
      *            where progress and the outcome are reported
      * @param warn
@@ -230,6 +241,7 @@ public final class DevCliInstaller {
      *             found in the cache nor downloaded
      */
     public static Optional<Path> provisionHotswapAgent(Path daemonJar,
+            Function<String, Optional<Path>> resolveFromRepository,
             Consumer<String> info, Consumer<String> warn) throws IOException {
         try (URLClassLoader loader = new URLClassLoader(
                 new URL[] { daemonJar.toUri().toURL() },
@@ -246,6 +258,18 @@ public final class DevCliInstaller {
                 return Optional.empty();
             }
             String version = (String) provisioner.getField("VERSION").get(null);
+            Path cached = (Path) provisioner.getMethod("cachedJar")
+                    .invoke(null);
+            if (!Files.isRegularFile(cached)) {
+                Optional<Path> resolved = resolveFromRepository.apply(version);
+                if (resolved.isPresent()) {
+                    copyIntoCache(resolved.get(), cached);
+                    info.accept("copied HotswapAgent " + version + " from "
+                            + resolved.get());
+                }
+            }
+            // Also after a copy: provision() is what verifies the pinned
+            // checksum of whatever is in the cache.
             // Parameter and return type both come from java.base, so the two
             // class loaders agree on them with nothing to adapt between them.
             Path jar = (Path) provisioner.getMethod("provision", Consumer.class)
@@ -267,6 +291,21 @@ public final class DevCliInstaller {
             throw new IOException("the dev-loop daemon in " + daemonJar
                     + " does not expose the provisioning API this plugin "
                     + "expects", e);
+        }
+    }
+
+    private static void copyIntoCache(Path source, Path cached)
+            throws IOException {
+        Files.createDirectories(cached.getParent());
+        // A unique temp name, as the daemon's own download uses: another build
+        // or a daemon can be provisioning the same cache at the same time.
+        Path temp = Files.createTempFile(cached.getParent(),
+                cached.getFileName().toString(), ".part");
+        try {
+            Files.copy(source, temp, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(temp, cached, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
         }
     }
 
