@@ -15,6 +15,7 @@
     "@vaadin/testscope-button": "../vite-test-assets/packages/@vaadin/testscope-button",
     "@vaadin/testscope-map": "../vite-test-assets/packages/@vaadin/testscope-map",
     "@vaadin/vaadin-themable-mixin": "25.2.9",
+    "@vaadin/vaadin-usage-statistics": "2.1.3",
     "copy-to-clipboard": "^3.3.1",
     "lit": "3.3.3",
     "react": "19.3.1",
@@ -46,6 +47,7 @@
     "dependencies": {
       "@polymer/polymer": "3.5.2",
       "@vaadin/vaadin-themable-mixin": "25.2.9",
+      "@vaadin/vaadin-usage-statistics": "2.1.3",
       "lit": "3.3.3",
       "react": "19.3.1",
       "react-dom": "19.3.1",
@@ -72,6 +74,6 @@
       "vite": "8.4.1",
       "vite-plugin-checker": "1.1.0"
     },
-    "hash": "8f22b9e17d353712e1a67b70a69e2e15b593d365598cdd44b94c261a96e09364"
+    "hash": "c490f70a8e733397422099b6edc70802b4fe91d46fc95c041a88e11b93b2471b"
   }
 }
