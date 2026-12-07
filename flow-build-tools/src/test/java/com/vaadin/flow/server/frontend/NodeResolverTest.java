@@ -226,6 +226,10 @@ class NodeResolverTest {
                         FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION, 99, 0),
                         GLOBAL_NODE_FOLDER),
                 "A later release of the maximum supported major version should be accepted");
+        assertTrue(
+                resolver.isSupportedGlobalVersion(new FrontendVersion(26, 0, 0),
+                        GLOBAL_NODE_FOLDER),
+                "Node.js 26, the long-term support line after 24, should be accepted");
     }
 
     @Test
@@ -257,7 +261,8 @@ class NodeResolverTest {
 
     @Test
     void globalNode_newerThanMaximumWithoutInstalledNode_warnsHowToUseItAnyway() {
-        int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 1;
+        // The next even major version, as an odd one is rejected anyway
+        int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 2;
         Logger logger = spy(Logger.class);
 
         rejectGlobalVersion(newerMajor, logger);
@@ -273,7 +278,8 @@ class NodeResolverTest {
     void globalNode_newerThanMaximumWithInstalledNode_isNotWarnedAbout()
             throws IOException {
         stubInstallation(VERSION);
-        int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 1;
+        // The next even major version, as an odd one is rejected anyway
+        int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 2;
         Logger logger = spy(Logger.class);
 
         rejectGlobalVersion(newerMajor, logger);
