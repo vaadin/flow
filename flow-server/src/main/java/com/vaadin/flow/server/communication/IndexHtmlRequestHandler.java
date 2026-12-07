@@ -172,7 +172,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             String nonce = createContentSecurityPolicyNonce();
             ContentSecurityPolicy policy = StrictContentSecurityPolicy
                     .create(nonce);
-            if (!config.isProductionMode()) {
+            if (config.isUsageStatisticsEnabled()) {
                 // The browser sends the development mode usage statistics
                 // to tools.vaadin.com
                 policy.addSources("connect-src", USAGE_STATISTICS_ORIGIN);
