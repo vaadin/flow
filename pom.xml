@@ -149,7 +149,7 @@
     <testbench.version>25.4.0-beta3</testbench.version>
     <jetty.version>12.1.15</jetty.version>
     <properties-maven-plugin.version>1.4.0</properties-maven-plugin.version>
-    <build-helper-maven-plugin.version>3.8.0</build-helper-maven-plugin.version>
+    <build-helper-maven-plugin.version>3.9.0</build-helper-maven-plugin.version>
     <maven.version>3.10.2</maven.version>
     <maven-plugin-annotations.version>3.16.0</maven-plugin-annotations.version>
     <jandex.plugin.version>3.6.1</jandex.plugin.version>
