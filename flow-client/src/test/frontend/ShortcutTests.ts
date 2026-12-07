@@ -253,7 +253,7 @@ describe('shortcut origin guards', () => {
     }
   });
 
-  it('fires vaadin-sync on the focused element before a matching shortcut passes', () => {
+  it('fires vaadin-sync on the focused element before a matching shortcut passes and when it loses the focus', () => {
     // A field whose focused input is in its shadow root
     const field = document.createElement('div');
     const input = document.createElement('input');
@@ -287,6 +287,17 @@ describe('shortcut origin guards', () => {
     // Dispatched from the focused input, across the shadow boundary
     expect(syncs.length).to.equal(1);
     expect(syncs[0] === input).to.be.true;
+
+    // Fired once more when the input loses the focus, however many
+    // shortcuts were sent while it had it
+    expect(matchKeydown('KeyS', true)).to.be.true;
+    expect(syncs.length).to.equal(2);
+    input.blur();
+    expect(syncs.length).to.equal(3);
+    expect(syncs[2] === input).to.be.true;
+    input.focus();
+    input.blur();
+    expect(syncs.length).to.equal(3);
     owner.removeEventListener('vaadin-sync', listener);
     field.remove();
   });

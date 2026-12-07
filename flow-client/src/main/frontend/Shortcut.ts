@@ -105,11 +105,38 @@ function innermostActiveElement(): Element | null {
   return active;
 }
 
+// Elements that fire the sync event again when they lose the focus.
+const syncOnFocusOut = new WeakSet<Element>();
+
+function fireSyncEvent(element: Element): void {
+  element.dispatchEvent(new CustomEvent(SYNC_EVENT, { bubbles: true, composed: true }));
+}
+
 // Asks the focused component to send its pending input. The event is
 // dispatched synchronously, so whatever a component sends in response is
 // queued before the shortcut event.
+//
+// The event is fired again when the element loses the focus. A native change
+// event fires on blur only if the value differs from the value at focus time.
+// If the user reverts to that value after the shortcut, no change fires, and
+// the server would keep the value sent for the shortcut.
 function dispatchSyncEvent(): void {
-  innermostActiveElement()?.dispatchEvent(new CustomEvent(SYNC_EVENT, { bubbles: true, composed: true }));
+  const active = innermostActiveElement();
+  if (!active) {
+    return;
+  }
+  fireSyncEvent(active);
+  if (!syncOnFocusOut.has(active)) {
+    syncOnFocusOut.add(active);
+    active.addEventListener(
+      'focusout',
+      () => {
+        syncOnFocusOut.delete(active);
+        fireSyncEvent(active);
+      },
+      { once: true }
+    );
+  }
 }
 
 function splitModifiers(modifiers: string): string[] {

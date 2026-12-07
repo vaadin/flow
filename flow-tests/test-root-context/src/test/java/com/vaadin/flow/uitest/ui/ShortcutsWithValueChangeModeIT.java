@@ -86,9 +86,26 @@ public class ShortcutsWithValueChangeModeIT extends ChromeBrowserTest {
         // q also clicks the button, and is typed into the input as well
         input.sendKeys("aqbqc");
 
-        Assert.assertEquals("aqbqc", input.getValue());
         // the second q is pressed when the input holds "aqb"
         assertServerValue("aqb");
+        // the response to the shortcut has not overwritten what was typed
+        Assert.assertEquals("aqbqc", input.getValue());
+    }
+
+    @Test
+    public void onChangeValueChange_valueRevertedAfterShortcut_revertedValueSentOnBlur() {
+        assertValueCommittedOnShortcutExecution(ValueChangeMode.ON_CHANGE);
+
+        InputTextElement input = $(InputTextElement.class).id("input");
+        // Back to the value the input had when it got the focus, so the
+        // browser fires no change event on blur
+        input.sendKeys(Keys.BACK_SPACE.toString().repeat(text.length()));
+        input.sendKeys(Keys.TAB);
+        Assert.assertNotEquals("The input should have lost the focus", input,
+                driver.switchTo().activeElement());
+
+        sendKeys(driver, Keys.CONTROL, Keys.ALT, "s");
+        assertServerValue("");
     }
 
     private void assertValueCommittedOnShortcutExecution(ValueChangeMode mode) {

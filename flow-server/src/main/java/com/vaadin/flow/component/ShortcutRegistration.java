@@ -57,6 +57,9 @@ import com.vaadin.flow.shared.Registration;
  * blur still has focus when the shortcut fires; it can synchronize its value on
  * this event so that the shortcut listener sees what the user typed, e.g. with
  * {@code getElement().addEventListener("vaadin-sync", e -> {}).synchronizeProperty("value")}.
+ * The event is fired once more on that element when it loses focus, because the
+ * browser fires no change event if the user has reverted the value to what it
+ * was when the field got focus.
  *
  * @author Vaadin Ltd.
  * @since 1.3
