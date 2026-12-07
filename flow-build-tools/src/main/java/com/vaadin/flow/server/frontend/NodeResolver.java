@@ -186,9 +186,9 @@ class NodeResolver implements java.io.Serializable {
     /**
      * Checks that a globally installed Node.js is one that Flow is tested
      * against: at least {@link FrontendTools#SUPPORTED_NODE_VERSION} and at
-     * most {@link FrontendTools#MAX_SUPPORTED_NODE_MAJOR_VERSION}, which is the
-     * long-term support line Flow is built on. A newer version is rejected with
-     * a message that tells how to use it anyway through the
+     * most {@link FrontendTools#MAX_SUPPORTED_NODE_MAJOR_VERSION}, the newest
+     * long-term support line it is tested with. A newer version is rejected
+     * with a message that tells how to use it anyway through the
      * {@link InitParameters#NODE_FOLDER} setting, naming the folder to set it
      * to. The message is a warning only when the Node.js to use instead is not
      * yet installed in the alternative directory, as the build then depends on
