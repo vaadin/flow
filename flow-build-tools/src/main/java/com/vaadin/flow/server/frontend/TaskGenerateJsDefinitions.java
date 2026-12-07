@@ -64,6 +64,7 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
+import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
@@ -224,8 +225,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     // A dynamic import of a literal path starting with ./, which names a file
     // of the frontend folder or of a jar, with whitespace or block comments,
     // such as /* @vite-ignore */, around the path. A path with a substitution
-    // or an escape is left alone, as is a method named import. Comments and
-    // strings are not told apart from code.
+    // or an escape is left alone, as is a method named import. One in a
+    // string is resolved too, as strings are not told apart from code.
     private static final String GAP = "(?:\\s|/\\*.*?\\*/)*";
 
     private static final Pattern DYNAMIC_FILE_IMPORT = Pattern.compile(
@@ -1561,9 +1562,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     .reduce((first, second) -> first + ", " + second)
                     .orElse("");
             String declared = JsCall.declaredExpression(method);
-            List<String> dynamicImports = new ArrayList<>();
-            String expression = resolveDynamicImports(declared, importResolver,
-                    dynamicImports::add);
+            String expression = resolveDynamicImports(declared, importResolver);
+            List<String> dynamicImports = findDynamicImports(declared);
             List<String> function = new ArrayList<>();
             List<String> importPaths = List.of();
             List<ImportIssue> undeclaredPackages = List.of();
@@ -1674,18 +1674,27 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * folder or of a jar, and would otherwise resolve against the folder of the
      * generated file. Everything else is left as it is written. The quotes are
      * kept, so an import written inside a string stays a valid string.
-     *
-     * @param modules
-     *            takes each module that is replaced, as it is written
      */
     private static String resolveDynamicImports(String expression,
-            ImportResolver importResolver, Consumer<String> modules) {
-        return DYNAMIC_FILE_IMPORT.matcher(expression).replaceAll(match -> {
-            String module = match.group(3);
-            modules.accept(module);
-            return Matcher.quoteReplacement(match.group(1) + match.group(2)
-                    + importResolver.toImport().apply(module) + match.group(2));
-        });
+            ImportResolver importResolver) {
+        return DYNAMIC_FILE_IMPORT.matcher(expression)
+                .replaceAll(
+                        match -> Matcher.quoteReplacement(match.group(1)
+                                + match.group(2) + importResolver.toImport()
+                                        .apply(match.group(3))
+                                + match.group(2)));
+    }
+
+    /**
+     * The modules of the dynamic imports that
+     * {@link #resolveDynamicImports(String, ImportResolver)} resolves, as they
+     * are written, leaving out those in a comment, which the bundler does not
+     * load and so does not need to find.
+     */
+    private static List<String> findDynamicImports(String expression) {
+        return DYNAMIC_FILE_IMPORT
+                .matcher(StringUtil.removeComments(expression, true)).results()
+                .map(match -> match.group(3)).toList();
     }
 
     /**

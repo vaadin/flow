@@ -379,7 +379,8 @@ class TaskGenerateJsDefinitionsTest {
 
     @JsDefinition
     public interface DynamicImportInvokerJs extends JsInvokers {
-        @JsExpression("await import('./addon/dyn.js'); this.ready = true;")
+        // A commented-out import of a file that is gone stops no build
+        @JsExpression("// return import('./removed.js');\nawait import('./addon/dyn.js'); this.ready = true;")
         void load();
     }
 
