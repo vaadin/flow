@@ -230,6 +230,10 @@ class NodeResolverTest {
                 resolver.isSupportedGlobalVersion(new FrontendVersion(26, 0, 0),
                         GLOBAL_NODE_FOLDER),
                 "Node.js 26 should be accepted");
+        assertTrue(
+                resolver.isSupportedGlobalVersion(new FrontendVersion(25, 0, 0),
+                        GLOBAL_NODE_FOLDER),
+                "A non-LTS version within the supported range should be accepted");
     }
 
     @Test
