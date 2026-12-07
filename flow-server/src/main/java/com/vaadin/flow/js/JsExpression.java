@@ -64,9 +64,9 @@ import com.vaadin.flow.dom.Element;
  * {@link com.vaadin.flow.component.page.Page#executeJs(Class)}, which runs on
  * no element.
  * <p>
- * The build resolves the path of a dynamic import with a literal path starting
- * with <code>./</code>, such as <code>import('./my-addon/editor.js')</code>,
- * the way {@link JsDefinitionImport#from()} is resolved: it names a file in the
+ * The build resolves a dynamic import whose literal path starts with
+ * <code>./</code>, such as <code>import('./my-addon/editor.js')</code>, as it
+ * resolves {@link JsDefinitionImport#from()}. The path names a file in the
  * frontend folder of the project or in <code>META-INF/frontend</code> of a jar.
  * The build fails when no such file is found. Any other path is left as it is
  * written.

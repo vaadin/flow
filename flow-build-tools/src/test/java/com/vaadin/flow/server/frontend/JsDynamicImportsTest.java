@@ -34,7 +34,9 @@ class JsDynamicImportsTest {
             "const s = `${import('./a.js')}`;",
             "const s = `${ { a: 1 }.a }`; import('./a.js');",
             "return /'/.test(s) && import('./a.js');",
-            "return typeof /\"/ && import('./a.js');" })
+            "return typeof /\"/ && import('./a.js');",
+            // Found once, not again for the import around it
+            "return import(`${await import('./a.js')}`);" })
     void literalModule_found(String code) {
         List<JsDynamicImports.Specifier> found = JsDynamicImports.find(code);
 

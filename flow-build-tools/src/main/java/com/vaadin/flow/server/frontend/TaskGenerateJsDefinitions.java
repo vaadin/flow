@@ -106,11 +106,10 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * that can not be found stops the build, as a missing {@code @JsModule} file
  * does, see {@link FrontendModuleResolver#findUnresolvableReason(String)}: it
  * is looked for before the frontend build runs, which would stop on it too but
- * without saying which interface declared the import. A dynamic import in the
- * JavaScript of a method, whose module is a literal path starting with
- * {@code ./}, is resolved and checked the same way, as the generated file is
- * not where such a path would otherwise be resolved from, see
- * {@link JsDynamicImports}.
+ * without saying which interface declared the import. A dynamic import of a
+ * literal {@code ./} path in the JavaScript of a method is resolved and checked
+ * the same way. Otherwise it would resolve against the folder of the generated
+ * file. See {@link JsDynamicImports}.
  * <p>
  * A production build that uses the bytecode scanner renders only the
  * definitions and event types that the scanner reaches from the entry points of
@@ -407,7 +406,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 groupByMethods(undeclaredPackages).forEach((issue,
                         methods) -> logger.debug(String.format(
                                 "The module '%s' that %s imports with"
-                                        + " %s for %s (%s)"
+                                        + " @JsDefinitionImport for %s (%s)"
                                         + " names the npm package '%s', which"
                                         + " is not a dependency of the project."
                                         + " Keeping the JavaScript, as the"
@@ -416,8 +415,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                                         + " Vite alias. If it is needed, add it"
                                         + " with @NpmPackage or to package.json",
                                 issue.module(), issue.importedBy(),
-                                issue.declaredWith(), issue.definition(),
-                                describeMethods(methods), issue.detail())));
+                                issue.definition(), describeMethods(methods),
+                                issue.detail())));
             }
         }
 

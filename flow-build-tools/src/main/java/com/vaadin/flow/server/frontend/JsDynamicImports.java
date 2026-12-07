@@ -26,12 +26,12 @@ import org.jspecify.annotations.Nullable;
  * literal, such as <code>import('./addon/dyn.js')</code>, so that a build can
  * resolve the path the way it resolves the path of {@code @JsModule}.
  * <p>
- * This is a scanner, not a parser: it skips comments, strings, template
- * literals and regular expressions, so that an <code>import(</code> in them is
- * not taken for one, and finds the <code>import</code> keyword followed by
- * <code>(</code>, a string literal or a template literal without substitutions,
- * and <code>)</code> or <code>,</code>. An import whose module is computed is
- * not found, nor is a method named <code>import</code>.
+ * This is a scanner, not a parser. It skips comments, strings, template
+ * literals and regular expressions, so an <code>import(</code> in them is not
+ * taken for one. It finds the <code>import</code> keyword, then <code>(</code>,
+ * a string literal or a template literal without substitutions, then
+ * <code>)</code> or <code>,</code>. An import whose module is computed is not
+ * found, nor is a method named <code>import</code>.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  */
@@ -158,8 +158,8 @@ final class JsDynamicImports {
         if (quote == '\'' || quote == '"') {
             end = skipString(start);
         } else if (quote == '`') {
-            end = skipTemplate(start);
-            if (code.substring(start, end).contains("${")) {
+            end = skipStaticTemplate(start);
+            if (end < 0) {
                 return;
             }
         } else {
@@ -217,6 +217,26 @@ final class JsDynamicImports {
                 return index + 1;
             } else if (c == '\n') {
                 return index;
+            } else {
+                index++;
+            }
+        }
+        return code.length();
+    }
+
+    // To after the closing backtick of a template without substitutions, or -1
+    // for one with a substitution, whose code the main scan goes through
+    private int skipStaticTemplate(int start) {
+        int index = start + 1;
+        while (index < code.length()) {
+            char c = code.charAt(index);
+            if (c == '\\') {
+                index += 2;
+            } else if (c == '`') {
+                return index + 1;
+            } else if (c == '$' && index + 1 < code.length()
+                    && code.charAt(index + 1) == '{') {
+                return -1;
             } else {
                 index++;
             }

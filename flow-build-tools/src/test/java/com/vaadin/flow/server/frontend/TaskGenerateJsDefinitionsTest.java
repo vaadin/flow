@@ -382,6 +382,13 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./addon.js", namespace = "addon")
+    public interface AnnotatedAndDynamicImportJs extends JsInvokers {
+        @JsExpression("addon.run(await import('./addon/dyn.js'));")
+        void run();
+    }
+
+    @JsDefinition
     public interface MissingDynamicImportJs extends JsSnippets {
         @JsExpression("return import('./missing/dyn.js');")
         JsFunction load();
@@ -1734,12 +1741,13 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
-    void dynamicImportOfAFile_resolvedAsJsModuleIs()
+    void dynamicImportOfAFile_resolvedLikeJsDefinitionImport()
             throws ExecutionFailedException, IOException,
             NoSuchMethodException {
         ClassFinder classFinder = mock(ClassFinder.class);
         when(classFinder.getAnnotatedClasses(JsDefinition.class)).thenReturn(
-                Set.of(DynamicImportJs.class, DynamicImportInvokerJs.class));
+                Set.of(DynamicImportJs.class, DynamicImportInvokerJs.class,
+                        AnnotatedAndDynamicImportJs.class));
         when(classFinder.getResource(
                 Constants.RESOURCES_FRONTEND_DEFAULT + "/addon/dyn.js"))
                 .thenReturn(TaskGenerateJsDefinitionsTest.class
@@ -1775,9 +1783,14 @@ class TaskGenerateJsDefinitionsTest {
                 Files.readString(new File(new File(frontendFolder, GENERATED),
                         TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME)
                         .toPath()));
-        // Hashed as the modules of @JsDefinitionImport are
+        assertTrue(content.contains(
+                "addon.run(await import(\"Frontend/generated/jar-resources/addon/dyn.js\"));"),
+                content);
+
+        // Hashed as the modules of @JsDefinitionImport are, with them
         assertEquals(
-                List.of("Frontend/generated/jar-resources/addon/dyn.js",
+                List.of("Frontend/addon.js",
+                        "Frontend/generated/jar-resources/addon/dyn.js",
                         "Frontend/project.js"),
                 JacksonUtils
                         .<JsonNode> stream((ArrayNode) ids
