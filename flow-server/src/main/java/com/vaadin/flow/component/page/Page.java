@@ -573,13 +573,13 @@ public class Page implements Serializable {
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
      * in Java is not sent to a production browser either.
      * <p>
-     * A call belongs to the UI, not to an element. Unlike a call made with
-     * {@link Element#executeJs(Class)}, it is not kept on the server while an
-     * {@link Element} argument is invisible, so its arguments reach the browser
-     * even when the component they come from is hidden with
-     * <code>setVisible(false)</code>. Send data of a component, such as its
-     * items or text, through {@link Element#executeJs(Class)} on its element
-     * instead.
+     * A call belongs to the UI, not to an element. A call made with
+     * {@link Element#executeJs(Class)} is kept on the server while the element
+     * it is made on is invisible. This call is sent right away, with all its
+     * arguments, even when an {@link Element} argument belongs to a component
+     * hidden with <code>setVisible(false)</code>. Send data of a component,
+     * such as its items or text, through {@link Element#executeJs(Class)} on
+     * its element instead.
      * <p>
      * To call the functions of a JavaScript module, use
      * {@link #executeModuleJs(Class)}.
@@ -699,15 +699,15 @@ public class Page implements Serializable {
      * and check the argument there, for example
      * <code>&#64;JsExpression("if ($0) this.initLazy($0)")</code>.
      * <p>
-     * A call belongs to the UI, not to an element. Unlike a call made with
-     * {@link Element#executeJs(Class)}, it is not kept on the server while an
-     * {@link Element} argument is invisible, so its arguments reach the browser
-     * even when the component they come from is hidden with
-     * <code>setVisible(false)</code>. So send only what may reach the browser
-     * while the component is hidden, such as the element that a connector is
-     * installed on. Send data of a component, such as its items or text,
-     * through {@link Element#executeJs(Class)} on its element instead. A call
-     * made with this method is queued before those element calls, so the
+     * A call belongs to the UI, not to an element. A call made with
+     * {@link Element#executeJs(Class)} is kept on the server while the element
+     * it is made on is invisible. This call is sent right away, with all its
+     * arguments, even when an {@link Element} argument belongs to a component
+     * hidden with <code>setVisible(false)</code>. So send only what may reach
+     * the browser while the component is hidden, such as the element that a
+     * connector is installed on. Send data of a component, such as its items or
+     * text, through {@link Element#executeJs(Class)} on its element instead. A
+     * call made with this method is queued before those element calls, so the
      * connector is installed before they run.
      * <p>
      * The interface can import other modules too. Each of these imports must
@@ -789,12 +789,13 @@ public class Page implements Serializable {
      * <code>value[$0]</code> instead of <code>value.$0</code> since JavaScript
      * variables aren't evaluated inside strings or property names.
      * <p>
-     * The invocation belongs to the UI, not to an element. Unlike an invocation
-     * made with {@link Element#executeJs(String, Object...)}, it is not kept on
-     * the server while an {@link Element} parameter is invisible, so the
-     * parameters reach the browser even when the component they come from is
-     * hidden with <code>setVisible(false)</code>. Send data of a component
-     * through its element instead.
+     * The invocation belongs to the UI, not to an element. An invocation made
+     * with {@link Element#executeJs(String, Object...)} is kept on the server
+     * while the element it is made on is invisible. This invocation is sent
+     * right away, with all its parameters, even when an {@link Element}
+     * parameter belongs to a component hidden with
+     * <code>setVisible(false)</code>. Send data of a component through its
+     * element instead.
      * <p>
      * The expression is sent to the browser and compiled there, which a content
      * security policy without <code>unsafe-eval</code> does not allow, so the
