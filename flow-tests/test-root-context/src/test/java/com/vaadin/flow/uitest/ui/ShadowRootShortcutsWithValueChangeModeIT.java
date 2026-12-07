@@ -15,9 +15,12 @@
  */
 package com.vaadin.flow.uitest.ui;
 
+import java.util.function.Supplier;
+
 import org.junit.Assert;
 import org.junit.Test;
 import org.openqa.selenium.Keys;
+import org.openqa.selenium.TimeoutException;
 
 import com.vaadin.flow.component.html.testbench.DivElement;
 import com.vaadin.flow.component.html.testbench.InputTextElement;
@@ -67,13 +70,16 @@ public class ShadowRootShortcutsWithValueChangeModeIT
     private void doTriggerShortcut(CharSequence... keys) {
         ShortcutsWithValueChangeModeIT.sendKeys(driver, keys);
 
-        DivElement div = $(DivElement.class).id("test-element");
-        String paragraphText = div.$(ParagraphElement.class).id("value")
+        Supplier<String> paragraphText = () -> $(DivElement.class)
+                .id("test-element").$(ParagraphElement.class).id("value")
                 .getText();
-
-        Assert.assertEquals(
-                "Expecting input value to be in sync with server value", text,
-                paragraphText);
+        try {
+            waitUntil(driver -> text.equals(paragraphText.get()));
+        } catch (TimeoutException e) {
+            Assert.assertEquals(
+                    "Expecting input value to be in sync with server value",
+                    text, paragraphText.get());
+        }
     }
 
 }

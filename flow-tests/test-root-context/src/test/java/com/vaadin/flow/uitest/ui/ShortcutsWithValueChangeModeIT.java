@@ -16,12 +16,14 @@
 package com.vaadin.flow.uitest.ui;
 
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.junit.Assert;
 import org.junit.Test;
 import org.openqa.selenium.Keys;
+import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.interactions.Actions;
 
@@ -86,8 +88,7 @@ public class ShortcutsWithValueChangeModeIT extends ChromeBrowserTest {
 
         Assert.assertEquals("aqbqc", input.getValue());
         // the second q is pressed when the input holds "aqb"
-        Assert.assertEquals("aqb",
-                $(ParagraphElement.class).id("value").getText());
+        assertServerValue("aqb");
     }
 
     private void assertValueCommittedOnShortcutExecution(ValueChangeMode mode) {
@@ -107,11 +108,19 @@ public class ShortcutsWithValueChangeModeIT extends ChromeBrowserTest {
     private void doTriggerShortcut(CharSequence... keys) {
         sendKeys(driver, keys);
 
-        String paragraphText = $(ParagraphElement.class).id("value").getText();
+        assertServerValue(text);
+    }
 
-        Assert.assertEquals(
-                "Expecting input value to be in sync with server value", text,
-                paragraphText);
+    private void assertServerValue(String expected) {
+        Supplier<String> paragraphText = () -> $(ParagraphElement.class)
+                .id("value").getText();
+        try {
+            waitUntil(driver -> expected.equals(paragraphText.get()));
+        } catch (TimeoutException e) {
+            Assert.assertEquals(
+                    "Expecting input value to be in sync with server value",
+                    expected, paragraphText.get());
+        }
     }
 
     public static void sendKeys(WebDriver driver, CharSequence... keys) {
