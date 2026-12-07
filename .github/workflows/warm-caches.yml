@@ -43,9 +43,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The same flags validation.yml sets, for the same reason: a 403 from Central
-  # is retried rather than failing the build outright, and the public groups on
-  # repository.jboss.org are read from Central. See the note there.
+  # The same flags validation.yml sets, for the same reasons: Central and the
+  # public groups on repository.jboss.org are read through Google's mirror of
+  # Central, and a 403 is retried rather than failing the build outright. See
+  # the note there.
   MAVEN_ARGS: >-
     -gs ${{ github.workspace }}/.github/maven/settings.xml
     -Daether.connector.http.retryHandler.count=3
@@ -235,5 +236,9 @@ jobs:
         # the Maven runtime scoped transitives of flow-plugin-base and the
         # TestKit runtime. Those stay cold, and running the tests here to warm
         # them would cost more than they save.
+        #
+        # The same Central mirror init script as validation's build: Gradle
+        # keeps resolved metadata per repository URL, so a home warmed from
+        # Central itself would not answer the mirror's lookups.
         working-directory: flow-plugins/flow-gradle-plugin
-        run: ./gradlew assemble testClasses functionalTestClasses
+        run: ./gradlew assemble testClasses functionalTestClasses --init-script "$GITHUB_WORKSPACE/.github/gradle/central-mirror.init.gradle"

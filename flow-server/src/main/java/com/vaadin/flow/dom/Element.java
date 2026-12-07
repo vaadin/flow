@@ -73,10 +73,10 @@ import com.vaadin.flow.internal.nodefeature.SignalBindingFeature;
 import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractStreamResource;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
@@ -2068,7 +2068,11 @@ public class Element extends Node<Element> {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the JavaScript in a {@link JsInvokers}
+     *             interface and call it through {@link #executeJs(Class)}.
      */
+    @Deprecated(since = "25.4")
     public PendingJavaScriptResult executeJs(String expression,
             @Nullable Object @Nullable... parameters) {
         @Nullable
@@ -2092,19 +2096,27 @@ public class Element extends Node<Element> {
      * arguments of the call as its parameters.
      * <p>
      * The interface is annotated with {@link JsDefinition}, which is what the
-     * build finds it by, extends {@link JsInvokers}, and each of its methods
-     * declares the JavaScript it runs with {@link JsExpression}:
+     * build finds it by, and extends {@link JsInvokers}. Each of its methods
+     * declares the JavaScript it runs with {@link JsExpression}, or leaves the
+     * annotation out to call the method of the same name on this element, with
+     * the arguments of the call:
      *
      * <pre>
      * &#64;JsDefinition
      * public interface GreeterJs extends JsInvokers {
      *     &#64;JsExpression("window.alert($0)")
      *     void showGreeting(String greeting);
+     *
+     *     // Runs return this.showPopover();
+     *     void showPopover();
      * }
      *
      * element.executeJs(GreeterJs.class).showGreeting("Hello");
      * </pre>
      *
+     * See {@link JsCall#declaredExpression(java.lang.reflect.Method)} for which
+     * methods call the element method and the JavaScript they run.
+     * <p>
      * The declared JavaScript runs the way an expression given to
      * {@link #executeJs(String, Object...)} does: in an <code>async</code>
      * JavaScript method, with this element available as <code>this</code> and
@@ -2125,7 +2137,9 @@ public class Element extends Node<Element> {
      * does not reach. No expression is sent and none is compiled in the
      * browser, so the call works under a content security policy without
      * <code>unsafe-eval</code>, and what declared the JavaScript in Java is not
-     * sent to a production browser either.
+     * sent to a production browser either. A method without
+     * {@link JsExpression} is the exception: the JavaScript it runs is a call
+     * of the method of the same name, so that name is in the bundle.
      * <p>
      * The scheduled invocation carries the call as a {@link JsCall}, so a
      * driver of the client side that can not run JavaScript can recognize it,
@@ -2156,8 +2170,11 @@ public class Element extends Node<Element> {
      *         JavaScript through, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsSnippets}, or has
-     *             a method that can not be answered
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, or has a method that
+     *             declares no JavaScript
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -2203,7 +2220,9 @@ public class Element extends Node<Element> {
      * Asynchronously runs the given JavaScript expression in the browser in the
      * context of this element.
      *
-     * @deprecated Use {@link #executeJs(String, Object...)} instead. This
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the JavaScript in a {@link JsInvokers}
+     *             interface and call it through {@link #executeJs(Class)}. This
      *             method exists only for binary compatibility.
      * @param expression
      *            the JavaScript expression to invoke
@@ -2265,7 +2284,12 @@ public class Element extends Node<Element> {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the initializer as a {@link JsFunction} in a
+     *             {@link JsSnippets} interface and add it with
+     *             {@link #addJsInitializer(JsFunction)}.
      */
+    @Deprecated(since = "25.4")
     @SuppressForbidden
     public Registration addJsInitializer(String expression,
             @Nullable Object @Nullable... parameters) {
