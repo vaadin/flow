@@ -19,6 +19,7 @@ import java.io.Serializable;
 import java.util.Objects;
 
 import com.vaadin.flow.dom.Element;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 
 /**
  * Marks an interface whose methods declare {@link JsSnippet snippets}:
@@ -29,7 +30,8 @@ import com.vaadin.flow.dom.Element;
  * Like with {@link JsInvokers}, an interface that is passed to
  * {@link #of(Class)} must itself be annotated with {@link JsDefinition}, which
  * is what makes it findable during the build. Annotations on interfaces are not
- * inherited. An interface can not extend both marker interfaces. See
+ * inherited. An interface can extend only one of the marker interfaces
+ * {@link JsInvokers}, {@link JsModuleInvokers} and {@code JsSnippets}. See
  * {@link JsDefinition} for how a definition that extends another interface is
  * declared.
  * <p>
@@ -103,8 +105,8 @@ public interface JsSnippets extends Serializable {
      * @return an implementation of the interface, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsInvokers}, or has
-     *             a method that does not declare a snippet
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             or has a method that does not declare a snippet
      */
     static <T extends JsSnippets> T of(Class<T> definitionType) {
         Objects.requireNonNull(definitionType,

@@ -16,7 +16,6 @@ files directly — edit the source `.md` file and regenerate.
 | Source (edit this) | Generated (do not edit) | Purpose |
 |---|---|---|
 | `doc-bot.md` | `doc-bot.lock.yml` | Documentation bot that analyzes a pull request merged into `main` and opens a draft documentation pull request for it in `vaadin/docs`. |
-| `diagram-bot.md` | `diagram-bot.lock.yml` | Diagram bot that posts a Mermaid diagram of a pull request's change when the `diagram` label is added. |
 | `guidelines-bot.md` | `guidelines-bot.lock.yml` | Guidelines bot that distils recurring code review feedback into `CONVENTIONS.md` and `guidelines/`. |
 | _(none — generated automatically)_ | `agentics-maintenance.yml` | Scheduled maintenance job that closes expired discussions, issues, and pull requests created by agentic workflows. Regenerated whenever any agentic workflow uses the `expires` field on a safe-output. |
 
@@ -83,36 +82,6 @@ shape rather than on the ref. One behaviour follows from the switch:
 merged pull requests from forks are documented now. A `pull_request` run
 from a fork is given no secrets, so those merges used to go silently
 undocumented.
-
-### Diagram Bot
-
-`diagram-bot.md` is opt-in: it runs only when the `diagram` label is
-added to a pull request, drafts included. It reads the diff and the
-surrounding code, then draws the part of the change that is about
-structure, flow, or ordering — a rerouted call path, a changed lifecycle,
-a hop added or removed, a different shape of data crossing the
-client/server boundary. When the change has no such structure, it says so
-in a one-line comment instead of inventing a figure. To run it again,
-remove the label and add it back.
-
-The diagram is a Mermaid block, which GitHub renders inline in the
-comment. A re-run hides the previous comment instead of stacking another
-diagram onto the conversation.
-
-A block that does not parse renders as an error box rather than a
-picture, so the bot checks its figure before posting with
-`.github/scripts/validate-mermaid.mjs`, which parses it with the same
-Mermaid version GitHub uses and reports the line at fault. The script
-takes a `.mmd` file, a `.md` file whose fenced `mermaid` blocks it
-extracts, or the figure on stdin, and it is useful by hand too:
-
-```bash
-node .github/scripts/validate-mermaid.mjs .github/workflows/diagram-bot.md
-```
-
-Like every agentic workflow, it runs only for pull requests from branches
-in this repository, and only when the label is added by a user with write
-access — `gh-aw` gates both. Pull requests from forks never trigger it.
 
 ### Guidelines Bot
 
@@ -347,6 +316,6 @@ Configuration:
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | secret | Key the review runs with. |
+| `FLOW_ANTHROPIC_API_KEY` | secret | Key the review runs with. |
 | `VAADIN_REVIEW_BOT` | secret | Token of the `vaadin-review-bot` account, used to post the review and react to the trigger. Without it both fall back to the workflow token. |
 | `CLAUDE_DEBUG` | variable (optional) | Set to `true` to upload the full execution log as a run artifact. It contains every tool call and its result, so it is world-readable on this public repository. |

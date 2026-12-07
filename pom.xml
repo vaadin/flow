@@ -95,11 +95,19 @@
       could not destroy its @Dependent instance. Scoped to this one rule in
       this one file.
     -->
-    <sonar.issue.ignore.multicriteria>agenticInstallScripts,cdiDependentProviderSerialization</sonar.issue.ignore.multicriteria>
+    <!--
+      S1133 flags every @Deprecated element as a reminder to remove it. Flow
+      deprecates API on purpose and keeps it until a later major release, so
+      the reminder is noise on code that is deliberately kept. Ignored for
+      the whole project.
+    -->
+    <sonar.issue.ignore.multicriteria>agenticInstallScripts,cdiDependentProviderSerialization,deprecatedCode</sonar.issue.ignore.multicriteria>
     <sonar.issue.ignore.multicriteria.agenticInstallScripts.ruleKey>githubactions:S6505</sonar.issue.ignore.multicriteria.agenticInstallScripts.ruleKey>
     <sonar.issue.ignore.multicriteria.agenticInstallScripts.resourceKey>**/.github/workflows/*.lock.yml</sonar.issue.ignore.multicriteria.agenticInstallScripts.resourceKey>
     <sonar.issue.ignore.multicriteria.cdiDependentProviderSerialization.ruleKey>java:S2118</sonar.issue.ignore.multicriteria.cdiDependentProviderSerialization.ruleKey>
     <sonar.issue.ignore.multicriteria.cdiDependentProviderSerialization.resourceKey>**/com/vaadin/cdi/util/DependentProvider.java</sonar.issue.ignore.multicriteria.cdiDependentProviderSerialization.resourceKey>
+    <sonar.issue.ignore.multicriteria.deprecatedCode.ruleKey>java:S1133</sonar.issue.ignore.multicriteria.deprecatedCode.ruleKey>
+    <sonar.issue.ignore.multicriteria.deprecatedCode.resourceKey>**/*</sonar.issue.ignore.multicriteria.deprecatedCode.resourceKey>
 
     <maven.javadoc.skip>true</maven.javadoc.skip>
     <failOnMissingWebXml>false</failOnMissingWebXml>
@@ -117,7 +125,7 @@
     <hibernate.validator.version>9.2.0.Final</hibernate.validator.version>
     <slf4j.version>2.0.20</slf4j.version>
     <polymer.version>2.6.1</polymer.version>
-    <jackson.version>3.1.8</jackson.version>
+    <jackson.version>3.1.9</jackson.version>
     <jaxb.version>4.0.9</jaxb.version>
     <guava.version>33.8.0-jre</guava.version>
     <junit.jupiter.version>6.1.3</junit.jupiter.version>
@@ -134,14 +142,14 @@
     <maven.jar.plugin.version>3.5.1</maven.jar.plugin.version>
     <maven.resources.plugin.version>3.0.2</maven.resources.plugin.version>
     <maven.clean.plugin.version>3.5.0</maven.clean.plugin.version>
-    <maven.exec.plugin.version>3.7.0</maven.exec.plugin.version>
+    <maven.exec.plugin.version>3.8.0</maven.exec.plugin.version>
     <!-- Maven 3.8 still binds install:2.4 by default, which corrupts local
          repository metadata when modules install in parallel (-T). -->
     <maven.install.plugin.version>3.2.0</maven.install.plugin.version>
-    <testbench.version>25.4.0-beta2</testbench.version>
+    <testbench.version>25.4.0-beta3</testbench.version>
     <jetty.version>12.1.15</jetty.version>
     <properties-maven-plugin.version>1.4.0</properties-maven-plugin.version>
-    <build-helper-maven-plugin.version>3.8.0</build-helper-maven-plugin.version>
+    <build-helper-maven-plugin.version>3.9.0</build-helper-maven-plugin.version>
     <maven.version>3.10.2</maven.version>
     <maven-plugin-annotations.version>3.16.0</maven-plugin-annotations.version>
     <jandex.plugin.version>3.6.1</jandex.plugin.version>
@@ -305,7 +313,7 @@
       <dependency>
         <groupId>org.mockito</groupId>
         <artifactId>mockito-core</artifactId>
-        <version>5.24.0</version>
+        <version>5.25.0</version>
       </dependency>
       <dependency>
         <groupId>org.mockito</groupId>
@@ -320,7 +328,7 @@
       <dependency>
         <groupId>org.awaitility</groupId>
         <artifactId>awaitility</artifactId>
-        <version>4.3.0</version>
+        <version>4.4.0</version>
       </dependency>
       <dependency>
         <groupId>org.lucee</groupId>

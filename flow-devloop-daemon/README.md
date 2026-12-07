@@ -281,10 +281,15 @@ process:
 
 ```
 JAVA_HOME=<the JDK Jvm chose>
+JDK_HOME=<the same JDK>
   mvnw -B -ntp -nsu [-f <root>/pom.xml -pl :<app> -am] -Dmaven.test.skip=true
        org.wildfly.plugins:wildfly-maven-plugin:<version>:run
        -Dwildfly.javaOpts="<agents, opens, -XX:...> <settings the app reads>"
 ```
+
+`JDK_HOME` is there because a plugin can read it before `JAVA_HOME`: Payara
+Server's does, so a `JDK_HOME` the daemon inherited would otherwise start the
+server on another JDK, which may refuse the loop's flags.
 
 Every one of them deploys the packaged WAR rather than the module's own
 output, so one has to exist. WildFly's goal declares `@Execute(phase = PACKAGE)`
