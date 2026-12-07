@@ -109,7 +109,7 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * without saying which interface declared the import. A dynamic import of a
  * literal {@code ./} path in the JavaScript of a method is resolved and checked
  * the same way. Otherwise it would resolve against the folder of the generated
- * file. See {@link JsDynamicImports}.
+ * file.
  * <p>
  * A production build that uses the bytecode scanner renders only the
  * definitions and event types that the scanner reaches from the entry points of
@@ -220,6 +220,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final String MISSING_MODULE_BUILD_ADVICE = "After you"
             + " add the module, restart the application, so that the bundle"
             + " is built with its JavaScript.";
+
+    // A dynamic import of a literal path starting with ./, which names a file
+    // of the frontend folder or of a jar. A path with a substitution or an
+    // escape is left alone, as is a method named import. Comments and strings
+    // are not told apart from code.
+    private static final Pattern DYNAMIC_FILE_IMPORT = Pattern.compile(
+            "((?<![\\w$.])import\\s*\\(\\s*)(['\"`])(\\./[^'\"`$\\\\\\n]*)\\2(?=\\s*[),])");
 
     // A name as nameOf renders it, with the interface it names in the group
     private static final Pattern DEFINITION_NAME = Pattern.compile(
@@ -1549,12 +1556,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     .reduce((first, second) -> first + ", " + second)
                     .orElse("");
             String declared = JsCall.declaredExpression(method);
-            List<JsDynamicImports.Specifier> fileImports = findFileImports(
-                    declared);
-            String expression = resolveDynamicImports(declared, fileImports,
-                    importResolver);
-            List<String> dynamicImports = fileImports.stream()
-                    .map(JsDynamicImports.Specifier::path).toList();
+            List<String> dynamicImports = new ArrayList<>();
+            String expression = resolveDynamicImports(declared, importResolver,
+                    dynamicImports::add);
             List<String> function = new ArrayList<>();
             List<String> importPaths = List.of();
             List<ImportIssue> undeclaredPackages = List.of();
@@ -1659,38 +1663,24 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * The modules of the dynamic imports in the given JavaScript that name a
-     * file of the frontend folder or of a jar, as a path starting with
-     * {@code ./}, which the generated file would otherwise resolve against its
-     * own folder.
-     */
-    private static List<JsDynamicImports.Specifier> findFileImports(
-            String expression) {
-        return JsDynamicImports.find(expression).stream()
-                .filter(specifier -> specifier.path().startsWith("./"))
-                .toList();
-    }
-
-    /**
-     * The given JavaScript with the module of each of the given dynamic imports
-     * replaced by the path the generated file imports it by, as for a
-     * {@link JsDefinitionImport}. Everything else is left as it is written.
+     * The given JavaScript with the module of each dynamic import of a literal
+     * path starting with {@code ./}, which names a file of the frontend folder
+     * or of a jar, replaced by the path the generated file imports it by, as
+     * for a {@link JsDefinitionImport}. Otherwise the path would resolve
+     * against the folder of the generated file. Everything else is left as it
+     * is written.
+     *
+     * @param modules
+     *            takes each module that is replaced, as it is written
      */
     private static String resolveDynamicImports(String expression,
-            List<JsDynamicImports.Specifier> imports,
-            ImportResolver importResolver) {
-        StringBuilder resolved = new StringBuilder();
-        int written = 0;
-        for (JsDynamicImports.Specifier specifier : imports) {
-            String path = importResolver.toImport().apply(specifier.path());
-            if (!path.equals(specifier.path())) {
-                resolved.append(expression, written, specifier.start())
-                        .append(quote(path));
-                written = specifier.end();
-            }
-        }
-        return resolved.append(expression, written, expression.length())
-                .toString();
+            ImportResolver importResolver, Consumer<String> modules) {
+        return DYNAMIC_FILE_IMPORT.matcher(expression).replaceAll(match -> {
+            String module = match.group(3);
+            modules.accept(module);
+            return Matcher.quoteReplacement(match.group(1)
+                    + quote(importResolver.toImport().apply(module)));
+        });
     }
 
     /**

@@ -369,9 +369,10 @@ class TaskGenerateJsDefinitionsTest {
         @JsExpression("return import('./addon/dyn.js');")
         JsFunction loadAddon();
 
-        // A file of the project is resolved. An alias, a package, a computed
-        // path and a string are left as written.
-        @JsExpression("return Promise.all([import(\"./project.js\"), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`)]).then(() => './addon.js');")
+        // A file of the project is resolved, in any quotes. An alias, a
+        // package, a computed path, a method named import and a string are
+        // left as written.
+        @JsExpression("return Promise.all([import(\"./project.js\"), import ( `./project.js` , {}), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`), loader.import('./project.js')]).then(() => './addon.js');")
         JsFunction loadProject(String name);
     }
 
@@ -1776,7 +1777,7 @@ class TaskGenerateJsDefinitionsTest {
                 content);
         // A file of the project; what names no file of either is as written
         assertTrue(content.contains(
-                "return Promise.all([import(\"Frontend/project.js\"), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`)]).then(() => './addon.js');"),
+                "return Promise.all([import(\"Frontend/project.js\"), import ( \"Frontend/project.js\" , {}), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`), loader.import('./project.js')]).then(() => './addon.js');"),
                 content);
 
         JsonNode ids = JacksonUtils.getMapper().readTree(
