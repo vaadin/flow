@@ -19,9 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.node.DoubleNode;
 import tools.jackson.databind.node.StringNode;
 
@@ -44,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class AsynchronousSignalTreeTest extends SignalsUnitTest {
@@ -51,13 +55,14 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
     public static class AsyncTestTree extends AsynchronousSignalTree {
         public List<List<SignalCommand>> submitted = new ArrayList<>();
 
-        public boolean rejectNextSubmit;
+        public @Nullable Exception nextSubmitFailure;
 
         @Override
         protected void submit(List<SignalCommand> commands) {
-            if (rejectNextSubmit) {
-                rejectNextSubmit = false;
-                throw new IllegalStateException();
+            Exception failure = nextSubmitFailure;
+            if (failure != null) {
+                nextSubmitFailure = null;
+                sneakyThrow(failure);
             }
             submitted.add(commands);
         }
@@ -68,6 +73,21 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
 
             oldSubmitted.forEach(this::confirm);
         }
+    }
+
+    /*
+     * Application code can throw a checked exception that it doesn't declare,
+     * e.g. through Lombok's @SneakyThrows or from Kotlin
+     */
+    static Stream<Exception> applicationFailures() {
+        return Stream.of(new IllegalStateException(),
+                new Exception("Undeclared checked exception"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> void sneakyThrow(Throwable throwable)
+            throws E {
+        throw (E) throwable;
     }
 
     static class TestSharedNumberSignal extends SharedNumberSignal {
@@ -185,18 +205,18 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
                 TestUtil.readConfirmedRootValue(tree));
     }
 
-    @Test
-    void confirm_resultHandlerThrows_nextBatchSubmitted() {
+    @ParameterizedTest
+    @MethodSource("applicationFailures")
+    void confirm_resultHandlerThrows_nextBatchSubmitted(Exception failure) {
         AsyncTestTree tree = new AsyncTestTree();
         SignalCommand second = TestUtil.writeRootValueCommand("second");
 
         tree.commitSingleCommand(TestUtil.writeRootValueCommand("first"),
-                result -> {
-                    throw new IllegalStateException();
-                });
+                result -> sneakyThrow(failure));
         tree.commitSingleCommand(second);
 
-        assertThrows(IllegalStateException.class, tree::confirmSubmitted);
+        assertSame(failure,
+                assertThrows(Exception.class, tree::confirmSubmitted));
 
         assertEquals(List.of(List.of(second)), tree.submitted);
     }
@@ -241,8 +261,9 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
                 TestUtil.readConfirmedRootValue(tree));
     }
 
-    @Test
-    void submit_throws_batchSubmittedWithNextChange() {
+    @ParameterizedTest
+    @MethodSource("applicationFailures")
+    void submit_throws_batchSubmittedWithNextChange(Exception failure) {
         AsyncTestTree tree = new AsyncTestTree();
         SignalCommand first = TestUtil.writeRootValueCommand("first");
         SignalCommand second = TestUtil.writeRootValueCommand("second");
@@ -250,17 +271,18 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
         SignalCommand fourth = TestUtil.writeRootValueCommand("fourth");
 
         // Submitted when applying a change
-        tree.rejectNextSubmit = true;
-        assertThrows(IllegalStateException.class,
-                () -> tree.commitSingleCommand(first));
+        tree.nextSubmitFailure = failure;
+        assertSame(failure, assertThrows(Exception.class,
+                () -> tree.commitSingleCommand(first)));
         tree.commitSingleCommand(second);
 
         assertEquals(List.of(List.of(first, second)), tree.submitted);
 
         // Submitted when the previous batch is confirmed
         tree.commitSingleCommand(third);
-        tree.rejectNextSubmit = true;
-        assertThrows(IllegalStateException.class, tree::confirmSubmitted);
+        tree.nextSubmitFailure = failure;
+        assertSame(failure,
+                assertThrows(Exception.class, tree::confirmSubmitted));
         tree.commitSingleCommand(fourth);
 
         assertEquals(List.of(List.of(third, fourth)), tree.submitted);

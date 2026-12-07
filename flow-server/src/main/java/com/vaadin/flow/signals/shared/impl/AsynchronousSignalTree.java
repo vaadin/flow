@@ -106,33 +106,33 @@ public abstract class AsynchronousSignalTree extends SignalTree {
                     command -> inFlightCommandIds.remove(command.commandId()));
             submitQueued &= inFlightCommandIds.isEmpty();
 
-            RuntimeException failure = null;
             try {
                 applyConfirmed(commands);
-            } catch (RuntimeException e) {
-                failure = e;
-            }
-
-            /*
-             * A listener notified by applyConfirmed may have applied a change
-             * that was already submitted as a new batch
-             */
-            if (submitQueued && inFlightCommandIds.isEmpty()) {
-                try {
-                    submitQueuedCommands();
-                } catch (RuntimeException e) {
-                    if (failure == null) {
-                        failure = e;
-                    } else {
-                        failure.addSuppressed(e);
+            } catch (Exception e) {
+                if (submitQueued) {
+                    try {
+                        submitQueuedCommandsIfIdle();
+                    } catch (Exception submitFailure) {
+                        e.addSuppressed(submitFailure);
                     }
                 }
+                throw e;
             }
 
-            if (failure != null) {
-                throw failure;
+            if (submitQueued) {
+                submitQueuedCommandsIfIdle();
             }
         });
+    }
+
+    /*
+     * A listener notified while confirming may have applied a change that was
+     * already submitted as a new batch
+     */
+    private void submitQueuedCommandsIfIdle() {
+        if (inFlightCommandIds.isEmpty()) {
+            submitQueuedCommands();
+        }
     }
 
     private void applyConfirmed(List<SignalCommand> commands) {
@@ -190,15 +190,17 @@ public abstract class AsynchronousSignalTree extends SignalTree {
         batch.forEach(command -> batchIds.add(command.commandId()));
         inFlightCommandIds = batchIds;
 
+        boolean accepted = false;
         try {
             submit(batch);
-        } catch (RuntimeException e) {
+            accepted = true;
+        } finally {
             // Put the batch back to submit it together with the next commands
-            if (inFlightCommandIds == batchIds && !batchIds.isEmpty()) {
+            if (!accepted && inFlightCommandIds == batchIds
+                    && !batchIds.isEmpty()) {
                 inFlightCommandIds = new HashSet<>();
                 queuedCommands.addAll(0, batch);
             }
-            throw e;
         }
     }
 
@@ -278,9 +280,7 @@ public abstract class AsynchronousSignalTree extends SignalTree {
 
                 notifyObservers(oldSnapshot, newSnapshot);
 
-                if (inFlightCommandIds.isEmpty()) {
-                    submitQueuedCommands();
-                }
+                submitQueuedCommandsIfIdle();
             }
 
             @Override
