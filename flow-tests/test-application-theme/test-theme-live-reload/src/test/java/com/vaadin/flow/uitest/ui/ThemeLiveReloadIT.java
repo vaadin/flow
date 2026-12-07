@@ -62,7 +62,7 @@ public class ThemeLiveReloadIT extends ChromeBrowserTest {
 
     @After
     public void cleanUp() {
-        doActionAndWaitUntilLiveReloadComplete(this::removeGeneratedFiles);
+        removeGeneratedFiles();
     }
 
     private void removeGeneratedFiles() {
@@ -95,7 +95,7 @@ public class ThemeLiveReloadIT extends ChromeBrowserTest {
         waitUntilCustomBackgroundColor();
 
         // Live reload upon file deletion
-        doActionAndWaitUntilLiveReloadComplete(this::deleteTestStyles);
+        deleteTestStyles();
         waitUntilInitialStyles();
     }
 
@@ -185,15 +185,5 @@ public class ThemeLiveReloadIT extends ChromeBrowserTest {
                 && !fileToDelete.delete()) {
             Assert.fail("Unable to delete " + fileToDelete);
         }
-    }
-
-    private void doActionAndWaitUntilLiveReloadComplete(Runnable action) {
-        // Add a new active client with 'blocker' key and let the
-        // waitForVaadin() to block until new page/document will be loaded as a
-        // result of live reload.
-        executeScript(
-                "window.Vaadin.Flow.clients[\"blocker\"] = {isActive: () => true};");
-        action.run();
-        getCommandExecutor().waitForVaadin();
     }
 }
