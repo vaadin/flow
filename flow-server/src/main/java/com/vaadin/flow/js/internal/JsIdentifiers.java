@@ -25,6 +25,8 @@ import java.util.regex.Pattern;
  * imported from a module.
  * <p>
  * For internal use only. May be renamed or removed in any release.
+ * 
+ * @since 25.5
  */
 public final class JsIdentifiers implements Serializable {
 

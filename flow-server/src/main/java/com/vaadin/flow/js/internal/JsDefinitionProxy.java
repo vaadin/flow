@@ -84,7 +84,7 @@ import com.vaadin.flow.js.JsStringFallback;
  * {@link Page#executeModuleJs(Class)} for an interface that calls a module, or
  * {@link JsSnippets#of(Class)} for an interface that declares snippets.
  * 
- * @since 25.4
+ * @since 25.5
  */
 public final class JsDefinitionProxy {
 
