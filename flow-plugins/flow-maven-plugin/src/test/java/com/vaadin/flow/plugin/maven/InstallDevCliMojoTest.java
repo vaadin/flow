@@ -19,6 +19,8 @@ import java.io.File;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.jar.JarOutputStream;
 
@@ -26,13 +28,20 @@ import org.apache.maven.artifact.Artifact;
 import org.apache.maven.plugin.logging.Log;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.ReflectionUtils;
+import org.eclipse.aether.RepositorySystem;
+import org.eclipse.aether.artifact.DefaultArtifact;
+import org.eclipse.aether.resolution.ArtifactRequest;
+import org.eclipse.aether.resolution.ArtifactResolutionException;
+import org.eclipse.aether.resolution.ArtifactResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -103,6 +112,39 @@ class InstallDevCliMojoTest {
         mojo(false).execute();
 
         verifyWarned("older than this plugin");
+    }
+
+    @Test
+    void resolveHotswapAgent_answersTheJarMavenResolved() throws Exception {
+        File resolved = new File(projectBase, "hotswap-agent-1.2.3.jar");
+        RepositorySystem repositories = mock(RepositorySystem.class);
+        when(repositories.resolveArtifact(isNull(),
+                argThat(request -> "org.hotswapagent:hotswap-agent:jar:1.2.3"
+                        .equals(request.getArtifact().toString()))))
+                .thenAnswer(invocation -> new ArtifactResult(
+                        invocation.getArgument(1, ArtifactRequest.class))
+                        .setArtifact(new DefaultArtifact(
+                                "org.hotswapagent:hotswap-agent:1.2.3")
+                                .setFile(resolved)));
+        InstallDevCliMojo mojo = mojo(false);
+        mojo.setRepositorySystem(repositories);
+
+        assertEquals(Optional.of(resolved.toPath()),
+                mojo.resolveHotswapAgent("1.2.3"));
+    }
+
+    @Test
+    void resolveHotswapAgent_notInTheRepositories_answersEmpty()
+            throws Exception {
+        RepositorySystem repositories = mock(RepositorySystem.class);
+        when(repositories.resolveArtifact(any(), any()))
+                .thenThrow(new ArtifactResolutionException(List.of()));
+        InstallDevCliMojo mojo = mojo(false);
+        mojo.setRepositorySystem(repositories);
+
+        // Empty rather than a failure, so the daemon code still gets to try
+        // its own download.
+        assertEquals(Optional.empty(), mojo.resolveHotswapAgent("1.2.3"));
     }
 
     private InstallDevCliMojo mojo(boolean skipHotswapAgent) throws Exception {

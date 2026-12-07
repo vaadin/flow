@@ -93,7 +93,6 @@ public class InstallDevCliMojo extends AbstractMojo {
     @Parameter(defaultValue = "${repositorySystemSession}", readonly = true)
     private RepositorySystemSession repositorySession;
 
-    @Inject
     private RepositorySystem repositorySystem;
 
     /**
@@ -122,6 +121,11 @@ public class InstallDevCliMojo extends AbstractMojo {
      */
     @Parameter(property = "vaadin.skip", defaultValue = "false")
     private boolean skip;
+
+    @Inject
+    void setRepositorySystem(RepositorySystem repositorySystem) {
+        this.repositorySystem = repositorySystem;
+    }
 
     @Override
     public void execute() throws MojoFailureException {
@@ -184,7 +188,7 @@ public class InstallDevCliMojo extends AbstractMojo {
      * build. Empty when that fails, so that the daemon code can still try its
      * own download.
      */
-    private Optional<Path> resolveHotswapAgent(String version) {
+    Optional<Path> resolveHotswapAgent(String version) {
         ArtifactRequest request = new ArtifactRequest(
                 new DefaultArtifact("org.hotswapagent", "hotswap-agent", "jar",
                         version),
