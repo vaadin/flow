@@ -320,6 +320,7 @@ public abstract class NodeUpdater implements FallibleCommand {
         defaults.put("webpack", "5.113.0");
         defaults.put("webpack-cli", "6.0.1");
         defaults.put("webpack-dev-server", "5.2.7");
+        defaults.put("terser-webpack-plugin", "5.6.1");
         // Defining loader until a resolution exists to issue
         // https://github.com/DanielSchaffer/webpack-babel-multi-target-plugin/issues/94
         defaults.put("babel-loader", "10.0.0");
