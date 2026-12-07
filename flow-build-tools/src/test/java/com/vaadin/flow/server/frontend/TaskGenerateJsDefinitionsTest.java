@@ -379,8 +379,7 @@ class TaskGenerateJsDefinitionsTest {
 
     @JsDefinition
     public interface DynamicImportInvokerJs extends JsInvokers {
-        // A commented-out import of a file that is gone stops no build
-        @JsExpression("// return import('./removed.js');\nawait import('./addon/dyn.js'); this.ready = true;")
+        @JsExpression("await import('./addon/dyn.js'); this.ready = true;")
         void load();
     }
 
@@ -394,6 +393,19 @@ class TaskGenerateJsDefinitionsTest {
     @JsDefinition
     public interface MissingDynamicImportJs extends JsSnippets {
         @JsExpression("return import('./missing/dyn.js');")
+        JsFunction load();
+
+        // What looks like a comment in a string hides nothing
+        @JsExpression("const url = 'http://host'; return import('./missing/dyn.js');")
+        JsFunction loadAfterUrl();
+
+        @JsExpression("return \"import('./missing/dyn.js')\";")
+        JsFunction loadInString();
+    }
+
+    @JsDefinition
+    public interface CommentedOutDynamicImportJs extends JsSnippets {
+        @JsExpression("// return import('./removed.js');\n/* import('./removed.js') */ return null;")
         JsFunction load();
     }
 
@@ -1814,13 +1826,39 @@ class TaskGenerateJsDefinitionsTest {
 
         String message = exception.getMessage();
         assertTrue(message.contains(MissingDynamicImportJs.class.getName()
-                + " (method load): the module './missing/dyn.js' that it"
+                + " (methods load, loadAfterUrl, loadInString): the module"
+                + " './missing/dyn.js' that it"
                 + " imports with import() in @JsExpression can not be found"),
                 message);
         assertTrue(message.contains(Constants.RESOURCES_FRONTEND_DEFAULT),
                 message);
         assertFalse(new File(new File(frontendFolder, GENERATED),
                 JS_DEFINITIONS_FILE_NAME).exists());
+    }
+
+    @Test
+    void dynamicImportInAComment_doesNotFailTheBuild()
+            throws ExecutionFailedException, IOException {
+        Options importingOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(
+                        Set.of(CommentedOutDynamicImportJs.class)),
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(true);
+
+        new TaskGenerateJsDefinitions(importingOptions).execute();
+
+        File generatedFolder = new File(frontendFolder, GENERATED);
+        // Resolved like any other, but the bundler does not load it
+        assertTrue(Files
+                .readString(new File(generatedFolder, JS_DEFINITIONS_FILE_NAME)
+                        .toPath())
+                .contains("// return import('Frontend/removed.js');"));
+        JsonNode ids = JacksonUtils.getMapper()
+                .readTree(Files.readString(new File(generatedFolder,
+                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME)
+                        .toPath()));
+        assertFalse(ids.has(TaskGenerateJsDefinitions.IMPORTS_KEY),
+                ids.toString());
     }
 
     @Test

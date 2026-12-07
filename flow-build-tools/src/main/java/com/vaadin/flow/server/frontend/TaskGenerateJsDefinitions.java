@@ -1689,7 +1689,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * The modules of the dynamic imports that
      * {@link #resolveDynamicImports(String, ImportResolver)} resolves, as they
      * are written, leaving out those in a comment, which the bundler does not
-     * load and so does not need to find.
+     * load and so does not need to find. A {@code //} in a template literal is
+     * taken for a comment, so an import later on that line is not checked here;
+     * the frontend build still fails on it if its file is missing.
      */
     private static List<String> findDynamicImports(String expression) {
         return DYNAMIC_FILE_IMPORT
