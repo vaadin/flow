@@ -229,7 +229,7 @@ class NodeResolverTest {
         assertTrue(
                 resolver.isSupportedGlobalVersion(new FrontendVersion(26, 0, 0),
                         GLOBAL_NODE_FOLDER),
-                "Node.js 26, the long-term support line after 24, should be accepted");
+                "Node.js 26 should be accepted");
     }
 
     @Test
@@ -246,59 +246,43 @@ class NodeResolverTest {
     }
 
     @Test
-    void globalNode_oddMajorVersionInTheSupportedRange_warnsHowToUseItAnyway() {
-        int oddMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION - 1;
-        Logger logger = spy(Logger.class);
-
-        rejectGlobalVersion(oddMajor, logger);
-
-        ArgumentCaptor<String> format = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<Object[]> arguments = ArgumentCaptor
-                .forClass(Object[].class);
-        verify(logger).warn(format.capture(), arguments.capture());
-        assertTellsHowToUseGlobalNode(format, arguments, oddMajor);
-    }
-
-    @Test
     void globalNode_newerThanMaximumWithoutInstalledNode_warnsHowToUseItAnyway() {
-        // The next even major version, as an odd one is rejected anyway
-        int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 2;
+        int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 1;
         Logger logger = spy(Logger.class);
 
-        rejectGlobalVersion(newerMajor, logger);
+        rejectNewerGlobalVersion(newerMajor, logger);
 
         ArgumentCaptor<String> format = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Object[]> arguments = ArgumentCaptor
                 .forClass(Object[].class);
         verify(logger).warn(format.capture(), arguments.capture());
-        assertTellsHowToUseGlobalNode(format, arguments, newerMajor);
+        assertTellsHowToUseNewerNode(format, arguments, newerMajor);
     }
 
     @Test
     void globalNode_newerThanMaximumWithInstalledNode_isNotWarnedAbout()
             throws IOException {
         stubInstallation(VERSION);
-        // The next even major version, as an odd one is rejected anyway
-        int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 2;
+        int newerMajor = FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION + 1;
         Logger logger = spy(Logger.class);
 
-        rejectGlobalVersion(newerMajor, logger);
+        rejectNewerGlobalVersion(newerMajor, logger);
 
         verify(logger, never()).warn(anyString(), any(Object[].class));
         ArgumentCaptor<String> format = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Object[]> arguments = ArgumentCaptor
                 .forClass(Object[].class);
         verify(logger).info(format.capture(), arguments.capture());
-        assertTellsHowToUseGlobalNode(format, arguments, newerMajor);
+        assertTellsHowToUseNewerNode(format, arguments, newerMajor);
     }
 
-    private static void assertTellsHowToUseGlobalNode(
+    private static void assertTellsHowToUseNewerNode(
             ArgumentCaptor<String> format, ArgumentCaptor<Object[]> arguments,
-            int major) {
+            int newerMajor) {
         String message = MessageFormatter
                 .arrayFormat(format.getValue(), arguments.getValue())
                 .getMessage();
-        assertTrue(message.contains("version " + major + ".x"),
+        assertTrue(message.contains("version " + newerMajor + ".x"),
                 "The message should name the global Node.js version: "
                         + message);
         assertTrue(
@@ -311,7 +295,7 @@ class NodeResolverTest {
                         + message);
     }
 
-    private void rejectGlobalVersion(int major, Logger logger) {
+    private void rejectNewerGlobalVersion(int major, Logger logger) {
         NodeResolver resolver = resolver(VERSION);
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
                 LoggerFactory.class, CALLS_REAL_METHODS)) {

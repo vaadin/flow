@@ -186,10 +186,9 @@ class NodeResolver implements java.io.Serializable {
     /**
      * Checks that a globally installed Node.js is one that Flow is tested
      * against: at least {@link FrontendTools#SUPPORTED_NODE_VERSION} and at
-     * most {@link FrontendTools#MAX_SUPPORTED_NODE_MAJOR_VERSION}, on one of
-     * the long-term support lines, which Node.js gives the even major versions.
-     * A newer version, or one of an odd major version in between, is rejected
-     * with a message that tells how to use it anyway through the
+     * most {@link FrontendTools#MAX_SUPPORTED_NODE_MAJOR_VERSION}, which is the
+     * long-term support line Flow is built on. A newer version is rejected with
+     * a message that tells how to use it anyway through the
      * {@link InitParameters#NODE_FOLDER} setting, naming the folder to set it
      * to. The message is a warning only when the Node.js to use instead is not
      * yet installed in the alternative directory, as the build then depends on
@@ -216,40 +215,25 @@ class NodeResolver implements java.io.Serializable {
 
         if (version
                 .getMajorVersion() > FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION) {
-            logUnsupportedGlobalVersion(
-                    "The globally installed Node.js version {}.x is newer than the maximum supported version {}.x and may not be compatible. Using Node.js from {}. To use the newer Node.js anyway, at your own risk, set the '{}' property to the folder that contains it: {}",
-                    version.getMajorVersion(),
+            String message = "The globally installed Node.js version {}.x is newer than the maximum supported version {}.x and may not be compatible. Using Node.js from {}. To use the newer Node.js anyway, at your own risk, set the '{}' property to the folder that contains it: {}";
+            Object[] arguments = { version.getMajorVersion(),
                     FrontendTools.MAX_SUPPORTED_NODE_MAJOR_VERSION,
                     alternativeDir,
                     Constants.VAADIN_PREFIX + InitParameters.NODE_FOLDER,
-                    globalNodeFolder.getAbsolutePath());
-            return false;
-        }
-
-        // Odd major versions are short-lived and never become long-term
-        // support releases, so they are not tested
-        if (version.getMajorVersion() % 2 != 0) {
-            logUnsupportedGlobalVersion(
-                    "The globally installed Node.js version {}.x is not a long-term support release and may not be compatible. Using Node.js from {}. To use it anyway, at your own risk, set the '{}' property to the folder that contains it: {}",
-                    version.getMajorVersion(), alternativeDir,
-                    Constants.VAADIN_PREFIX + InitParameters.NODE_FOLDER,
-                    globalNodeFolder.getAbsolutePath());
+                    globalNodeFolder.getAbsolutePath() };
+            // A setup that already works should not get a warning on every
+            // build, only one that is about to depend on a download
+            if (NodeInstallation
+                    .forVersion(new File(alternativeDir), nodeVersion)
+                    .hasNodeExecutable()) {
+                getLogger().info(message, arguments);
+            } else {
+                getLogger().warn(message, arguments);
+            }
             return false;
         }
 
         return true;
-    }
-
-    private void logUnsupportedGlobalVersion(String message,
-            Object... arguments) {
-        // A setup that already works should not get a warning on every
-        // build, only one that is about to depend on a download
-        if (NodeInstallation.forVersion(new File(alternativeDir), nodeVersion)
-                .hasNodeExecutable()) {
-            getLogger().info(message, arguments);
-        } else {
-            getLogger().warn(message, arguments);
-        }
     }
 
     /**

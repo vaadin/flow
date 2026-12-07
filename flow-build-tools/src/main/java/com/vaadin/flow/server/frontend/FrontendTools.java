@@ -113,9 +113,7 @@ public class FrontendTools {
     private static final int SUPPORTED_NODE_MINOR_VERSION = 0;
     /**
      * Maximum supported Node.js major version. Versions with a higher major
-     * version are not tested and may not be compatible. Only the even major
-     * versions, which are the long-term support lines, are supported up to this
-     * one.
+     * version are not tested and may not be compatible.
      * 
      * @since 25.0
      */
