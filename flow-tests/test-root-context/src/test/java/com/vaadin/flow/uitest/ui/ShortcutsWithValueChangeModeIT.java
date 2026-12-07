@@ -101,8 +101,10 @@ public class ShortcutsWithValueChangeModeIT extends ChromeBrowserTest {
         // browser fires no change event on blur
         input.sendKeys(Keys.BACK_SPACE.toString().repeat(text.length()));
         input.sendKeys(Keys.TAB);
-        Assert.assertNotEquals("The input should have lost the focus", input,
-                driver.switchTo().activeElement());
+        Assert.assertFalse("The input should have lost the focus",
+                (Boolean) executeScript(
+                        "return document.activeElement === arguments[0]",
+                        input));
 
         sendKeys(driver, Keys.CONTROL, Keys.ALT, "s");
         assertServerValue("");

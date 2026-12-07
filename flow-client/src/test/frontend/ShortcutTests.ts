@@ -298,6 +298,14 @@ describe('shortcut origin guards', () => {
     input.focus();
     input.blur();
     expect(syncs.length).to.equal(3);
+
+    // And again after a shortcut in a later focus visit
+    input.focus();
+    expect(matchKeydown('KeyS', true)).to.be.true;
+    expect(syncs.length).to.equal(4);
+    input.blur();
+    expect(syncs.length).to.equal(5);
+    expect(syncs[4] === input).to.be.true;
     owner.removeEventListener('vaadin-sync', listener);
     field.remove();
   });
