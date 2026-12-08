@@ -582,11 +582,12 @@ public class Page implements Serializable {
      * {@link com.vaadin.flow.dom.Node} or a
      * {@link com.vaadin.flow.component.Component} parameter is held while the
      * element given in the first such parameter is not attached or not visible,
-     * as described for {@link #executeModuleJs(Class)}. Calling a method with
-     * more than one such parameter without {@link OptionalElement} throws an
-     * {@link IllegalArgumentException}. The other methods of the interface
-     * still work, since the interface may also be used with
-     * {@link Element#executeJs(Class)}.
+     * as described for {@link #executeModuleJs(Class)}. An interface with a
+     * method that has more than one such parameter without
+     * {@link OptionalElement} is refused, also when that method is only meant
+     * to be called through {@link Element#executeJs(Class)}. Declare the
+     * methods called on an element and the ones called through the page in
+     * separate interfaces.
      * <p>
      * To call the functions of a JavaScript module, use
      * {@link #executeModuleJs(Class)}.
@@ -602,8 +603,10 @@ public class Page implements Serializable {
      *             {@link JsDefinition}, also extends another marker interface,
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, or has a method that is
-     *             not annotated with {@link JsExpression}
+     *             <code>PendingJavaScriptResult</code>, has a method that is
+     *             not annotated with {@link JsExpression}, or has a method with
+     *             more than one element parameter without
+     *             {@link OptionalElement}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -619,6 +622,7 @@ public class Page implements Serializable {
                     + " them with @JsExpression, or call them through"
                     + " Element.executeJs(Class)");
         }
+        JsDefinitionProxy.checkCallOwners(definitionType);
         return invokers;
     }
 
@@ -745,8 +749,10 @@ public class Page implements Serializable {
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
             Class<T> definitionType) {
-        return JsDefinitionProxy.createModuleInvokers(definitionType,
+        T invokers = JsDefinitionProxy.createModuleInvokers(definitionType,
                 this::scheduleJsCall);
+        JsDefinitionProxy.checkCallOwners(definitionType);
+        return invokers;
     }
 
     /**

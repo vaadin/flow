@@ -224,28 +224,31 @@ class PageTest {
     @Test
     void executeJsWithDefinition_twoPossibleOwners_refused() {
         MockUI mockUI = new MockUI();
+        Page uiPage = mockUI.getPage();
+
+        for (Class<?> definition : List.of(TwoOwnersModuleJs.class,
+                TwoOwnersJs.class)) {
+            String message = assertThrows(IllegalArgumentException.class,
+                    () -> obtain(uiPage, definition)).getMessage();
+            assertTrue(message.contains(definition.getName())
+                    && message.contains("@OptionalElement"), message);
+        }
+
         Element chart = new Element("div");
         mockUI.getElement().appendChild(chart);
-
-        Page uiPage = mockUI.getPage();
-        String link = assertThrows(IllegalArgumentException.class,
-                () -> uiPage.executeModuleJs(TwoOwnersModuleJs.class))
-                .getMessage();
-        assertTrue(link.contains("link") && link.contains("@OptionalElement"),
-                "a module interface should be refused when it is obtained: "
-                        + link);
-
-        TwoOwnersJs calls = uiPage.executeJs(TwoOwnersJs.class);
-        ChartComponent child = new ChartComponent();
-        String move = assertThrows(IllegalArgumentException.class,
-                () -> calls.move(chart, child)).getMessage();
-        assertTrue(move.contains("move") && move.contains("@OptionalElement"),
-                move);
-        calls.clear(chart);
+        chart.executeJs(TwoOwnersJs.class).clear(chart);
         assertEquals(
                 List.of(new JsCall(TwoOwnersJs.class, "clear", List.of(chart))),
                 dumpJsCalls(mockUI),
-                "the other methods of an interface that may also run on an element should still work through the page");
+                "the interface should still work on an element, which owns the call");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object obtain(Page page, Class<?> definition) {
+        return JsModuleInvokers.class.isAssignableFrom(definition)
+                ? page.executeModuleJs(
+                        (Class<? extends JsModuleInvokers>) definition)
+                : page.executeJs((Class<? extends JsInvokers>) definition);
     }
 
     @Test

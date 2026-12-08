@@ -404,7 +404,6 @@ public final class JsDefinitionProxy {
         importingTypes.add(definitionType);
         Set<Class<?>> declaringTypes = new HashSet<>();
         List<String> unmatchable = new ArrayList<>();
-        List<String> ambiguousOwners = new ArrayList<>();
         boolean fallback = definitionType
                 .isAnnotationPresent(JsStringFallback.class);
         // Not the shared mapper's factory, whose cache would keep the classes
@@ -417,12 +416,6 @@ public final class JsDefinitionProxy {
             importingTypes.add(method.getDeclaringClass());
             declaringTypes.add(method.getDeclaringClass());
             checkOptionalElements(definitionType, method, snippets);
-            if (module && !method.isAnnotationPresent(OptionalElement.class)
-                    && collectOwnerParameters(method).size() > 1) {
-                // A module definition is only used through the page, so every
-                // method of it has to have a single owner
-                ambiguousOwners.add(method.getName());
-            }
             if (method.isDefault()
                     || Modifier.isStatic(method.getModifiers())) {
                 inJava.add(method.getName());
@@ -481,11 +474,6 @@ public final class JsDefinitionProxy {
                     + " @JsExpression, but has "
                     + String.join(", ", unmatchable)
                     + " without it. Annotate every method with @JsExpression");
-        }
-        if (!ambiguousOwners.isEmpty()) {
-            throw new IllegalArgumentException(definitionType.getName()
-                    + " has " + String.join(", ", ambiguousOwners) + " "
-                    + MORE_THAN_ONE_OWNER);
         }
         if (!unanswerable.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
@@ -602,6 +590,37 @@ public final class JsDefinitionProxy {
     }
 
     /**
+     * Checks that no method of the given JavaScript definition has more than
+     * one parameter that can own a call made through the page, so that which
+     * element a call waits for is never a guess. An interface used through the
+     * page is checked when it is obtained, also for the methods that are only
+     * called on an element, so that one interface is not used for both.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if a method has more than one {@link Node} or
+     *             {@link Component} parameter without {@link OptionalElement},
+     *             and is not annotated with it either
+     */
+    public static void checkCallOwners(Class<?> definitionType) {
+        List<String> ambiguous = callOwnerships.get(definitionType).entrySet()
+                .stream()
+                .filter(entry -> !entry.getValue().optional()
+                        && entry.getValue().owners().size() > 1)
+                .map(entry -> entry.getKey().substring(0,
+                        entry.getKey().lastIndexOf('/')))
+                .distinct().sorted().toList();
+        if (!ambiguous.isEmpty()) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " has " + String.join(", ", ambiguous) + " "
+                    + MORE_THAN_ONE_OWNER);
+        }
+    }
+
+    /**
      * Finds the node that owns the given call made through the page: the node
      * of the first {@link Element}, other {@link Node} or {@link Component}
      * argument whose parameter is not annotated with {@link OptionalElement},
@@ -613,23 +632,11 @@ public final class JsDefinitionProxy {
      *            a call of a JavaScript definition, not <code>null</code>
      * @return the owner node, or <code>null</code> if the call has no owner
      *         argument or that argument is <code>null</code>
-     * @throws IllegalArgumentException
-     *             if the method has more than one {@link Node} or
-     *             {@link Component} parameter without {@link OptionalElement},
-     *             and is not annotated with it either, so which element the
-     *             call waits for would be a guess. A module definition with
-     *             such a method is refused before any call is made
      */
     public static @Nullable StateNode findCallOwner(JsCall call) {
         CallOwnership ownership = findCallOwnership(call);
         if (ownership.optional() || ownership.owners().isEmpty()) {
             return null;
-        }
-        if (ownership.owners().size() > 1) {
-            // Checked for the called method only, since an interface can also
-            // declare methods that are only called on an element
-            throw new IllegalArgumentException(call.definitionType().getName()
-                    + " has " + call.methodName() + " " + MORE_THAN_ONE_OWNER);
         }
         Object owner = call.arguments().get(ownership.owners().get(0));
         if (owner instanceof Component component) {

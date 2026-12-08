@@ -69,13 +69,12 @@ import com.vaadin.flow.dom.Element;
  * }
  * </pre>
  *
- * A method that has more than one such parameter without this annotation can
- * not be called through the page, so that which element owns the call is always
- * explicit. A {@link JsModuleInvokers} interface with such a method is refused
- * by {@link Page#executeModuleJs(Class)}. Calling such a method of a
- * {@link JsInvokers} interface through {@link Page#executeJs(Class)} throws an
- * {@link IllegalArgumentException}, since the interface may also be used with
- * {@link Element#executeJs(Class)}, where the method works.
+ * {@link Page#executeJs(Class)} and {@link Page#executeModuleJs(Class)} refuse
+ * an interface with a method that has more than one such parameter without this
+ * annotation, so that which element owns a call is always explicit. This also
+ * applies to a method meant only for {@link Element#executeJs(Class)}, so
+ * declare the methods called on an element and the ones called through the page
+ * in separate interfaces.
  */
 @Documented
 @Target({ ElementType.METHOD, ElementType.PARAMETER })
