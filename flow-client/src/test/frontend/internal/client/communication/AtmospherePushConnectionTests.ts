@@ -1,5 +1,4 @@
 import { expect } from '@open-wc/testing';
-import sinon from 'sinon';
 import { testRegistry } from '../testRegistry';
 import {
   AtmospherePushConnection,
@@ -30,7 +29,7 @@ function setupPush(serviceUrl = '/app/', contextRootUrl = '/') {
   const fakeSocket = {
     push: (message: string) => log.pushed.push(message),
     // The live atmosphere.js request, exposed by the socket.
-    request: { curWebsocketErrorRetries: 0 }
+    request: {}
   };
   // Install a fake Atmosphere library.
   (window as unknown as { vaadinPush?: unknown }).vaadinPush = {
@@ -240,36 +239,29 @@ describe('AtmospherePushConnection', () => {
       expect(log.disconnected.length).to.equal(1);
       expect(connection.isActive()).to.be.false; // DISCONNECTED
     });
-    it('resets the websocket error retries only when a stable connection is lost', async () => {
-      // atmosphere.js falls back to long-polling for good once the retries
-      // reach maxWebsocketErrorRetries. Errors from earlier outages must not
-      // count against a later one, but a connection that keeps failing right
-      // after opening must still fall back.
+    it('keeps reconnecting with the transport that has worked', async () => {
+      // atmosphere.js reads these from the live request whenever a connection
+      // is lost: it switches to the fallback transport for good once the
+      // websocket error retries run out.
       const { registry, capture, fakeSocket } = setupPush();
       new AtmospherePushConnection(registry);
       await tick();
-      const clock = sinon.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
-      try {
-        capture.config!.onOpen(response('websocket'));
-        fakeSocket.request.curWebsocketErrorRetries = 7;
-        clock.tick(1000);
-        capture.config!.onClose(response('websocket'));
-        expect(fakeSocket.request.curWebsocketErrorRetries).to.equal(7);
+      const request = fakeSocket.request as Record<string, unknown>;
+      expect(request.fallbackTransport).to.be.undefined;
 
-        capture.config!.onReopen(response('websocket'));
-        clock.tick(5 * 60 * 1000);
-        capture.config!.onClose(response('websocket'));
-        expect(fakeSocket.request.curWebsocketErrorRetries).to.equal(0);
+      capture.config!.onOpen(response('websocket'));
+      expect(request).to.include({ fallbackTransport: 'websocket', maxWebsocketErrorRetries: Infinity });
+    });
 
-        // A short-lived reconnect after the stable one must not count as stable
-        capture.config!.onReopen(response('websocket'));
-        fakeSocket.request.curWebsocketErrorRetries = 3;
-        clock.tick(1000);
-        capture.config!.onClose(response('websocket'));
-        expect(fakeSocket.request.curWebsocketErrorRetries).to.equal(3);
-      } finally {
-        clock.restore();
-      }
+    it('keeps the fallback transport when the primary one never worked', async () => {
+      const { registry, capture, fakeSocket } = setupPush();
+      new AtmospherePushConnection(registry);
+      await tick();
+      const request = fakeSocket.request as Record<string, unknown>;
+
+      capture.config!.onTransportFailure('websocket failed', {});
+      capture.config!.onOpen(response('long-polling'));
+      expect(request.fallbackTransport).to.equal('long-polling');
     });
 
     it('unsubscribes from the same url it subscribed to', async () => {
