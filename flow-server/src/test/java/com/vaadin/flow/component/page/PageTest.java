@@ -259,12 +259,31 @@ class PageTest {
                 .setData(chart, "first"));
 
         mockUI.add(chart);
+        mockUI.getPage().executeJs(FocusJs.class).focus(null);
 
         assertEquals(List.of(
                 new JsCall(ChartConnectorJs.class, "setData",
                         List.of(chart, "first")),
+                new JsCall(FocusJs.class, "focus",
+                        Arrays.asList((Object) null)),
                 new JsCall(TestPageJs.class, "showGreeting", List.of("after"))),
-                dumpJsCalls(mockUI));
+                dumpJsCalls(mockUI),
+                "page calls should run in the order they were made, before the calls of the element");
+    }
+
+    @Test
+    void executeModuleJs_ownerMovedBeforeResponse_callKept() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        mockUI.add(chart);
+
+        mockUI.getPage().executeModuleJs(ChartConnectorJs.class).setData(chart,
+                "data");
+        mockUI.remove(chart);
+        mockUI.add(chart);
+
+        assertEquals(List.of(new JsCall(ChartConnectorJs.class, "setData",
+                List.of(chart, "data"))), dumpJsCalls(mockUI));
     }
 
     @Tag("div")

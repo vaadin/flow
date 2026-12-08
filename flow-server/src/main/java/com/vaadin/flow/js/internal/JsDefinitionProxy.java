@@ -552,7 +552,7 @@ public final class JsDefinitionProxy {
                 }
             }
             ownerships.put(ownershipKey(method.getName(), parameters.length),
-                    new CallOwnership(method.getName(),
+                    new CallOwnership(
                             method.isAnnotationPresent(OptionalElement.class),
                             List.copyOf(owners)));
         }
@@ -632,15 +632,13 @@ public final class JsDefinitionProxy {
      * Which parameters of a method of a JavaScript definition can own a call
      * through the page.
      *
-     * @param methodName
-     *            the name of the method
      * @param optional
      *            whether the method is annotated with {@link OptionalElement}
      * @param owners
      *            the indexes of the {@link Element} and {@link Component}
      *            parameters that are not annotated with {@link OptionalElement}
      */
-    private record CallOwnership(String methodName, boolean optional,
+    private record CallOwnership(boolean optional,
             List<Integer> owners) implements Serializable {
     }
 
