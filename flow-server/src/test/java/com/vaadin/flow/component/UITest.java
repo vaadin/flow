@@ -2065,25 +2065,11 @@ public class UITest {
     }
 
     @Test
-    public void enableViewTransition_noService_throws() {
+    public void enableViewTransition_detachedUI_throws() {
         UI ui = new UI();
 
-        assertThrows(DisabledFeatureException.class, ui::enableViewTransition);
+        assertThrows(UIDetachedException.class, ui::enableViewTransition);
         assertFalse(ui.getInternals().isViewTransitionRequested());
-    }
-
-    @Test
-    public void enableViewTransition_noSessionCurrentServiceFlagEnabled_transitionRequested() {
-        MockVaadinServletService service = new MockVaadinServletService();
-        FeatureFlags.get(service.getContext()).getFeatures().stream()
-                .filter(CoreFeatureFlagProvider.VIEW_TRANSITIONS::equals)
-                .forEach(feature -> feature.setEnabled(true));
-        VaadinService.setCurrent(service);
-        UI ui = new UI();
-
-        ui.enableViewTransition();
-
-        assertTrue(ui.getInternals().isViewTransitionRequested());
     }
 
     @Test
