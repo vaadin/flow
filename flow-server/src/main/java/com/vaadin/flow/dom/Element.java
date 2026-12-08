@@ -2404,6 +2404,12 @@ public class Element extends Node<Element> {
      * away. The browser sends nothing back. Subscribing to the result of a
      * method that declares one throws an {@link IllegalStateException}.
      * <p>
+     * The instance only records the call while the consumer runs. Do not keep
+     * it for later: a call made on it after this method returns throws an
+     * {@link IllegalStateException}. Use
+     * {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)} for a
+     * call made later.
+     * <p>
      * The initializer is run and cleaned up at the same moments as one added
      * with {@link #addJsInitializer(String, Object...)}. While the module is
      * loaded with a view that uses the interface, the function runs before the
@@ -2424,6 +2430,8 @@ public class Element extends Node<Element> {
      *             if the definition is not valid, as for
      *             {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)},
      *             or if the initializer does not make exactly one call
+     * @throws IllegalStateException
+     *             if the initializer subscribes to the result of its call
      * @throws RuntimeException
      *             if an argument of the call cannot be sent to the client
      */
