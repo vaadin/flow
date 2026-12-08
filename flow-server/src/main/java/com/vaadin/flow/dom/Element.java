@@ -2401,6 +2401,10 @@ public class Element extends Node<Element> {
      *         GridConnectorJs::initLazy);
      * </pre>
      * <p>
+     * The initializer must make exactly one call on the instance. To run more
+     * than one function, add an initializer for each, or declare a method with
+     * {@link JsExpression} that calls them all.
+     * <p>
      * The call runs as one made through
      * {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)} does:
      * <code>this</code> is the module, and the element is not passed unless it

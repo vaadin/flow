@@ -2959,14 +2959,14 @@ class ElementTest extends AbstractNodeTest {
     @Test
     void addJsInitializer_moduleCallMadeAfterInitializerReturned_throws() {
         Element element = ElementFactory.createDiv();
-        List<ConnectorJs> kept = new ArrayList<>();
+        AtomicReference<ConnectorJs> kept = new AtomicReference<>();
         element.addJsInitializer(ConnectorJs.class,
                 (connector, initialized) -> {
-                    kept.add(connector);
+                    kept.set(connector);
                     connector.initLazy(element, "lazy");
                 });
 
-        ConnectorJs connector = kept.get(0);
+        ConnectorJs connector = kept.get();
         assertThrows(IllegalStateException.class,
                 () -> connector.initLazy(element, "later"));
     }
@@ -2974,12 +2974,14 @@ class ElementTest extends AbstractNodeTest {
     @Test
     void addJsInitializer_moduleCallResultSubscribed_throws() {
         Element element = ElementFactory.createDiv();
+        AtomicReference<PendingJavaScriptResult> result = new AtomicReference<>();
+        element.addJsInitializer(ConnectorJs.class,
+                (connector, initialized) -> result
+                        .set(connector.initWithResult(initialized)));
 
-        assertThrows(IllegalStateException.class,
-                () -> element.addJsInitializer(ConnectorJs.class,
-                        (connector, initialized) -> connector
-                                .initWithResult(initialized).then(value -> {
-                                })));
+        PendingJavaScriptResult pending = result.get();
+        assertThrows(IllegalStateException.class, () -> pending.then(value -> {
+        }));
     }
 
     @JsDefinition
