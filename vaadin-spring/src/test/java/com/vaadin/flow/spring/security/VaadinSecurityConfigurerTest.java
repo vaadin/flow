@@ -110,6 +110,7 @@ import com.vaadin.flow.spring.SpringSecurityAutoConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -269,24 +270,26 @@ class VaadinSecurityConfigurerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "com.vaadin.flow.spring.SpringServlet, " + CSP_HEADER,
-            // Only the parameters of a Vaadin servlet set the mode
-            "jakarta.servlet.http.HttpServlet, " + CSP_REPORT_ONLY_HEADER })
-    void contentSecurityPolicy_strictModeAsServletInitParameter_followed(
-            String servletClass, String sentHeader) throws Exception {
-        ServletRegistration registration = mock(ServletRegistration.class);
-        when(registration
-                .getInitParameter(InitParameters.CONTENT_SECURITY_POLICY))
-                .thenReturn("strict");
-        when(registration.getClassName()).thenReturn(servletClass);
-        servletContext = new MockServletContext() {
-            @Override
-            public Map<String, ? extends ServletRegistration> getServletRegistrations() {
-                return Map.of("vaadin", registration);
-            }
-        };
-        http.setSharedObject(ServletContext.class, servletContext);
-        setContentSecurityPolicyMode(null, true);
+    @CsvSource({ "com.vaadin.flow.spring.SpringServlet, , , " + CSP_HEADER,
+            // Only the parameters of a Vaadin servlet are read
+            "jakarta.servlet.http.HttpServlet, , , " + CSP_REPORT_ONLY_HEADER,
+            // The servlet parameter wins over the application configuration
+            "com.vaadin.flow.spring.SpringServlet, warn, , " + CSP_HEADER,
+            // A Spring property wins over the servlet parameter
+            "com.vaadin.flow.spring.SpringServlet, , warn, "
+                    + CSP_REPORT_ONLY_HEADER })
+    void contentSecurityPolicy_strictModeAsServletInitParameter_readInVaadinOrder(
+            String servletClass, String configMode, String springMode,
+            String sentHeader) throws Exception {
+        registerServlet(servletClass,
+                Map.of(InitParameters.CONTENT_SECURITY_POLICY, "strict"));
+        setContentSecurityPolicyMode(configMode, true);
+        if (springMode != null) {
+            ((ConfigurableEnvironment) applicationContext.getEnvironment())
+                    .getPropertySources()
+                    .addFirst(new MapPropertySource("csp-mode", Map
+                            .of("vaadin.content-security-policy", springMode)));
+        }
         configurer.contentSecurityPolicy();
 
         MockHttpServletResponse servedResponse = serveAndGetHeaders();
@@ -294,6 +297,34 @@ class VaadinSecurityConfigurerTest {
         assertThat(servedResponse.getHeaderNames()).containsExactly(sentHeader);
         assertThat(servedResponse.getHeader(sentHeader))
                 .matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @Test
+    void contentSecurityPolicy_productionModeAsServletInitParameter_strictModeIsEnforced()
+            throws Exception {
+        registerServlet("com.vaadin.flow.spring.SpringServlet", Map
+                .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true"));
+        setContentSecurityPolicyMode("strict", false);
+        configurer.contentSecurityPolicy();
+
+        assertThat(serveAndGetHeaders().getHeaderNames())
+                .containsExactly(CSP_HEADER);
+    }
+
+    private void registerServlet(String servletClass,
+            Map<String, String> initParameters) {
+        ServletRegistration registration = mock(ServletRegistration.class);
+        lenient().when(registration.getInitParameter(anyString()))
+                .thenAnswer(invocation -> initParameters
+                        .get(invocation.<String> getArgument(0)));
+        lenient().when(registration.getClassName()).thenReturn(servletClass);
+        servletContext = new MockServletContext() {
+            @Override
+            public Map<String, ? extends ServletRegistration> getServletRegistrations() {
+                return Map.of("vaadin", registration);
+            }
+        };
+        http.setSharedObject(ServletContext.class, servletContext);
     }
 
     @Test
