@@ -612,9 +612,9 @@ public final class JsDefinitionProxy {
     /**
      * Checks that no method of the given JavaScript definition has more than
      * one parameter that can own a call made through the page, so that which
-     * element a call waits for is never a guess. An interface used through the
-     * page is checked when it is obtained, also for the methods that are only
-     * called on an element, so that one interface is not used for both.
+     * element a call waits for is never a guess. Called when an interface is
+     * obtained through the page. A call on an element is always owned by that
+     * element, so an interface obtained through an element is not checked.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *

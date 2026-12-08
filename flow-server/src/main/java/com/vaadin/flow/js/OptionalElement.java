@@ -71,10 +71,9 @@ import com.vaadin.flow.dom.Element;
  *
  * {@link Page#executeJs(Class)} and {@link Page#executeModuleJs(Class)} refuse
  * an interface with a method that has more than one such parameter without this
- * annotation, so that which element owns a call is always explicit. This also
- * applies to a method meant only for {@link Element#executeJs(Class)}, so
- * declare the methods called on an element and the ones called through the page
- * in separate interfaces.
+ * annotation, so that which element owns a call is always explicit.
+ * {@link Element#executeJs(Class)} does not check this, since the element
+ * always owns its calls.
  */
 @Documented
 @Target({ ElementType.METHOD, ElementType.PARAMETER })
