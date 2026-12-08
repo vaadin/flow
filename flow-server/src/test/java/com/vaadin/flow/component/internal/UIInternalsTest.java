@@ -439,12 +439,13 @@ class UIInternalsTest {
                 new UIInternals.JavaScriptInvocation("aheadOfOther"));
         internals.addJavaScriptInitializerDisposal(owner,
                 new UIInternals.JavaScriptInvocation("disposal"));
+        internals.addJavaScriptInitializerDisposal(other,
+                new UIInternals.JavaScriptInvocation("otherDisposal"));
         internals.addJavaScriptInitializer(owner,
                 new UIInternals.JavaScriptInvocation("replacement"));
 
-        assertEquals(
-                List.of("aheadOfOther", "other1", "ahead", "secondAhead",
-                        "disposal", "replacement", "owner", "other2"),
+        assertEquals(List.of("aheadOfOther", "other1", "ahead", "secondAhead",
+                "disposal", "replacement", "owner", "other2", "otherDisposal"),
                 internals.dumpPendingJavaScriptInvocations().stream()
                         .map(pending -> pending.getInvocation().getExpression())
                         .toList());

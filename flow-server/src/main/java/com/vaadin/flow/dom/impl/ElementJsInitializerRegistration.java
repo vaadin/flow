@@ -157,9 +157,9 @@ public final class ElementJsInitializerRegistration implements Registration {
 
     /**
      * Sends the disposal after the calls of the element that are already
-     * pending, which may still use what the initializer set up. An initializer
-     * added after it takes it along ahead of those calls, so a replaced
-     * initializer is cleaned up before its replacement runs.
+     * pending, which may still use what the initializer set up. Any initializer
+     * of the element added after it takes it along ahead of those calls, so a
+     * replaced initializer is cleaned up before its replacement runs.
      */
     private void emitDispose(UI ui) {
         createInitializerJs(ui, false).dispose(initializerId);
