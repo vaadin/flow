@@ -29,11 +29,11 @@
      tests them.
 
      The resolver does not filter a repository it finds no file for, and it
-     reports nothing. So the filter stops working, with only slower jobs and
-     429 warnings in their logs, when the file name no longer matches the id
-     central-direct, the directory is renamed or moved away from
-     $GITHUB_WORKSPACE, or the runner's Maven stops passing settings profile
-     properties to the resolver. Check with -X after such a change: imported
+     reports nothing. So the filter can stop working, and the only signs are
+     slower jobs and 429 warnings in their logs. That happens when the file
+     name no longer matches the id central-direct, when the directory is
+     renamed or moved away from $GITHUB_WORKSPACE, or when the runner's Maven
+     stops passing settings profile properties to the resolver. Check with -X after such a change: imported
      BOMs must resolve from central, not from central-direct.
 
      The mirror keeps the id central because Maven records in
