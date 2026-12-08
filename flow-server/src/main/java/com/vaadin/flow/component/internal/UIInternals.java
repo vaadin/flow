@@ -911,11 +911,14 @@ public class UIInternals implements Serializable {
     }
 
     /**
-     * Adds an invocation that runs or disposes of an initializer of the DOM
-     * element of the owner node. It is sent ahead of the other pending
-     * invocations of the node, which expect the element to be initialized.
-     * Invocations added this way for the same node keep the order they were
-     * added in.
+     * Adds an invocation that runs an initializer of the DOM element of the
+     * owner node. It is sent ahead of the other pending invocations of the
+     * node, which expect the element to be initialized. Initializers of the
+     * same node keep the order they were added in. A pending disposal of an
+     * initializer of the node, added with
+     * {@link #addJavaScriptInitializerDisposal(StateNode, JavaScriptInvocation)},
+     * is moved ahead with it, so a replaced initializer is cleaned up before
+     * its replacement runs.
      *
      * @param owner
      *            the node the invocation belongs to, not <code>null</code>
@@ -933,19 +936,49 @@ public class UIInternals implements Serializable {
             addJavaScriptInvocation(pending);
             return pending;
         }
-        List<PendingJavaScriptInvocation> queued = new ArrayList<>(
-                pendingJsInvocations);
-        int position = queued.size();
-        for (int index = 0; index < queued.size(); index++) {
-            PendingJavaScriptInvocation candidate = queued.get(index);
-            if (candidate.getOwner() == owner && !candidate.isInitializer()) {
-                position = index;
-                break;
+        List<PendingJavaScriptInvocation> ahead = new ArrayList<>();
+        List<PendingJavaScriptInvocation> behind = new ArrayList<>();
+        boolean passedOwnerCall = false;
+        for (PendingJavaScriptInvocation queued : pendingJsInvocations) {
+            if (queued.getOwner() == owner && !queued.isInitializer()) {
+                passedOwnerCall = true;
+            }
+            // Disposals queued after a call of the owner move ahead of it,
+            // together with this initializer
+            if (!passedOwnerCall
+                    || (queued.getOwner() == owner && queued.isInitializer())) {
+                ahead.add(queued);
+            } else {
+                behind.add(queued);
             }
         }
-        queued.add(position, pending);
-        pendingJsInvocations = new LinkedHashSet<>(queued);
+        ahead.add(pending);
+        ahead.addAll(behind);
+        pendingJsInvocations = new LinkedHashSet<>(ahead);
         pending.countWhenAttached();
+        return pending;
+    }
+
+    /**
+     * Adds an invocation that disposes of an initializer of the DOM element of
+     * the owner node. It is queued after the invocations that are already
+     * pending, which may still use what the initializer set up. When an
+     * initializer of the same node is added after it, it moves ahead together
+     * with that initializer, as described for
+     * {@link #addJavaScriptInitializer(StateNode, JavaScriptInvocation)}.
+     *
+     * @param owner
+     *            the node the invocation belongs to, not <code>null</code>
+     * @param invocation
+     *            the invocation to add, not <code>null</code>
+     * @return the invocation, which answers with what the client returns
+     */
+    public PendingJavaScriptResult addJavaScriptInitializerDisposal(
+            StateNode owner, JavaScriptInvocation invocation) {
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, invocation);
+        pending.markInitializer();
+        addJavaScriptInvocation(pending);
         return pending;
     }
 

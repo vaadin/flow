@@ -2990,6 +2990,8 @@ class ElementTest extends AbstractNodeTest {
         ui.getElement().appendChild(element);
         element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
                 .toggleClass("active"));
+        Registration removed = element.addJsInitializer(JsSnippets
+                .of(InitializerSnippetsJs.class).toggleClass("removed"));
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
         ui.getInternals().dumpPendingJavaScriptInvocations();
         ui.getInternals().getStateTree().collectChanges(c -> {
@@ -2998,6 +3000,7 @@ class ElementTest extends AbstractNodeTest {
         // Made while attached, but the element is detached before the
         // response, so the call is held for the next attach
         element.executeJs(TestJs.class).method("beforeDetach");
+        removed.remove();
         ui.getElement().removeAllChildren();
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
         assertTrue(
@@ -3012,16 +3015,41 @@ class ElementTest extends AbstractNodeTest {
         List<JsCall> calls = ui.getInternals()
                 .dumpPendingJavaScriptInvocations().stream()
                 .map(pending -> pending.getInvocation().getJsCall()).toList();
-        assertEquals(3, calls.size(), calls::toString);
-        assertEquals(InitializerJs.class, calls.get(0).definitionType(),
+        // The disposal of the removed initializer is held as well, and must
+        // not keep the re-run behind the held call
+        assertEquals(4, calls.size(), calls::toString);
+        assertEquals("dispose", calls.get(0).methodName());
+        assertEquals(InitializerJs.class, calls.get(1).definitionType(),
                 "The initializer should run on the new DOM element before the calls held for it");
-        assertEquals("init", calls.get(0).methodName());
+        assertEquals("init", calls.get(1).methodName());
         assertEquals(
                 new JsCall(TestJs.class, "method", List.of("beforeDetach")),
-                calls.get(1));
+                calls.get(2));
         assertEquals(
                 new JsCall(TestJs.class, "method", List.of("whileDetached")),
-                calls.get(2));
+                calls.get(3));
+    }
+
+    @Test
+    void addJsInitializer_removed_disposesAfterPendingCalls() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        Registration registration = element.addJsInitializer(JsSnippets
+                .of(InitializerSnippetsJs.class).toggleClass("active"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        ui.getInternals().dumpPendingJavaScriptInvocations();
+
+        element.executeJs(TestJs.class).method("beforeRemove");
+        registration.remove();
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        assertEquals(List.of("method", "dispose"),
+                ui.getInternals().dumpPendingJavaScriptInvocations().stream()
+                        .map(pending -> pending.getInvocation().getJsCall()
+                                .methodName())
+                        .toList(),
+                "A call made before the removal may still use what the initializer set up");
     }
 
     @Test

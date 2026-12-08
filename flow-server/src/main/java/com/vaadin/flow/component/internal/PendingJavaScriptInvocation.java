@@ -50,7 +50,9 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
     /**
      * Whether this invocation runs or disposes of an initializer of the DOM
      * element of its owner, added with
-     * {@link UIInternals#addJavaScriptInitializer(StateNode, UIInternals.JavaScriptInvocation)}.
+     * {@link UIInternals#addJavaScriptInitializer(StateNode, UIInternals.JavaScriptInvocation)}
+     * or
+     * {@link UIInternals#addJavaScriptInitializerDisposal(StateNode, UIInternals.JavaScriptInvocation)}.
      */
     private boolean initializer = false;
 
