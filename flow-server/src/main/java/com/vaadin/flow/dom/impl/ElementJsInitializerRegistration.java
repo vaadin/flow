@@ -155,6 +155,12 @@ public final class ElementJsInitializerRegistration implements Registration {
         createInitializerJs(ui, true).init(initializerId, initializer);
     }
 
+    /**
+     * Sends the disposal after the calls of the element that are already
+     * pending, which may still use what the initializer set up. An initializer
+     * added after the disposal is not sent ahead of it, so a replaced
+     * initializer is cleaned up before its replacement runs.
+     */
     private void emitDispose(UI ui) {
         createInitializerJs(ui, false).dispose(initializerId);
     }
@@ -165,15 +171,15 @@ public final class ElementJsInitializerRegistration implements Registration {
      * and for the next response, as both are emitted while that response is
      * being built.
      */
-    private InitializerJs createInitializerJs(UI ui, boolean asInitializer) {
+    private InitializerJs createInitializerJs(UI ui, boolean init) {
         Element element = Element.get(node);
         return JsDefinitionProxy.create(InitializerJs.class, call -> {
             JavaScriptInvocation invocation = new JavaScriptInvocation(call,
                     call.getExpression(), call.parametersFor(element));
-            return asInitializer
+            return init
                     ? ui.getInternals().addJavaScriptInitializer(node,
                             invocation)
-                    : ui.getInternals().addJavaScriptInvocation(node,
+                    : ui.getInternals().addJavaScriptInitializerDisposal(node,
                             invocation);
         });
     }

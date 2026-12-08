@@ -48,9 +48,11 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
     private boolean canceled = false;
 
     /**
-     * Whether this invocation initializes the DOM element of its owner, added
-     * with
-     * {@link UIInternals#addJavaScriptInitializer(StateNode, UIInternals.JavaScriptInvocation)}.
+     * Whether this invocation initializes the DOM element of its owner or
+     * disposes of such an initializer, added with
+     * {@link UIInternals#addJavaScriptInitializer(StateNode, UIInternals.JavaScriptInvocation)}
+     * or
+     * {@link UIInternals#addJavaScriptInitializerDisposal(StateNode, UIInternals.JavaScriptInvocation)}.
      */
     private boolean initializer = false;
 
@@ -87,16 +89,17 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
 
     /**
      * Marks this invocation as one that initializes the DOM element of its
-     * owner.
+     * owner or disposes of such an initializer.
      */
     void markInitializer() {
         initializer = true;
     }
 
     /**
-     * Checks whether this invocation initializes the DOM element of its owner.
+     * Checks whether this invocation initializes the DOM element of its owner
+     * or disposes of such an initializer.
      *
-     * @return <code>true</code> if it is an initializer
+     * @return <code>true</code> if it is an initializer or a disposal of one
      */
     boolean isInitializer() {
         return initializer;

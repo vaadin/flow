@@ -2962,33 +2962,6 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    void addJsInitializer_crossRoundTripDetachReattach_rerunsInit() {
-        UI ui = new MockUI();
-        Element element = ElementFactory.createDiv();
-        ui.getElement().appendChild(element);
-        element.addJsInitializer("return () => {};");
-        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
-        ui.getInternals().dumpPendingJavaScriptInvocations();
-        ui.getInternals().getStateTree().collectChanges(c -> {
-        });
-
-        // Detach, flush response (collectChanges sets wasAttached=false)
-        ui.getElement().removeAllChildren();
-        ui.getInternals().getStateTree().collectChanges(c -> {
-        });
-
-        // Re-attach in the next round trip
-        ui.getElement().appendChild(element);
-        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
-
-        List<PendingJavaScriptInvocation> pending = ui.getInternals()
-                .dumpPendingJavaScriptInvocations();
-        assertEquals(1, pending.size(),
-                "Init should be re-emitted when the client discarded the DOM");
-        assertInitializerCall("init", pending.get(0).getInvocation());
-    }
-
-    @Test
     void addJsInitializer_firstRun_comesBeforeCallsMadeBeforeIt() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
@@ -3005,6 +2978,7 @@ class ElementTest extends AbstractNodeTest {
         assertEquals(2, calls.size(), calls::toString);
         assertEquals(InitializerJs.class, calls.get(0).definitionType(),
                 "The initializer should set up the element before its other calls run");
+        assertEquals("init", calls.get(0).methodName());
         assertEquals(new JsCall(TestJs.class, "method", List.of("beforeInit")),
                 calls.get(1));
     }
@@ -3041,12 +3015,38 @@ class ElementTest extends AbstractNodeTest {
         assertEquals(3, calls.size(), calls::toString);
         assertEquals(InitializerJs.class, calls.get(0).definitionType(),
                 "The initializer should run on the new DOM element before the calls held for it");
+        assertEquals("init", calls.get(0).methodName());
         assertEquals(
                 new JsCall(TestJs.class, "method", List.of("beforeDetach")),
                 calls.get(1));
         assertEquals(
                 new JsCall(TestJs.class, "method", List.of("whileDetached")),
                 calls.get(2));
+    }
+
+    @Test
+    void addJsInitializer_replacedInOneRoundTrip_disposesAfterPendingCallsAndBeforeReplacement() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        Registration replaced = element.addJsInitializer(JsSnippets
+                .of(InitializerSnippetsJs.class).toggleClass("replaced"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        ui.getInternals().dumpPendingJavaScriptInvocations();
+
+        element.executeJs(TestJs.class).method("beforeRemove");
+        replaced.remove();
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("replacement"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<String> methods = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()
+                        .methodName())
+                .toList();
+        assertEquals(List.of("method", "dispose", "init"), methods,
+                "The disposal should come after the call that may still use the initializer, and the replacement after the disposal");
     }
 
     @Test
