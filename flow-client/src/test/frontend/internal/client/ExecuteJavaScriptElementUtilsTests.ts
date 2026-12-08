@@ -162,19 +162,26 @@ describe('ExecuteJavaScriptElementUtils', () => {
       expect(cleaned).to.deep.equal(['cleanup a']);
     });
 
-    it('calls a cleanup that arrives after the initializer is gone', async () => {
+    it('calls a cleanup that arrives after the initializer is gone or replaced', async () => {
       const disposedNode = makeNode();
       const drainedNode = makeNode();
+      const rerunNode = makeNode();
       const cleaned: string[] = [];
       const call = declareCall(cleaned);
       runModuleInitializer(disposedNode, 1, 'callId', ['disposed']);
       runModuleInitializer(drainedNode, 2, 'callId', ['drained']);
+      // Runs again for the same node and id while the first run is pending,
+      // so only the cleanup of the second run stays registered
+      runModuleInitializer(rerunNode, 3, 'callId', ['replaced']);
+      runModuleInitializer(rerunNode, 3, 'callId', ['rerun']);
       disposeInitializer(disposedNode, 1);
       tree.unregisterNode(drainedNode);
       expect(cleaned).to.deep.equal([]);
       call.resolvers.forEach((resolve) => resolve());
       await settle();
-      expect(cleaned.sort()).to.deep.equal(['cleanup disposed', 'cleanup drained']);
+      expect(cleaned.sort()).to.deep.equal(['cleanup disposed', 'cleanup drained', 'cleanup replaced']);
+      disposeInitializer(rerunNode, 3);
+      expect(cleaned).to.include('cleanup rerun');
     });
 
     it('throws for a function that the bundle does not have', () => {
