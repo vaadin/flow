@@ -16,12 +16,10 @@
 package com.vaadin.flow.spring.security;
 
 import jakarta.servlet.ServletContext;
-import jakarta.servlet.ServletRegistration;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -81,7 +79,6 @@ import com.vaadin.flow.server.ContentSecurityPolicy;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.HandlerHelper;
 import com.vaadin.flow.server.InitParameters;
-import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
@@ -1088,71 +1085,21 @@ public final class VaadinSecurityConfigurer
         return config != null && !config.isProductionMode();
     }
 
-    /**
-     * Gets the mode in the order the deployment configuration of the Vaadin
-     * servlet reads it: a Spring or system property, a servlet init parameter,
-     * then the application configuration.
-     */
     private String getContentSecurityPolicyModeValue(
             ApplicationConfiguration config) {
         String name = InitParameters.CONTENT_SECURITY_POLICY;
+        if (config != null) {
+            return config.getStringProperty(name, null);
+        }
+        // Read what the configuration reads, as it is not created yet
         Environment env = getApplicationContext().getEnvironment();
         // Both spellings of the Spring property, as SpringUtil reads them
         String value = env.getProperty("vaadin.content-security-policy");
         if (value == null) {
             value = env.getProperty("vaadin." + name);
         }
-        if (value == null) {
-            value = getVaadinServletInitParameter(name);
-        }
-        if (value != null) {
-            return value;
-        }
-        if (config != null) {
-            return config.getStringProperty(name, null);
-        }
         // A context parameter of the servlet context has no prefix
-        return env.getProperty(name);
-    }
-
-    /**
-     * Gets an init parameter of a registered Vaadin servlet. Such a parameter
-     * only reaches the deployment configuration of the servlet, which is
-     * created after the filter chain is built.
-     */
-    private String getVaadinServletInitParameter(String name) {
-        ServletContext servletContext = getSharedObjectOrBean(
-                ServletContext.class);
-        Map<String, ? extends ServletRegistration> registrations;
-        try {
-            registrations = servletContext.getServletRegistrations();
-        } catch (UnsupportedOperationException e) {
-            // A servlet context given to a listener that is added
-            // programmatically, such as the ContextLoaderListener of Spring,
-            // does not list the servlets
-            return null;
-        }
-        for (ServletRegistration registration : registrations.values()) {
-            String value = registration.getInitParameter(name);
-            if (value != null && isVaadinServlet(servletContext,
-                    registration.getClassName())) {
-                return value;
-            }
-        }
-        return null;
-    }
-
-    private static boolean isVaadinServlet(ServletContext servletContext,
-            String className) {
-        if (className == null) {
-            return false;
-        }
-        try {
-            return VaadinServlet.class.isAssignableFrom(
-                    servletContext.getClassLoader().loadClass(className));
-        } catch (ClassNotFoundException | LinkageError e) {
-            return false;
-        }
+        return value != null ? value : env.getProperty(name);
     }
 
     /**
