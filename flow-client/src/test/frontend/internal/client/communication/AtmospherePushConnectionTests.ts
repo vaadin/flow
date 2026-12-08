@@ -29,7 +29,7 @@ function setupPush(serviceUrl = '/app/', contextRootUrl = '/') {
   const fakeSocket = {
     push: (message: string) => log.pushed.push(message),
     // The live atmosphere.js request, exposed by the socket.
-    request: {}
+    request: { fallbackTransport: 'long-polling', maxWebsocketErrorRetries: 12 }
   };
   // Install a fake Atmosphere library.
   (window as unknown as { vaadinPush?: unknown }).vaadinPush = {
@@ -246,22 +246,24 @@ describe('AtmospherePushConnection', () => {
       const { registry, capture, fakeSocket } = setupPush();
       new AtmospherePushConnection(registry);
       await tick();
-      const request = fakeSocket.request as Record<string, unknown>;
-      expect(request.fallbackTransport).to.be.undefined;
 
       capture.config!.onOpen(response('websocket'));
-      expect(request).to.include({ fallbackTransport: 'websocket', maxWebsocketErrorRetries: Infinity });
+      expect(fakeSocket.request).to.include({ fallbackTransport: 'websocket', maxWebsocketErrorRetries: Infinity });
+
+      capture.config!.onClose(response('websocket'));
+      capture.config!.onReopen(response('websocket'));
+      expect(fakeSocket.request).to.include({ fallbackTransport: 'websocket', maxWebsocketErrorRetries: Infinity });
     });
 
-    it('keeps the fallback transport when the primary one never worked', async () => {
+    it('still falls back while the primary transport has never connected', async () => {
       const { registry, capture, fakeSocket } = setupPush();
       new AtmospherePushConnection(registry);
       await tick();
-      const request = fakeSocket.request as Record<string, unknown>;
 
       capture.config!.onTransportFailure('websocket failed', {});
-      capture.config!.onOpen(response('long-polling'));
-      expect(request.fallbackTransport).to.equal('long-polling');
+      capture.config!.onError(response('websocket'));
+      capture.config!.onClose(response('websocket'));
+      expect(fakeSocket.request).to.include({ fallbackTransport: 'long-polling', maxWebsocketErrorRetries: 12 });
     });
 
     it('unsubscribes from the same url it subscribed to', async () => {

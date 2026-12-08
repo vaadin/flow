@@ -149,6 +149,10 @@ function doPush(socket: unknown, message: string): void {
  *
  * The websocket error retries are unlimited as well: once they run out,
  * atmosphere.js still reconnects, but never reports the reopened connection.
+ *
+ * As a result, a connection whose transport stops working for good, e.g. when
+ * the client moves behind a proxy that blocks websockets, keeps retrying that
+ * transport until the page is reloaded.
  */
 function keepTransport(socket: unknown, transport: string): void {
   const request = (socket as { request?: { fallbackTransport?: string; maxWebsocketErrorRetries?: number } } | null)
@@ -463,8 +467,9 @@ export class AtmospherePushConnection implements PushConnection {
   /**
    * Called when the push connection has been closed.
    *
-   * This does not necessarily indicate an error and Atmosphere might try to
-   * reconnect or downgrade to the fallback transport automatically.
+   * This does not necessarily indicate an error. Atmosphere reconnects
+   * automatically; it downgrades to the fallback transport only if the primary
+   * transport has never connected.
    *
    * @param response - the Atmosphere response which was closed
    */
