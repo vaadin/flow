@@ -2408,8 +2408,10 @@ public class Element extends Node<Element> {
      * The call runs as one made through
      * {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)} does:
      * <code>this</code> is the module, and the element is not passed unless it
-     * is an argument of the call. The arguments are sent again each time the
-     * initializer runs. What the call returns, or the promise it returns
+     * is an argument of the call. The arguments are fixed when the initializer
+     * is added, and sent again each time it runs. To change an argument, remove
+     * the registration and add a new initializer. The cleanup of the old one
+     * runs before the new one. What the call returns, or the promise it returns
      * resolves to, is the cleanup function, <code>null</code> or
      * <code>undefined</code>. When the cleanup function arrives after the DOM
      * node was discarded or the registration was removed, it is called right
