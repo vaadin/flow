@@ -322,11 +322,11 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                             true)) {
                 // Both headers can be sent, but the strict mode in production
                 // refuses the page, which would otherwise surface only there
-                String keptIn = mode == ContentSecurityPolicyMode.STRICT
+                String keptIn = (mode == ContentSecurityPolicyMode.STRICT)
                         ? "in development mode"
-                        : "with the '" + InitParameters.CONTENT_SECURITY_POLICY
+                        : ("with the '" + InitParameters.CONTENT_SECURITY_POLICY
                                 + "=" + mode.name().toLowerCase(Locale.ROOT)
-                                + "' setting";
+                                + "' setting");
                 getLogger().warn(
                         "The response already has a {} header. Vaadin keeps it "
                                 + "{}, but the '{}=strict' setting in "
