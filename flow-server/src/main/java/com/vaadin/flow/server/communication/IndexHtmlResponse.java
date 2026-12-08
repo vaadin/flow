@@ -174,17 +174,18 @@ public class IndexHtmlResponse {
      * The header is written after all listeners have run. The
      * {@link ContentSecurityPolicyMode#STRICT} mode sends the policy as a
      * {@code Content-Security-Policy-Report-Only} header in development mode,
-     * because the development server and the development tools need
-     * {@code eval}, and a report-only policy blocks nothing. In production mode
-     * and the {@link ContentSecurityPolicyMode#STRICT} mode, the request fails
-     * with an {@link IllegalStateException} if the response already has a
-     * {@code Content-Security-Policy} header when the page is written, for
-     * example from a servlet filter that runs before Vaadin. When the policy is
-     * sent as report-only, a {@code Content-Security-Policy-Report-Only} header
-     * that the response already has is kept, and the policy of Vaadin is not
-     * sent, which is logged as a warning once. A
-     * {@code Content-Security-Policy} header that the response already has is
-     * enforced next to the report-only policy.
+     * so that a source the policy does not allow yet never breaks development.
+     * In production mode and the {@link ContentSecurityPolicyMode#STRICT} mode,
+     * the request fails with an {@link IllegalStateException} if the response
+     * already has a {@code Content-Security-Policy} header when the page is
+     * written, for example from a servlet filter that runs before Vaadin. When
+     * the policy is sent as report-only, a
+     * {@code Content-Security-Policy-Report-Only} header that the response
+     * already has is kept, and the policy of Vaadin is not sent, which is
+     * logged as a warning once. A {@code Content-Security-Policy} header that
+     * the response already has is enforced next to the report-only policy. This
+     * is logged as a warning once, since the strict mode refuses such a page in
+     * production mode.
      * <p>
      * There is no policy to adjust when the application sends its own with a
      * nonce it shares with Vaadin, which an integration with a security
