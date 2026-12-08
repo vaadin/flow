@@ -107,6 +107,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.clearInvocations;
@@ -502,10 +503,13 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "WARN, true", "WARN, false", "STRICT, false" })
+    @CsvSource(delimiter = '|', value = {
+            "WARN | true | contentSecurityPolicy=warn",
+            "WARN | false | contentSecurityPolicy=warn",
+            "STRICT | false | development mode" })
     public void serveIndexHtml_reportOnlyPolicyAndEnforcedHeaderAlreadyPresent_keepsItAndWarnsOnce(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
-            boolean productionMode) throws IOException {
+            boolean productionMode, String keptIn) throws IOException {
         deploymentConfiguration
                 .setContentSecurityPolicyMode(contentSecurityPolicyMode);
         if (!productionMode) {
@@ -533,9 +537,7 @@ public class IndexHtmlRequestHandlerTest {
         // The strict mode in production refuses this page, so the developer
         // is told before getting there
         verify(logger).warn(anyString(), eq("Content-Security-Policy"),
-                eq("contentSecurityPolicy"),
-                eq(contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT)),
-                eq("contentSecurityPolicy"));
+                contains(keptIn), eq("contentSecurityPolicy"));
     }
 
     @ParameterizedTest
@@ -573,7 +575,7 @@ public class IndexHtmlRequestHandlerTest {
                 eq(contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT)));
         // No enforced header, so nothing to warn about for the strict mode
         verify(logger, never()).warn(anyString(), eq("Content-Security-Policy"),
-                any(), any(), any());
+                any(), any());
 
         verify(response, never())
                 .setHeader(eq("Content-Security-Policy-Report-Only"), any());
