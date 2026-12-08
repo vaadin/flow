@@ -63,10 +63,10 @@ import com.vaadin.flow.server.HandlerHelper;
  * <p>
  * A bean of this type is provided by
  * {@link com.vaadin.flow.spring.SpringSecurityAutoConfiguration}, which only
- * applies when Spring Security is on the classpath. An application that does
- * not use Spring Boot auto-configuration has to import that class, e.g. with
- * {@code @Import(SpringSecurityAutoConfiguration.class)}, or define the bean
- * itself.
+ * applies when Spring Security is on the classpath. An application without
+ * Spring Boot gets it by importing
+ * {@link com.vaadin.flow.spring.SpringSecurityConfiguration}, or defines the
+ * bean itself.
  * 
  * @since 17.0
  */

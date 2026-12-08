@@ -94,6 +94,7 @@ class SpringClassesSerializableTest extends ClassesSerializableTest {
                 "com\\.vaadin\\.flow\\.spring\\.VaadinSpringSecurity",
                 "com\\.vaadin\\.flow\\.spring\\.SpringBootAutoConfiguration(\\$.*)?",
                 "com\\.vaadin\\.flow\\.spring\\.SpringSecurityAutoConfiguration",
+                "com\\.vaadin\\.flow\\.spring\\.SpringSecurityConfiguration",
                 "com\\.vaadin\\.flow\\.spring\\.SpringApplicationConfigurationFactory(\\$.*)?",
                 "com\\.vaadin\\.flow\\.spring\\.SpringLookupInitializer(\\$.*)?",
                 "com\\.vaadin\\.flow\\.spring\\.VaadinConfigurationProperties",
