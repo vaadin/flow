@@ -2419,10 +2419,10 @@ public class Element extends Node<Element> {
      * call made later.
      * <p>
      * The initializer is run and cleaned up at the same moments as one added
-     * with {@link #addJsInitializer(String, Object...)}, and comes before the
-     * calls of this element that have not been sent yet in the same way. While
-     * the module is loaded with a view that uses the interface, the function
-     * runs before those calls, as described for {@link JsModuleInvokers}.
+     * with {@link #addJsInitializer(String, Object...)}. Like those, it is sent
+     * before the calls of this element that have not been sent yet. While the
+     * module is loaded with a view that uses the interface, the function also
+     * runs before them, as described for {@link JsModuleInvokers}.
      *
      * @param <T>
      *            the JavaScript definition type
