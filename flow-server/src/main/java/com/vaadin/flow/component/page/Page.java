@@ -704,7 +704,8 @@ public class Page implements Serializable {
      * {@link com.vaadin.flow.component.Component} parameter is for the element
      * given in the first such parameter. It is held on the server while that
      * element is not attached or not visible. It is discarded if the element is
-     * detached before it is sent. So a call for a hidden component does not
+     * detached before it is sent, unless it is attached again before the
+     * response, as when it is moved. So a call for a hidden component does not
      * send its data to the browser. In all of this, and in that its answer is
      * ignored while the element is disabled, it works like a call made on the
      * element with {@link Element#executeJs(Class)}. Unlike such a call, it is
@@ -760,7 +761,8 @@ public class Page implements Serializable {
      * client in the order they were made, and before the calls of elements,
      * which are queued when the response is written. A call that has an owner
      * element waits for it to be attached before it is queued, is held while
-     * the element is not visible, and is discarded with it when it is detached.
+     * the element is not visible, and is discarded if the element is detached
+     * and not attached again before the response.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
         StateNode owner = JsDefinitionProxy.findCallOwner(call);

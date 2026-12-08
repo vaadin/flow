@@ -215,9 +215,8 @@ public final class JsDefinitionProxy {
      *             {@link JsDefinition}, also extends another marker interface,
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, does not import exactly
-     *             one module as <code>this</code>, or has a method with more
-     *             than one element parameter without {@link OptionalElement}
+     *             <code>PendingJavaScriptResult</code>, or does not import
+     *             exactly one module as <code>this</code>
      */
     public static <T extends JsModuleInvokers> T createModuleInvokers(
             Class<T> definitionType,
