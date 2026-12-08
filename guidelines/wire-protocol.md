@@ -318,7 +318,10 @@ and for declared JavaScript also the `JsCall` it came from — wrap it in a
 - The owner of a call of declared JavaScript made through the page is the
   first `Element` or `Component` parameter of the method that is not
   annotated with `@OptionalElement`, so `module.method(element)` is held
-  the same way as `element.executeJs(Class)`. A call without such a
+  the same way as `element.executeJs(Class)`. It is still queued when it
+  is made, or when the owner is attached, rather than when the response is
+  written, so a connector set up through the page runs before the element's
+  own calls. A call without such a
   parameter, or of a method annotated with `@OptionalElement`, is owned
   by the root node and sent with the next response. Through the element,
   a method annotated with `@OptionalElement` is still owned by the element

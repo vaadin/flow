@@ -597,10 +597,8 @@ public class Page implements Serializable {
      *             {@link JsDefinition}, also extends another marker interface,
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, has a method that is
-     *             not annotated with {@link JsExpression}, or has a method with
-     *             more than one element parameter without
-     *             {@link OptionalElement}
+     *             <code>PendingJavaScriptResult</code>, or has a method that is
+     *             not annotated with {@link JsExpression}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -616,7 +614,6 @@ public class Page implements Serializable {
                     + " them with @JsExpression, or call them through"
                     + " Element.executeJs(Class)");
         }
-        JsDefinitionProxy.checkCallOwners(definitionType);
         return invokers;
     }
 
@@ -651,12 +648,13 @@ public class Page implements Serializable {
      * <p>
      * Calling a method of the instance adds a call to the queue. The queued
      * calls are sent to the browser with the response to the current request,
-     * and run there. In the JavaScript, <code>this</code> is the module, and
-     * the arguments of the method are <code>$0</code>, <code>$1</code> and so
-     * on. A method without {@link JsExpression} calls the function of the
-     * module that has the same name, as <code>this.name(...)</code>. A method
-     * with {@link JsExpression} runs that JavaScript instead, for example to
-     * call a function with other arguments, or more than one function.
+     * and run there, unless they are held for a hidden element as described
+     * below. In the JavaScript, <code>this</code> is the module, and the
+     * arguments of the method are <code>$0</code>, <code>$1</code> and so on. A
+     * method without {@link JsExpression} calls the function of the module that
+     * has the same name, as <code>this.name(...)</code>. A method with
+     * {@link JsExpression} runs that JavaScript instead, for example to call a
+     * function with other arguments, or more than one function.
      *
      * <pre>
      * &#64;JsDefinition
@@ -700,12 +698,13 @@ public class Page implements Serializable {
      * detached before it is sent. So a call for a hidden component does not
      * send its data to the browser. In all of this, and in that its answer is
      * ignored while the element is disabled, it works like a call made on the
-     * element with {@link Element#executeJs(Class)}. It is also queued like
-     * one: when the response is written, after the calls through the page that
-     * have no such element. See {@link OptionalElement} for an element
-     * parameter that does not hold the call, and for a method that waits for no
-     * element. A method with more than one such parameter without
-     * {@link OptionalElement} is refused.
+     * element with {@link Element#executeJs(Class)}. Unlike such a call, it is
+     * queued when it is made, or when the element is attached, so it still runs
+     * before the calls of the element that are queued when the response is
+     * written. See {@link OptionalElement} for an element parameter that does
+     * not hold the call, and for a method that waits for no element. Calling a
+     * method with more than one such parameter without {@link OptionalElement}
+     * throws an {@link IllegalArgumentException}.
      * <p>
      * An {@link Element} argument that does not hold the call is sent as
      * <code>null</code> when the element is not attached at the time the call
@@ -731,38 +730,40 @@ public class Page implements Serializable {
      *            the interface that describes the module, not <code>null</code>
      * @return an instance of the interface, not <code>null</code>
      * @throws IllegalArgumentException
-     *             if the interface does not follow the rules above, if a method
-     *             returns something other than <code>void</code>,
+     *             if the interface does not follow the rules above, or if a
+     *             method returns something other than <code>void</code>,
      *             <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, or if a method has more
-     *             than one element parameter without {@link OptionalElement}
+     *             <code>PendingJavaScriptResult</code>
      * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
             Class<T> definitionType) {
-        T invokers = JsDefinitionProxy.createModuleInvokers(definitionType,
+        return JsDefinitionProxy.createModuleInvokers(definitionType,
                 this::scheduleJsCall);
-        JsDefinitionProxy.checkCallOwners(definitionType);
-        return invokers;
     }
 
     /**
-     * Schedules a call made through a JavaScript definition. A call that has an
-     * owner element is scheduled the way a call on that element is, so it is
-     * held while the element is not attached or not visible. Any other call is
-     * queued the way an expression given to the page is, so that the two reach
-     * the client in the order they were made.
+     * Schedules a call made through a JavaScript definition. Every call is
+     * queued when it is made, so that the calls through the page reach the
+     * client in the order they were made, and before the calls of elements,
+     * which are queued when the response is written. A call that has an owner
+     * element waits for it to be attached before it is queued, is held while
+     * the element is not visible, and is discarded with it when it is detached.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
         StateNode owner = JsDefinitionProxy.findCallOwner(call);
         if (owner == null) {
             return ui.getInternals().addJavaScriptInvocation(call);
         }
-        return PendingJavaScriptInvocation
-                .schedule(
-                        owner, new JavaScriptInvocation(call,
-                                call.getExpression(), call.parametersFor(null)),
-                        true);
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, new JavaScriptInvocation(call, call.getExpression(),
+                        call.parametersFor(null)));
+        owner.runWhenAttached(attachedTo -> {
+            if (!pending.isCanceled()) {
+                attachedTo.getInternals().addJavaScriptInvocation(pending);
+            }
+        });
+        return pending;
     }
 
     private static List<String> collectShorthandMethods(

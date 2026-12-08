@@ -573,36 +573,6 @@ public final class JsDefinitionProxy {
     }
 
     /**
-     * Checks that every method of the given JavaScript definition has at most
-     * one parameter that owns a call made through the page, so that which
-     * element a call waits for is never a guess.
-     * <p>
-     * For internal use only. May be renamed or removed in a future release.
-     *
-     * @param definitionType
-     *            the JavaScript definition, not <code>null</code>
-     * @throws IllegalArgumentException
-     *             if a method has more than one {@link Element} or
-     *             {@link Component} parameter without {@link OptionalElement},
-     *             and is not annotated with it either
-     */
-    public static void checkCallOwners(Class<?> definitionType) {
-        List<String> ambiguous = callOwnerships.get(definitionType).values()
-                .stream()
-                .filter(ownership -> !ownership.optional()
-                        && ownership.owners().size() > 1)
-                .map(CallOwnership::methodName).distinct().sorted().toList();
-        if (!ambiguous.isEmpty()) {
-            throw new IllegalArgumentException(definitionType.getName()
-                    + " has " + String.join(", ", ambiguous)
-                    + " with more than one Element or Component parameter. A"
-                    + " call through the page waits while the element it is"
-                    + " for is hidden, so annotate all but that one with"
-                    + " @OptionalElement, or the method to wait for none");
-        }
-    }
-
-    /**
      * Finds the node that owns the given call made through the page: the node
      * of the first {@link Element} or {@link Component} argument whose
      * parameter is not annotated with {@link OptionalElement}, unless the
@@ -614,11 +584,26 @@ public final class JsDefinitionProxy {
      *            a call of a JavaScript definition, not <code>null</code>
      * @return the owner node, or <code>null</code> if the call has no owner
      *         argument or that argument is <code>null</code>
+     * @throws IllegalArgumentException
+     *             if the method has more than one {@link Element} or
+     *             {@link Component} parameter without {@link OptionalElement},
+     *             and is not annotated with it either, so which element the
+     *             call waits for would be a guess
      */
     public static @Nullable StateNode findCallOwner(JsCall call) {
         CallOwnership ownership = findCallOwnership(call);
         if (ownership.optional() || ownership.owners().isEmpty()) {
             return null;
+        }
+        if (ownership.owners().size() > 1) {
+            // Checked for the called method only, since an interface can also
+            // declare methods that are only called on an element
+            throw new IllegalArgumentException(call.definitionType().getName()
+                    + " has " + call.methodName()
+                    + " with more than one Element or Component parameter. A"
+                    + " call through the page waits while the element it is"
+                    + " for is hidden, so annotate all but that one with"
+                    + " @OptionalElement, or the method to wait for none");
         }
         Object owner = call.arguments().get(ownership.owners().get(0));
         if (owner instanceof Component component) {

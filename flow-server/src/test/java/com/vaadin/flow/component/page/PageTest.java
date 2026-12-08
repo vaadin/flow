@@ -210,6 +210,8 @@ class PageTest {
     @JsDefinitionImport(from = "./chart-connector.js")
     interface TwoOwnersModuleJs extends JsModuleInvokers {
         void link(Element chart, Element legend);
+
+        void clear(Element chart);
     }
 
     @JsDefinition
@@ -219,20 +221,50 @@ class PageTest {
     }
 
     @Test
-    void executeJsWithDefinition_twoPossibleOwners_refused() {
-        Page page = new MockUI().getPage();
+    void executeJsWithDefinition_twoPossibleOwners_refusedForThatMethodOnly() {
+        MockUI mockUI = new MockUI();
+        Element chart = new Element("div");
+        mockUI.getElement().appendChild(chart);
+        TwoOwnersModuleJs module = mockUI.getPage()
+                .executeModuleJs(TwoOwnersModuleJs.class);
 
-        String module = assertThrows(IllegalArgumentException.class,
-                () -> page.executeModuleJs(TwoOwnersModuleJs.class))
+        String link = assertThrows(IllegalArgumentException.class,
+                () -> module.link(chart, chart)).getMessage();
+        assertTrue(link.contains("link") && link.contains("@OptionalElement"),
+                link);
+        String move = assertThrows(IllegalArgumentException.class,
+                () -> mockUI.getPage().executeJs(TwoOwnersJs.class).move(chart,
+                        new ChartComponent()))
                 .getMessage();
-        assertTrue(
-                module.contains("link") && module.contains("@OptionalElement"),
-                module);
+        assertTrue(move.contains("move") && move.contains("@OptionalElement"),
+                move);
 
-        String calls = assertThrows(IllegalArgumentException.class,
-                () -> page.executeJs(TwoOwnersJs.class)).getMessage();
-        assertTrue(calls.contains("move") && calls.contains("@OptionalElement"),
-                calls);
+        module.clear(chart);
+        assertEquals(
+                List.of(new JsCall(TwoOwnersModuleJs.class, "clear",
+                        List.of(chart))),
+                dumpJsCalls(mockUI),
+                "the other methods of the interface should still work");
+    }
+
+    @Test
+    void executeModuleJs_ownerAttachedLater_runsBeforeTheElementCalls() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        // Scheduled before attach, like a call made in a constructor
+        chart.getElement().executeJs(TestPageJs.class).showGreeting("after");
+        // Like a connector set up in onAttach
+        chart.addAttachListener(event -> mockUI.getPage()
+                .executeModuleJs(ChartConnectorJs.class)
+                .setData(chart, "first"));
+
+        mockUI.add(chart);
+
+        assertEquals(List.of(
+                new JsCall(ChartConnectorJs.class, "setData",
+                        List.of(chart, "first")),
+                new JsCall(TestPageJs.class, "showGreeting", List.of("after"))),
+                dumpJsCalls(mockUI));
     }
 
     @Tag("div")

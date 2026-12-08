@@ -67,9 +67,10 @@ import com.vaadin.flow.dom.Element;
  * }
  * </pre>
  *
- * A method of an interface used through the page that has more than one such
- * parameter without this annotation is refused, so that which element owns the
- * call is always explicit.
+ * Calling a method through the page that has more than one such parameter
+ * without this annotation throws an {@link IllegalArgumentException}, so that
+ * which element owns the call is always explicit. Such a method can still be
+ * called through {@link Element#executeJs(Class)}.
  */
 @Documented
 @Target({ ElementType.METHOD, ElementType.PARAMETER })
