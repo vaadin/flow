@@ -205,6 +205,12 @@ export function disposeInitializer(node: StateNode, id: number): void {
   invokeSafely(fn);
 }
 
+// Per-node runs of module initializers whose call has not settled yet, keyed
+// by the placeholder that stands in for their cleanup, with the id they are
+// registered under and a promise that settles once the run is done, including
+// calling a cleanup that arrived after the run was disposed of.
+const pendingModuleRuns = new Map<StateNode, Map<JsCallback, { id: number; done: Promise<void> }>>();
+
 /**
  * Runs an initializer that is a call of a module function, registered through
  * {@link com.vaadin.flow.dom.Element#addJsInitializer}. Calls the function that
@@ -213,6 +219,11 @@ export function disposeInitializer(node: StateNode, id: number): void {
  * unregistering the node or running the initializer again before that only
  * marks this run as gone, and its cleanup function is then called as soon as it
  * arrives.
+ *
+ * A run waits until the cleanups of earlier runs on the same node, which were
+ * disposed of before their call resolved, have been called. So a replaced
+ * initializer is always cleaned up before its replacement runs. Without such a
+ * run, the function is called right away.
  *
  * @param node - the state node owning the initializer, not `null`
  * @param id - the UI-wide initializer id
@@ -231,7 +242,21 @@ export function runModuleInitializer(node: StateNode, id: number, functionId: st
   // no longer wanted.
   const placeholder: JsCallback = () => {};
   registerInitializer(node, id, placeholder);
-  Promise.resolve(fn.apply(null, args)).then(
+  const isCurrent = (run: JsCallback, runId: number): boolean => initializerCleanups.get(node)?.get(runId) === run;
+
+  let runs = pendingModuleRuns.get(node);
+  if (runs === undefined) {
+    runs = new Map();
+    pendingModuleRuns.set(node, runs);
+  }
+  // Earlier runs that are gone but whose cleanup has not arrived yet
+  const disposed = [...runs].filter(([run, { id: runId }]) => !isCurrent(run, runId)).map(([, { done }]) => done);
+  const result =
+    disposed.length === 0
+      ? Promise.resolve(fn.apply(null, args))
+      : Promise.all(disposed).then(() => (isCurrent(placeholder, id) ? fn.apply(null, args) : undefined));
+
+  const done = result.then(
     (cleanup: unknown) => {
       const entry = initializerCleanups.get(node);
       const current = entry?.get(id) === placeholder;
@@ -263,6 +288,13 @@ export function runModuleInitializer(node: StateNode, id: number, functionId: st
       );
     }
   );
+  runs.set(placeholder, { id, done });
+  void done.then(() => {
+    runs.delete(placeholder);
+    if (runs.size === 0 && pendingModuleRuns.get(node) === runs) {
+      pendingModuleRuns.delete(node);
+    }
+  });
 }
 
 function drainInitializers(node: StateNode): void {
