@@ -21,6 +21,7 @@ import jakarta.servlet.ServletRegistration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -1081,22 +1082,41 @@ public final class VaadinSecurityConfigurer
         if (mode == ContentSecurityPolicyMode.WARN) {
             return true;
         }
-        String productionMode = getServletSetting(
-                InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE);
-        if (productionMode != null) {
-            // An empty value enables the parameter, as in Vaadin
-            return !productionMode.isEmpty()
-                    && !Boolean.parseBoolean(productionMode);
+        String name = InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE;
+        String productionMode = getServletSetting(name);
+        if (productionMode == null && config != null) {
+            return !config.isProductionMode();
         }
-        // Without the Vaadin configuration, production mode is not known.
-        // That happens in a war deployment, which is meant for production,
-        // where the strict mode is enforced.
-        return config != null && !config.isProductionMode();
+        if (productionMode == null) {
+            // A context parameter of the servlet context has no prefix
+            productionMode = getApplicationContext().getEnvironment()
+                    .getProperty(name);
+        }
+        if (productionMode == null) {
+            // Without the Vaadin configuration, production mode is not
+            // known, since a production build sets it in a file that is read
+            // with the configuration. That happens in a war deployment, which
+            // is meant for production, where the strict mode is enforced.
+            return false;
+        }
+        // An empty value enables the parameter, as in Vaadin
+        return !productionMode.isEmpty()
+                && !Boolean.parseBoolean(productionMode);
     }
 
     private String getContentSecurityPolicyModeValue(
             ApplicationConfiguration config) {
-        String name = InitParameters.CONTENT_SECURITY_POLICY;
+        return getVaadinSetting(InitParameters.CONTENT_SECURITY_POLICY, config);
+    }
+
+    /**
+     * Gets a Vaadin parameter in the order the deployment configuration of the
+     * Vaadin servlet reads it: Spring or system property, servlet init
+     * parameter, then the application configuration, or the servlet context
+     * parameter when that configuration is not created yet.
+     */
+    private String getVaadinSetting(String name,
+            ApplicationConfiguration config) {
         String value = getServletSetting(name);
         if (value != null) {
             return value;
@@ -1132,8 +1152,16 @@ public final class VaadinSecurityConfigurer
     private String getVaadinServletInitParameter(String name) {
         ServletContext servletContext = getSharedObjectOrBean(
                 ServletContext.class);
-        for (ServletRegistration registration : servletContext
-                .getServletRegistrations().values()) {
+        Map<String, ? extends ServletRegistration> registrations;
+        try {
+            registrations = servletContext.getServletRegistrations();
+        } catch (UnsupportedOperationException e) {
+            // A servlet context given to a listener that is added
+            // programmatically, such as the ContextLoaderListener of Spring,
+            // does not list the servlets
+            return null;
+        }
+        for (ServletRegistration registration : registrations.values()) {
             String value = registration.getInitParameter(name);
             if (value != null && isVaadinServlet(servletContext,
                     registration.getClassName())) {
