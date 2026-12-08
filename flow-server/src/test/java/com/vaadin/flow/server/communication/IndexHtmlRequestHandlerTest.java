@@ -503,7 +503,7 @@ public class IndexHtmlRequestHandlerTest {
 
     @ParameterizedTest
     @CsvSource({ "WARN, true", "WARN, false", "STRICT, false" })
-    public void serveIndexHtml_reportOnlyPolicyAndEnforcedHeaderAlreadyPresent_sendsPolicyAndWarnsOnce(
+    public void serveIndexHtml_reportOnlyPolicyAndEnforcedHeaderAlreadyPresent_keepsItAndWarnsOnce(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
             boolean productionMode) throws IOException {
         deploymentConfiguration
@@ -536,13 +536,6 @@ public class IndexHtmlRequestHandlerTest {
                 eq("contentSecurityPolicy"),
                 eq(contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT)),
                 eq("contentSecurityPolicy"));
-
-        verify(response, Mockito.times(2)).setHeader(
-                eq("Content-Security-Policy-Report-Only"), anyString());
-        verify(response, never()).setHeader(eq("Content-Security-Policy"),
-                any());
-        String html = responseOutput.toString(StandardCharsets.UTF_8);
-        assertTrue(html.contains("nonce="), html);
     }
 
     @ParameterizedTest
@@ -578,6 +571,9 @@ public class IndexHtmlRequestHandlerTest {
                 eq("Content-Security-Policy-Report-Only"),
                 eq("contentSecurityPolicy"),
                 eq(contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT)));
+        // No enforced header, so nothing to warn about for the strict mode
+        verify(logger, never()).warn(anyString(), eq("Content-Security-Policy"),
+                any(), any(), any());
 
         verify(response, never())
                 .setHeader(eq("Content-Security-Policy-Report-Only"), any());

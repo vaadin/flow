@@ -324,7 +324,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                 // refuses the page, which would otherwise surface only there
                 getLogger().warn(
                         "The response already has a {} header. Vaadin keeps it "
-                                + "for the '{}={}' setting, but the "
+                                + "for the '{}={}' setting in this mode, but the "
                                 + "'{}=strict' setting in production mode "
                                 + "refuses to serve the page because of it. "
                                 + "Remove the code that sets the header, and "

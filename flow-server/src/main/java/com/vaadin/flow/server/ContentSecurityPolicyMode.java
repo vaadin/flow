@@ -73,9 +73,8 @@ public enum ContentSecurityPolicyMode {
      * header is sent if the response already has a
      * {@code Content-Security-Policy-Report-Only} header, which is logged as a
      * warning once. An enforced {@code Content-Security-Policy} header that the
-     * application sends is left as it is, and is logged as a warning once,
-     * since the {@link #STRICT} mode refuses to serve the page in production
-     * mode when the response already has that header.
+     * application sends is left as it is. This is logged as a warning once,
+     * since the {@link #STRICT} mode refuses such a page in production mode.
      * <p>
      * When an integration with a security framework provides the nonce, as
      * described for the {@link #STRICT} mode, Vaadin puts that nonce on the
@@ -105,9 +104,9 @@ public enum ContentSecurityPolicyMode {
      * in production mode, such as inline scripts, {@code eval} in client-side
      * code or resources from other origins, without blocking it. As in the
      * {@link #WARN} mode, no header is sent if the response already has a
-     * {@code Content-Security-Policy-Report-Only} header, which is logged as a
-     * warning once, and an enforced {@code Content-Security-Policy} header is
-     * left as it is and logged as a warning once.
+     * {@code Content-Security-Policy-Report-Only} header. An enforced
+     * {@code Content-Security-Policy} header is left as it is. Both cases are
+     * logged as a warning once.
      * <p>
      * An integration with a security framework, such as the one for Spring
      * Security in vaadin-spring, can provide the nonce instead. This is the
