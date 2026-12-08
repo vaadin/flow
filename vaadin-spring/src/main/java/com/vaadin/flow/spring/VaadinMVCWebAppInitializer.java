@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import org.atmosphere.cpr.ApplicationConfig;
+import org.springframework.core.convert.support.DefaultConversionService;
 import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.WebApplicationInitializer;
@@ -39,6 +40,11 @@ import com.vaadin.flow.server.Constants;
  * <p>
  * Extend this class in your Spring MVC application and provide your
  * configuration classes via the {@link #getConfigurationClasses()} method.
+ * <p>
+ * The Vaadin servlet is loaded when the application starts, so that the Spring
+ * Security integration can find it before the first request. Set the
+ * {@code vaadin.load-on-startup} property to {@code false} to load it on the
+ * first request instead.
  *
  * @author Vaadin Ltd
  *
@@ -93,9 +99,11 @@ public abstract class VaadinMVCWebAppInitializer
                         "vaadin.asyncSupported", Boolean.TRUE.toString())));
         // Spring Security checks need the initialized servlet, also before
         // the first request reaches it
-        registration.setLoadOnStartup(
-                env.getProperty("vaadin.loadOnStartup", Boolean.class, true) ? 1
-                        : -1);
+        String loadOnStartup = SpringUtil.getVaadinProperty(env,
+                "loadOnStartup");
+        registration.setLoadOnStartup(loadOnStartup == null
+                || DefaultConversionService.getSharedInstance()
+                        .convert(loadOnStartup, Boolean.class) ? 1 : -1);
     }
 
     static String makeContextRelative(String url) {

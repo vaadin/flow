@@ -39,20 +39,24 @@ import static org.mockito.Mockito.verify;
 
 class VaadinMVCWebAppInitializerTest {
 
-    private static final String LOAD_ON_STARTUP_PROPERTY = "vaadin.loadOnStartup";
+    private String property;
 
     @AfterEach
     void clearProperty() {
-        System.clearProperty(LOAD_ON_STARTUP_PROPERTY);
+        if (property != null) {
+            System.clearProperty(property);
+        }
     }
 
     @ParameterizedTest
-    @CsvSource(value = { "NULL, 1", "TRUE, 1",
-            "false, -1" }, nullValues = "NULL")
+    @CsvSource(value = { "NULL, NULL, 1", "vaadin.loadOnStartup, TRUE, 1",
+            "vaadin.loadOnStartup, false, -1",
+            "vaadin.load-on-startup, false, -1" }, nullValues = "NULL")
     void onStartup_loadOnStartupProperty_appliedToVaadinServlet(String property,
-            int expected) throws ServletException {
+            String value, int expected) throws ServletException {
+        this.property = property;
         if (property != null) {
-            System.setProperty(LOAD_ON_STARTUP_PROPERTY, property);
+            System.setProperty(property, value);
         }
         ServletContext servletContext = spy(new MockServletContext());
         ServletRegistration.Dynamic registration = mock(
