@@ -53,17 +53,25 @@ class SpringServletTest {
     void init_registersServletInVaadinContext() throws ServletException {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.refresh();
-            VaadinServletService service = (VaadinServletService) SpringInstantiatorTest
-                    .getService(context, null);
-            VaadinServlet servlet = service.getServlet();
+            VaadinServlet servlet = initServlet(context);
+
+            verify(servlet.getServletContext())
+                    .setAttribute(SpringServlet.class.getName(), servlet);
+        }
+    }
+
+    @Test
+    void destroy_registeredServlet_removesRegistration()
+            throws ServletException {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.refresh();
+            VaadinServlet servlet = initServlet(context);
             ServletContext servletContext = servlet.getServletContext();
-
-            verify(servletContext).setAttribute(SpringServlet.class.getName(),
-                    servlet);
-
             when(servletContext.getAttribute(SpringServlet.class.getName()))
                     .thenReturn(servlet);
+
             servlet.destroy();
+
             verify(servletContext)
                     .removeAttribute(SpringServlet.class.getName());
         }
@@ -176,6 +184,13 @@ class SpringServletTest {
                 request(DispatcherType.REQUEST, false), response);
 
         verifyNoInteractions(response);
+    }
+
+    private static VaadinServlet initServlet(
+            AnnotationConfigApplicationContext context)
+            throws ServletException {
+        return ((VaadinServletService) SpringInstantiatorTest
+                .getService(context, null)).getServlet();
     }
 
     private static HttpServletRequest request(DispatcherType type,
