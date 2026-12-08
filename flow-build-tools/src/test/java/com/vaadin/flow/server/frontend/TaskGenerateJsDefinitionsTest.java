@@ -34,6 +34,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -369,12 +371,8 @@ class TaskGenerateJsDefinitionsTest {
         @JsExpression("return import('./addon/dyn.js');")
         JsFunction loadAddon();
 
-        // A file of the project is resolved, in the quotes it is written in,
-        // also with a comment for the bundler. An alias, a package, a computed
-        // or escaped path, a method named import and a string are left as
-        // written. An import inside a string is resolved and stays valid.
-        @JsExpression("return Promise.all([import(\"./project.js\"), import ( `./project.js` , {}), import(/* @vite-ignore */ './project.js'), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`), import('./project' + $0), import('./project\\x2ejs'), loader.import('./project.js'), reimport('./project.js')]).then(() => [\"import('./project.js')\", './addon.js']);")
-        JsFunction loadProject(String name);
+        @JsExpression("return import(\"./project.js\");")
+        JsFunction loadProject();
     }
 
     @JsDefinition
@@ -393,19 +391,6 @@ class TaskGenerateJsDefinitionsTest {
     @JsDefinition
     public interface MissingDynamicImportJs extends JsSnippets {
         @JsExpression("return import('./missing/dyn.js');")
-        JsFunction load();
-
-        // What looks like a comment in a string hides nothing
-        @JsExpression("const url = 'http://host'; return import('./missing/dyn.js');")
-        JsFunction loadAfterUrl();
-
-        @JsExpression("return \"import('./missing/dyn.js')\";")
-        JsFunction loadInString();
-    }
-
-    @JsDefinition
-    public interface CommentedOutDynamicImportJs extends JsSnippets {
-        @JsExpression("// return import('./removed.js');\n/* import('./removed.js') */ return null;")
         JsFunction load();
     }
 
@@ -1789,20 +1774,18 @@ class TaskGenerateJsDefinitionsTest {
         assertTrue(content.contains(
                 "await import('Frontend/generated/jar-resources/addon/dyn.js'); this.ready = true;"),
                 content);
-        // A file of the project; what names no file of either is as written
-        assertTrue(content.contains(
-                "return Promise.all([import(\"Frontend/project.js\"), import ( `Frontend/project.js` , {}), import(/* @vite-ignore */ 'Frontend/project.js'), import('Frontend/project.js'), import('lit'), import(`./${$0}.js`), import('./project' + $0), import('./project\\x2ejs'), loader.import('./project.js'), reimport('./project.js')]).then(() => [\"import('Frontend/project.js')\", './addon.js']);"),
+        // A file of the project
+        assertTrue(content.contains("return import(\"Frontend/project.js\");"),
                 content);
-
-        JsonNode ids = JacksonUtils.getMapper().readTree(
-                Files.readString(new File(new File(frontendFolder, GENERATED),
-                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME)
-                        .toPath()));
         assertTrue(content.contains(
                 "addon.run(await import('Frontend/generated/jar-resources/addon/dyn.js'));"),
                 content);
 
         // Hashed as the modules of @JsDefinitionImport are, with them
+        JsonNode ids = JacksonUtils.getMapper().readTree(
+                Files.readString(new File(new File(frontendFolder, GENERATED),
+                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME)
+                        .toPath()));
         assertEquals(
                 List.of("Frontend/addon.js",
                         "Frontend/generated/jar-resources/addon/dyn.js",
@@ -1826,8 +1809,7 @@ class TaskGenerateJsDefinitionsTest {
 
         String message = exception.getMessage();
         assertTrue(message.contains(MissingDynamicImportJs.class.getName()
-                + " (methods load, loadAfterUrl, loadInString): the module"
-                + " './missing/dyn.js' that it"
+                + " (method load): the module './missing/dyn.js' that it"
                 + " imports with import() in @JsExpression can not be found"),
                 message);
         assertTrue(message.contains(Constants.RESOURCES_FRONTEND_DEFAULT),
@@ -1836,29 +1818,62 @@ class TaskGenerateJsDefinitionsTest {
                 JS_DEFINITIONS_FILE_NAME).exists());
     }
 
-    @Test
-    void dynamicImportInAComment_doesNotFailTheBuild()
-            throws ExecutionFailedException, IOException {
-        Options importingOptions = new Options(mock(Lookup.class),
-                new DefaultClassFinder(
-                        Set.of(CommentedOutDynamicImportJs.class)),
-                null).withFrontendDirectory(frontendFolder)
-                .withProductionMode(true);
+    static Stream<Arguments> dynamicImports() {
+        return Stream.of(
+                Arguments.of("return import('./a.js');",
+                        "return import('Frontend/a.js');"),
+                Arguments.of("return import(\"./a.js\");",
+                        "return import(\"Frontend/a.js\");"),
+                Arguments.of("return import(`./a.js`);",
+                        "return import(`Frontend/a.js`);"),
+                Arguments.of("return import ( './a.js' , { with: {} });",
+                        "return import ( 'Frontend/a.js' , { with: {} });"),
+                Arguments.of("return import(/* @vite-ignore */ './a.js');",
+                        "return import(/* @vite-ignore */ 'Frontend/a.js');"),
+                Arguments.of("return `${await import('./a.js')}`;",
+                        "return `${await import('Frontend/a.js')}`;"),
+                // Each, in order
+                Arguments.of("import('./a.js'); import('./b.js');",
+                        "import('Frontend/a.js'); import('Frontend/b.js');"),
+                // What looks like a comment in a literal hides nothing
+                Arguments.of(
+                        "const url = `https://host`; return import('./a.js');",
+                        "const url = `https://host`; return import('Frontend/a.js');"),
+                // Not a literal ./ path
+                Arguments.of("return import('Frontend/a.js');",
+                        "return import('Frontend/a.js');"),
+                Arguments.of("return import('lit');", "return import('lit');"),
+                Arguments.of("return import(`./${$0}.js`);",
+                        "return import(`./${$0}.js`);"),
+                Arguments.of("return import('./a' + $0);",
+                        "return import('./a' + $0);"),
+                Arguments.of("return import('./a\\x2ejs');",
+                        "return import('./a\\x2ejs');"),
+                // Not an import
+                Arguments.of("return loader.import('./a.js');",
+                        "return loader.import('./a.js');"),
+                Arguments.of("return reimport('./a.js');",
+                        "return reimport('./a.js');"),
+                Arguments.of("// return import('./a.js');\nreturn null;",
+                        "// return import('./a.js');\nreturn null;"),
+                Arguments.of("/* import('./a.js') */ return null;",
+                        "/* import('./a.js') */ return null;"),
+                Arguments.of("return \"import('./a.js')\";",
+                        "return \"import('./a.js')\";"),
+                Arguments.of("return `import('./a.js')`;",
+                        "return `import('./a.js')`;"));
+    }
 
-        new TaskGenerateJsDefinitions(importingOptions).execute();
+    @ParameterizedTest
+    @MethodSource("dynamicImports")
+    void resolveDynamicImports_resolvesOnlyLiteralFileImports(String expression,
+            String expected) {
+        List<TaskGenerateJsDefinitions.DynamicImport> imports = TaskGenerateJsDefinitions
+                .findDynamicImports(expression);
 
-        File generatedFolder = new File(frontendFolder, GENERATED);
-        // Resolved like any other, but the bundler does not load it
-        assertTrue(Files
-                .readString(new File(generatedFolder, JS_DEFINITIONS_FILE_NAME)
-                        .toPath())
-                .contains("// return import('Frontend/removed.js');"));
-        JsonNode ids = JacksonUtils.getMapper()
-                .readTree(Files.readString(new File(generatedFolder,
-                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME)
-                        .toPath()));
-        assertFalse(ids.has(TaskGenerateJsDefinitions.IMPORTS_KEY),
-                ids.toString());
+        // The build checks that the files of the same imports exist
+        assertEquals(expected, TaskGenerateJsDefinitions.resolveDynamicImports(
+                expression, imports, path -> "Frontend/" + path.substring(2)));
     }
 
     @Test
@@ -2067,13 +2082,14 @@ class TaskGenerateJsDefinitionsTest {
                         "b.WrongJs", "b.WrongJs declares 'class' as a name")),
                 List.of(new TaskGenerateJsDefinitions.ImportIssue("c.MissingJs",
                         "start", "c.MissingJs", "./a.js", "no file a",
-                        "@JsDefinitionImport"),
+                        TaskGenerateJsDefinitions.ImportKind.ANNOTATION),
                         new TaskGenerateJsDefinitions.ImportIssue("c.MissingJs",
                                 "init", "c.MissingJs", "./a.js", "no file a",
-                                "@JsDefinitionImport"),
+                                TaskGenerateJsDefinitions.ImportKind.ANNOTATION),
                         new TaskGenerateJsDefinitions.ImportIssue(
                                 "a.ExtendingJs", "run", "a.Mixin", "./b.js",
-                                "no file b", "@JsDefinitionImport")),
+                                "no file b",
+                                TaskGenerateJsDefinitions.ImportKind.ANNOTATION)),
                 List.of("d.ImportOnClass"), List.of());
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito

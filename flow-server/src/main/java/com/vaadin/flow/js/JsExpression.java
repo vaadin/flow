@@ -69,8 +69,7 @@ import com.vaadin.flow.dom.Element;
  * resolves {@link JsDefinitionImport#from()}. The path names a file in the
  * frontend folder of the project or in <code>META-INF/frontend</code> of a jar.
  * The build fails when no such file is found. Any other path is left as it is
- * written. Such an import is also resolved, and has to exist, inside a string
- * of the expression. Inside a comment it is not checked.
+ * written.
  *
  * @see Element#executeJs(Class)
  * @see JsSnippets#of(Class)
