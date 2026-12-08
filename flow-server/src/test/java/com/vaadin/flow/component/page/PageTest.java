@@ -227,16 +227,18 @@ class PageTest {
         Element chart = new Element("div");
         mockUI.getElement().appendChild(chart);
 
+        Page uiPage = mockUI.getPage();
         String link = assertThrows(IllegalArgumentException.class,
-                () -> mockUI.getPage().executeModuleJs(TwoOwnersModuleJs.class))
+                () -> uiPage.executeModuleJs(TwoOwnersModuleJs.class))
                 .getMessage();
         assertTrue(link.contains("link") && link.contains("@OptionalElement"),
                 "a module interface should be refused when it is obtained: "
                         + link);
 
-        TwoOwnersJs calls = mockUI.getPage().executeJs(TwoOwnersJs.class);
+        TwoOwnersJs calls = uiPage.executeJs(TwoOwnersJs.class);
+        ChartComponent child = new ChartComponent();
         String move = assertThrows(IllegalArgumentException.class,
-                () -> calls.move(chart, new ChartComponent())).getMessage();
+                () -> calls.move(chart, child)).getMessage();
         assertTrue(move.contains("move") && move.contains("@OptionalElement"),
                 move);
         calls.clear(chart);
