@@ -16,6 +16,7 @@
 package com.vaadin.cdi.context;
 
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.ExtendedClientDetails;
@@ -29,7 +30,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * A UI in a browser tab. Each browser tab gets a session of its own, so that
+ * A UI in a browser tab. A new context gets a session of its own, so that
  * destroying the session destroys only that tab.
  */
 public class BrowserTabUnderTestContext implements UnderTestContext {
@@ -60,12 +61,23 @@ public class BrowserTabUnderTestContext implements UnderTestContext {
         return new BrowserTabUnderTestContext(session, windowName);
     }
 
+    /**
+     * Creates a context for a UI in another browser tab of the same session.
+     *
+     * @return a context for a UI in a new browser tab of the same session
+     */
+    public BrowserTabUnderTestContext openTab() {
+        return new BrowserTabUnderTestContext(session,
+                UUID.randomUUID().toString());
+    }
+
     private static VaadinSession newSession() {
         SessionUnderTestContext sessionContext = new SessionUnderTestContext();
         sessionContext.activate();
         VaadinSession session = sessionContext.getSession();
         doCallRealMethod().when(session).setAttribute(any(Class.class), any());
         doCallRealMethod().when(session).getAttribute(any(Class.class));
+        when(session.getLockInstance()).thenReturn(new ReentrantLock());
         doAnswer(invocation -> {
             invocation.<Command> getArgument(0).execute();
             return null;

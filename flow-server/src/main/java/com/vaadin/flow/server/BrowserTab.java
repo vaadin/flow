@@ -33,6 +33,7 @@ import org.jspecify.annotations.Nullable;
 import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.function.SerializableConsumer;
+import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.shared.Registration;
 
 /**
@@ -95,11 +96,14 @@ import com.vaadin.flow.shared.Registration;
  * {@link #addDestroyListener(SerializableConsumer)} to release resources held
  * by the tab.
  * <p>
- * The browser tab is stored in the {@link VaadinSession}. Its methods lock the
- * session while they run, so they can also be used from a background thread
- * without {@link VaadinSession#access(Command)}. Keep the session locked
- * yourself when several calls have to see a consistent state, for example when
- * checking for an attribute and then setting it.
+ * The browser tab is stored in the {@link VaadinSession}. Its methods run with
+ * {@link VaadinSession#accessSynchronously(Command)}, so they can also be used
+ * from a background thread. As with that method, the thread must not hold the
+ * lock of another session, and a call that takes the lock runs the pending
+ * access tasks of the session and pushes changes to the UIs that use automatic
+ * push when it releases the lock. Keep the session locked yourself when several
+ * calls have to see a consistent state, for example when checking for an
+ * attribute and then setting it.
  */
 @NullMarked
 public final class BrowserTab implements Serializable {
@@ -403,12 +407,19 @@ public final class BrowserTab implements Serializable {
         }
     }
 
+    // Locks like VaadinSession.accessSynchronously, but returns the result
     private static <T> T locked(VaadinSession session, Supplier<T> action) {
+        VaadinService.verifyNoOtherSessionLocked(session);
+        Map<Class<?>, CurrentInstance> oldInstances = null;
         session.lock();
         try {
+            oldInstances = CurrentInstance.setCurrent(session);
             return action.get();
         } finally {
             session.unlock();
+            if (oldInstances != null) {
+                CurrentInstance.restoreInstances(oldInstances);
+            }
         }
     }
 

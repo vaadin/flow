@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.ExtendedClientDetails;
 import com.vaadin.flow.internal.CurrentInstance;
+import com.vaadin.flow.shared.Registration;
 import com.vaadin.tests.util.MockUI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -82,23 +84,30 @@ class BrowserTabTest {
     }
 
     @Test
-    void attributes_backgroundThreadWithoutLock_locksSession()
-            throws Exception {
+    void methods_calledFromOtherThread_waitForSessionLock() throws Exception {
         UI ui = addUI("tab-a");
+        BrowserTab tab = BrowserTab.get(ui);
+        Registration registration = tab.addDestroyListener(destroyedTab -> {
+        });
+        List<Runnable> calls = List.of(() -> BrowserTab.get(ui),
+                () -> tab.setAttribute("key", "value"),
+                () -> tab.getAttribute("key"),
+                () -> tab.addDestroyListener(destroyedTab -> {
+                }), registration::remove);
+
+        CompletableFuture<?>[] futures = calls.stream()
+                .map(CompletableFuture::runAsync)
+                .toArray(CompletableFuture[]::new);
+        assertThrows(TimeoutException.class, () -> CompletableFuture
+                .anyOf(futures).get(200, TimeUnit.MILLISECONDS));
+
         session.unlock();
         try {
-            CompletableFuture<Object> value = CompletableFuture
-                    .supplyAsync(() -> {
-                        BrowserTab tab = BrowserTab.get(ui);
-                        tab.setAttribute("key", "value");
-                        tab.addDestroyListener(destroyedTab -> {
-                        }).remove();
-                        return tab.getAttribute("key");
-                    });
-            assertEquals("value", value.get(10, TimeUnit.SECONDS));
+            CompletableFuture.allOf(futures).get(10, TimeUnit.SECONDS);
         } finally {
             session.lock();
         }
+        assertEquals("value", tab.getAttribute("key"));
     }
 
     @Test

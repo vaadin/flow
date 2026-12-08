@@ -54,6 +54,20 @@ public class BrowserTabContextPseudoTest extends
         assertEquals(1, TestBean.getBeanCount());
     }
 
+    @Test
+    public void get_otherBrowserTabInSameSession_newBeanCreated() {
+        BrowserTabUnderTestContext tab = (BrowserTabUnderTestContext) createContext();
+        tab.activate();
+        BeanProvider.getContextualReference(getBeanType()).setState("hello");
+
+        BrowserTabUnderTestContext otherTab = tab.openTab();
+        otherTab.activate();
+
+        assertEquals("",
+                BeanProvider.getContextualReference(getBeanType()).getState());
+        assertEquals(2, TestBean.getBeanCount());
+    }
+
     @BrowserTabScoped
     public static class BrowserTabScopedTestBean extends TestBean {
     }

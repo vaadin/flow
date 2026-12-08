@@ -28,11 +28,10 @@ import com.vaadin.flow.server.BrowserTab;
 import com.vaadin.flow.server.VaadinSession;
 
 /**
- * BrowserTabScopedContext is the context for {@link BrowserTabScoped
- * 
- * @BrowserTabScoped} beans. The beans of a browser tab are stored in the
- *                    {@link BrowserTab} of the current {@link UI} and destroyed
- *                    with it.
+ * Context for {@link BrowserTabScoped @BrowserTabScoped} beans.
+ * <p>
+ * The beans of a browser tab are stored in the {@link BrowserTab} of the
+ * current {@link UI} and destroyed with it.
  */
 public class BrowserTabScopedContext extends AbstractContext {
 
@@ -55,13 +54,12 @@ public class BrowserTabScopedContext extends AbstractContext {
     @Override
     protected ContextualStorage getContextualStorage(Contextual<?> contextual,
             boolean createIfNotExist) {
-        UI ui = UI.getCurrentOrThrow();
-        VaadinSession session = ui.getSessionOrThrow();
+        VaadinSession session = VaadinSession.getCurrentOrThrow();
         // Held across the lookup and the store, so that concurrent requests
         // of the same tab do not create two storages
-        session.lock();
+        session.getLockInstance().lock();
         try {
-            BrowserTab tab = BrowserTab.get(ui);
+            BrowserTab tab = BrowserTab.get(UI.getCurrentOrThrow());
             ContextualStorage storage = (ContextualStorage) tab
                     .getAttribute(STORAGE_ATTRIBUTE);
             if (storage == null && createIfNotExist) {
@@ -74,7 +72,7 @@ public class BrowserTabScopedContext extends AbstractContext {
             }
             return storage;
         } finally {
-            session.unlock();
+            session.getLockInstance().unlock();
         }
     }
 
