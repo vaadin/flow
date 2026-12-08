@@ -2411,12 +2411,13 @@ public class Element extends Node<Element> {
      * is an argument of the call. The arguments are fixed when the initializer
      * is added, and sent again each time it runs. To change an argument, remove
      * the registration and add a new initializer. The cleanup of the old one
-     * runs before the new one. What the call returns, or the promise it returns
-     * resolves to, is the cleanup function, <code>null</code> or
-     * <code>undefined</code>. When the cleanup function arrives after the DOM
-     * node was discarded or the registration was removed, it is called right
-     * away. The browser sends nothing back. Subscribing to the result of a
-     * method that declares one throws an {@link IllegalStateException}.
+     * runs before the new one, as long as the old call has resolved by then.
+     * What the call returns, or the promise it returns resolves to, is the
+     * cleanup function, <code>null</code> or <code>undefined</code>. When the
+     * cleanup function arrives after the DOM node was discarded or the
+     * registration was removed, it is called right away. The browser sends
+     * nothing back. Subscribing to the result of a method that declares one
+     * throws an {@link IllegalStateException}.
      * <p>
      * The instance only records the call while the initializer runs. Do not
      * keep it for later: a call made on it after this method returns throws an
