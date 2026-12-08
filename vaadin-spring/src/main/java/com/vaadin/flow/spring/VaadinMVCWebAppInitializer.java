@@ -22,6 +22,7 @@ import jakarta.servlet.ServletRegistration.Dynamic;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import org.atmosphere.cpr.ApplicationConfig;
@@ -94,16 +95,16 @@ public abstract class VaadinMVCWebAppInitializer
 
         registration.setInitParameters(initParameters);
 
-        registration.setAsyncSupported(
-                Boolean.TRUE.toString().equals(env.getProperty(
-                        "vaadin.asyncSupported", Boolean.TRUE.toString())));
+        registration.setAsyncSupported(Boolean.TRUE.toString()
+                .equals(Objects.requireNonNullElse(
+                        SpringUtil.getVaadinProperty(env, "asyncSupported"),
+                        Boolean.TRUE.toString())));
         // Spring Security checks need the initialized servlet, also before
         // the first request reaches it
-        String loadOnStartup = SpringUtil.getVaadinProperty(env,
-                "loadOnStartup");
-        registration.setLoadOnStartup(loadOnStartup == null
-                || DefaultConversionService.getSharedInstance()
-                        .convert(loadOnStartup, Boolean.class) ? 1 : -1);
+        registration.setLoadOnStartup(!Boolean.FALSE
+                .equals(DefaultConversionService.getSharedInstance().convert(
+                        SpringUtil.getVaadinProperty(env, "loadOnStartup"),
+                        Boolean.class)) ? 1 : -1);
     }
 
     static String makeContextRelative(String url) {

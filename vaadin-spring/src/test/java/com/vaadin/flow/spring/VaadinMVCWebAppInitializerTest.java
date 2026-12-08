@@ -25,6 +25,7 @@ import java.util.EventListener;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockServletContext;
@@ -51,13 +52,28 @@ class VaadinMVCWebAppInitializerTest {
     @ParameterizedTest
     @CsvSource(value = { "NULL, NULL, 1", "vaadin.loadOnStartup, TRUE, 1",
             "vaadin.loadOnStartup, false, -1",
-            "vaadin.load-on-startup, false, -1" }, nullValues = "NULL")
+            "vaadin.load-on-startup, false, -1",
+            "vaadin.loadOnStartup, '', 1" }, nullValues = "NULL")
     void onStartup_loadOnStartupProperty_appliedToVaadinServlet(String property,
             String value, int expected) throws ServletException {
         this.property = property;
         if (property != null) {
             System.setProperty(property, value);
         }
+        verify(startUp()).setLoadOnStartup(expected);
+    }
+
+    @Test
+    void onStartup_dashSeparatedAsyncSupported_appliedToVaadinServlet()
+            throws ServletException {
+        property = "vaadin.async-supported";
+        System.setProperty(property, "false");
+
+        verify(startUp()).setAsyncSupported(false);
+    }
+
+    private static ServletRegistration.Dynamic startUp()
+            throws ServletException {
         ServletContext servletContext = spy(new MockServletContext());
         ServletRegistration.Dynamic registration = mock(
                 ServletRegistration.Dynamic.class);
@@ -71,7 +87,6 @@ class VaadinMVCWebAppInitializerTest {
                 return List.of();
             }
         }.onStartup(servletContext);
-
-        verify(registration).setLoadOnStartup(expected);
+        return registration;
     }
 }
