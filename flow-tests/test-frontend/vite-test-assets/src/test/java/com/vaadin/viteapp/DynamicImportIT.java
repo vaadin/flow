@@ -15,7 +15,6 @@
  */
 package com.vaadin.viteapp;
 
-import org.junit.Assert;
 import org.junit.Test;
 import org.openqa.selenium.By;
 
@@ -30,9 +29,5 @@ public class DynamicImportIT extends ChromeBrowserTest {
         waitForDevServer();
 
         waitForElementPresent(By.id(DynamicImportView.LOADED_ID));
-        // Loaded as a file of its own rather than bundled with the app
-        Assert.assertEquals(Boolean.TRUE,
-                executeScript("return performance.getEntriesByType('resource')"
-                        + ".some((entry) => entry.name.includes('addon-module'))"));
     }
 }

@@ -124,9 +124,11 @@ class StringUtilTest {
     static Stream<Arguments> javaScript() {
         return Stream.of(Arguments.of("a // b\nc", "a     \nc"),
                 Arguments.of("a /* b\n */ c", "a     \n    c"),
+                Arguments.of("a /* 'b", "a      "),
                 Arguments.of("a('b', \"c\")", "a(' ', \" \")"),
                 Arguments.of("'a // b' + c", "'      ' + c"),
                 Arguments.of("'a\\'b' + c", "'    ' + c"),
+                Arguments.of("`a\\`b` + c", "`    ` + c"),
                 // A line break ends a string that is not closed
                 Arguments.of("'a\nb", "' \nb"),
                 Arguments.of("`a\n${b('c')}d` + e", "` \n${b(' ')} ` + e"),

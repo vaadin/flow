@@ -389,6 +389,12 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    public interface CommentedOrQuotedDynamicImportJs extends JsSnippets {
+        @JsExpression("// import('./removed.js')\nreturn \"import('./removed.js')\";")
+        JsFunction load();
+    }
+
+    @JsDefinition
     public interface MissingDynamicImportJs extends JsSnippets {
         @JsExpression("return import('./missing/dyn.js');")
         JsFunction load();
@@ -1818,6 +1824,31 @@ class TaskGenerateJsDefinitionsTest {
                 JS_DEFINITIONS_FILE_NAME).exists());
     }
 
+    @Test
+    void dynamicImportInACommentOrString_leftAsWrittenAndNotChecked()
+            throws ExecutionFailedException, IOException {
+        Options importingOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(
+                        Set.of(CommentedOrQuotedDynamicImportJs.class)),
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(true);
+
+        new TaskGenerateJsDefinitions(importingOptions).execute();
+
+        File generatedFolder = new File(frontendFolder, GENERATED);
+        String content = Files.readString(
+                new File(generatedFolder, JS_DEFINITIONS_FILE_NAME).toPath());
+        assertTrue(content.contains("// import('./removed.js')"), content);
+        assertTrue(content.contains("return \"import('./removed.js')\";"),
+                content);
+        JsonNode ids = JacksonUtils.getMapper()
+                .readTree(Files.readString(new File(generatedFolder,
+                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME)
+                        .toPath()));
+        assertFalse(ids.has(TaskGenerateJsDefinitions.IMPORTS_KEY),
+                ids.toString());
+    }
+
     static Stream<Arguments> dynamicImports() {
         return Stream.of(
                 Arguments.of("return import('./a.js');",
@@ -1856,6 +1887,9 @@ class TaskGenerateJsDefinitionsTest {
                         "return reimport('./a.js');"),
                 Arguments.of("// return import('./a.js');\nreturn null;",
                         "// return import('./a.js');\nreturn null;"),
+                // A quote in a comment opens no string
+                Arguments.of("// don't\nreturn import('./a.js');",
+                        "// don't\nreturn import('Frontend/a.js');"),
                 Arguments.of("/* import('./a.js') */ return null;",
                         "/* import('./a.js') */ return null;"),
                 Arguments.of("return \"import('./a.js')\";",

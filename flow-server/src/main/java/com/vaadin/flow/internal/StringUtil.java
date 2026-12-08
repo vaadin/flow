@@ -174,7 +174,11 @@ public final class StringUtil {
      * matched against the code alone. The result has the same length as the
      * code, so a match is at the same index in both. Quotes and line breaks are
      * kept. The code inside <code>${&hellip;}</code> of a template literal is
-     * kept, as it is code. A regular expression literal is not recognized.
+     * kept, as it is code. A regular expression literal is not recognized, so a
+     * quote in one is taken for the start of a string.
+     * <p>
+     * Unlike {@link #removeComments(String, boolean)}, this keeps the length of
+     * the code and knows template literals.
      *
      * @param code
      *            the JavaScript, not <code>null</code>
