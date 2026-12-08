@@ -97,12 +97,13 @@ public enum ContentSecurityPolicyMode {
      * <p>
      * In development mode, the same policy is sent as a
      * {@code Content-Security-Policy-Report-Only} header, with the nonce on the
-     * scripts, because the development server and the development tools need
-     * {@code eval}. When usage statistics are enabled, its {@code connect-src}
-     * also allows {@code https://tools.vaadin.com}, where the browser sends
-     * them. The browser then reports in its console what the policy would block
-     * in production mode, such as inline scripts, {@code eval} in client-side
-     * code or resources from other origins, without blocking it. As in the
+     * scripts. A source that the policy does not allow yet then never breaks
+     * development, while the reports show what production mode would block.
+     * When usage statistics are enabled, its {@code connect-src} also allows
+     * {@code https://tools.vaadin.com}, where the browser sends them. The
+     * browser then reports in its console what the policy would block in
+     * production mode, such as inline scripts, {@code eval} in client-side code
+     * or resources from other origins, without blocking it. As in the
      * {@link #WARN} mode, no header is sent if the response already has a
      * {@code Content-Security-Policy-Report-Only} header. An enforced
      * {@code Content-Security-Policy} header is left as it is. Both cases are
