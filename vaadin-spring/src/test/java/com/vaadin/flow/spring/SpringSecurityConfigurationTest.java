@@ -20,10 +20,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockServletContext;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
+import org.springframework.security.web.access.WebInvocationPrivilegeEvaluator;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 
 import com.vaadin.flow.server.auth.AccessAnnotationChecker;
@@ -39,7 +44,10 @@ import com.vaadin.flow.spring.security.VaadinDefaultRequestCache;
 import com.vaadin.flow.spring.security.VaadinRolePrefixHolder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 class SpringSecurityConfigurationTest {
 
@@ -94,6 +102,31 @@ class SpringSecurityConfigurationTest {
         }
     }
 
+    @Test
+    void accessPathChecker_appliesUrlMappingFromEnvironment() {
+        AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
+        context.setServletContext(new MockServletContext());
+        MockEnvironment environment = new MockEnvironment();
+        environment.setProperty(RootMappedCondition.URL_MAPPING_PROPERTY,
+                "/ui/*");
+        context.setEnvironment(environment);
+        context.register(SpringSecurityConfiguration.class,
+                EvaluatorConfig.class);
+        try (context) {
+            context.refresh();
+            WebInvocationPrivilegeEvaluator evaluator = context
+                    .getBean(EvaluatorConfig.class).evaluator;
+            Authentication user = new UsernamePasswordAuthenticationToken(
+                    "user", "n/a",
+                    AuthorityUtils.createAuthorityList("ROLE_USER"));
+
+            context.getBean(AccessPathChecker.class).hasAccess("private", user,
+                    role -> false);
+
+            verify(evaluator).isAllowed(eq("/ui/private"), any());
+        }
+    }
+
     private static AnnotationConfigWebApplicationContext createContext(
             Class<?>... configurations) {
         AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
@@ -107,6 +140,18 @@ class SpringSecurityConfigurationTest {
     @EnableWebSecurity
     @Import(SpringSecurityConfiguration.class)
     static class SecurityConfig {
+    }
+
+    @Configuration
+    static class EvaluatorConfig {
+
+        final WebInvocationPrivilegeEvaluator evaluator = mock(
+                WebInvocationPrivilegeEvaluator.class);
+
+        @Bean
+        WebInvocationPrivilegeEvaluator evaluator() {
+            return evaluator;
+        }
     }
 
     @Configuration
