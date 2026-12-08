@@ -2927,6 +2927,35 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
+    void addJsInitializer_moduleCallMutableArgument_rerunSendsCurrentValue() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        List<String> values = new ArrayList<>(List.of("first"));
+        element.addJsInitializer(ConnectorJs.class,
+                (connector, initialized) -> connector.initWithValue(values));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        ui.getInternals().dumpPendingJavaScriptInvocations();
+        ui.getInternals().getStateTree().collectChanges(c -> {
+        });
+
+        values.add("added");
+        ui.getElement().removeAllChildren();
+        ui.getInternals().getStateTree().collectChanges(c -> {
+        });
+        ui.getElement().appendChild(element);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<PendingJavaScriptInvocation> pending = ui.getInternals()
+                .dumpPendingJavaScriptInvocations();
+        assertEquals(1, pending.size());
+        assertInitializerCall("initModuleCall", pending.get(0).getInvocation());
+        assertEquals(List.of("first", "added"),
+                pending.get(0).getInvocation().getParameters().get(2),
+                "the re-run should send the argument as it is now");
+    }
+
+    @Test
     void addJsInitializer_moduleCallNotMadeOnce_throws() {
         Element element = ElementFactory.createDiv();
 

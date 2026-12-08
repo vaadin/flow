@@ -2411,18 +2411,20 @@ public class Element extends Node<Element> {
      * is an argument of the call. The call keeps the argument objects it was
      * made with, and encodes them again each time the initializer runs. A
      * mutable argument, such as a {@code List}, is sent as it is at that time,
-     * so a change to it shows only in the next run. To apply a changed argument
-     * to the current DOM element, remove the registration and add a new
-     * initializer. The cleanup of the old one runs before the new one. An
-     * earlier module initializer of this element may be removed before its call
-     * resolves. The function of a new one then waits until the late cleanup has
-     * run, and calls of this element made in the meantime may run before it. A
-     * string or {@link JsFunction} initializer does not wait. What the call
-     * returns, or the promise it returns resolves to, is the cleanup function,
-     * <code>null</code> or <code>undefined</code>. When the cleanup function
-     * arrives after the DOM node was discarded or the registration was removed,
-     * it is called right away. The browser sends nothing back. Subscribing to
-     * the result of a method that declares one throws an
+     * so a change to it shows only in the next run. The arguments are only
+     * checked when the initializer is added. A value added later that cannot be
+     * sent to the client fails when the initializer runs again. To apply a
+     * changed argument to the current DOM element, remove the registration and
+     * add a new initializer. The cleanup of the old one runs before the new
+     * one. An earlier module initializer of this element may be removed before
+     * its call resolves. The function of a new one then waits until the late
+     * cleanup has run, and calls of this element made in the meantime may run
+     * before it. A string or {@link JsFunction} initializer does not wait. What
+     * the call returns, or the promise it returns resolves to, is the cleanup
+     * function, <code>null</code> or <code>undefined</code>. When the cleanup
+     * function arrives after the DOM node was discarded or the registration was
+     * removed, it is called right away. The browser sends nothing back.
+     * Subscribing to the result of a method that declares one throws an
      * {@link IllegalStateException}.
      * <p>
      * The instance only records the call while the initializer runs. Do not
