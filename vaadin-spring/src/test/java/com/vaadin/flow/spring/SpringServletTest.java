@@ -16,6 +16,7 @@
 package com.vaadin.flow.spring;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
@@ -53,9 +54,16 @@ class SpringServletTest {
             VaadinServletService service = (VaadinServletService) SpringInstantiatorTest
                     .getService(context, null);
             VaadinServlet servlet = service.getServlet();
+            ServletContext servletContext = servlet.getServletContext();
 
-            verify(servlet.getServletContext())
-                    .setAttribute(SpringServlet.class.getName(), servlet);
+            verify(servletContext).setAttribute(SpringServlet.class.getName(),
+                    servlet);
+
+            when(servletContext.getAttribute(SpringServlet.class.getName()))
+                    .thenReturn(servlet);
+            servlet.destroy();
+            verify(servletContext)
+                    .removeAttribute(SpringServlet.class.getName());
         }
     }
 

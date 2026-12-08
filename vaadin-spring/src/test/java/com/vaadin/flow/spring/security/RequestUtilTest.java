@@ -46,6 +46,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.di.DefaultInstantiator;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.AnnotationReader;
 import com.vaadin.flow.internal.hilla.FileRouterRequestUtil;
@@ -56,6 +57,7 @@ import com.vaadin.flow.router.Router;
 import com.vaadin.flow.router.internal.NavigationRouteTarget;
 import com.vaadin.flow.router.internal.RouteTarget;
 import com.vaadin.flow.router.internal.RouteUtil;
+import com.vaadin.flow.server.AppShellRegistry;
 import com.vaadin.flow.server.HandlerHelper.RequestType;
 import com.vaadin.flow.server.MockVaadinContext;
 import com.vaadin.flow.server.RouteRegistry;
@@ -389,6 +391,26 @@ class RequestUtilTest {
         assertFalse(requestUtil.isSecuredFlowRoute(request));
         assertFalse(requestUtil.isCustomWebIcon(request));
         assertFalse(requestUtil.isPwaResource(request));
+    }
+
+    @Test
+    void testPwaResource_servletRegisteredAfterFirstRequest_matches() {
+        when(vaadinConfigurationProperties.getUrlMapping()).thenReturn("/*");
+        MockHttpServletRequest request = createRequest("/"
+                + PwaResourcesRequestMatcherTest.CustomOffline.OFFLINE_PATH);
+        request.setServletPath("");
+        assertFalse(requestUtil.isPwaResource(request));
+
+        SpringVaadinServletService service = (SpringVaadinServletService) setupMockServlet()
+                .getService();
+        VaadinServletContext serviceContext = new VaadinServletContext(
+                new MockServletContext());
+        when(service.getContext()).thenReturn(serviceContext);
+        when(service.getInstantiator())
+                .thenReturn(new DefaultInstantiator(service));
+        AppShellRegistry.getInstance(serviceContext)
+                .setShell(PwaResourcesRequestMatcherTest.CustomOffline.class);
+        assertTrue(requestUtil.isPwaResource(request));
     }
 
     @Test

@@ -115,9 +115,23 @@ public class SpringServlet extends VaadinServlet {
     public void init(ServletConfig servletConfig) throws ServletException {
         super.init(servletConfig);
         // Lets the Spring Security integration find the service also when the
-        // servlet is not registered through a Spring Boot registration bean
+        // servlet is not registered through a Spring Boot registration bean.
+        // The first servlet wins if an application registers more than one.
         new VaadinServletContext(getServletContext())
-                .setAttribute(SpringServlet.class, this);
+                .getAttribute(SpringServlet.class, () -> this);
+    }
+
+    @Override
+    public void destroy() {
+        try {
+            VaadinServletContext vaadinContext = new VaadinServletContext(
+                    getServletContext());
+            if (vaadinContext.getAttribute(SpringServlet.class) == this) {
+                vaadinContext.removeAttribute(SpringServlet.class);
+            }
+        } finally {
+            super.destroy();
+        }
     }
 
     @Override
