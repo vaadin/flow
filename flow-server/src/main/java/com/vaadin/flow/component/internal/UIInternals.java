@@ -911,6 +911,39 @@ public class UIInternals implements Serializable {
     }
 
     /**
+     * Adds a JavaScript invocation to be sent to the client ahead of the other
+     * pending invocations of the same owner node, and after the pending
+     * invocations of other nodes.
+     * <p>
+     * This is for JavaScript that sets up a new DOM element for the node, which
+     * the other invocations of the node expect to be done when they run.
+     *
+     * @param owner
+     *            the node the invocation belongs to, not <code>null</code>
+     * @param invocation
+     *            the invocation to add, not <code>null</code>
+     * @return the invocation, which answers with what the client returns
+     */
+    public PendingJavaScriptResult addJavaScriptInvocationAheadOfOwner(
+            StateNode owner, JavaScriptInvocation invocation) {
+        session.checkHasLock();
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, invocation);
+        Set<PendingJavaScriptInvocation> reordered = new LinkedHashSet<>();
+        for (PendingJavaScriptInvocation queued : pendingJsInvocations) {
+            if (queued.getOwner() == owner) {
+                reordered.add(pending);
+            }
+            reordered.add(queued);
+        }
+        reordered.add(pending);
+        pendingJsInvocations = reordered;
+        pendingJsInvocationOwners.add(owner);
+        pending.countWhenAttached();
+        return pending;
+    }
+
+    /**
      * Returns the next unique id for a JavaScript initializer registered
      * through {@link Element#addJsInitializer(String, Object...)} on any
      * element in this UI. Shared across the UI so cleanups can be keyed by the

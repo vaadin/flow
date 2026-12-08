@@ -137,20 +137,27 @@ public final class ElementJsInitializerRegistration implements Registration {
             if (sent && context.isClientSideInitialized()) {
                 return;
             }
-            emitInit(context.getUI());
+            emitInit(context.getUI(), sent);
             sent = true;
         });
     }
 
-    private void emitInit(UI ui) {
+    /**
+     * Sends the initializer. A re-run is for a new DOM element, so it goes
+     * ahead of the calls of the element that were held while it was detached,
+     * such as one made just before it was detached. Those calls expect the
+     * initializer to have run on the element. The first run keeps its place
+     * after the calls made before the initializer was added.
+     */
+    private void emitInit(UI ui, boolean rerun) {
         if (initializerId == -1) {
             initializerId = ui.getInternals().nextJsInitializerId();
         }
-        createInitializerJs(ui).init(initializerId, initializer);
+        createInitializerJs(ui, rerun).init(initializerId, initializer);
     }
 
     private void emitDispose(UI ui) {
-        createInitializerJs(ui).dispose(initializerId);
+        createInitializerJs(ui, false).dispose(initializerId);
     }
 
     /**
@@ -159,12 +166,18 @@ public final class ElementJsInitializerRegistration implements Registration {
      * and for the next response, as both are emitted while that response is
      * being built.
      */
-    private InitializerJs createInitializerJs(UI ui) {
+    private InitializerJs createInitializerJs(UI ui,
+            boolean aheadOfElementCalls) {
         Element element = Element.get(node);
-        return JsDefinitionProxy.create(InitializerJs.class,
-                call -> ui.getInternals().addJavaScriptInvocation(node,
-                        new JavaScriptInvocation(call, call.getExpression(),
-                                call.parametersFor(element))));
+        return JsDefinitionProxy.create(InitializerJs.class, call -> {
+            JavaScriptInvocation invocation = new JavaScriptInvocation(call,
+                    call.getExpression(), call.parametersFor(element));
+            return aheadOfElementCalls
+                    ? ui.getInternals().addJavaScriptInvocationAheadOfOwner(
+                            node, invocation)
+                    : ui.getInternals().addJavaScriptInvocation(node,
+                            invocation);
+        });
     }
 
     @Override
