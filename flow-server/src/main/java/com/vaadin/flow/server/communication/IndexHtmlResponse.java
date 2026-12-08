@@ -184,7 +184,8 @@ public class IndexHtmlResponse {
      * that the response already has is kept, and the policy of Vaadin is not
      * sent, which is logged as a warning once. A
      * {@code Content-Security-Policy} header that the response already has is
-     * enforced next to the report-only policy.
+     * enforced next to the report-only policy. This is logged as a warning
+     * once, since the strict mode refuses such a page in production mode.
      * <p>
      * There is no policy to adjust when the application sends its own with a
      * nonce it shares with Vaadin, which an integration with a security
