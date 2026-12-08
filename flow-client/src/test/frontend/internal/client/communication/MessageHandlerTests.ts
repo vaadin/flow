@@ -861,6 +861,30 @@ describe('MessageHandler', () => {
         });
       }
 
+      it('applies the changes without a transition when starting the view transition throws', () => {
+        const error = new DOMException('Invalid state', 'InvalidStateError');
+        Object.defineProperty(document, 'startViewTransition', {
+          configurable: true,
+          writable: true,
+          value: () => {
+            throw error;
+          }
+        });
+        const reportStacktrace = sinon.stub(Console, 'reportStacktrace');
+        try {
+          const registry = makeRegistry();
+
+          handle(new MessageHandler(registry.registry), { syncId: 0, meta: { viewTransition: true } });
+
+          expect(reportStacktrace.calledOnceWithExactly(error)).to.be.true;
+          expect(flushes).to.equal(1);
+          expect(registry.log.endRequests).to.equal(1);
+          expect(getScheduler().hasWorkQueued()).to.be.false;
+        } finally {
+          reportStacktrace.restore();
+        }
+      });
+
       it('applies the changes directly when no view transition is requested', () => {
         stubStartViewTransition(true);
         const registry = makeRegistry();

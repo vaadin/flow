@@ -468,13 +468,12 @@ export class MessageHandler {
       const meta = valueMap.meta as ValueMap | undefined;
       if (meta?.[META_VIEW_TRANSITION] && typeof document.startViewTransition === 'function') {
         // The browser runs the update callback asynchronously, after taking a
-        // snapshot of the current DOM. Applying the tree changes waits for it,
-        // since some of them (e.g. visibility) update the DOM right away
-        // instead of in the reactive flush. Applying the changes and ending the
-        // request both wait for it, so the response lock stays held until the
-        // DOM has actually been updated. A pushed message has no request to
-        // keep open, so the pending callback is tracked as scheduled work to
-        // keep the client active (e.g. for TestBench's waitForVaadin).
+        // snapshot of the current DOM. The callback applies the tree changes,
+        // not only the flush, because some of them (e.g. visibility) update the
+        // DOM right away. Ending the request waits for it too, so the response
+        // lock stays held until the DOM is updated. A pushed message has no
+        // request to keep open, so the pending callback is tracked as scheduled
+        // work to keep the client active (e.g. for TestBench's waitForVaadin).
         const workDone = getScheduler().trackWork();
         let transition: ViewTransition;
         try {
@@ -487,7 +486,11 @@ export class MessageHandler {
           });
         } catch (e) {
           workDone();
-          throw e;
+          Console.reportStacktrace(e);
+          // Apply the changes without a transition rather than lose them
+          finishDelegated = true;
+          this.#applyChanges(valueMap, lock, start);
+          return;
         }
         finishDelegated = true;
         // ready rejects when the browser skips the animation (e.g. hidden
