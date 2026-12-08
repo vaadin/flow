@@ -461,7 +461,7 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
      * for the tree of its owner, and keeps the invocation out of the count of
      * undelivered invocations while no response is coming for it.
      */
-    private static class QueueJavaScriptInvocation
+    private static final class QueueJavaScriptInvocation
             implements DiscardAwareExecution {
         private final PendingJavaScriptInvocation invocation;
 
