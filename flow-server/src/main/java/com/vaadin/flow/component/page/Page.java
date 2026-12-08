@@ -702,9 +702,9 @@ public class Page implements Serializable {
      * queued when it is made, or when the element is attached, so it still runs
      * before the calls of the element that are queued when the response is
      * written. See {@link OptionalElement} for an element parameter that does
-     * not hold the call, and for a method that waits for no element. Calling a
-     * method with more than one such parameter without {@link OptionalElement}
-     * throws an {@link IllegalArgumentException}.
+     * not hold the call, and for a method that waits for no element. An
+     * interface with a method that has more than one such parameter without
+     * {@link OptionalElement} is refused.
      * <p>
      * An {@link Element} argument that does not hold the call is sent as
      * <code>null</code> when the element is not attached at the time the call
@@ -730,10 +730,11 @@ public class Page implements Serializable {
      *            the interface that describes the module, not <code>null</code>
      * @return an instance of the interface, not <code>null</code>
      * @throws IllegalArgumentException
-     *             if the interface does not follow the rules above, or if a
-     *             method returns something other than <code>void</code>,
+     *             if the interface does not follow the rules above, if a method
+     *             returns something other than <code>void</code>,
      *             <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>
+     *             <code>PendingJavaScriptResult</code>, or if a method has more
+     *             than one element parameter without {@link OptionalElement}
      * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(

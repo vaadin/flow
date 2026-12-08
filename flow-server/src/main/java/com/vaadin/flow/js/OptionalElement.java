@@ -39,8 +39,10 @@ import com.vaadin.flow.dom.Element;
  * <li>Through {@link Page#executeJs(Class)} and
  * {@link Page#executeModuleJs(Class)}, the owner is the first parameter of the
  * method that is an {@link Element} or a {@link Component} and is not annotated
- * with this annotation. A call of a method that has no such parameter is sent
- * with the next response.</li>
+ * with this annotation. A {@link com.vaadin.flow.dom.ShadowRoot} or another
+ * {@link com.vaadin.flow.dom.Node} parameter counts as an {@link Element} here.
+ * A call of a method that has no such parameter is sent with the next
+ * response.</li>
  * </ul>
  * Annotating a parameter keeps it from being the owner of a call through the
  * page. Annotating a method makes the call wait for no element at all, and the
@@ -67,10 +69,13 @@ import com.vaadin.flow.dom.Element;
  * }
  * </pre>
  *
- * Calling a method through the page that has more than one such parameter
- * without this annotation throws an {@link IllegalArgumentException}, so that
- * which element owns the call is always explicit. Such a method can still be
- * called through {@link Element#executeJs(Class)}.
+ * A method that has more than one such parameter without this annotation can
+ * not be called through the page, so that which element owns the call is always
+ * explicit. A {@link JsModuleInvokers} interface with such a method is refused
+ * by {@link Page#executeModuleJs(Class)}. Calling such a method of a
+ * {@link JsInvokers} interface through {@link Page#executeJs(Class)} throws an
+ * {@link IllegalArgumentException}, since the interface may also be used with
+ * {@link Element#executeJs(Class)}, where the method works.
  */
 @Documented
 @Target({ ElementType.METHOD, ElementType.PARAMETER })

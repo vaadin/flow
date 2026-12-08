@@ -210,41 +210,40 @@ class PageTest {
     @JsDefinitionImport(from = "./chart-connector.js")
     interface TwoOwnersModuleJs extends JsModuleInvokers {
         void link(Element chart, Element legend);
-
-        void clear(Element chart);
     }
 
     @JsDefinition
     interface TwoOwnersJs extends JsInvokers {
         @JsExpression("$0.append($1)")
         void move(Element target, Component child);
+
+        @JsExpression("$0.replaceChildren()")
+        void clear(Element target);
     }
 
     @Test
-    void executeJsWithDefinition_twoPossibleOwners_refusedForThatMethodOnly() {
+    void executeJsWithDefinition_twoPossibleOwners_refused() {
         MockUI mockUI = new MockUI();
         Element chart = new Element("div");
         mockUI.getElement().appendChild(chart);
-        TwoOwnersModuleJs module = mockUI.getPage()
-                .executeModuleJs(TwoOwnersModuleJs.class);
 
         String link = assertThrows(IllegalArgumentException.class,
-                () -> module.link(chart, chart)).getMessage();
-        assertTrue(link.contains("link") && link.contains("@OptionalElement"),
-                link);
-        String move = assertThrows(IllegalArgumentException.class,
-                () -> mockUI.getPage().executeJs(TwoOwnersJs.class).move(chart,
-                        new ChartComponent()))
+                () -> mockUI.getPage().executeModuleJs(TwoOwnersModuleJs.class))
                 .getMessage();
+        assertTrue(link.contains("link") && link.contains("@OptionalElement"),
+                "a module interface should be refused when it is obtained: "
+                        + link);
+
+        TwoOwnersJs calls = mockUI.getPage().executeJs(TwoOwnersJs.class);
+        String move = assertThrows(IllegalArgumentException.class,
+                () -> calls.move(chart, new ChartComponent())).getMessage();
         assertTrue(move.contains("move") && move.contains("@OptionalElement"),
                 move);
-
-        module.clear(chart);
+        calls.clear(chart);
         assertEquals(
-                List.of(new JsCall(TwoOwnersModuleJs.class, "clear",
-                        List.of(chart))),
+                List.of(new JsCall(TwoOwnersJs.class, "clear", List.of(chart))),
                 dumpJsCalls(mockUI),
-                "the other methods of the interface should still work");
+                "the other methods of an interface that may also run on an element should still work through the page");
     }
 
     @Test

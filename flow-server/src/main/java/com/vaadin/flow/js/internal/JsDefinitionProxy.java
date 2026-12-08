@@ -146,6 +146,12 @@ public final class JsDefinitionProxy {
     private static final ReflectionCache<Object, Map<String, CallOwnership>> callOwnerships = ReflectionCache
             .clearedBeforeHotswap(JsDefinitionProxy::collectCallOwnerships);
 
+    private static final String MORE_THAN_ONE_OWNER = "with more than one"
+            + " Element, Node or Component parameter. A call through the page"
+            + " waits while the element it is for is hidden, so annotate all"
+            + " but that one with @OptionalElement, or the method to wait for"
+            + " none";
+
     private static final String RETURN_TYPES = "An interface that extends"
             + " JsInvokers or JsModuleInvokers declares JavaScript to run, with"
             + " methods returning void, JavaScriptResult or"
@@ -200,8 +206,9 @@ public final class JsDefinitionProxy {
      *             {@link JsDefinition}, also extends another marker interface,
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, or does not import
-     *             exactly one module as <code>this</code>
+     *             <code>PendingJavaScriptResult</code>, does not import exactly
+     *             one module as <code>this</code>, or has a method with more
+     *             than one element parameter without {@link OptionalElement}
      */
     public static <T extends JsModuleInvokers> T createModuleInvokers(
             Class<T> definitionType,
@@ -397,6 +404,7 @@ public final class JsDefinitionProxy {
         importingTypes.add(definitionType);
         Set<Class<?>> declaringTypes = new HashSet<>();
         List<String> unmatchable = new ArrayList<>();
+        List<String> ambiguousOwners = new ArrayList<>();
         boolean fallback = definitionType
                 .isAnnotationPresent(JsStringFallback.class);
         // Not the shared mapper's factory, whose cache would keep the classes
@@ -409,6 +417,12 @@ public final class JsDefinitionProxy {
             importingTypes.add(method.getDeclaringClass());
             declaringTypes.add(method.getDeclaringClass());
             checkOptionalElements(definitionType, method, snippets);
+            if (module && !method.isAnnotationPresent(OptionalElement.class)
+                    && collectOwnerParameters(method).size() > 1) {
+                // A module definition is only used through the page, so every
+                // method of it has to have a single owner
+                ambiguousOwners.add(method.getName());
+            }
             if (method.isDefault()
                     || Modifier.isStatic(method.getModifiers())) {
                 inJava.add(method.getName());
@@ -468,6 +482,11 @@ public final class JsDefinitionProxy {
                     + String.join(", ", unmatchable)
                     + " without it. Annotate every method with @JsExpression");
         }
+        if (!ambiguousOwners.isEmpty()) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " has " + String.join(", ", ambiguousOwners) + " "
+                    + MORE_THAN_ONE_OWNER);
+        }
         if (!unanswerable.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " has " + String.join(", ", unanswerable)
@@ -526,7 +545,8 @@ public final class JsDefinitionProxy {
                     + " has " + method.getName() + " with its "
                     + String.join(", ", misplaced)
                     + " annotated with @OptionalElement, which only applies to"
-                    + " a parameter of type Element or Component");
+                    + " a parameter of type Element, ShadowRoot or another"
+                    + " Node, or Component");
         }
     }
 
@@ -542,21 +562,30 @@ public final class JsDefinitionProxy {
         // had before the interface declaring them was hotswapped
         for (Method method : ReflectTools
                 .getCurrentPublicMethods(definitionType)) {
-            Parameter[] parameters = method.getParameters();
-            List<Integer> owners = new ArrayList<>();
-            for (int index = 0; index < parameters.length; index++) {
-                if (canOwnCall(parameters[index].getType())
-                        && !parameters[index]
-                                .isAnnotationPresent(OptionalElement.class)) {
-                    owners.add(index);
-                }
-            }
-            ownerships.put(ownershipKey(method.getName(), parameters.length),
+            ownerships.put(
+                    ownershipKey(method.getName(), method.getParameterCount()),
                     new CallOwnership(
                             method.isAnnotationPresent(OptionalElement.class),
-                            List.copyOf(owners)));
+                            collectOwnerParameters(method)));
         }
         return Map.copyOf(ownerships);
+    }
+
+    /**
+     * Collects the indexes of the parameters of the given method that can own a
+     * call through the page, which are the node and component parameters that
+     * are not annotated with {@link OptionalElement}.
+     */
+    private static List<Integer> collectOwnerParameters(Method method) {
+        Parameter[] parameters = method.getParameters();
+        List<Integer> owners = new ArrayList<>();
+        for (int index = 0; index < parameters.length; index++) {
+            if (canOwnCall(parameters[index].getType()) && !parameters[index]
+                    .isAnnotationPresent(OptionalElement.class)) {
+                owners.add(index);
+            }
+        }
+        return List.copyOf(owners);
     }
 
     private static String ownershipKey(String methodName, int parameterCount) {
@@ -599,11 +628,7 @@ public final class JsDefinitionProxy {
             // Checked for the called method only, since an interface can also
             // declare methods that are only called on an element
             throw new IllegalArgumentException(call.definitionType().getName()
-                    + " has " + call.methodName()
-                    + " with more than one Element or Component parameter. A"
-                    + " call through the page waits while the element it is"
-                    + " for is hidden, so annotate all but that one with"
-                    + " @OptionalElement, or the method to wait for none");
+                    + " has " + call.methodName() + " " + MORE_THAN_ONE_OWNER);
         }
         Object owner = call.arguments().get(ownership.owners().get(0));
         if (owner instanceof Component component) {

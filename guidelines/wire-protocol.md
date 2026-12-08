@@ -316,7 +316,7 @@ and for declared JavaScript also the `JsCall` it came from — wrap it in a
   must not assume an `executeJs` issued during a request is sent in that
   request's response.**
 - The owner of a call of declared JavaScript made through the page is the
-  first `Element` or `Component` parameter of the method that is not
+  first `Element` (or other `Node`) or `Component` parameter of the method that is not
   annotated with `@OptionalElement`, so `module.method(element)` is held
   the same way as `element.executeJs(Class)`. It is still queued when it
   is made, or when the owner is attached, rather than when the response is
