@@ -41,7 +41,7 @@ public class BrowserTabContextPseudoTest extends
     }
 
     @Test
-    public void get_newUIInSameBrowserTab_beanShared() {
+    void get_newUIInSameBrowserTab_beanShared() {
         BrowserTabUnderTestContext tab = (BrowserTabUnderTestContext) createContext();
         tab.activate();
         BeanProvider.getContextualReference(getBeanType()).setState("hello");
@@ -55,7 +55,7 @@ public class BrowserTabContextPseudoTest extends
     }
 
     @Test
-    public void get_otherBrowserTabInSameSession_newBeanCreated() {
+    void get_otherBrowserTabInSameSession_newBeanCreated() {
         BrowserTabUnderTestContext tab = (BrowserTabUnderTestContext) createContext();
         tab.activate();
         BeanProvider.getContextualReference(getBeanType()).setState("hello");
