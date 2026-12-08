@@ -22,6 +22,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -226,13 +227,14 @@ class PageTest {
         MockUI mockUI = new MockUI();
         Page uiPage = mockUI.getPage();
 
-        for (Class<?> definition : List.of(TwoOwnersModuleJs.class,
-                TwoOwnersJs.class)) {
+        Map<Class<?>, String> methods = Map.of(TwoOwnersModuleJs.class,
+                " has link ", TwoOwnersJs.class, " has move ");
+        methods.forEach((definition, method) -> {
             String message = assertThrows(IllegalArgumentException.class,
                     () -> obtain(uiPage, definition)).getMessage();
-            assertTrue(message.contains(definition.getName())
+            assertTrue(message.contains(definition.getName() + method)
                     && message.contains("@OptionalElement"), message);
-        }
+        });
 
         Element chart = new Element("div");
         mockUI.getElement().appendChild(chart);

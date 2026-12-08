@@ -146,6 +146,15 @@ public final class JsDefinitionProxy {
     private static final ReflectionCache<Object, Map<String, CallOwnership>> callOwnerships = ReflectionCache
             .clearedBeforeHotswap(JsDefinitionProxy::collectCallOwnerships);
 
+    /**
+     * The names of the methods of each JavaScript definition that have more
+     * than one parameter that can own a call through the page. Cleared before a
+     * redefined class is hotswapped.
+     */
+    private static final ReflectionCache<Object, List<String>> ambiguousOwnerMethods = ReflectionCache
+            .clearedBeforeHotswap(
+                    JsDefinitionProxy::collectAmbiguousOwnerMethods);
+
     private static final String MORE_THAN_ONE_OWNER = "with more than one"
             + " Element, Node or Component parameter. A call through the page"
             + " waits while the element it is for is hidden, so annotate all"
@@ -576,6 +585,17 @@ public final class JsDefinitionProxy {
         return List.copyOf(owners);
     }
 
+    private static List<String> collectAmbiguousOwnerMethods(
+            Class<?> definitionType) {
+        // Not getMethods(), whose inherited methods keep the annotations they
+        // had before the interface declaring them was hotswapped
+        return ReflectTools.getCurrentPublicMethods(definitionType).stream()
+                .filter(method -> !method
+                        .isAnnotationPresent(OptionalElement.class)
+                        && collectOwnerParameters(method).size() > 1)
+                .map(Method::getName).distinct().sorted().toList();
+    }
+
     private static String ownershipKey(String methodName, int parameterCount) {
         return methodName + "/" + parameterCount;
     }
@@ -606,13 +626,7 @@ public final class JsDefinitionProxy {
      *             and is not annotated with it either
      */
     public static void checkCallOwners(Class<?> definitionType) {
-        List<String> ambiguous = callOwnerships.get(definitionType).entrySet()
-                .stream()
-                .filter(entry -> !entry.getValue().optional()
-                        && entry.getValue().owners().size() > 1)
-                .map(entry -> entry.getKey().substring(0,
-                        entry.getKey().lastIndexOf('/')))
-                .distinct().sorted().toList();
+        List<String> ambiguous = ambiguousOwnerMethods.get(definitionType);
         if (!ambiguous.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " has " + String.join(", ", ambiguous) + " "
