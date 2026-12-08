@@ -154,9 +154,11 @@ public class IndexHtmlResponse {
      * {@code Content-Security-Policy} header in production mode, or with the
      * {@link ContentSecurityPolicyMode#WARN} mode, where the same policy is
      * sent as a {@code Content-Security-Policy-Report-Only} header, so that the
-     * browser reports what it would block without blocking it. An
-     * {@link IndexHtmlRequestListener} can add or override directives for
-     * resources of the application, such as {@code connect-src},
+     * browser reports what it would block without blocking it. In development
+     * mode with usage statistics enabled, {@code connect-src} also allows
+     * {@code https://tools.vaadin.com}, where the browser sends the usage
+     * statistics. An {@link IndexHtmlRequestListener} can add or override
+     * directives for resources of the application, such as {@code connect-src},
      * {@code img-src}, {@code frame-src} or {@code report-uri}.
      * <p>
      * Do not change {@code script-src}, and do not add {@code script-src-elem}
