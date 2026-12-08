@@ -2419,13 +2419,19 @@ public class Element extends Node<Element> {
      * one. An earlier module initializer of this element may be removed before
      * its call resolves. The function of a new one then waits until the late
      * cleanup has run, and calls of this element made in the meantime may run
-     * before it. A string or {@link JsFunction} initializer does not wait. What
-     * the call returns, or the promise it returns resolves to, is the cleanup
-     * function, <code>null</code> or <code>undefined</code>. When the cleanup
-     * function arrives after the DOM node was discarded or the registration was
-     * removed, it is called right away. The browser sends nothing back.
-     * Subscribing to the result of a method that declares one throws an
-     * {@link IllegalStateException}.
+     * before it. A string or {@link JsFunction} initializer does not wait.
+     * <p>
+     * An element argument that is not attached when the initializer runs is
+     * sent as <code>null</code>, and the initializer does not run again when
+     * that element is attached later. The registration keeps the arguments in
+     * the session, so they must be serializable.
+     * <p>
+     * What the call returns, or the promise it returns resolves to, is the
+     * cleanup function, <code>null</code> or <code>undefined</code>. When the
+     * cleanup function arrives after the DOM node was discarded or the
+     * registration was removed, it is called right away. The browser sends
+     * nothing back. Subscribing to the result of a method that declares one
+     * throws an {@link IllegalStateException}.
      * <p>
      * The instance only records the call while the initializer runs. Do not
      * keep it for later: a call made on it after this method returns throws an
