@@ -85,7 +85,6 @@ import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
-import com.vaadin.flow.shared.util.SharedUtil;
 
 /**
  * A {@link SecurityConfigurer} specifically designed for Vaadin applications.
@@ -1082,42 +1081,30 @@ public final class VaadinSecurityConfigurer
         if (mode == ContentSecurityPolicyMode.WARN) {
             return true;
         }
-        String name = InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE;
-        String productionMode = getServletSetting(name);
-        if (productionMode == null && config != null) {
-            return !config.isProductionMode();
-        }
-        if (productionMode == null) {
-            // A context parameter of the servlet context has no prefix
-            productionMode = getApplicationContext().getEnvironment()
-                    .getProperty(name);
-        }
-        if (productionMode == null) {
-            // Without the Vaadin configuration, production mode is not
-            // known, since a production build sets it in a file that is read
-            // with the configuration. That happens in a war deployment, which
-            // is meant for production, where the strict mode is enforced.
-            return false;
-        }
-        // An empty value enables the parameter, as in Vaadin
-        return !productionMode.isEmpty()
-                && !Boolean.parseBoolean(productionMode);
-    }
-
-    private String getContentSecurityPolicyModeValue(
-            ApplicationConfiguration config) {
-        return getVaadinSetting(InitParameters.CONTENT_SECURITY_POLICY, config);
+        // Production mode is set by the production build in the build info
+        // file, which is read with the Vaadin configuration. Without that
+        // configuration, as in a war deployment, which is meant for
+        // production, the strict mode is enforced.
+        return config != null && !config.isProductionMode();
     }
 
     /**
-     * Gets a Vaadin parameter in the order the deployment configuration of the
-     * Vaadin servlet reads it: Spring or system property, servlet init
-     * parameter, then the application configuration, or the servlet context
-     * parameter when that configuration is not created yet.
+     * Gets the mode in the order the deployment configuration of the Vaadin
+     * servlet reads it: a Spring or system property, a servlet init parameter,
+     * then the application configuration.
      */
-    private String getVaadinSetting(String name,
+    private String getContentSecurityPolicyModeValue(
             ApplicationConfiguration config) {
-        String value = getServletSetting(name);
+        String name = InitParameters.CONTENT_SECURITY_POLICY;
+        Environment env = getApplicationContext().getEnvironment();
+        // Both spellings of the Spring property, as SpringUtil reads them
+        String value = env.getProperty("vaadin.content-security-policy");
+        if (value == null) {
+            value = env.getProperty("vaadin." + name);
+        }
+        if (value == null) {
+            value = getVaadinServletInitParameter(name);
+        }
         if (value != null) {
             return value;
         }
@@ -1125,23 +1112,7 @@ public final class VaadinSecurityConfigurer
             return config.getStringProperty(name, null);
         }
         // A context parameter of the servlet context has no prefix
-        return getApplicationContext().getEnvironment().getProperty(name);
-    }
-
-    /**
-     * Gets a Vaadin parameter that the deployment configuration of the Vaadin
-     * servlet reads before the application configuration: a {@code vaadin.}
-     * Spring property or system property, then a servlet init parameter.
-     */
-    private String getServletSetting(String name) {
-        Environment env = getApplicationContext().getEnvironment();
-        // Both spellings of the Spring property, as SpringUtil reads them
-        String value = env.getProperty(
-                "vaadin." + SharedUtil.camelCaseToDashSeparated(name));
-        if (value == null) {
-            value = env.getProperty("vaadin." + name);
-        }
-        return value != null ? value : getVaadinServletInitParameter(name);
+        return env.getProperty(name);
     }
 
     /**

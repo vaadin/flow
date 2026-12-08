@@ -300,35 +300,6 @@ class VaadinSecurityConfigurerTest {
     }
 
     @Test
-    void contentSecurityPolicy_productionModeAsServletInitParameter_strictModeIsEnforced()
-            throws Exception {
-        registerServlet("com.vaadin.flow.spring.SpringServlet", Map
-                .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true"));
-        setContentSecurityPolicyMode("strict", false);
-        configurer.contentSecurityPolicy();
-
-        assertThat(serveAndGetHeaders().getHeaderNames())
-                .containsExactly(CSP_HEADER);
-    }
-
-    @Test
-    void contentSecurityPolicy_vaadinConfigurationNotCreatedYet_developmentModeAsContextParameter_policyIsReportOnly()
-            throws Exception {
-        servletContext
-                .removeAttribute(ApplicationConfiguration.class.getName());
-        ((ConfigurableEnvironment) applicationContext.getEnvironment())
-                .getPropertySources()
-                .addFirst(new MapPropertySource("context-parameters", Map.of(
-                        InitParameters.CONTENT_SECURITY_POLICY, "strict",
-                        InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
-                        "false")));
-        configurer.contentSecurityPolicy();
-
-        assertThat(serveAndGetHeaders().getHeaderNames())
-                .containsExactly(CSP_REPORT_ONLY_HEADER);
-    }
-
-    @Test
     void contentSecurityPolicy_servletRegistrationsNotAvailable_configurationIsRead()
             throws Exception {
         // As for a servlet context given to a listener added in code
