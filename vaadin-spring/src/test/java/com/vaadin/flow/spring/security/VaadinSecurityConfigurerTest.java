@@ -17,6 +17,7 @@ package com.vaadin.flow.spring.security;
 
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -25,19 +26,27 @@ import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -88,7 +97,9 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.internal.hilla.FileRouterRequestUtil;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
+import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.shared.ApplicationConstants;
 import com.vaadin.flow.spring.SpringBootAutoConfiguration;
 import com.vaadin.flow.spring.SpringSecurityAutoConfiguration;
@@ -97,6 +108,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
@@ -115,6 +127,7 @@ import static org.mockito.Mockito.when;
 class VaadinSecurityConfigurerTest {
 
     private static final String CSP_HEADER = "Content-Security-Policy";
+    private static final String CSP_REPORT_ONLY_HEADER = "Content-Security-Policy-Report-Only";
     private static final String DEFAULT_CSP_PATTERN = "default-src 'self'; "
             + "script-src 'nonce-[A-Za-z0-9+/_-]{22}' 'strict-dynamic'; "
             + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
@@ -123,6 +136,9 @@ class VaadinSecurityConfigurerTest {
 
     @Autowired
     private ApplicationContext applicationContext;
+
+    @Autowired
+    private ServletContext servletContext;
 
     @Autowired
     private ObjectPostProcessor<Object> postProcessor;
@@ -158,6 +174,18 @@ class VaadinSecurityConfigurerTest {
                         PathPatternRequestMatcher.Builder.class,
                         requestMatcherBuilder));
         configurer = VaadinSecurityConfigurer.vaadin();
+        setContentSecurityPolicyMode("strict", true);
+    }
+
+    private void setContentSecurityPolicyMode(String mode,
+            boolean productionMode) {
+        ((ConfigurableEnvironment) applicationContext.getEnvironment())
+                .getPropertySources().addFirst(new MapPropertySource("csp-mode",
+                        Map.of("vaadin.content-security-policy", mode)));
+        ApplicationConfiguration config = mock(ApplicationConfiguration.class);
+        lenient().when(config.isProductionMode()).thenReturn(productionMode);
+        new VaadinServletContext(servletContext)
+                .setAttribute(ApplicationConfiguration.class, config);
     }
 
     @AfterEach
@@ -171,6 +199,66 @@ class VaadinSecurityConfigurerTest {
 
         assertThat(serveAndGetHeaders().getHeaders(CSP_HEADER)).singleElement()
                 .asString().matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "warn, true", "warn, false", "Strict, false", "off, true" })
+    void contentSecurityPolicy_notStrictProductionMode_policyIsReportOnly(
+            String mode, boolean productionMode) throws Exception {
+        setContentSecurityPolicyMode(mode, productionMode);
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeaders(CSP_HEADER)).isEmpty();
+        assertThat(servedResponse.getHeaders(CSP_REPORT_ONLY_HEADER))
+                .singleElement().asString().matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "off, true", "warn, false", "strict, false" })
+    void contentSecurityPolicy_warningLoggedOnlyInOffMode(String mode,
+            boolean warningLogged) throws Exception {
+        setContentSecurityPolicyMode(mode, true);
+        configurer.contentSecurityPolicy();
+        Logger logger = (Logger) LoggerFactory
+                .getLogger(VaadinSecurityConfigurer.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            serveAndGetHeaders();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        var offModeWarnings = appender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .filter(message -> message
+                        .contains("vaadin.contentSecurityPolicy is 'off'"));
+        assertThat(offModeWarnings).hasSize(warningLogged ? 1 : 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "strict, " + CSP_HEADER, "warn, " + CSP_REPORT_ONLY_HEADER })
+    void contentSecurityPolicy_vaadinConfigurationNotCreatedYet_modeIsFollowed(
+            String mode, String sentHeader) throws Exception {
+        setContentSecurityPolicyMode(mode, false);
+        // As in a war deployment, where the servlet context starts after the
+        // filter chain is built
+        servletContext
+                .removeAttribute(ApplicationConfiguration.class.getName());
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeaderNames()).containsOnlyOnce(sentHeader)
+                .doesNotContain(
+                        CSP_HEADER.equals(sentHeader) ? CSP_REPORT_ONLY_HEADER
+                                : CSP_HEADER);
+        assertThat(servedResponse.getHeader(sentHeader))
+                .matches(DEFAULT_CSP_PATTERN);
     }
 
     @Test

@@ -53,7 +53,8 @@ public class SpringUtil {
      *            prefix
      * @return the value of the property, or {@code null} if it is not set
      */
-    static String getVaadinProperty(Environment env, String parameterName) {
+    public static String getVaadinProperty(Environment env,
+            String parameterName) {
         String property = "vaadin." + parameterName;
         String value = env.getProperty(upperCaseToDashSeparated(property));
         if (value == null) {
