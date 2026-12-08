@@ -51,10 +51,13 @@ import com.vaadin.flow.dom.Element;
  * it to be visible.
  * <p>
  * When the call is sent, a hidden element is passed to the JavaScript as the
- * element itself, and an element that is not attached as <code>null</code>.
- * Only elements given as parameters are considered: an element captured by a
- * {@link JsSnippet} or {@link com.vaadin.flow.dom.JsFunction} argument, or
- * passed in an array, a collection or a variadic parameter, never holds a call.
+ * element itself, and an element that is not attached as <code>null</code>. An
+ * element that has been hidden since it was attached has no DOM element in the
+ * browser yet. The browser then receives the call, with all its arguments, but
+ * runs it only when the element is made visible. Only elements given as
+ * parameters are considered: an element captured by a {@link JsSnippet} or
+ * {@link com.vaadin.flow.dom.JsFunction} argument, or passed in an array, a
+ * collection or a variadic parameter, never holds a call.
  *
  * <pre>
  * &#64;JsDefinition
