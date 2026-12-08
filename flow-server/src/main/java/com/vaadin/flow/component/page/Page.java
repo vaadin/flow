@@ -704,16 +704,17 @@ public class Page implements Serializable {
      * {@link com.vaadin.flow.component.Component} parameter is for the element
      * given in the first such parameter. It is held on the server while that
      * element is not attached or not visible. It is discarded if the element is
-     * detached before it is sent, unless it is attached again before the
-     * response, as when it is moved. So a call for a hidden component does not
-     * send its data to the browser. In all of this, and in that its answer is
-     * ignored while the element is disabled, it works like a call made on the
-     * element with {@link Element#executeJs(Class)}. Unlike such a call, it is
-     * queued when it is made, or when the element is attached, so it still runs
-     * before the calls of the element that are queued when the response is
-     * written. See {@link OptionalElement} for an element parameter that does
-     * not hold the call, and for a method that waits for no element. An
-     * interface with a method that has more than one such parameter without
+     * detached before it is sent. So a call for a hidden component does not
+     * send its data to the browser. It is queued like a call made on the
+     * element with {@link Element#executeJs(Class)}, in the order the calls of
+     * the element were made, and its answer is ignored while the element is
+     * disabled, as for such a call. To run a call before the other calls of an
+     * element, such as one that installs a connector, add it as an initializer
+     * with
+     * {@link Element#addJsInitializer(Class, com.vaadin.flow.function.SerializableBiConsumer)}.
+     * See {@link OptionalElement} for an element parameter that does not hold
+     * the call, and for a method that waits for no element. An interface with a
+     * method that has more than one such parameter without
      * {@link OptionalElement} is refused.
      * <p>
      * An {@link Element} argument that does not hold the call is sent as
@@ -756,28 +757,22 @@ public class Page implements Serializable {
     }
 
     /**
-     * Schedules a call made through a JavaScript definition. Every call is
-     * queued when it is made, so that the calls through the page reach the
-     * client in the order they were made, and before the calls of elements,
-     * which are queued when the response is written. A call that has an owner
-     * element waits for it to be attached before it is queued, is held while
-     * the element is not visible, and is discarded if the element is detached
-     * and not attached again before the response.
+     * Schedules a call made through a JavaScript definition. A call that has an
+     * owner element is scheduled the way a call made on that element is, so it
+     * is held while the element is not attached or not visible. Any other call
+     * is queued the way an expression given to the page is, so that the two
+     * reach the client in the order they were made.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
         StateNode owner = JsDefinitionProxy.findCallOwner(call);
         if (owner == null) {
             return ui.getInternals().addJavaScriptInvocation(call);
         }
-        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
-                owner, new JavaScriptInvocation(call, call.getExpression(),
-                        call.parametersFor(null)));
-        owner.runWhenAttached(attachedTo -> {
-            if (!pending.isCanceled()) {
-                attachedTo.getInternals().addJavaScriptInvocation(pending);
-            }
-        });
-        return pending;
+        return PendingJavaScriptInvocation
+                .schedule(
+                        owner, new JavaScriptInvocation(call,
+                                call.getExpression(), call.parametersFor(null)),
+                        true);
     }
 
     private static List<String> collectShorthandMethods(

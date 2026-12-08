@@ -91,10 +91,12 @@ import com.vaadin.flow.dom.Element;
  * interface, like a {@link JsModule} of a component. In a production build that
  * optimizes the bundle, the build puts them into the chunk of each route that
  * reaches the interface, and a route that is loaded when the application starts
- * loads them then. So a call does not wait for its modules, and it runs before
- * the calls made after it in the same round trip. Connector code needs this: it
- * sets up an element that the calls after it use. A call held for a hidden
- * element keeps its place among the calls held for that element.
+ * loads them then. So a call does not wait for its modules. A call that is held
+ * for an element is queued like a call made on that element, in the order the
+ * calls of that element were made. To set up an element before any of its other
+ * calls, such as by installing a connector, make the call an initializer of the
+ * element with
+ * {@link Element#addJsInitializer(Class, com.vaadin.flow.function.SerializableBiConsumer)}.
  * <p>
  * In development mode, and in a production build that does not optimize the
  * bundle, the build does not tell the views apart. Then it loads the modules of
@@ -104,12 +106,10 @@ import com.vaadin.flow.dom.Element;
  * <p>
  * Some cases are different:
  * <ul>
- * <li>A call made with {@link Element#executeJs(Class)} before the module call,
- * in the same round trip, still runs after it. The calls of an element are
- * queued when the response is written, but a call through the page is queued
- * when it is made, as for {@link Page#executeJs(Class)}. So to reset an element
- * and then set it up with this interface, do the reset in an earlier round
- * trip, or through the page.</li>
+ * <li>A call made with {@link Element#executeJs(Class)} before a module call
+ * that is not held for an element, in the same round trip, still runs after it.
+ * The calls of an element are queued when the response is written, but such a
+ * call is queued when it is made, as for {@link Page#executeJs(Class)}.</li>
  * <li>A call made before any view that reaches the interface has been shown
  * loads the modules first. Its JavaScript then runs after the calls that follow
  * it, and the browser logs a warning the first time for each module. The calls

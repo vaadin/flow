@@ -24,7 +24,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -279,15 +278,6 @@ public class UIInternals implements Serializable {
      * the check that runs for each of them down to a single lookup.
      */
     private Set<StateNode> pendingJsInvocationOwners = new HashSet<>();
-
-    /**
-     * The invocations in {@link #pendingJsInvocations} that have been queued
-     * since the last response. Detaching their owner does not discard them,
-     * since the owner may be attached again before the response, as when a
-     * component is moved. They are discarded when the response is written if
-     * the owner is not attached by then.
-     */
-    private Set<PendingJavaScriptInvocation> queuedSinceLastResponse = new HashSet<>();
 
     /**
      * The related UI.
@@ -859,7 +849,6 @@ public class UIInternals implements Serializable {
         session.checkHasLock();
         pendingJsInvocations.add(invocation);
         pendingJsInvocationOwners.add(invocation.getOwner());
-        queuedSinceLastResponse.add(invocation);
         // Counts an invocation that is queued directly, such as one from
         // Page.executeJs. An invocation queued through its owner being
         // attached is already counted, and counting is idempotent
@@ -1020,13 +1009,11 @@ public class UIInternals implements Serializable {
         pendingTitleUpdateCanceler = null;
         lastUpdateSentTimestamp = Instant.now();
 
-        queuedSinceLastResponse = new HashSet<>();
         if (pendingJsInvocations.isEmpty()) {
             return Collections.emptyList();
         }
 
         Map<Boolean, List<PendingJavaScriptInvocation>> partition = getPendingJavaScriptInvocations()
-                .filter(this::keepIfOwnerInTree)
                 .collect(Collectors.partitioningBy(
                         PendingJavaScriptInvocation::isReadyToSend));
 
@@ -1047,10 +1034,6 @@ public class UIInternals implements Serializable {
      * Discards the pending JavaScript invocations owned by the given node,
      * which are the ones waiting for the node to become visible again.
      * <p>
-     * Invocations queued since the last response are kept, since the node may
-     * be attached again before the response, for example when it is moved. They
-     * are discarded when the response is written if it is not.
-     * <p>
      * {@link StateTree} calls this for every node that is detached, so the
      * owners are tracked separately to keep it to a single lookup for a node
      * with nothing queued.
@@ -1061,41 +1044,16 @@ public class UIInternals implements Serializable {
      */
     public void discardPendingJavaScriptInvocations(StateNode owner) {
         checkInvocationQueueLock();
-        if (!pendingJsInvocationOwners.contains(owner)) {
+        if (!pendingJsInvocationOwners.remove(owner)) {
             return;
         }
-        boolean ownsQueuedSinceLastResponse = false;
-        for (Iterator<PendingJavaScriptInvocation> iterator = pendingJsInvocations
-                .iterator(); iterator.hasNext();) {
-            PendingJavaScriptInvocation invocation = iterator.next();
+        pendingJsInvocations.removeIf(invocation -> {
             if (invocation.getOwner() != owner) {
-                continue;
+                return false;
             }
-            if (queuedSinceLastResponse.contains(invocation)) {
-                ownsQueuedSinceLastResponse = true;
-            } else {
-                invocation.stopCounting();
-                iterator.remove();
-            }
-        }
-        if (!ownsQueuedSinceLastResponse) {
-            pendingJsInvocationOwners.remove(owner);
-        }
-    }
-
-    /**
-     * Checks that the owner of an invocation is still in the state tree of this
-     * UI when a response is written, and discards the invocation if not. Only
-     * an invocation queued since the last response can have an owner that is
-     * not, because it is kept when its owner is detached.
-     */
-    private boolean keepIfOwnerInTree(PendingJavaScriptInvocation invocation) {
-        StateNode owner = invocation.getOwner();
-        if (owner.isAttached() && owner.getOwner() == getStateTree()) {
+            invocation.stopCounting();
             return true;
-        }
-        invocation.stopCounting();
-        return false;
+        });
     }
 
     /**
@@ -1112,7 +1070,6 @@ public class UIInternals implements Serializable {
         pendingJsInvocations.forEach(PendingJavaScriptInvocation::stopCounting);
         pendingJsInvocations.clear();
         pendingJsInvocationOwners.clear();
-        queuedSinceLastResponse.clear();
     }
 
     /**

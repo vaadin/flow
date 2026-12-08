@@ -254,30 +254,6 @@ class PageTest {
     }
 
     @Test
-    void executeModuleJs_ownerAttachedLater_runsBeforeTheElementCalls() {
-        MockUI mockUI = new MockUI();
-        ChartComponent chart = new ChartComponent();
-        // Scheduled before attach, like a call made in a constructor
-        chart.getElement().executeJs(TestPageJs.class).showGreeting("after");
-        // Like a connector set up in onAttach
-        chart.addAttachListener(event -> mockUI.getPage()
-                .executeModuleJs(ChartConnectorJs.class)
-                .setData(chart, "first"));
-
-        mockUI.add(chart);
-        mockUI.getPage().executeJs(FocusJs.class).focus(null);
-
-        assertEquals(List.of(
-                new JsCall(ChartConnectorJs.class, "setData",
-                        List.of(chart, "first")),
-                new JsCall(FocusJs.class, "focus",
-                        Arrays.asList((Object) null)),
-                new JsCall(TestPageJs.class, "showGreeting", List.of("after"))),
-                dumpJsCalls(mockUI),
-                "page calls should run in the order they were made, before the calls of the element");
-    }
-
-    @Test
     void executeModuleJs_ownerMovedBeforeResponse_callKept() {
         MockUI mockUI = new MockUI();
         ChartComponent chart = new ChartComponent();
