@@ -2265,6 +2265,11 @@ public class Element extends Node<Element> {
      * detach + re-attach inside a single round trip, since the client never
      * discarded its DOM.
      * <p>
+     * Each run of the initializer comes before the calls of this element that
+     * have not been sent yet, also those made before the initializer was added.
+     * Those calls then run on an element that the initializer has set up. An
+     * initializer must therefore not depend on such a call having run.
+     * <p>
      * The return value is read synchronously. The expression must return a
      * function, {@code null}, or {@code undefined} (the latter being the
      * implicit value when there is no {@code return}). Returning any other
@@ -2411,10 +2416,10 @@ public class Element extends Node<Element> {
      * call made later.
      * <p>
      * The initializer is run and cleaned up at the same moments as one added
-     * with {@link #addJsInitializer(String, Object...)}. While the module is
-     * loaded with a view that uses the interface, the function runs before the
-     * calls made after the initializer, as described for
-     * {@link JsModuleInvokers}.
+     * with {@link #addJsInitializer(String, Object...)}, and comes before the
+     * calls of this element that have not been sent yet in the same way. While
+     * the module is loaded with a view that uses the interface, the function
+     * runs before those calls, as described for {@link JsModuleInvokers}.
      *
      * @param <T>
      *            the JavaScript definition type

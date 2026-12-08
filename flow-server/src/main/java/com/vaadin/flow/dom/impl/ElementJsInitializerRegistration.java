@@ -190,11 +190,17 @@ public final class ElementJsInitializerRegistration implements Registration {
         });
     }
 
+    /**
+     * Sends the initializer ahead of the calls of the element that have not
+     * been sent yet, since those calls may expect the initializer to have set
+     * up the element. This also covers a call held while the element was
+     * detached, which then runs on a new DOM element.
+     */
     private void emitInit(UI ui) {
         if (initializerId == -1) {
             initializerId = ui.getInternals().nextJsInitializerId();
         }
-        InitializerJs initializerJs = createInitializerJs(ui);
+        InitializerJs initializerJs = createInitializerJs(ui, true);
         if (moduleCall != null) {
             initializerJs.initModuleCall(initializerId,
                     moduleCall.getFunctionId(),
@@ -206,7 +212,7 @@ public final class ElementJsInitializerRegistration implements Registration {
     }
 
     private void emitDispose(UI ui) {
-        createInitializerJs(ui).dispose(initializerId);
+        createInitializerJs(ui, false).dispose(initializerId);
     }
 
     /**
@@ -215,12 +221,17 @@ public final class ElementJsInitializerRegistration implements Registration {
      * and for the next response, as both are emitted while that response is
      * being built.
      */
-    private InitializerJs createInitializerJs(UI ui) {
+    private InitializerJs createInitializerJs(UI ui, boolean asInitializer) {
         Element element = Element.get(node);
-        return JsDefinitionProxy.create(InitializerJs.class,
-                call -> ui.getInternals().addJavaScriptInvocation(node,
-                        new JavaScriptInvocation(call, call.getExpression(),
-                                call.parametersFor(element))));
+        return JsDefinitionProxy.create(InitializerJs.class, call -> {
+            JavaScriptInvocation invocation = new JavaScriptInvocation(call,
+                    call.getExpression(), call.parametersFor(element));
+            return asInitializer
+                    ? ui.getInternals().addJavaScriptInitializer(node,
+                            invocation)
+                    : ui.getInternals().addJavaScriptInvocation(node,
+                            invocation);
+        });
     }
 
     @Override

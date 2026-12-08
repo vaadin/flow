@@ -48,6 +48,13 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
     private boolean canceled = false;
 
     /**
+     * Whether this invocation initializes the DOM element of its owner, added
+     * with
+     * {@link UIInternals#addJavaScriptInitializer(StateNode, UIInternals.JavaScriptInvocation)}.
+     */
+    private boolean initializer = false;
+
+    /**
      * The UI internals whose undelivered invocation count includes this
      * invocation, or <code>null</code> if it is not counted, either because its
      * owner is not attached to a UI or because it is no longer waiting to be
@@ -76,6 +83,23 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
 
         this.owner = owner;
         this.invocation = invocation;
+    }
+
+    /**
+     * Marks this invocation as one that initializes the DOM element of its
+     * owner.
+     */
+    void markInitializer() {
+        initializer = true;
+    }
+
+    /**
+     * Checks whether this invocation initializes the DOM element of its owner.
+     *
+     * @return <code>true</code> if it is an initializer
+     */
+    boolean isInitializer() {
+        return initializer;
     }
 
     /**

@@ -911,6 +911,43 @@ public class UIInternals implements Serializable {
     }
 
     /**
+     * Adds an invocation that initializes the DOM element of the owner node. It
+     * is sent ahead of the other pending invocations of the node, which expect
+     * the element to be initialized. It is placed just before the first pending
+     * invocation of the owner that is not an initializer, or last when there is
+     * none. Initializers of the same owner keep the order they were added in.
+     *
+     * @param owner
+     *            the node the invocation belongs to, not <code>null</code>
+     * @param invocation
+     *            the invocation to add, not <code>null</code>
+     * @return the invocation, which answers with what the client returns
+     */
+    public PendingJavaScriptResult addJavaScriptInitializer(StateNode owner,
+            JavaScriptInvocation invocation) {
+        session.checkHasLock();
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, invocation);
+        pending.markInitializer();
+        Set<PendingJavaScriptInvocation> reordered = new LinkedHashSet<>();
+        for (PendingJavaScriptInvocation queued : pendingJsInvocations) {
+            // Adding to a set: only the first add places the initializer, and
+            // the adds after it, including the one after the loop, do nothing
+            if (queued.getOwner() == owner && !queued.isInitializer()) {
+                reordered.add(pending);
+            }
+            reordered.add(queued);
+        }
+        // Last, when the owner has no pending invocation that is not an
+        // initializer
+        reordered.add(pending);
+        pendingJsInvocations = reordered;
+        pendingJsInvocationOwners.add(owner);
+        pending.countWhenAttached();
+        return pending;
+    }
+
+    /**
      * Returns the next unique id for a JavaScript initializer registered
      * through {@link Element#addJsInitializer(String, Object...)} on any
      * element in this UI. Shared across the UI so cleanups can be keyed by the
