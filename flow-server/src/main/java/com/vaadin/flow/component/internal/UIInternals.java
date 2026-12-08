@@ -284,7 +284,7 @@ public class UIInternals implements Serializable {
      * the other invocations of their owner, which the next one added that way
      * for the same owner goes after.
      */
-    private Set<PendingJavaScriptInvocation> pendingJsInvocationsAheadOfOwner = new HashSet<>();
+    private final Set<PendingJavaScriptInvocation> pendingJsInvocationsAheadOfOwner = new HashSet<>();
 
     /**
      * The related UI.
