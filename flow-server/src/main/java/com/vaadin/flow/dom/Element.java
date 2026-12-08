@@ -2270,8 +2270,8 @@ public class Element extends Node<Element> {
      * Those calls then run on an element that the initializer has set up. An
      * initializer must therefore not depend on such a call having run. Removing
      * the registration runs the cleanup after the calls already made on this
-     * element. If another initializer is added in the same round trip, the
-     * cleanup runs before it and before those calls.
+     * element. If another initializer is added after the removal in the same
+     * round trip, the cleanup runs before it and before those calls.
      * <p>
      * The return value is read synchronously. The expression must return a
      * function, {@code null}, or {@code undefined} (the latter being the
