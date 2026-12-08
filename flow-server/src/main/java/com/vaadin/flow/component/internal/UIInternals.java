@@ -911,12 +911,11 @@ public class UIInternals implements Serializable {
     }
 
     /**
-     * Adds an invocation that initializes the DOM element of the owner node, to
-     * be sent to the client ahead of the other pending invocations of that
-     * node, which expect the element to be initialized when they run. It is
-     * placed just before the first pending invocation of the owner that is not
-     * an initializer, or last when there is none. Initializers of the same
-     * owner keep the order they were added in.
+     * Adds an invocation that initializes the DOM element of the owner node. It
+     * is sent ahead of the other pending invocations of the node, which expect
+     * the element to be initialized. It is placed just before the first pending
+     * invocation of the owner that is not an initializer, or last when there is
+     * none. Initializers of the same owner keep the order they were added in.
      *
      * @param owner
      *            the node the invocation belongs to, not <code>null</code>
