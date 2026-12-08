@@ -36,9 +36,10 @@ import com.vaadin.flow.server.auth.AccessPathChecker;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import com.vaadin.flow.spring.security.AuthenticationContext;
 import com.vaadin.flow.spring.security.NavigationAccessControlConfigurer;
-import com.vaadin.flow.spring.security.RequestUtil;
+import com.vaadin.flow.spring.security.NavigationAccessControlInitializer;
 import com.vaadin.flow.spring.security.SpringAccessPathChecker;
 import com.vaadin.flow.spring.security.SpringNavigationAccessControl;
+import com.vaadin.flow.spring.security.SpringSecurityContentSecurityPolicyNonceProvider;
 import com.vaadin.flow.spring.security.VaadinAwareSecurityContextHolderStrategy;
 import com.vaadin.flow.spring.security.VaadinDefaultRequestCache;
 import com.vaadin.flow.spring.security.VaadinRolePrefixHolder;
@@ -75,8 +76,11 @@ class SpringSecurityConfigurationTest {
             assertThat(context
                     .getBeanNamesForType(VaadinDefaultRequestCache.class))
                     .hasSize(1);
-            assertThat(context.getBean(RequestUtil.class).getUrlMapping())
-                    .isEqualTo("/*");
+            assertThat(context.getBeanNamesForType(
+                    NavigationAccessControlInitializer.class)).hasSize(1);
+            assertThat(context.getBeanNamesForType(
+                    SpringSecurityContentSecurityPolicyNonceProvider.class))
+                    .hasSize(1);
         }
     }
 
