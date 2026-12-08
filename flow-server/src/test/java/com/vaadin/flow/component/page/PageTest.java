@@ -254,6 +254,29 @@ class PageTest {
     }
 
     @Test
+    void executeModuleJs_ownerArgument_queuedLikeTheElementCalls() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        mockUI.add(chart);
+        Page uiPage = mockUI.getPage();
+
+        chart.getElement().executeJs(TestPageJs.class).showGreeting("before");
+        uiPage.executeModuleJs(ChartConnectorJs.class).setData(chart, "data");
+        chart.getElement().executeJs(TestPageJs.class).showGreeting("after");
+        uiPage.executeJs(FocusJs.class).focus(null);
+
+        assertEquals(List.of(
+                new JsCall(FocusJs.class, "focus",
+                        Arrays.asList((Object) null)),
+                new JsCall(TestPageJs.class, "showGreeting", List.of("before")),
+                new JsCall(ChartConnectorJs.class, "setData",
+                        List.of(chart, "data")),
+                new JsCall(TestPageJs.class, "showGreeting", List.of("after"))),
+                dumpJsCalls(mockUI),
+                "a call for an element should keep its place among the calls of the element, after the page calls for no element");
+    }
+
+    @Test
     void executeModuleJs_ownerMovedBeforeResponse_callKept() {
         MockUI mockUI = new MockUI();
         ChartComponent chart = new ChartComponent();

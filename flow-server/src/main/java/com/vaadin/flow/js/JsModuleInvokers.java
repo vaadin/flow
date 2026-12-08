@@ -109,7 +109,9 @@ import com.vaadin.flow.dom.Element;
  * <li>A call made with {@link Element#executeJs(Class)} before a module call
  * that is not held for an element, in the same round trip, still runs after it.
  * The calls of an element are queued when the response is written, but such a
- * call is queued when it is made, as for {@link Page#executeJs(Class)}.</li>
+ * call is queued when it is made, as for {@link Page#executeJs(Class)}. For the
+ * same reason, a call held for an element runs after the page calls for no
+ * element made in the same round trip, also those made after it.</li>
  * <li>A call made before any view that reaches the interface has been shown
  * loads the modules first. Its JavaScript then runs after the calls that follow
  * it, and the browser logs a warning the first time for each module. The calls
