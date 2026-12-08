@@ -33,6 +33,7 @@ import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.spring.instantiator.SpringInstantiatorTest;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -80,7 +81,9 @@ class SpringServletTest {
 
     @Test
     void destroy_notInitialized_doesNotThrow() {
-        new SpringServlet(mock(ApplicationContext.class), false).destroy();
+        SpringServlet servlet = new SpringServlet(
+                mock(ApplicationContext.class), false);
+        assertDoesNotThrow(servlet::destroy);
     }
 
     @Test
