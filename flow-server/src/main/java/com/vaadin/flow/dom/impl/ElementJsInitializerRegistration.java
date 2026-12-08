@@ -137,23 +137,22 @@ public final class ElementJsInitializerRegistration implements Registration {
             if (sent && context.isClientSideInitialized()) {
                 return;
             }
-            emitInit(context.getUI(), sent);
+            emitInit(context.getUI());
             sent = true;
         });
     }
 
     /**
-     * Sends the initializer. A re-run is for a new DOM element, so it goes
-     * ahead of the calls of the element that were held while it was detached,
-     * such as one made just before it was detached. Those calls expect the
-     * initializer to have run on the element. The first run keeps its place
-     * after the calls made before the initializer was added.
+     * Sends the initializer ahead of the calls of the element that have not
+     * been sent yet, since those calls may expect the initializer to have set
+     * up the element. This also covers a call held while the element was
+     * detached, which then runs on a new DOM element.
      */
-    private void emitInit(UI ui, boolean rerun) {
+    private void emitInit(UI ui) {
         if (initializerId == -1) {
             initializerId = ui.getInternals().nextJsInitializerId();
         }
-        createInitializerJs(ui, rerun).init(initializerId, initializer);
+        createInitializerJs(ui, true).init(initializerId, initializer);
     }
 
     private void emitDispose(UI ui) {

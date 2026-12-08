@@ -2989,7 +2989,7 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    void addJsInitializer_firstRun_comesAfterCallsMadeBeforeIt() {
+    void addJsInitializer_firstRun_comesBeforeCallsMadeBeforeIt() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
         ui.getElement().appendChild(element);
@@ -3003,9 +3003,10 @@ class ElementTest extends AbstractNodeTest {
                 .dumpPendingJavaScriptInvocations().stream()
                 .map(pending -> pending.getInvocation().getJsCall()).toList();
         assertEquals(2, calls.size(), calls::toString);
+        assertEquals(InitializerJs.class, calls.get(0).definitionType(),
+                "The initializer should set up the element before its other calls run");
         assertEquals(new JsCall(TestJs.class, "method", List.of("beforeInit")),
-                calls.get(0));
-        assertEquals(InitializerJs.class, calls.get(1).definitionType());
+                calls.get(1));
     }
 
     @Test

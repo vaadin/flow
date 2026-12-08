@@ -2259,9 +2259,12 @@ public class Element extends Node<Element> {
      * The initializer is re-run after any real re-attach (the browser receives
      * a fresh DOM node). It is <strong>not</strong> re-run for a server-side
      * detach + re-attach inside a single round trip, since the client never
-     * discarded its DOM. A re-run comes before the calls of this element that
-     * have not been sent yet. Those calls then run on an element that the
-     * initializer has set up.
+     * discarded its DOM.
+     * <p>
+     * Each run of the initializer comes before the calls of this element that
+     * have not been sent yet, also those made before the initializer was added.
+     * Those calls then run on an element that the initializer has set up. An
+     * initializer must therefore not depend on such a call having run.
      * <p>
      * The return value is read synchronously. The expression must return a
      * function, {@code null}, or {@code undefined} (the latter being the
