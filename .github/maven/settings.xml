@@ -15,17 +15,18 @@
      itself after it as central-direct, so Maven asks the mirror first and
      falls back to Central when the mirror answers 404.
 
-     Two more pieces keep everything else on the mirror. When Maven reads a
-     BOM imported by another BOM, such as the ones spring-boot-dependencies
-     imports, it puts back the super POM's central, which points at Central
-     itself, and moves it behind central-direct. The <mirror> of central sends
-     that repository to Google too. The groupId filter lets central-direct
+     Two more pieces keep everything else on the mirror. Maven reads some BOMs
+     through other BOMs, such as the ones spring-boot-dependencies imports.
+     For these it puts back the super POM's central, which points at Central
+     itself. It also moves that repository behind central-direct. The
+     <mirror> of central sends that repository to Google too. The groupId filter lets central-direct
      serve only the groups listed in
      remote-repository-filters/groupId-central-direct.txt, so the BOMs are not
      read from Central ahead of the mirror. Without both, a job with an empty
      cache reads about 60 BOMs from Central and stalls on its 429 answers.
-     Only the listed groups can fall back to Central: those are the ones
-     released together with the code that tests them.
+     Only the exact groups listed can fall back to Central, not their
+     subgroups: those are the ones released together with the code that
+     tests them.
 
      The mirror keeps the id central because Maven records in
      _remote.repositories which repository id each cached file came from, and

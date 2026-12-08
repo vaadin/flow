@@ -1,1 +1,2 @@
 com.vaadin
+com.vaadin.external.atmosphere
