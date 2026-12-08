@@ -209,9 +209,10 @@ export function disposeInitializer(node: StateNode, id: number): void {
  * Runs an initializer that is a call of a module function, registered through
  * {@link com.vaadin.flow.dom.Element#addJsInitializer}. Calls the function that
  * the bundle has for it, as `Page.executeModuleJs` does. Registers the cleanup
- * function that the call resolves to. Disposing of the initializer or
- * unregistering the node before that only marks it as gone, and the cleanup
- * function is then called as soon as it arrives.
+ * function that the call resolves to. Disposing of the initializer,
+ * unregistering the node or running the initializer again before that only
+ * marks this run as gone, and its cleanup function is then called as soon as it
+ * arrives.
  *
  * @param node - the state node owning the initializer, not `null`
  * @param id - the UI-wide initializer id
@@ -225,8 +226,9 @@ export function runModuleInitializer(node: StateNode, id: number, functionId: st
     throw new Error(describeMissingFunction(functionId));
   }
   // Stands in for the cleanup until the call resolves. Disposing of the
-  // initializer or draining the node replaces or removes it, which is how
-  // the resolved call tells that its cleanup is no longer wanted.
+  // initializer, draining the node or running the initializer again removes
+  // or replaces it, which is how the resolved call tells that its cleanup is
+  // no longer wanted.
   const placeholder: JsCallback = () => {};
   registerInitializer(node, id, placeholder);
   Promise.resolve(fn.apply(null, args)).then(

@@ -162,26 +162,32 @@ describe('ExecuteJavaScriptElementUtils', () => {
       expect(cleaned).to.deep.equal(['cleanup a']);
     });
 
-    it('calls a cleanup that arrives after the initializer is gone or replaced', async () => {
+    it('calls a cleanup that arrives after the initializer is gone', async () => {
       const disposedNode = makeNode();
       const drainedNode = makeNode();
-      const rerunNode = makeNode();
       const cleaned: string[] = [];
       const call = declareCall(cleaned);
       runModuleInitializer(disposedNode, 1, 'callId', ['disposed']);
       runModuleInitializer(drainedNode, 2, 'callId', ['drained']);
-      // Runs again for the same node and id while the first run is pending,
-      // so only the cleanup of the second run stays registered
-      runModuleInitializer(rerunNode, 3, 'callId', ['replaced']);
-      runModuleInitializer(rerunNode, 3, 'callId', ['rerun']);
       disposeInitializer(disposedNode, 1);
       tree.unregisterNode(drainedNode);
       expect(cleaned).to.deep.equal([]);
       call.resolvers.forEach((resolve) => resolve());
       await settle();
-      expect(cleaned.sort()).to.deep.equal(['cleanup disposed', 'cleanup drained', 'cleanup replaced']);
-      disposeInitializer(rerunNode, 3);
-      expect(cleaned).to.include('cleanup rerun');
+      expect(cleaned.sort()).to.deep.equal(['cleanup disposed', 'cleanup drained']);
+    });
+
+    it('calls the cleanup of a run that a later run replaced before it resolved', async () => {
+      const node = makeNode();
+      const cleaned: string[] = [];
+      const call = declareCall(cleaned);
+      runModuleInitializer(node, 1, 'callId', ['replaced']);
+      runModuleInitializer(node, 1, 'callId', ['rerun']);
+      call.resolvers.forEach((resolve) => resolve());
+      await settle();
+      expect(cleaned).to.deep.equal(['cleanup replaced']);
+      disposeInitializer(node, 1);
+      expect(cleaned).to.deep.equal(['cleanup replaced', 'cleanup rerun']);
     });
 
     it('throws for a function that the bundle does not have', () => {
