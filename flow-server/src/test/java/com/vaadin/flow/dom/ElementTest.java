@@ -2989,6 +2989,26 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
+    void addJsInitializer_firstRun_comesAfterCallsMadeBeforeIt() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+
+        element.executeJs(TestJs.class).method("beforeInit");
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("active"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<JsCall> calls = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()).toList();
+        assertEquals(2, calls.size(), calls::toString);
+        assertEquals(new JsCall(TestJs.class, "method", List.of("beforeInit")),
+                calls.get(0));
+        assertEquals(InitializerJs.class, calls.get(1).definitionType());
+    }
+
+    @Test
     void addJsInitializer_crossRoundTripDetachReattach_rerunsInitBeforeHeldCalls() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();

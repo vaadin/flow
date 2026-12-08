@@ -280,6 +280,13 @@ public class UIInternals implements Serializable {
     private Set<StateNode> pendingJsInvocationOwners = new HashSet<>();
 
     /**
+     * The invocations in {@link #pendingJsInvocations} that were added ahead of
+     * the other invocations of their owner, which the next one added that way
+     * for the same owner goes after.
+     */
+    private Set<PendingJavaScriptInvocation> pendingJsInvocationsAheadOfOwner = new HashSet<>();
+
+    /**
      * The related UI.
      */
     private final UI ui;
@@ -912,8 +919,10 @@ public class UIInternals implements Serializable {
 
     /**
      * Adds a JavaScript invocation to be sent to the client ahead of the other
-     * pending invocations of the same owner node, and after the pending
-     * invocations of other nodes.
+     * pending invocations of the same owner node. It is placed just before the
+     * first pending invocation of the owner, or last when the owner has none.
+     * Invocations added this way for the same owner keep the order they were
+     * added in.
      * <p>
      * This is for JavaScript that sets up a new DOM element for the node, which
      * the other invocations of the node expect to be done when they run.
@@ -931,7 +940,8 @@ public class UIInternals implements Serializable {
                 owner, invocation);
         Set<PendingJavaScriptInvocation> reordered = new LinkedHashSet<>();
         for (PendingJavaScriptInvocation queued : pendingJsInvocations) {
-            if (queued.getOwner() == owner) {
+            if (queued.getOwner() == owner
+                    && !pendingJsInvocationsAheadOfOwner.contains(queued)) {
                 reordered.add(pending);
             }
             reordered.add(queued);
@@ -939,6 +949,7 @@ public class UIInternals implements Serializable {
         reordered.add(pending);
         pendingJsInvocations = reordered;
         pendingJsInvocationOwners.add(owner);
+        pendingJsInvocationsAheadOfOwner.add(pending);
         pending.countWhenAttached();
         return pending;
     }
@@ -986,6 +997,7 @@ public class UIInternals implements Serializable {
         pendingJsInvocationOwners = retained.stream()
                 .map(PendingJavaScriptInvocation::getOwner)
                 .collect(Collectors.toCollection(HashSet::new));
+        pendingJsInvocationsAheadOfOwner.retainAll(retained);
 
         return readyToSend;
     }
@@ -1012,6 +1024,7 @@ public class UIInternals implements Serializable {
                 return false;
             }
             invocation.stopCounting();
+            pendingJsInvocationsAheadOfOwner.remove(invocation);
             return true;
         });
     }
@@ -1030,6 +1043,7 @@ public class UIInternals implements Serializable {
         pendingJsInvocations.forEach(PendingJavaScriptInvocation::stopCounting);
         pendingJsInvocations.clear();
         pendingJsInvocationOwners.clear();
+        pendingJsInvocationsAheadOfOwner.clear();
     }
 
     /**

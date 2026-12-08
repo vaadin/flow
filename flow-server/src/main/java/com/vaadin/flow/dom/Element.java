@@ -2260,9 +2260,8 @@ public class Element extends Node<Element> {
      * a fresh DOM node). It is <strong>not</strong> re-run for a server-side
      * detach + re-attach inside a single round trip, since the client never
      * discarded its DOM. A re-run comes before the calls of this element that
-     * have not been sent yet, such as a call made just before the element was
-     * detached, so those calls run on an element that the initializer has set
-     * up.
+     * have not been sent yet. Those calls then run on an element that the
+     * initializer has set up.
      * <p>
      * The return value is read synchronously. The expression must return a
      * function, {@code null}, or {@code undefined} (the latter being the

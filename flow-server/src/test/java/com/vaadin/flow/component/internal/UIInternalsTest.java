@@ -417,7 +417,7 @@ class UIInternalsTest {
     }
 
     @Test
-    void addJavaScriptInvocationAheadOfOwner_queuedBeforeTheOwnersInvocationsOnly() {
+    void addJavaScriptInvocationAheadOfOwner_queuedInOrderBeforeTheOwnersOtherInvocations() {
         ElementChildrenList children = internals.getStateTree().getRootNode()
                 .getFeature(ElementChildrenList.class);
         StateNode owner = new StateNode(ElementData.class);
@@ -433,11 +433,14 @@ class UIInternalsTest {
                 new UIInternals.JavaScriptInvocation("other2"));
         internals.addJavaScriptInvocationAheadOfOwner(owner,
                 new UIInternals.JavaScriptInvocation("ahead"));
+        internals.addJavaScriptInvocationAheadOfOwner(owner,
+                new UIInternals.JavaScriptInvocation("secondAhead"));
         internals.addJavaScriptInvocationAheadOfOwner(other,
                 new UIInternals.JavaScriptInvocation("aheadOfOther"));
 
         assertEquals(
-                List.of("aheadOfOther", "other1", "ahead", "owner", "other2"),
+                List.of("aheadOfOther", "other1", "ahead", "secondAhead",
+                        "owner", "other2"),
                 internals.dumpPendingJavaScriptInvocations().stream()
                         .map(pending -> pending.getInvocation().getExpression())
                         .toList());
