@@ -63,6 +63,14 @@ import com.vaadin.flow.dom.Element;
  * a method called through
  * {@link com.vaadin.flow.component.page.Page#executeJs(Class)}, which runs on
  * no element.
+ * <p>
+ * The build resolves a dynamic import whose literal path starts with
+ * <code>./</code>, such as <code>import('./my-addon/editor.js')</code>, as it
+ * resolves {@link JsDefinitionImport#from()}. The path names a file in the
+ * frontend folder of the project or in <code>META-INF/frontend</code> of a jar.
+ * The build fails when no such file is found. Any other path is left as it is
+ * written. The build does not recognize regular expression literals, so a quote
+ * or <code>//</code> inside one can hide an import that follows it.
  *
  * @see Element#executeJs(Class)
  * @see JsSnippets#of(Class)
