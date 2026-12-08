@@ -16,6 +16,8 @@
 package com.vaadin.flow.spring;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.env.MockEnvironment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -29,6 +31,15 @@ class RootMappedConditionTest {
         assertUrlMapping("urlMapping");
         assertUrlMapping("URL-mapping");
         assertUrlMapping("URLMAPPING");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "url-mapping", "urlMapping" })
+    void lookupProperty_withoutSpringBoot(String key) {
+        MockEnvironment environment = new MockEnvironment();
+        environment.setProperty("vaadin." + key, "abc");
+        assertEquals("abc",
+                RootMappedCondition.getUrlMapping(environment, false));
     }
 
     private void assertUrlMapping(String key) {

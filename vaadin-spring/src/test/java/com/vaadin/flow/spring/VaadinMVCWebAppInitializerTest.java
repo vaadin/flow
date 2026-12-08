@@ -25,7 +25,6 @@ import java.util.EventListener;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockServletContext;
@@ -63,13 +62,19 @@ class VaadinMVCWebAppInitializerTest {
         verify(startUp()).setLoadOnStartup(expected);
     }
 
-    @Test
-    void onStartup_dashSeparatedAsyncSupported_appliedToVaadinServlet()
+    @ParameterizedTest
+    @CsvSource(value = { "NULL, NULL, true", "vaadin.asyncSupported, on, true",
+            "vaadin.async-supported, '', true",
+            "vaadin.async-supported, false, false" }, nullValues = "NULL")
+    void onStartup_asyncSupportedProperty_appliedToVaadinServlet(
+            String property, String value, boolean expected)
             throws ServletException {
-        property = "vaadin.async-supported";
-        System.setProperty(property, "false");
+        this.property = property;
+        if (property != null) {
+            System.setProperty(property, value);
+        }
 
-        verify(startUp()).setAsyncSupported(false);
+        verify(startUp()).setAsyncSupported(expected);
     }
 
     private static ServletRegistration.Dynamic startUp()
