@@ -911,11 +911,11 @@ public class UIInternals implements Serializable {
     }
 
     /**
-     * Adds an invocation that initializes the DOM element of the owner node. It
-     * is sent ahead of the other pending invocations of the node, which expect
-     * the element to be initialized. It is not placed ahead of a pending
-     * initializer or disposal of an initializer of the same node, so those keep
-     * the order they were added in.
+     * Adds an invocation that runs or disposes of an initializer of the DOM
+     * element of the owner node. It is sent ahead of the other pending
+     * invocations of the node, which expect the element to be initialized.
+     * Invocations added this way for the same node keep the order they were
+     * added in.
      *
      * @param owner
      *            the node the invocation belongs to, not <code>null</code>
@@ -936,39 +936,16 @@ public class UIInternals implements Serializable {
         List<PendingJavaScriptInvocation> queued = new ArrayList<>(
                 pendingJsInvocations);
         int position = queued.size();
-        for (int index = queued.size() - 1; index >= 0; index--) {
+        for (int index = 0; index < queued.size(); index++) {
             PendingJavaScriptInvocation candidate = queued.get(index);
-            if (candidate.getOwner() != owner) {
-                continue;
-            }
-            if (candidate.isInitializer()) {
+            if (candidate.getOwner() == owner && !candidate.isInitializer()) {
+                position = index;
                 break;
             }
-            position = index;
         }
         queued.add(position, pending);
         pendingJsInvocations = new LinkedHashSet<>(queued);
         pending.countWhenAttached();
-        return pending;
-    }
-
-    /**
-     * Adds an invocation that disposes of an initializer of the owner node. It
-     * is queued after the invocations that are already pending, and an
-     * initializer added after it is not placed ahead of it.
-     *
-     * @param owner
-     *            the node the invocation belongs to, not <code>null</code>
-     * @param invocation
-     *            the invocation to add, not <code>null</code>
-     * @return the invocation, which answers with what the client returns
-     */
-    public PendingJavaScriptResult addJavaScriptInitializerDisposal(
-            StateNode owner, JavaScriptInvocation invocation) {
-        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
-                owner, invocation);
-        pending.markInitializer();
-        addJavaScriptInvocation(pending);
         return pending;
     }
 

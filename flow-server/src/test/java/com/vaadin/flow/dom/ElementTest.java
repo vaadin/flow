@@ -3025,7 +3025,7 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    void addJsInitializer_replacedInOneRoundTrip_disposesAfterPendingCallsAndBeforeReplacement() {
+    void addJsInitializer_replacedInOneRoundTrip_disposesBeforeReplacementAndPendingCalls() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
         ui.getElement().appendChild(element);
@@ -3045,8 +3045,8 @@ class ElementTest extends AbstractNodeTest {
                 .map(pending -> pending.getInvocation().getJsCall()
                         .methodName())
                 .toList();
-        assertEquals(List.of("method", "dispose", "init"), methods,
-                "The disposal should come after the call that may still use the initializer, and the replacement after the disposal");
+        assertEquals(List.of("dispose", "init", "method"), methods,
+                "The replaced initializer should be cleaned up before its replacement runs, and both before the other calls of the element");
     }
 
     @Test

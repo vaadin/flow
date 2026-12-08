@@ -152,17 +152,17 @@ public final class ElementJsInitializerRegistration implements Registration {
         if (initializerId == -1) {
             initializerId = ui.getInternals().nextJsInitializerId();
         }
-        createInitializerJs(ui, true).init(initializerId, initializer);
+        createInitializerJs(ui).init(initializerId, initializer);
     }
 
     /**
-     * Sends the disposal after the calls of the element that are already
-     * pending, which may still use what the initializer set up. An initializer
-     * added after the disposal is not sent ahead of it, so a replaced
-     * initializer is cleaned up before its replacement runs.
+     * Sends the disposal ahead of the calls of the element that have not been
+     * sent yet, like an initializer, and after the initializers and disposals
+     * already pending. A replaced initializer is then cleaned up before its
+     * replacement runs.
      */
     private void emitDispose(UI ui) {
-        createInitializerJs(ui, false).dispose(initializerId);
+        createInitializerJs(ui).dispose(initializerId);
     }
 
     /**
@@ -171,17 +171,12 @@ public final class ElementJsInitializerRegistration implements Registration {
      * and for the next response, as both are emitted while that response is
      * being built.
      */
-    private InitializerJs createInitializerJs(UI ui, boolean init) {
+    private InitializerJs createInitializerJs(UI ui) {
         Element element = Element.get(node);
-        return JsDefinitionProxy.create(InitializerJs.class, call -> {
-            JavaScriptInvocation invocation = new JavaScriptInvocation(call,
-                    call.getExpression(), call.parametersFor(element));
-            return init
-                    ? ui.getInternals().addJavaScriptInitializer(node,
-                            invocation)
-                    : ui.getInternals().addJavaScriptInitializerDisposal(node,
-                            invocation);
-        });
+        return JsDefinitionProxy.create(InitializerJs.class,
+                call -> ui.getInternals().addJavaScriptInitializer(node,
+                        new JavaScriptInvocation(call, call.getExpression(),
+                                call.parametersFor(element))));
     }
 
     @Override
