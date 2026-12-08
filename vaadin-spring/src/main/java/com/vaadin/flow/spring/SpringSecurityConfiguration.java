@@ -96,7 +96,11 @@ import com.vaadin.flow.spring.security.VaadinRolePrefixHolder;
  */
 @NullMarked
 // Not a @Configuration, so that a component scan of this package does not
-// register the beans a second time next to the auto-configuration
+// register the beans a second time next to the auto-configuration.
+// Field injection keeps the public no-argument constructor that
+// SpringSecurityAutoConfiguration has always had; Spring sets the fields
+// before any bean method runs.
+@SuppressWarnings({ "java:S6813", "java:S2637" })
 public class SpringSecurityConfiguration {
 
     @Autowired
@@ -309,6 +313,9 @@ public class SpringSecurityConfiguration {
      * @return the role prefix holder
      * @since 24.3
      */
+    // The Optional parameter is the existing signature of this method in
+    // SpringSecurityAutoConfiguration, which overrides it
+    @SuppressWarnings("java:S3553")
     @Bean
     @Fallback
     public VaadinRolePrefixHolder vaadinRolePrefixHolder(
