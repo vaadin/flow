@@ -821,6 +821,7 @@ describe('MessageHandler', () => {
               runPendingUpdate();
               await new Promise((resolve) => setTimeout(resolve, 10));
               expect(reportStacktrace.calledOnceWithExactly(error)).to.be.true;
+              expect(getScheduler().hasWorkQueued()).to.be.false;
             } else {
               expect(first).to.throw('boom');
               handle(handler, { syncId: 1, meta: { async: true } });
