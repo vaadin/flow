@@ -2073,6 +2073,21 @@ public class UITest {
     }
 
     @Test
+    public void enableViewTransition_sessionNotLocked_throws() {
+        MockVaadinServletService service = new MockVaadinServletService();
+        FeatureFlags.get(service.getContext()).getFeatures().stream()
+                .filter(CoreFeatureFlagProvider.VIEW_TRANSITIONS::equals)
+                .forEach(feature -> feature.setEnabled(true));
+        MockVaadinSession session = new MockVaadinSession(service);
+        session.lock();
+        MockUI ui = new MockUI(session);
+        session.unlock();
+
+        assertThrows(AssertionError.class, ui::enableViewTransition);
+        assertFalse(ui.getInternals().isViewTransitionRequested());
+    }
+
+    @Test
     public void enableViewTransition_featureFlagEnabled_transitionRequested() {
         MockVaadinServletService service = new MockVaadinServletService();
         FeatureFlags.get(service.getContext()).getFeatures().stream()
