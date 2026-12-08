@@ -93,9 +93,8 @@ public abstract class VaadinMVCWebAppInitializer
                         "vaadin.asyncSupported", Boolean.TRUE.toString())));
         // Spring Security checks need the initialized servlet, also before
         // the first request reaches it
-        registration.setLoadOnStartup(Boolean.TRUE.toString().equals(env
-                .getProperty("vaadin.loadOnStartup", Boolean.TRUE.toString()))
-                        ? 1
+        registration.setLoadOnStartup(
+                env.getProperty("vaadin.loadOnStartup", Boolean.class, true) ? 1
                         : -1);
     }
 

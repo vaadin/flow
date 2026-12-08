@@ -47,7 +47,7 @@ class VaadinMVCWebAppInitializerTest {
     }
 
     @ParameterizedTest
-    @CsvSource(value = { "NULL, 1", "true, 1",
+    @CsvSource(value = { "NULL, 1", "TRUE, 1",
             "false, -1" }, nullValues = "NULL")
     void onStartup_loadOnStartupProperty_appliedToVaadinServlet(String property,
             int expected) throws ServletException {
