@@ -153,7 +153,7 @@ Commit the regenerated files together with the source `.md` changes.
 ## Branch snapshots
 
 `validation.yml` publishes the snapshot of `main` and of each maintenance
-branch, such as `25.5-SNAPSHOT`, from the run that validates the commit. The
+branch, such as `25.4-SNAPSHOT`, from the run that validates the commit. The
 `snapshot-build` job builds the branch's own version in parallel with the
 tests, into a local directory, because the build job's output is versioned
 `999.99-SNAPSHOT`. The `snapshot-deploy` job uploads that directory once every

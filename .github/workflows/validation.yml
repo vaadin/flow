@@ -1243,7 +1243,7 @@ jobs:
     # its required checks have passed, which this job is not one of. So the job
     # first waits for the commit to land on main, and publishes nothing for a
     # group that is not merged.
-    needs: [snapshot-build, test-results, gradle-tests, slow-tests]
+    needs: [snapshot-build, test-results, gradle-tests]
     if: github.repository == 'vaadin/flow'
     concurrency:
       # Not cancel-in-progress: a cancel in the middle of an upload would leave
@@ -1361,7 +1361,7 @@ jobs:
     #
     # Only in vaadin/flow, see CONVENTIONS.md, and skipped with a notice when
     # the trigger is not available to the run.
-    needs: [changes, build, unit-tests, it-tests, cdi-tests, quarkus-tests, test-results, gradle-tests, slow-tests, snapshot-build, snapshot-deploy]
+    needs: [changes, build, unit-tests, it-tests, cdi-tests, quarkus-tests, test-results, gradle-tests, snapshot-build, snapshot-deploy]
     if: >-
       always()
       && github.repository == 'vaadin/flow'
