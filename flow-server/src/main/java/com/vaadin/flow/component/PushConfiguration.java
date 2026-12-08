@@ -17,6 +17,7 @@ package com.vaadin.flow.component;
 
 import java.io.Serializable;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 
 import com.vaadin.flow.internal.PushUtil;
@@ -109,7 +110,8 @@ public interface PushConfiguration extends Serializable {
     void setTransport(Transport transport);
 
     /**
-     * Returns the fallback transport type for push.
+     * Returns the fallback transport type for push, the first one if several
+     * are set with {@link #setFallbackTransports(Transport...)}.
      * <p>
      * Note that if you set the transport type using
      * {@link #setParameter(String, String)} to an unsupported type this method
@@ -120,7 +122,8 @@ public interface PushConfiguration extends Serializable {
     Transport getFallbackTransport();
 
     /**
-     * Sets the fallback transport type for push.
+     * Sets the fallback transport type for push. Use
+     * {@link #setFallbackTransports(Transport...)} to set several.
      * <p>
      * Note that the new transport type will not be used until the push channel
      * is disconnected and reconnected if already active.
@@ -135,6 +138,30 @@ public interface PushConfiguration extends Serializable {
      *            The fallback transport type
      */
     void setFallbackTransport(Transport fallbackTransport);
+
+    /**
+     * Returns the fallback transport types for push, in the order the client
+     * tries them. Like {@link #getFallbackTransport()}, it holds {@code null}
+     * for a type set using {@link #setParameter(String, String)} that is not
+     * defined by {@link Transport}.
+     *
+     * @return The fallback transport types, empty if none is set
+     */
+    List<Transport> getFallbackTransports();
+
+    /**
+     * Sets the fallback transport types for push. When the primary transport
+     * fails, the client tries them in the given order, each one when the one
+     * before it fails too. The client only moves on when a transport fails to
+     * connect, not when an established connection is lost.
+     * <p>
+     * Note that the new transport types will not be used until the push channel
+     * is disconnected and reconnected if already active.
+     *
+     * @param fallbackTransports
+     *            The fallback transport types, at least one
+     */
+    void setFallbackTransports(Transport... fallbackTransports);
 
     /**
      * Returns the given parameter, if set.
@@ -272,8 +299,20 @@ class PushConfigurationImpl implements PushConfiguration {
 
     @Override
     public void setFallbackTransport(Transport fallbackTransport) {
-        checkTransportEnabled(fallbackTransport);
-        getPushConfigurationMap().setFallbackTransport(fallbackTransport);
+        setFallbackTransports(fallbackTransport);
+    }
+
+    @Override
+    public List<Transport> getFallbackTransports() {
+        return getPushConfigurationMap().getFallbackTransports();
+    }
+
+    @Override
+    public void setFallbackTransports(Transport... fallbackTransports) {
+        for (Transport fallbackTransport : fallbackTransports) {
+            checkTransportEnabled(fallbackTransport);
+        }
+        getPushConfigurationMap().setFallbackTransports(fallbackTransports);
     }
 
     /**

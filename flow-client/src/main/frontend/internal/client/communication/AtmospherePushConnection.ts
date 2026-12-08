@@ -266,6 +266,9 @@ export class AtmospherePushConnection implements PushConnection {
 
   #pushAttempt = 0;
 
+  // The fallback transports in the order to try them.
+  readonly #fallbackTransports: string[];
+
   constructor(registry: Registry) {
     this.#registry = registry;
     registry.getUILifecycle().addHandler((event) => {
@@ -291,6 +294,10 @@ export class AtmospherePushConnection implements PushConnection {
           this.#config[key] = value;
         }
       });
+
+    // The server sends the fallback transports as a comma separated list.
+    this.#fallbackTransports = String(this.#config.fallbackTransport).split(',');
+    this.#config.fallbackTransport = this.#fallbackTransports[0];
 
     this.#url = this.#computePushUrl();
 
@@ -579,6 +586,14 @@ export class AtmospherePushConnection implements PushConnection {
 
   protected onTransportFailure(): void {
     Console.warn('Push connection using the primary method failed. Trying the fallback transport.');
+    // atmosphere.js knows a single fallback and clears it right after this
+    // callback, so hand it the next one afterwards.
+    const request = (this.#socket as { request?: { fallbackTransport?: string } } | null)?.request;
+    const index = this.#fallbackTransports.indexOf(String(request?.fallbackTransport));
+    const next = index >= 0 ? this.#fallbackTransports[index + 1] : undefined;
+    if (next !== undefined) {
+      queueMicrotask(() => updateRequest(this.#socket, { fallbackTransport: next }));
+    }
   }
 
   /**

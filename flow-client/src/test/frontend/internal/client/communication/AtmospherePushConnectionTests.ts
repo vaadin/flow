@@ -282,6 +282,32 @@ describe('AtmospherePushConnection', () => {
       }
     });
 
+    it('falls back through the fallback transports in order', async () => {
+      const { registry, capture, fakeSocket } = setupPush(
+        '/app/',
+        '/',
+        new Map([['fallbackTransport', 'sse,long-polling']])
+      );
+      new AtmospherePushConnection(registry);
+      await tick();
+      expect(capture.config!.fallbackTransport).to.equal('sse');
+      const request = fakeSocket.request as Record<string, unknown>;
+
+      // atmosphere.js reports the failure, then switches to the fallback and
+      // clears it.
+      request.fallbackTransport = 'sse';
+      capture.config!.onTransportFailure('websocket failed', request);
+      request.fallbackTransport = 'none';
+      await Promise.resolve();
+      expect(request.fallbackTransport).to.equal('long-polling');
+
+      // Nothing left after the last one.
+      capture.config!.onTransportFailure('sse failed', request);
+      request.fallbackTransport = 'none';
+      await Promise.resolve();
+      expect(request.fallbackTransport).to.equal('none');
+    });
+
     describe('switching back to the primary transport', () => {
       let clock: sinon.SinonFakeTimers;
       afterEach(() => clock?.restore());
