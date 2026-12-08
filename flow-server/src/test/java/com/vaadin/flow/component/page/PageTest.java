@@ -140,6 +140,46 @@ class PageTest {
     }
 
     @Test
+    void executeModuleJs_ownerDetachedWhileHeld_callDiscarded() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        chart.setVisible(false);
+        mockUI.add(chart);
+
+        mockUI.getPage().executeModuleJs(ChartConnectorJs.class).setData(chart,
+                "secret");
+        assertEquals(List.of(), dumpJsCalls(mockUI));
+
+        mockUI.remove(chart);
+        chart.setVisible(true);
+        mockUI.add(chart);
+        assertEquals(List.of(), dumpJsCalls(mockUI));
+    }
+
+    @JsDefinition
+    interface FocusJs extends JsInvokers {
+        @JsExpression("$0.focus()")
+        void focus(Element target);
+    }
+
+    @Test
+    void executeJsWithDefinition_ownerArgumentHiddenOrNull_heldOnlyForTheElement() {
+        MockUI mockUI = new MockUI();
+        Element hidden = new Element("input");
+        mockUI.getElement().appendChild(hidden);
+        hidden.setVisible(false);
+
+        mockUI.getPage().executeJs(FocusJs.class).focus(hidden);
+        mockUI.getPage().executeJs(FocusJs.class).focus(null);
+
+        assertEquals(
+                List.of(new JsCall(FocusJs.class, "focus",
+                        Arrays.asList((Object) null))),
+                dumpJsCalls(mockUI),
+                "a call with no element to hold it for should be sent at once");
+    }
+
+    @Test
     void executeModuleJs_optionalElement_doesNotHoldTheCall() {
         MockUI mockUI = new MockUI();
         Element chart = new Element("div");
@@ -168,35 +208,31 @@ class PageTest {
 
     @JsDefinition
     @JsDefinitionImport(from = "./chart-connector.js")
-    interface TwoOwnersJs extends JsModuleInvokers {
+    interface TwoOwnersModuleJs extends JsModuleInvokers {
         void link(Element chart, Element legend);
     }
 
     @JsDefinition
-    interface OptionalStringJs extends JsInvokers {
-        @JsExpression("window.alert($0)")
-        void showGreeting(@OptionalElement String greeting);
+    interface TwoOwnersJs extends JsInvokers {
+        @JsExpression("$0.append($1)")
+        void move(Element target, Component child);
     }
 
     @Test
-    void executeJsWithDefinition_ambiguousOrMisplacedOptionalElement_refused() {
+    void executeJsWithDefinition_twoPossibleOwners_refused() {
         Page page = new MockUI().getPage();
 
-        IllegalArgumentException twoOwners = assertThrows(
-                IllegalArgumentException.class,
-                () -> page.executeModuleJs(TwoOwnersJs.class));
-        assertTrue(twoOwners.getMessage().contains("link"),
-                twoOwners.getMessage());
-        assertTrue(twoOwners.getMessage().contains("@OptionalElement"),
-                twoOwners.getMessage());
+        String module = assertThrows(IllegalArgumentException.class,
+                () -> page.executeModuleJs(TwoOwnersModuleJs.class))
+                .getMessage();
+        assertTrue(
+                module.contains("link") && module.contains("@OptionalElement"),
+                module);
 
-        IllegalArgumentException misplaced = assertThrows(
-                IllegalArgumentException.class,
-                () -> page.executeJs(OptionalStringJs.class));
-        assertTrue(misplaced.getMessage().contains("showGreeting"),
-                misplaced.getMessage());
-        assertTrue(misplaced.getMessage().contains("parameter 0"),
-                misplaced.getMessage());
+        String calls = assertThrows(IllegalArgumentException.class,
+                () -> page.executeJs(TwoOwnersJs.class)).getMessage();
+        assertTrue(calls.contains("move") && calls.contains("@OptionalElement"),
+                calls);
     }
 
     @Tag("div")

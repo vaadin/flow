@@ -78,8 +78,8 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
     }
 
     /**
-     * Creates a new pending invocation for the given owner node and invocation,
-     * which is held while the owner is not visible or sent anyway.
+     * Creates a pending invocation that is optionally held while its owner is
+     * not visible.
      *
      * @param owner
      *            the state node that this invocation is related to, not

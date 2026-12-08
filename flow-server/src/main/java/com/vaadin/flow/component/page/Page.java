@@ -694,10 +694,13 @@ public class Page implements Serializable {
      * A call of a method that has an {@link Element} or a
      * {@link com.vaadin.flow.component.Component} parameter is for the element
      * given in the first such parameter. It is held on the server while that
-     * element is not attached or not visible, like a call made on the element
-     * with {@link Element#executeJs(Class)}, and is discarded if the element is
+     * element is not attached or not visible. It is discarded if the element is
      * detached before it is sent. So a call for a hidden component does not
-     * send its data to the browser. See {@link OptionalElement} for an element
+     * send its data to the browser. In all of this, and in that its answer is
+     * ignored while the element is disabled, it works like a call made on the
+     * element with {@link Element#executeJs(Class)}. It is also queued like
+     * one: when the response is written, after the calls through the page that
+     * have no such element. See {@link OptionalElement} for an element
      * parameter that does not hold the call, and for a method that waits for no
      * element. A method with more than one such parameter without
      * {@link OptionalElement} is refused.

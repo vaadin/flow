@@ -2816,15 +2816,17 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    void executeJsWithDefinition_hiddenElement_onlyOptionalElementMethodSent() {
+    void executeJsWithDefinition_hiddenElement_onlyOptionalElementMethodSentOnceAttached() {
         MockUI ui = new MockUI();
         Element element = ElementFactory.createDiv();
-        ui.getElement().appendChild(element);
         element.setVisible(false);
 
         element.executeJs(TestJs.class).method("held");
         element.executeJs(TestJs.class).methodWhileHidden("sent");
+        assertEquals(List.of(), dumpJsCalls(ui),
+                "both calls should wait for the element to be attached");
 
+        ui.getElement().appendChild(element);
         assertEquals(List.of(
                 new JsCall(TestJs.class, "methodWhileHidden", List.of("sent"))),
                 dumpJsCalls(ui));

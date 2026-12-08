@@ -88,7 +88,11 @@ import com.vaadin.flow.dom.Element;
  * interface, like a {@link JsModule} of a component. In a production build that
  * optimizes the bundle, the build puts them into the chunk of each route that
  * reaches the interface, and a route that is loaded when the application starts
- * loads them then. So a call does not wait for its modules.
+ * loads them then. So a call does not wait for its modules. Calls that are held
+ * for the same element, and calls that are held for no element, run in the
+ * order they were made. A call held for an element runs after the calls without
+ * one made in the same round trip, since it is queued when the response is
+ * written.
  * <p>
  * In development mode, and in a production build that does not optimize the
  * bundle, the build does not tell the views apart. Then it loads the modules of
@@ -100,11 +104,11 @@ import com.vaadin.flow.dom.Element;
  * <ul>
  * <li>A call made with {@link Element#executeJs(Class)} before a module call
  * that is not held for an element, in the same round trip, still runs after it.
- * The calls of an element, and module calls held for one, are queued when the
- * response is written, but other calls through the page are queued when they
- * are made, as for {@link Page#executeJs(Class)}. So to reset an element and
- * then set it up with a call that is not held for it, do the reset in an
- * earlier round trip, or through the page.</li>
+ * The calls of an element are queued when the response is written. So are the
+ * module calls held for an element. Other calls through the page are queued
+ * when they are made, as for {@link Page#executeJs(Class)}. So to reset an
+ * element and then set it up with a call that is not held for it, do the reset
+ * in an earlier round trip, or through the page.</li>
  * <li>A call made before any view that reaches the interface has been shown
  * loads the modules first. Its JavaScript then runs after the calls that follow
  * it, and the browser logs a warning the first time for each module. The calls
