@@ -1083,8 +1083,8 @@ public final class VaadinSecurityConfigurer
         }
         // Production mode is set by the production build in the build info
         // file, which is read with the Vaadin configuration. Without that
-        // configuration, as in a war deployment, which is meant for
-        // production, the strict mode is enforced.
+        // configuration the strict mode is enforced. That happens in a war
+        // deployment, which is meant for production.
         return config != null && !config.isProductionMode();
     }
 
