@@ -107,7 +107,7 @@ import com.vaadin.flow.dom.JsFunction;
  * is its body all the same:
  *
  * <pre>
- * &#64;JsExpression("return import('Frontend/report-editor.js');")
+ * &#64;JsExpression("return import('./report-editor.js');")
  * JsFunction loadEditor();
  * </pre>
  * <p>
