@@ -2952,6 +2952,19 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
+    void addJsInitializer_moduleCallMadeAfterInitializerReturned_throws() {
+        Element element = ElementFactory.createDiv();
+        List<ConnectorJs> kept = new ArrayList<>();
+        element.addJsInitializer(ConnectorJs.class, connector -> {
+            kept.add(connector);
+            connector.initLazy(element, "lazy");
+        });
+
+        assertThrows(IllegalStateException.class,
+                () -> kept.get(0).initLazy(element, "later"));
+    }
+
+    @Test
     void addJsInitializer_moduleCallResultSubscribed_throws() {
         Element element = ElementFactory.createDiv();
 
