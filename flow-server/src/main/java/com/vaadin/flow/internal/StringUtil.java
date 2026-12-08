@@ -195,21 +195,17 @@ public final class StringUtil {
         while (index < code.length()) {
             char c = code.charAt(index);
             char next = index + 1 < code.length() ? code.charAt(index + 1) : 0;
-            if (quote == 0) {
-                if (c == '/' && next == '/') {
-                    int end = code.indexOf('\n', index);
-                    end = end < 0 ? code.length() : end;
-                    blank(code, index, end, result);
-                    index = end;
-                    continue;
-                }
-                if (c == '/' && next == '*') {
-                    int end = code.indexOf("*/", index + 2);
-                    end = end < 0 ? code.length() : end + 2;
-                    blank(code, index, end, result);
-                    index = end;
-                    continue;
-                }
+            if (quote == 0 && c == '/' && next == '/') {
+                int end = code.indexOf('\n', index);
+                end = (end < 0) ? code.length() : end;
+                blank(code, index, end, result);
+                index = end;
+            } else if (quote == 0 && c == '/' && next == '*') {
+                int end = code.indexOf("*/", index + 2);
+                end = (end < 0) ? code.length() : (end + 2);
+                blank(code, index, end, result);
+                index = end;
+            } else if (quote == 0) {
                 if (c == '\'' || c == '"' || c == '`') {
                     quote = c;
                 } else if (c == '{') {
