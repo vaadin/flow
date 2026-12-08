@@ -503,6 +503,50 @@ public class IndexHtmlRequestHandlerTest {
 
     @ParameterizedTest
     @CsvSource({ "WARN, true", "WARN, false", "STRICT, false" })
+    public void serveIndexHtml_reportOnlyPolicyAndEnforcedHeaderAlreadyPresent_sendsPolicyAndWarnsOnce(
+            ContentSecurityPolicyMode contentSecurityPolicyMode,
+            boolean productionMode) throws IOException {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+        if (!productionMode) {
+            useDevelopmentMode();
+        }
+        when(response.containsHeader("Content-Security-Policy"))
+                .thenReturn(true);
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        // Other classes log through the real loggers
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(IndexHtmlRequestHandler.class))
+                    .thenReturn(logger);
+
+            indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                    createVaadinRequest("/"), response);
+            responseOutput.reset();
+            indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                    createVaadinRequest("/"), response);
+        }
+
+        // The strict mode in production refuses this page, so the developer
+        // is told before getting there
+        verify(logger).warn(anyString(), eq("Content-Security-Policy"),
+                eq("contentSecurityPolicy"),
+                eq(contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT)),
+                eq("contentSecurityPolicy"));
+
+        verify(response, Mockito.times(2)).setHeader(
+                eq("Content-Security-Policy-Report-Only"), anyString());
+        verify(response, never()).setHeader(eq("Content-Security-Policy"),
+                any());
+        String html = responseOutput.toString(StandardCharsets.UTF_8);
+        assertTrue(html.contains("nonce="), html);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "WARN, true", "WARN, false", "STRICT, false" })
     public void serveIndexHtml_reportOnlyPolicyAndHeaderAlreadyPresent_keepsItAndWarnsOnce(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
             boolean productionMode) throws IOException {

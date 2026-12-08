@@ -112,6 +112,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
 
     // The header is usually set for every page, so it is reported only once
     private final AtomicBoolean reportOnlyHeaderPresenceLogged = new AtomicBoolean();
+    private final AtomicBoolean enforcedHeaderPresenceLogged = new AtomicBoolean();
 
     @Override
     public boolean synchronizedHandleRequest(VaadinSession session,
@@ -315,6 +316,26 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             ContentSecurityPolicyMode mode, boolean enforced) {
         VaadinResponse response = indexHtmlResponse.getVaadinResponse();
         if (!enforced) {
+            if (response.containsHeader(CONTENT_SECURITY_POLICY_HEADER)
+                    && getLogger().isWarnEnabled()
+                    && enforcedHeaderPresenceLogged.compareAndSet(false,
+                            true)) {
+                // Both headers can be sent, but the strict mode in production
+                // refuses the page, which would otherwise surface only there
+                getLogger().warn(
+                        "The response already has a {} header. Vaadin keeps it "
+                                + "for the '{}={}' setting, but the "
+                                + "'{}=strict' setting in production mode "
+                                + "refuses to serve the page because of it. "
+                                + "Remove the code that sets the header, and "
+                                + "adjust the policy through "
+                                + "IndexHtmlResponse.getContentSecurityPolicy() "
+                                + "in an IndexHtmlRequestListener instead.",
+                        CONTENT_SECURITY_POLICY_HEADER,
+                        InitParameters.CONTENT_SECURITY_POLICY,
+                        mode.name().toLowerCase(Locale.ROOT),
+                        InitParameters.CONTENT_SECURITY_POLICY);
+            }
             if (response.containsHeader(
                     CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER)) {
                 // A report-only policy must not break the page, and replacing
