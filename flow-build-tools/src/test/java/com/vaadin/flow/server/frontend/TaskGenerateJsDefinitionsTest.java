@@ -1876,6 +1876,8 @@ class TaskGenerateJsDefinitionsTest {
                 Arguments.of("return import('lit');", "return import('lit');"),
                 Arguments.of("return import(`./${$0}.js`);",
                         "return import(`./${$0}.js`);"),
+                Arguments.of("return import(`./a\n.js`);",
+                        "return import(`./a\n.js`);"),
                 Arguments.of("return import('./a' + $0);",
                         "return import('./a' + $0);"),
                 Arguments.of("return import('./a\\x2ejs');",

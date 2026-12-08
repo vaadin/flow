@@ -1704,7 +1704,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             int end = matcher.end();
             String path = expression.substring(start + 1, end - 1);
             if (path.startsWith("./") && path.indexOf('\\') < 0
-                    && !path.contains("${")) {
+                    && path.indexOf('\n') < 0 && !path.contains("${")) {
                 imports.add(new DynamicImport(path, start, end));
             }
         }
