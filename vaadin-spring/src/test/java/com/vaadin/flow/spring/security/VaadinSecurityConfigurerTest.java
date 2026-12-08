@@ -97,6 +97,7 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.internal.hilla.FileRouterRequestUtil;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
@@ -179,10 +180,11 @@ class VaadinSecurityConfigurerTest {
 
     private void setContentSecurityPolicyMode(String mode,
             boolean productionMode) {
-        ((ConfigurableEnvironment) applicationContext.getEnvironment())
-                .getPropertySources().addFirst(new MapPropertySource("csp-mode",
-                        Map.of("vaadin.content-security-policy", mode)));
         ApplicationConfiguration config = mock(ApplicationConfiguration.class);
+        lenient()
+                .when(config.getStringProperty(
+                        InitParameters.CONTENT_SECURITY_POLICY, null))
+                .thenReturn(mode);
         lenient().when(config.isProductionMode()).thenReturn(productionMode);
         new VaadinServletContext(servletContext)
                 .setAttribute(ApplicationConfiguration.class, config);
@@ -202,7 +204,9 @@ class VaadinSecurityConfigurerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "warn, true", "warn, false", "Strict, false", "off, true" })
+    @CsvSource({ "warn, true", "warn, false", "Strict, false", "off, true",
+            // The mode is not set
+            ", true" })
     void contentSecurityPolicy_notStrictProductionMode_policyIsReportOnly(
             String mode, boolean productionMode) throws Exception {
         setContentSecurityPolicyMode(mode, productionMode);
@@ -216,7 +220,7 @@ class VaadinSecurityConfigurerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "off, true", "warn, false", "strict, false" })
+    @CsvSource({ "off, true", ", true", "warn, false", "strict, false" })
     void contentSecurityPolicy_warningLoggedOnlyInOffMode(String mode,
             boolean warningLogged) throws Exception {
         setContentSecurityPolicyMode(mode, true);
@@ -241,24 +245,38 @@ class VaadinSecurityConfigurerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "strict, " + CSP_HEADER, "warn, " + CSP_REPORT_ONLY_HEADER })
-    void contentSecurityPolicy_vaadinConfigurationNotCreatedYet_modeIsFollowed(
-            String mode, String sentHeader) throws Exception {
-        setContentSecurityPolicyMode(mode, false);
+    @ValueSource(strings = { "vaadin.content-security-policy",
+            // A context parameter of the servlet context
+            "contentSecurityPolicy" })
+    void contentSecurityPolicy_vaadinConfigurationNotCreatedYet_strictModeIsEnforced(
+            String property) throws Exception {
         // As in a war deployment, where the servlet context starts after the
         // filter chain is built
         servletContext
                 .removeAttribute(ApplicationConfiguration.class.getName());
+        ((ConfigurableEnvironment) applicationContext.getEnvironment())
+                .getPropertySources().addFirst(new MapPropertySource("csp-mode",
+                        Map.of(property, "strict")));
         configurer.contentSecurityPolicy();
 
         MockHttpServletResponse servedResponse = serveAndGetHeaders();
 
-        assertThat(servedResponse.getHeaderNames()).containsOnlyOnce(sentHeader)
-                .doesNotContain(
-                        CSP_HEADER.equals(sentHeader) ? CSP_REPORT_ONLY_HEADER
-                                : CSP_HEADER);
-        assertThat(servedResponse.getHeader(sentHeader))
+        assertThat(servedResponse.getHeaderNames()).containsExactly(CSP_HEADER);
+        assertThat(servedResponse.getHeader(CSP_HEADER))
                 .matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @Test
+    void contentSecurityPolicy_reportOnlyByCustomizerInStrictProductionMode_policyIsReportOnly()
+            throws Exception {
+        configurer.contentSecurityPolicy(policy -> {
+        }, config -> config.reportOnly());
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeaders(CSP_HEADER)).isEmpty();
+        assertThat(servedResponse.getHeaders(CSP_REPORT_ONLY_HEADER))
+                .singleElement().asString().matches(DEFAULT_CSP_PATTERN);
     }
 
     @Test
@@ -280,7 +298,9 @@ class VaadinSecurityConfigurerTest {
         }, config -> config.requestMatchers("/api/**"));
 
         // The request is for another path, so the policy is not sent
-        assertThat(serveAndGetHeaders().getHeaders(CSP_HEADER)).isEmpty();
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+        assertThat(servedResponse.getHeaders(CSP_HEADER)).isEmpty();
+        assertThat(servedResponse.getHeaders(CSP_REPORT_ONLY_HEADER)).isEmpty();
     }
 
     @Test

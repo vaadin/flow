@@ -28,6 +28,7 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationContext;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.Customizer;
@@ -688,19 +689,17 @@ public final class VaadinSecurityConfigurer
      * headers of Spring Security are disabled for the filter chain, only the
      * policy is added and the default headers stay off.
      * <p>
-     * The policy follows the mode of Vaadin, as the policy Vaadin sends itself
-     * does. Spring Security only enforces it, with a
+     * Spring Security only enforces the policy, with a
      * {@code Content-Security-Policy} header, in production mode with
-     * {@code vaadin.contentSecurityPolicy=strict}. In development mode, and
-     * with {@code vaadin.contentSecurityPolicy=warn}, it is sent as a
-     * {@code Content-Security-Policy-Report-Only} header: the browser reports
-     * what the policy would block without blocking it, since Vaadin then runs
-     * JavaScript in ways that the policy blocks. With
-     * {@code vaadin.contentSecurityPolicy=off}, the policy is sent as
-     * report-only too, and a warning is logged when the filter chain is built.
-     * When the filter chain is built before Vaadin knows whether it runs in
-     * production mode, as in a war deployment, the policy of the strict mode is
-     * enforced.
+     * {@code vaadin.contentSecurityPolicy=strict}. In development mode and with
+     * {@code vaadin.contentSecurityPolicy=warn}, it is sent as a
+     * {@code Content-Security-Policy-Report-Only} header. Vaadin then runs
+     * JavaScript in ways the policy blocks, so the browser only reports them.
+     * With {@code vaadin.contentSecurityPolicy=off}, which is the default, the
+     * policy is report-only too, and a warning is logged when the filter chain
+     * is built. When the filter chain is built before Vaadin knows whether it
+     * runs in production mode, as in a war deployment, the policy of the strict
+     * mode is enforced.
      *
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)
@@ -1057,9 +1056,8 @@ public final class VaadinSecurityConfigurer
      * {@code vaadin.contentSecurityPolicy=strict}.
      */
     private boolean isContentSecurityPolicyReportOnly() {
-        String value = SpringUtil.getVaadinProperty(
-                getApplicationContext().getEnvironment(),
-                InitParameters.CONTENT_SECURITY_POLICY);
+        ApplicationConfiguration config = getApplicationConfiguration();
+        String value = getContentSecurityPolicyModeValue(config);
         ContentSecurityPolicyMode mode = value == null
                 ? ContentSecurityPolicyMode.OFF
                 : Stream.of(ContentSecurityPolicyMode.values()).filter(
@@ -1081,21 +1079,39 @@ public final class VaadinSecurityConfigurer
         if (mode == ContentSecurityPolicyMode.WARN) {
             return true;
         }
+        // Without the Vaadin configuration, production mode is not known.
+        // That happens in a war deployment, which is meant for production,
+        // where the strict mode is enforced.
+        return config != null && !config.isProductionMode();
+    }
+
+    private String getContentSecurityPolicyModeValue(
+            ApplicationConfiguration config) {
+        String name = InitParameters.CONTENT_SECURITY_POLICY;
+        if (config != null) {
+            String value = config.getStringProperty(name, null);
+            if (value != null) {
+                return value;
+            }
+        }
+        Environment env = getApplicationContext().getEnvironment();
+        String value = SpringUtil.getVaadinProperty(env, name);
+        // A context parameter of the servlet context has no prefix
+        return value != null ? value : env.getProperty(name);
+    }
+
+    /**
+     * Gets the Vaadin configuration, which is created when the servlet context
+     * starts. In a war deployment, that happens after the filter chain is
+     * built.
+     */
+    private ApplicationConfiguration getApplicationConfiguration() {
         try {
-            return !ApplicationConfiguration
-                    .get(new VaadinServletContext(
-                            getSharedObjectOrBean(ServletContext.class)))
-                    .isProductionMode();
+            return ApplicationConfiguration.get(new VaadinServletContext(
+                    getSharedObjectOrBean(ServletContext.class)));
         } catch (IllegalStateException e) {
-            // The Vaadin configuration is created when the servlet context
-            // starts, which comes after the filter chain is built when the
-            // application is deployed as a war file. Such a deployment is
-            // meant for production, where the strict mode is enforced.
-            LOGGER.debug(
-                    "Production mode is not known yet, so the Content "
-                            + "Security Policy of the strict mode is enforced",
-                    e);
-            return false;
+            LOGGER.debug("The Vaadin configuration is not created yet", e);
+            return null;
         }
     }
 
