@@ -18,6 +18,7 @@ package com.vaadin.flow.spring.security;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletRegistration;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -51,6 +52,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.TestingAuthenticationProvider;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -263,6 +265,34 @@ class VaadinSecurityConfigurerTest {
 
         assertThat(servedResponse.getHeaderNames()).containsExactly(CSP_HEADER);
         assertThat(servedResponse.getHeader(CSP_HEADER))
+                .matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "com.vaadin.flow.spring.SpringServlet, " + CSP_HEADER,
+            // Only the parameters of a Vaadin servlet set the mode
+            "jakarta.servlet.http.HttpServlet, " + CSP_REPORT_ONLY_HEADER })
+    void contentSecurityPolicy_strictModeAsServletInitParameter_followed(
+            String servletClass, String sentHeader) throws Exception {
+        ServletRegistration registration = mock(ServletRegistration.class);
+        when(registration
+                .getInitParameter(InitParameters.CONTENT_SECURITY_POLICY))
+                .thenReturn("strict");
+        when(registration.getClassName()).thenReturn(servletClass);
+        servletContext = new MockServletContext() {
+            @Override
+            public Map<String, ? extends ServletRegistration> getServletRegistrations() {
+                return Map.of("vaadin", registration);
+            }
+        };
+        http.setSharedObject(ServletContext.class, servletContext);
+        setContentSecurityPolicyMode(null, true);
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeaderNames()).containsExactly(sentHeader);
+        assertThat(servedResponse.getHeader(sentHeader))
                 .matches(DEFAULT_CSP_PATTERN);
     }
 

@@ -16,6 +16,7 @@
 package com.vaadin.flow.spring.security;
 
 import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletRegistration;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -79,6 +80,7 @@ import com.vaadin.flow.server.ContentSecurityPolicy;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.HandlerHelper;
 import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
@@ -1087,6 +1089,10 @@ public final class VaadinSecurityConfigurer
     private String getContentSecurityPolicyModeValue(
             ApplicationConfiguration config) {
         String name = InitParameters.CONTENT_SECURITY_POLICY;
+        String servletValue = getVaadinServletInitParameter(name);
+        if (servletValue != null) {
+            return servletValue;
+        }
         if (config != null) {
             String value = config.getStringProperty(name, null);
             if (value != null) {
@@ -1101,6 +1107,38 @@ public final class VaadinSecurityConfigurer
         }
         // A context parameter of the servlet context has no prefix
         return value != null ? value : env.getProperty(name);
+    }
+
+    /**
+     * Gets an init parameter of a registered Vaadin servlet. Such a parameter
+     * only reaches the deployment configuration of the servlet, which is
+     * created after the filter chain is built.
+     */
+    private String getVaadinServletInitParameter(String name) {
+        ServletContext servletContext = getSharedObjectOrBean(
+                ServletContext.class);
+        for (ServletRegistration registration : servletContext
+                .getServletRegistrations().values()) {
+            String value = registration.getInitParameter(name);
+            if (value != null && isVaadinServlet(servletContext,
+                    registration.getClassName())) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isVaadinServlet(ServletContext servletContext,
+            String className) {
+        if (className == null) {
+            return false;
+        }
+        try {
+            return VaadinServlet.class.isAssignableFrom(
+                    servletContext.getClassLoader().loadClass(className));
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
+        }
     }
 
     /**
