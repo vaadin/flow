@@ -2411,9 +2411,11 @@ public class Element extends Node<Element> {
      * is an argument of the call. The arguments are fixed when the initializer
      * is added, and sent again each time it runs. To change an argument, remove
      * the registration and add a new initializer. The cleanup of the old one
-     * runs before the new one. If the old call has not resolved yet, the new
-     * call waits for it and its cleanup, so it then runs after the calls of
-     * this element that follow it. What the call returns, or the promise it
+     * runs before the new one. An earlier module initializer of this element
+     * may be removed before its call resolves. The function of a new one then
+     * waits until the late cleanup has run, and calls of this element made in
+     * the meantime may run before it. A string or {@link JsFunction}
+     * initializer does not wait. What the call returns, or the promise it
      * returns resolves to, is the cleanup function, <code>null</code> or
      * <code>undefined</code>. When the cleanup function arrives after the DOM
      * node was discarded or the registration was removed, it is called right
@@ -2430,7 +2432,8 @@ public class Element extends Node<Element> {
      * with {@link #addJsInitializer(String, Object...)}. Like those, it is sent
      * before the calls of this element that have not been sent yet. While the
      * module is loaded with a view that uses the interface, the function also
-     * runs before them, as described for {@link JsModuleInvokers}.
+     * runs before them, as described for {@link JsModuleInvokers}, unless it
+     * waits for a late cleanup as described above.
      *
      * @param <T>
      *            the JavaScript definition type

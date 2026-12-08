@@ -205,10 +205,9 @@ export function disposeInitializer(node: StateNode, id: number): void {
   invokeSafely(fn);
 }
 
-// Per-node runs of module initializers whose call has not settled yet, keyed
-// by the placeholder that stands in for their cleanup, with the id they are
-// registered under and a promise that settles once the run is done, including
-// calling a cleanup that arrived after the run was disposed of.
+// Module initializer runs per node whose call has not settled yet, keyed by
+// their placeholder. `done` settles once the run is over, including calling a
+// cleanup that arrived after the run was disposed of.
 const pendingModuleRuns = new Map<StateNode, Map<JsCallback, { id: number; done: Promise<void> }>>();
 
 /**

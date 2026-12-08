@@ -183,6 +183,8 @@ describe('ExecuteJavaScriptElementUtils', () => {
       const call = declareCall(cleaned);
       runModuleInitializer(node, 1, 'callId', ['replaced']);
       runModuleInitializer(node, 1, 'callId', ['rerun']);
+      await settle();
+      expect(call.calls).to.deep.equal([['replaced']]);
       call.resolvers[0]();
       await settle();
       expect(cleaned).to.deep.equal(['cleanup replaced']);
@@ -212,6 +214,28 @@ describe('ExecuteJavaScriptElementUtils', () => {
       await settle();
       disposeInitializer(node, 2);
       expect(cleaned).to.deep.equal(['cleanup old', 'cleanup new']);
+    });
+
+    it('runs an initializer of the same node right away while another one is pending', () => {
+      const node = makeNode();
+      const call = declareCall([]);
+      runModuleInitializer(node, 1, 'callId', ['first']);
+      runModuleInitializer(node, 2, 'callId', ['second']);
+      expect(call.calls).to.deep.equal([['first'], ['second']]);
+    });
+
+    it('does not call a waiting replacement that is disposed of before it runs', async () => {
+      const node = makeNode();
+      const cleaned: string[] = [];
+      const call = declareCall(cleaned);
+      runModuleInitializer(node, 1, 'callId', ['old']);
+      disposeInitializer(node, 1);
+      runModuleInitializer(node, 2, 'callId', ['new']);
+      disposeInitializer(node, 2);
+      call.resolvers[0]();
+      await settle();
+      expect(call.calls).to.deep.equal([['old']]);
+      expect(cleaned).to.deep.equal(['cleanup old']);
     });
 
     it('throws for a function that the bundle does not have', () => {
