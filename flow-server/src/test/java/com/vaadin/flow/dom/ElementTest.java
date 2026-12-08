@@ -2896,6 +2896,8 @@ class ElementTest extends AbstractNodeTest {
         void initLazy(Element element, String mode);
 
         PendingJavaScriptResult initWithResult(Element element);
+
+        void initWithValue(Object value);
     }
 
     @Test
@@ -2932,6 +2934,21 @@ class ElementTest extends AbstractNodeTest {
                 }));
         assertTrue(exception.getMessage().contains("2 calls"),
                 exception.getMessage());
+    }
+
+    @Test
+    void addJsInitializer_moduleCallWithUnencodableArgument_throwsAndRegistersNothing() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+
+        assertThrows(RuntimeException.class, () -> element
+                .addJsInitializer(ConnectorJs.class, connector -> connector
+                        .initWithValue(new JsFunctionTest.Unencodable())));
+
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertTrue(
+                ui.getInternals().dumpPendingJavaScriptInvocations().isEmpty());
     }
 
     @Test

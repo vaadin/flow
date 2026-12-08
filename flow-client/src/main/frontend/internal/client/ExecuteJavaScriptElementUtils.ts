@@ -29,7 +29,7 @@ import { Reactive } from './flow/reactive/Reactive';
 import { getJsProperty } from './WidgetUtil';
 import { UpdatableModelProperties } from './flow/model/UpdatableModelProperties';
 import { Console } from './Console';
-import { describeMissingFunction, findDeclaredFunction } from './flow/util/DeclaredJavaScript';
+import { describeMissingFunction, findDeclaredFunction, getNameOf } from './flow/util/DeclaredJavaScript';
 
 // NodeFeatures.NodeFeatures.ELEMENT_PROPERTIES / NodeFeatures.ELEMENT_CHILDREN
 
@@ -206,13 +206,12 @@ export function disposeInitializer(node: StateNode, id: number): void {
 }
 
 /**
- * Runs an initializer registered through
- * {@link com.vaadin.flow.dom.Element#addJsInitializer} as a call of a module
- * function: calls the function that the bundle has for the call, as a call
- * through `Page.executeModuleJs` runs, and registers the cleanup function that
- * the call resolves to. Until then, disposing of the initializer or
- * unregistering the node only marks it as gone, and the cleanup function is
- * called as soon as it arrives.
+ * Runs an initializer that is a call of a module function, registered through
+ * {@link com.vaadin.flow.dom.Element#addJsInitializer}. Calls the function that
+ * the bundle has for it, as `Page.executeModuleJs` does. Registers the cleanup
+ * function that the call resolves to. Disposing of the initializer or
+ * unregistering the node before that only marks it as gone, and the cleanup
+ * function is then called as soon as it arrives.
  *
  * @param node - the state node owning the initializer, not `null`
  * @param id - the UI-wide initializer id
@@ -246,7 +245,9 @@ export function runModuleInitializer(node: StateNode, id: number, functionId: st
         entry!.delete(id);
       }
       if (cleanup !== undefined && cleanup !== null) {
-        Console.error(`addJsInitializer call must resolve to a function, null or undefined; got ${typeof cleanup}`);
+        Console.error(
+          `The addJsInitializer call ${getNameOf(functionId)} must resolve to a function, null or undefined; got ${typeof cleanup}`
+        );
       }
     },
     (error: unknown) => {
@@ -256,7 +257,7 @@ export function runModuleInitializer(node: StateNode, id: number, functionId: st
       }
       Console.reportStacktrace(error);
       Console.error(
-        'Exception is thrown while running an addJsInitializer call. Stacktrace will be dumped separately.'
+        `Exception is thrown while running the addJsInitializer call ${getNameOf(functionId)}. Stacktrace will be dumped separately.`
       );
     }
   );

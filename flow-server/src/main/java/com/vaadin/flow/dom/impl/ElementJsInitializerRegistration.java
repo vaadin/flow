@@ -131,14 +131,23 @@ public final class ElementJsInitializerRegistration implements Registration {
      *            the owning state node, not {@code null}
      * @param moduleCall
      *            the call to run, not {@code null}
-     * @throws IllegalArgumentException
+     * @throws RuntimeException
      *             if an argument of the call cannot be sent to the client
      */
     public ElementJsInitializerRegistration(StateNode node, JsCall moduleCall) {
-        this(node, null, Objects.requireNonNull(moduleCall, "moduleCall"));
-        // Encoded only when the initializer is sent, so fail fast here as
-        // JsFunction.of does for its captures
-        moduleCall.flattenArguments().forEach(JacksonCodec::encodeWithTypeInfo);
+        this(node, null, checkArguments(moduleCall));
+    }
+
+    /**
+     * Encodes the arguments of the call, which are otherwise encoded only when
+     * the initializer is sent, so that one that cannot be sent fails here, as a
+     * capture of {@link JsFunction#of(String, Object...)} does. Done before
+     * anything is registered, so a failing call leaves nothing behind.
+     */
+    private static JsCall checkArguments(JsCall moduleCall) {
+        Objects.requireNonNull(moduleCall, "moduleCall").flattenArguments()
+                .forEach(JacksonCodec::encodeWithTypeInfo);
+        return moduleCall;
     }
 
     private ElementJsInitializerRegistration(StateNode node,
@@ -265,11 +274,11 @@ public final class ElementJsInitializerRegistration implements Registration {
         void init(int initializerId, JsFunction initializer);
 
         /**
-         * Runs a call of a module function, as a call through
+         * Runs a call of a module function, as
          * {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)}
-         * does, and registers the cleanup function it resolves to, to be called
-         * when the client discards the DOM node of the element or the
-         * initializer is disposed of.
+         * does. Registers the cleanup function that the call resolves to. The
+         * cleanup is called when the client discards the DOM node of the
+         * element or the initializer is disposed of.
          *
          * @param initializerId
          *            the id of the initializer, unique within the UI

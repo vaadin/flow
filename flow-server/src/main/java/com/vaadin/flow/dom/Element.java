@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -2375,9 +2376,8 @@ public class Element extends Node<Element> {
      * This works like {@link #addJsInitializer(JsFunction)}, but the
      * initializer is a call of a function of a JavaScript module, declared by
      * an interface that extends {@link JsModuleInvokers}. Use it to set up an
-     * element with the connector of a component. The given consumer makes the
-     * call on the instance it gets, as with
-     * {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)}:
+     * element with the connector of a component. The consumer makes the call on
+     * the instance it gets:
      *
      * <pre>
      * &#64;JsDefinition
@@ -2401,9 +2401,8 @@ public class Element extends Node<Element> {
      * resolves to, is the cleanup function, <code>null</code> or
      * <code>undefined</code>. When the cleanup function arrives after the DOM
      * node was discarded or the registration was removed, it is called right
-     * away. Nothing is sent back from the browser, so subscribing to what a
-     * method of the interface that declares a result returns throws an
-     * {@link IllegalStateException}.
+     * away. The browser sends nothing back. Subscribing to the result of a
+     * method that declares one throws an {@link IllegalStateException}.
      * <p>
      * The initializer is run and cleaned up at the same moments as one added
      * with {@link #addJsInitializer(String, Object...)}. While the module is
@@ -2424,8 +2423,9 @@ public class Element extends Node<Element> {
      * @throws IllegalArgumentException
      *             if the definition is not valid, as for
      *             {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)},
-     *             if the initializer does not make exactly one call, or if an
-     *             argument of the call cannot be sent to the client
+     *             or if the initializer does not make exactly one call
+     * @throws RuntimeException
+     *             if an argument of the call cannot be sent to the client
      */
     public <T extends JsModuleInvokers> Registration addJsInitializer(
             Class<T> definitionType, SerializableConsumer<T> initializer) {
@@ -2433,11 +2433,20 @@ public class Element extends Node<Element> {
                 "Definition type cannot be null");
         Objects.requireNonNull(initializer, "Initializer cannot be null");
         List<JsCall> calls = new ArrayList<>();
+        AtomicBoolean recording = new AtomicBoolean(true);
         initializer.accept(
                 JsDefinitionProxy.createModuleInvokers(definitionType, call -> {
+                    if (!recording.get()) {
+                        throw new IllegalStateException("The instance that"
+                                + " an initializer gets only records its"
+                                + " call while the initializer runs. Use"
+                                + " UI.getPage().executeModuleJs() for a"
+                                + " call made later.");
+                    }
                     calls.add(call);
                     return InitializerCallResult.INSTANCE;
                 }));
+        recording.set(false);
         if (calls.size() != 1) {
             throw new IllegalArgumentException("An initializer makes one"
                     + " call of " + definitionType.getName() + ", but "
