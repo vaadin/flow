@@ -2273,6 +2273,12 @@ public class Element extends Node<Element> {
      * element. If another initializer is added after the removal in the same
      * round trip, the cleanup runs before it and before those calls.
      * <p>
+     * An element parameter that is not attached when the initializer runs is
+     * sent as <code>null</code>, and the initializer does not run again when
+     * that element is attached later. The registration keeps the parameters in
+     * the session, so they must be serializable. The same applies to the
+     * captures of {@link #addJsInitializer(JsFunction)}.
+     * <p>
      * The return value is read synchronously. The expression must return a
      * function, {@code null}, or {@code undefined} (the latter being the
      * implicit value when there is no {@code return}). Returning any other
@@ -2420,11 +2426,8 @@ public class Element extends Node<Element> {
      * its call resolves. The function of a new one then waits until the late
      * cleanup has run, and calls of this element made in the meantime may run
      * before it. A string or {@link JsFunction} initializer does not wait.
-     * <p>
-     * An element argument that is not attached when the initializer runs is
-     * sent as <code>null</code>, and the initializer does not run again when
-     * that element is attached later. The registration keeps the arguments in
-     * the session, so they must be serializable.
+     * Element arguments and serializability work as for the parameters of
+     * {@link #addJsInitializer(String, Object...)}.
      * <p>
      * What the call returns, or the promise it returns resolves to, is the
      * cleanup function, <code>null</code> or <code>undefined</code>. When the
