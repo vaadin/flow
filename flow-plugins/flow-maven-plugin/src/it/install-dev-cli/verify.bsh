@@ -148,6 +148,18 @@ if (!agent) {
     throw new RuntimeException(
             "install-dev-cli should have provisioned HotswapAgent into " + cache);
 }
+// When run 1 had to fetch it, it asked the build's own repositories first - the
+// local repository, mirrors and retries of Maven. A direct download is only the
+// fallback for when Maven cannot resolve it, which Central rate-limiting the
+// runner can cause, so it is fine as long as Maven was asked and said so. When
+// the machine already had the jar cached, nothing is fetched and there is
+// nothing to check here.
+if (first.indexOf("from https://repo1.maven.org/") >= 0
+        && first.indexOf("Could not resolve org.hotswapagent:hotswap-agent")
+                < 0) {
+    throw new RuntimeException("run 1 downloaded HotswapAgent directly "
+            + "without asking the build's repositories first: " + first);
+}
 // Both runs say where it is, whether they downloaded it or found it cached:
 // the answer to "can this machine start the loop?" should not depend on which.
 if (first.indexOf("HotswapAgent") < 0) {

@@ -146,10 +146,10 @@
     <!-- Maven 3.8 still binds install:2.4 by default, which corrupts local
          repository metadata when modules install in parallel (-T). -->
     <maven.install.plugin.version>3.2.0</maven.install.plugin.version>
-    <testbench.version>25.4.0-beta3</testbench.version>
-    <jetty.version>12.1.15</jetty.version>
+    <testbench.version>25.4.0-rc1</testbench.version>
+    <jetty.version>12.1.16</jetty.version>
     <properties-maven-plugin.version>1.4.0</properties-maven-plugin.version>
-    <build-helper-maven-plugin.version>3.8.0</build-helper-maven-plugin.version>
+    <build-helper-maven-plugin.version>3.9.0</build-helper-maven-plugin.version>
     <maven.version>3.10.2</maven.version>
     <maven-plugin-annotations.version>3.16.0</maven-plugin-annotations.version>
     <jandex.plugin.version>3.6.1</jandex.plugin.version>

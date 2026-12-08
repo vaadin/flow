@@ -31,7 +31,7 @@
          version here on purpose - the channel below is what pins it, which is
          how Red Hat documents EAP 8.1 provisioning. -->
     <eap.channel.version>1.8.0.GA-redhat-00006</eap.channel.version>
-    <wildfly.plugin.version>6.2.0.Final</wildfly.plugin.version>
+    <wildfly.plugin.version>6.2.1.Final</wildfly.plugin.version>
     <!-- Run the ITs on the JUnit Platform (JUnit 6), like the other fixtures. -->
     <failsafe.provider.artifactId>surefire-junit-platform</failsafe.provider.artifactId>
     <!-- The parent's groups/excludedGroups are JUnit 4 @Category class names,
@@ -224,6 +224,10 @@
                  live, so nothing else may push to the browser on its own. -->
             <server-arg>-Dvaadin.frontend.hotdeploy=false</server-arg>
             <server-arg>-Dvaadin.contentSecurityPolicy=${vaadin.contentSecurityPolicy}</server-arg>
+            <server-arg>-Dvaadin.devmode.hostsAllowed=${vaadin.devmode.hostsAllowed}</server-arg>
+            <!-- JBoss listens only on 127.0.0.1 by default. A browser on the
+                 Selenium hub opens the application at this machine's address. -->
+            <server-arg>-Djboss.bind.address=0.0.0.0</server-arg>
           </server-args>
         </configuration>
         <executions>
