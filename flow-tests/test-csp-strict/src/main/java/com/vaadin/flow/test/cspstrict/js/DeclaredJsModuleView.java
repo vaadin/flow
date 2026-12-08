@@ -33,7 +33,8 @@ import com.vaadin.flow.router.Route;
  * when the calls run, so the client runs the calls one after the other, and the
  * second one only finds the connector if the first one did not wait for its
  * module. Also calls a definition that only another view reaches, whose module
- * no chunk shown so far registered.
+ * no chunk shown so far registered. Also sets up a connector with an
+ * initializer that calls the module.
  */
 @Route("declared-js-module")
 public class DeclaredJsModuleView extends Div {
@@ -65,7 +66,21 @@ public class DeclaredJsModuleView extends Div {
                 "Connect unregistered",
                 event -> connectUnregistered(unregistered.getElement()));
         connectUnregistered.setId("connect-unregistered");
-        add(connect, later, connectUnregistered, unregistered);
+        NativeButton connectWithInitializer = new NativeButton(
+                "Connect with initializer", event -> add(createInitialized()));
+        connectWithInitializer.setId("connect-initializer");
+        add(connect, later, connectUnregistered, unregistered,
+                connectWithInitializer);
+    }
+
+    private Span createInitialized() {
+        Span initialized = new Span("waiting");
+        initialized.setId("initialized");
+        Element element = initialized.getElement();
+        element.addJsInitializer(ConnectorJs.class, ConnectorJs::initLazy);
+        element.executeJs(ConnectedJs.class)
+                .setStatus("connected by initializer");
+        return initialized;
     }
 
     // Through reflection, so that the build does not reach the definition

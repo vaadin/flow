@@ -16,6 +16,7 @@
 package com.vaadin.flow.dom;
 
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -58,6 +60,7 @@ import com.vaadin.flow.dom.impl.BasicTextElementStateProvider;
 import com.vaadin.flow.dom.impl.CustomAttribute;
 import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration;
 import com.vaadin.flow.dom.impl.ThemeListImpl;
+import com.vaadin.flow.function.SerializableBiConsumer;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
@@ -73,6 +76,7 @@ import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
@@ -2264,6 +2268,14 @@ public class Element extends Node<Element> {
      * detach + re-attach inside a single round trip, since the client never
      * discarded its DOM.
      * <p>
+     * Each run of the initializer comes before the calls of this element that
+     * have not been sent yet, also those made before the initializer was added.
+     * Those calls then run on an element that the initializer has set up. An
+     * initializer must therefore not depend on such a call having run. Removing
+     * the registration runs the cleanup after the calls already made on this
+     * element. If another initializer is added in the same round trip, the
+     * cleanup runs before it and before those calls.
+     * <p>
      * The return value is read synchronously. The expression must return a
      * function, {@code null}, or {@code undefined} (the latter being the
      * implicit value when there is no {@code return}). Returning any other
@@ -2365,6 +2377,137 @@ public class Element extends Node<Element> {
                     + " snippet method or as captures.");
         }
         return new ElementJsInitializerRegistration(getNode(), initializer);
+    }
+
+    /**
+     * Registers a JavaScript initializer that runs in the browser each time a
+     * client-side DOM node is created for this element, and whose returned
+     * cleanup callback is invoked when that DOM node is discarded or the
+     * returned registration is removed.
+     * <p>
+     * This works like {@link #addJsInitializer(JsFunction)}, but the
+     * initializer is a call of a function of a JavaScript module, declared by
+     * an interface that extends {@link JsModuleInvokers}. Use it to set up an
+     * element with the connector of a component. The initializer gets the
+     * instance and this element, and makes the call on the instance:
+     *
+     * <pre>
+     * &#64;JsDefinition
+     * &#64;JsDefinitionImport(from = "./grid-connector.js")
+     * public interface GridConnectorJs extends JsModuleInvokers {
+     *
+     *     // Runs this.initLazy($0), where this is the module
+     *     void initLazy(Element grid);
+     * }
+     *
+     * getElement().addJsInitializer(GridConnectorJs.class,
+     *         GridConnectorJs::initLazy);
+     * </pre>
+     * <p>
+     * The initializer must make exactly one call on the instance. To run more
+     * than one function, add an initializer for each, or declare a method with
+     * {@link JsExpression} that calls them all.
+     * <p>
+     * The call runs as one made through
+     * {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)} does:
+     * <code>this</code> is the module, and the element is not passed unless it
+     * is an argument of the call. The arguments are sent again each time the
+     * initializer runs. What the call returns, or the promise it returns
+     * resolves to, is the cleanup function, <code>null</code> or
+     * <code>undefined</code>. When the cleanup function arrives after the DOM
+     * node was discarded or the registration was removed, it is called right
+     * away. The browser sends nothing back. Subscribing to the result of a
+     * method that declares one throws an {@link IllegalStateException}.
+     * <p>
+     * The instance only records the call while the initializer runs. Do not
+     * keep it for later: a call made on it after this method returns throws an
+     * {@link IllegalStateException}. Use
+     * {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)} for a
+     * call made later.
+     * <p>
+     * The initializer is run and cleaned up at the same moments as one added
+     * with {@link #addJsInitializer(String, Object...)}. Like those, it is sent
+     * before the calls of this element that have not been sent yet. While the
+     * module is loaded with a view that uses the interface, the function also
+     * runs before them, as described for {@link JsModuleInvokers}.
+     *
+     * @param <T>
+     *            the JavaScript definition type
+     * @param definitionType
+     *            the JavaScript definition that declares the call, not
+     *            <code>null</code>
+     * @param initializer
+     *            makes the call of the initializer on the given instance, and
+     *            gets this element, not <code>null</code>
+     * @return a registration that, when removed, invokes the cleanup callback
+     *         on the client
+     * @throws IllegalArgumentException
+     *             if the definition is not valid, as for
+     *             {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)},
+     *             or if the initializer does not make exactly one call
+     * @throws IllegalStateException
+     *             if the initializer subscribes to the result of its call
+     * @throws RuntimeException
+     *             if an argument of the call cannot be sent to the client
+     */
+    public <T extends JsModuleInvokers> Registration addJsInitializer(
+            Class<T> definitionType,
+            SerializableBiConsumer<T, Element> initializer) {
+        Objects.requireNonNull(definitionType,
+                "Definition type cannot be null");
+        Objects.requireNonNull(initializer, "Initializer cannot be null");
+        List<JsCall> calls = new ArrayList<>();
+        AtomicBoolean recording = new AtomicBoolean(true);
+        initializer.accept(
+                JsDefinitionProxy.createModuleInvokers(definitionType, call -> {
+                    if (!recording.get()) {
+                        throw new IllegalStateException("The instance that"
+                                + " an initializer gets only records its"
+                                + " call while the initializer runs. Use"
+                                + " UI.getPage().executeModuleJs() for a"
+                                + " call made later.");
+                    }
+                    calls.add(call);
+                    return InitializerCallResult.INSTANCE;
+                }), this);
+        recording.set(false);
+        if (calls.size() != 1) {
+            throw new IllegalArgumentException("An initializer makes one"
+                    + " call of " + definitionType.getName() + ", but "
+                    + calls.size() + " calls were made. Make exactly one"
+                    + " call, and add another initializer for another call.");
+        }
+        return new ElementJsInitializerRegistration(getNode(), calls.get(0));
+    }
+
+    /**
+     * What a call made by the initializer of
+     * {@link #addJsInitializer(Class, SerializableBiConsumer)} returns, for a
+     * method that declares a result. The call runs each time the element gets a
+     * new DOM node, and nothing is sent back from any of those runs.
+     */
+    private static final class InitializerCallResult
+            implements PendingJavaScriptResult {
+
+        private static final InitializerCallResult INSTANCE = new InitializerCallResult();
+
+        @Override
+        public boolean cancelExecution() {
+            return false;
+        }
+
+        @Override
+        public boolean isSentToBrowser() {
+            return false;
+        }
+
+        @Override
+        public void then(SerializableConsumer<JsonNode> resultHandler,
+                @Nullable SerializableConsumer<String> errorHandler) {
+            throw new IllegalStateException("The call of an initializer has"
+                    + " no result, since the browser sends nothing back from"
+                    + " it. Remove the subscription.");
+        }
     }
 
     private PendingJavaScriptResult scheduleJavaScriptInvocation(

@@ -29,6 +29,7 @@ import { Reactive } from './flow/reactive/Reactive';
 import { getJsProperty } from './WidgetUtil';
 import { UpdatableModelProperties } from './flow/model/UpdatableModelProperties';
 import { Console } from './Console';
+import { describeMissingFunction, findDeclaredFunction, getNameOf } from './flow/util/DeclaredJavaScript';
 
 // NodeFeatures.NodeFeatures.ELEMENT_PROPERTIES / NodeFeatures.ELEMENT_CHILDREN
 
@@ -202,6 +203,66 @@ export function disposeInitializer(node: StateNode, id: number): void {
   }
   entry.delete(id);
   invokeSafely(fn);
+}
+
+/**
+ * Runs an initializer that is a call of a module function, registered through
+ * {@link com.vaadin.flow.dom.Element#addJsInitializer}. Calls the function that
+ * the bundle has for it, as `Page.executeModuleJs` does. Registers the cleanup
+ * function that the call resolves to. Disposing of the initializer,
+ * unregistering the node or running the initializer again before that only
+ * marks this run as gone, and its cleanup function is then called as soon as it
+ * arrives.
+ *
+ * @param node - the state node owning the initializer, not `null`
+ * @param id - the UI-wide initializer id
+ * @param functionId - the identifier of the function of the bundle to call
+ * @param args - the arguments of the call
+ * @throws Error if the bundle has no function with the given identifier
+ */
+export function runModuleInitializer(node: StateNode, id: number, functionId: string, args: unknown[]): void {
+  const fn = findDeclaredFunction(functionId);
+  if (fn === undefined) {
+    throw new Error(describeMissingFunction(functionId));
+  }
+  // Stands in for the cleanup until the call resolves. Disposing of the
+  // initializer, draining the node or running the initializer again removes
+  // or replaces it, which is how the resolved call tells that its cleanup is
+  // no longer wanted.
+  const placeholder: JsCallback = () => {};
+  registerInitializer(node, id, placeholder);
+  Promise.resolve(fn.apply(null, args)).then(
+    (cleanup: unknown) => {
+      const entry = initializerCleanups.get(node);
+      const current = entry?.get(id) === placeholder;
+      if (typeof cleanup === 'function') {
+        if (current) {
+          entry!.set(id, cleanup as JsCallback);
+        } else {
+          invokeSafely(cleanup as JsCallback);
+        }
+        return;
+      }
+      if (current) {
+        entry!.delete(id);
+      }
+      if (cleanup !== undefined && cleanup !== null) {
+        Console.error(
+          `The addJsInitializer call ${getNameOf(functionId)} must resolve to a function, null or undefined; got ${typeof cleanup}`
+        );
+      }
+    },
+    (error: unknown) => {
+      const entry = initializerCleanups.get(node);
+      if (entry?.get(id) === placeholder) {
+        entry.delete(id);
+      }
+      Console.reportStacktrace(error);
+      Console.error(
+        `Exception is thrown while running the addJsInitializer call ${getNameOf(functionId)}. Stacktrace will be dumped separately.`
+      );
+    }
+  );
 }
 
 function drainInitializers(node: StateNode): void {

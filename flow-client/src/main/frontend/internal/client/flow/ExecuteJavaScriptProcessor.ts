@@ -48,7 +48,8 @@ import {
   disposeInitializer,
   populateModelProperties,
   registerInitializer,
-  registerUpdatableModelProperties
+  registerUpdatableModelProperties,
+  runModuleInitializer
 } from '../ExecuteJavaScriptElementUtils';
 import { Reactive } from './reactive/Reactive';
 import type { StateNode } from './StateNode';
@@ -71,6 +72,7 @@ interface ContextCallbacks {
   stopApplication: () => void;
   registerInitializer: (node: StateNode, id: number, cleanup: () => void) => void;
   disposeInitializer: (node: StateNode, id: number) => void;
+  runModuleInitializer: (node: StateNode, id: number, functionId: string, args: unknown[]) => void;
 }
 
 /**
@@ -260,7 +262,8 @@ export class ExecuteJavaScriptProcessor {
         }
       },
       registerInitializer,
-      disposeInitializer
+      disposeInitializer,
+      runModuleInitializer
     });
   }
 
@@ -387,6 +390,7 @@ function getContextExecutionObject(
   object.stopApplication = callbacks.stopApplication;
   object.registerInitializer = callbacks.registerInitializer;
   object.disposeInitializer = callbacks.disposeInitializer;
+  object.runModuleInitializer = callbacks.runModuleInitializer;
   return object;
 }
 

@@ -386,7 +386,9 @@ travels as a single-key wrapper object whose key is reserved:
 - `{"@v-fn": {"body": …, "captures": […], "args": […]}}` — a `JsFunction`,
   manifested on the client as a real function with its captures pre-bound.
   This is how `Element.addJsInitializer` ships a user expression as an
-  argument of the declared framework call that runs initializers.
+  argument of the declared framework call that runs initializers. An
+  initializer that is a call of a `JsModuleInvokers` interface is sent
+  as the function id and the arguments of that call instead.
 - `{"@v-fn": {"id": …, "captures": […]}}` — a `JsFunction` declared as a
   `JsSnippet` by a method of a `@JsDefinition` interface extending
   `JsSnippets`. The client looks the id up in
@@ -420,7 +422,7 @@ invocation dropped.
   it with a context object as `this`. That context carries `getNode`,
   `$appId`, the registry and the framework callbacks
   (`attachExistingElement`, `registerInitializer`, `disposeInitializer`,
-  `stopApplication`, …) that framework-authored expressions rely on.
+  `runModuleInitializer`, `stopApplication`, …) that framework-authored expressions rely on.
 - For an object it looks the function up in
   `window.Vaadin.Flow.jsDefinitions`, which the generated bundle fills,
   and applies it to the element with the arguments. A function missing

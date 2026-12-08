@@ -51,6 +51,17 @@ public class DeclaredJsModuleIT extends AbstractCspStrictIT {
     }
 
     @BrowserTest
+    public void initializerCallingAModule_runsBeforeTheCallsOfItsElement() {
+        open();
+
+        $(NativeButtonElement.class).id("connect-initializer").click();
+
+        waitUntil(ExpectedConditions.attributeToBe(By.id("initialized"),
+                "data-status", "connected by initializer"));
+        assertNoCspViolations();
+    }
+
+    @BrowserTest
     public void callOfAnUnregisteredModule_loadsItOnceAndWarns() {
         open();
         executeScript("window.unregisteredWarnings = [];"

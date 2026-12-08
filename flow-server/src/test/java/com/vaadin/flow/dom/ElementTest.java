@@ -82,9 +82,11 @@ import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.server.ErrorEvent;
@@ -2921,6 +2923,100 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./connector.js")
+    interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(Element element, String mode);
+
+        PendingJavaScriptResult initWithResult(Element element);
+
+        void initWithValue(Object value);
+    }
+
+    @Test
+    void addJsInitializer_moduleCall_emitsInitWithFunctionAndArgumentsFirst() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        element.executeJs(TestJs.class).method("beforeInit");
+        element.addJsInitializer(ConnectorJs.class, (connector,
+                initialized) -> connector.initLazy(initialized, "lazy"));
+        ui.getElement().appendChild(element);
+
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<PendingJavaScriptInvocation> pending = ui.getInternals()
+                .dumpPendingJavaScriptInvocations();
+        assertEquals(2, pending.size());
+        assertEquals(new JsCall(TestJs.class, "method", List.of("beforeInit")),
+                pending.get(1).getInvocation().getJsCall(),
+                "the initializer should run before the other calls of the element");
+        JavaScriptInvocation invocation = pending.get(0).getInvocation();
+        assertInitializerCall("initModuleCall", invocation);
+        String functionId = new JsCall(ConnectorJs.class, "initLazy",
+                List.of(element, "lazy")).getFunctionId();
+        assertEquals(List.of(0, functionId, element, "lazy", element),
+                invocation.getParameters(),
+                "the module function should be called with the arguments of the call, and the init call run on the element");
+    }
+
+    @Test
+    void addJsInitializer_moduleCallNotMadeOnce_throws() {
+        Element element = ElementFactory.createDiv();
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> element.addJsInitializer(ConnectorJs.class,
+                        (connector, initialized) -> {
+                            connector.initLazy(element, "first");
+                            connector.initLazy(element, "second");
+                        }));
+        assertTrue(exception.getMessage().contains("2 calls"),
+                exception.getMessage());
+    }
+
+    @Test
+    void addJsInitializer_moduleCallWithUnencodableArgument_throwsAndRegistersNothing() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+
+        assertThrows(RuntimeException.class, () -> element.addJsInitializer(
+                ConnectorJs.class, (connector, initialized) -> connector
+                        .initWithValue(new JsFunctionTest.Unencodable())));
+
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertTrue(
+                ui.getInternals().dumpPendingJavaScriptInvocations().isEmpty());
+    }
+
+    @Test
+    void addJsInitializer_moduleCallMadeAfterInitializerReturned_throws() {
+        Element element = ElementFactory.createDiv();
+        AtomicReference<ConnectorJs> kept = new AtomicReference<>();
+        element.addJsInitializer(ConnectorJs.class,
+                (connector, initialized) -> {
+                    kept.set(connector);
+                    connector.initLazy(element, "lazy");
+                });
+
+        ConnectorJs connector = kept.get();
+        assertThrows(IllegalStateException.class,
+                () -> connector.initLazy(element, "later"));
+    }
+
+    @Test
+    void addJsInitializer_moduleCallResultSubscribed_throws() {
+        Element element = ElementFactory.createDiv();
+        AtomicReference<PendingJavaScriptResult> result = new AtomicReference<>();
+        element.addJsInitializer(ConnectorJs.class,
+                (connector, initialized) -> result
+                        .set(connector.initWithResult(initialized)));
+
+        PendingJavaScriptResult pending = result.get();
+        assertThrows(IllegalStateException.class, () -> pending.then(value -> {
+        }));
+    }
+
+    @JsDefinition
     interface InitializerSnippetsJs extends JsSnippets {
         @JsExpression("""
                 this.classList.add($0);
@@ -2994,30 +3090,119 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    void addJsInitializer_crossRoundTripDetachReattach_rerunsInit() {
+    void addJsInitializer_firstRun_comesBeforeCallsMadeBeforeIt() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
         ui.getElement().appendChild(element);
-        element.addJsInitializer("return () => {};");
+
+        element.executeJs(TestJs.class).method("beforeInit");
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("active"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<JsCall> calls = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()).toList();
+        assertEquals(2, calls.size(), calls::toString);
+        assertEquals(InitializerJs.class, calls.get(0).definitionType(),
+                "The initializer should set up the element before its other calls run");
+        assertEquals("init", calls.get(0).methodName());
+        assertEquals(new JsCall(TestJs.class, "method", List.of("beforeInit")),
+                calls.get(1));
+    }
+
+    @Test
+    void addJsInitializer_crossRoundTripDetachReattach_rerunsInitBeforeHeldCalls() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("active"));
+        Registration removed = element.addJsInitializer(JsSnippets
+                .of(InitializerSnippetsJs.class).toggleClass("removed"));
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
         ui.getInternals().dumpPendingJavaScriptInvocations();
         ui.getInternals().getStateTree().collectChanges(c -> {
         });
 
-        // Detach, flush response (collectChanges sets wasAttached=false)
+        // Made while attached, but the element is detached before the
+        // response, so the call is held for the next attach
+        element.executeJs(TestJs.class).method("beforeDetach");
+        removed.remove();
         ui.getElement().removeAllChildren();
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertTrue(
+                ui.getInternals().dumpPendingJavaScriptInvocations().isEmpty());
         ui.getInternals().getStateTree().collectChanges(c -> {
         });
 
-        // Re-attach in the next round trip
+        element.executeJs(TestJs.class).method("whileDetached");
         ui.getElement().appendChild(element);
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
 
-        List<PendingJavaScriptInvocation> pending = ui.getInternals()
-                .dumpPendingJavaScriptInvocations();
-        assertEquals(1, pending.size(),
-                "Init should be re-emitted when the client discarded the DOM");
-        assertInitializerCall("init", pending.get(0).getInvocation());
+        List<JsCall> calls = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()).toList();
+        // The disposal of the removed initializer is held as well, and must
+        // not keep the re-run behind the held call
+        assertEquals(4, calls.size(), calls::toString);
+        assertEquals("dispose", calls.get(0).methodName());
+        assertEquals(InitializerJs.class, calls.get(1).definitionType(),
+                "The initializer should run on the new DOM element before the calls held for it");
+        assertEquals("init", calls.get(1).methodName());
+        assertEquals(
+                new JsCall(TestJs.class, "method", List.of("beforeDetach")),
+                calls.get(2));
+        assertEquals(
+                new JsCall(TestJs.class, "method", List.of("whileDetached")),
+                calls.get(3));
+    }
+
+    @Test
+    void addJsInitializer_removed_disposesAfterPendingCalls() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        Registration registration = element.addJsInitializer(JsSnippets
+                .of(InitializerSnippetsJs.class).toggleClass("active"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        ui.getInternals().dumpPendingJavaScriptInvocations();
+
+        element.executeJs(TestJs.class).method("beforeRemove");
+        registration.remove();
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        assertEquals(List.of("method", "dispose"),
+                ui.getInternals().dumpPendingJavaScriptInvocations().stream()
+                        .map(pending -> pending.getInvocation().getJsCall()
+                                .methodName())
+                        .toList(),
+                "A call made before the removal may still use what the initializer set up");
+    }
+
+    @Test
+    void addJsInitializer_replacedInOneRoundTrip_disposesBeforeReplacementAndPendingCalls() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        Registration replaced = element.addJsInitializer(JsSnippets
+                .of(InitializerSnippetsJs.class).toggleClass("replaced"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        ui.getInternals().dumpPendingJavaScriptInvocations();
+
+        element.executeJs(TestJs.class).method("beforeRemove");
+        replaced.remove();
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("replacement"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<String> methods = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()
+                        .methodName())
+                .toList();
+        assertEquals(List.of("dispose", "init", "method"), methods,
+                "The replaced initializer should be cleaned up before its replacement runs, and both before the other calls of the element");
     }
 
     @Test

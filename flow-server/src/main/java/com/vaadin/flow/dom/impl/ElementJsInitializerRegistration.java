@@ -23,12 +23,16 @@ import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.function.SerializableBiConsumer;
+import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.internal.StateTree;
 import com.vaadin.flow.internal.SuppressForbidden;
+import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
@@ -37,8 +41,9 @@ import com.vaadin.flow.shared.Registration;
 
 /**
  * Server-side bookkeeping for a JavaScript initializer registered through
- * {@link Element#addJsInitializer(String, Object...)} or
- * {@link Element#addJsInitializer(JsFunction)}.
+ * {@link Element#addJsInitializer(String, Object...)},
+ * {@link Element#addJsInitializer(JsFunction)} or
+ * {@link Element#addJsInitializer(Class, SerializableBiConsumer)}.
  * <p>
  * Re-emits the init invocation each time the client acquires a fresh DOM for
  * this element, and emits a matching dispose when the registration is removed.
@@ -46,7 +51,9 @@ import com.vaadin.flow.shared.Registration;
  * {@link InitializerJs} calls, which delegate the registry bookkeeping to the
  * {@code registerInitializer} / {@code disposeInitializer} callbacks of the
  * client-side execution context. An initializer declared as a snippet is
- * therefore not compiled from a string in the browser.
+ * therefore not compiled from a string in the browser. An initializer that is a
+ * call of a {@link JsModuleInvokers} interface is sent as the function and the
+ * arguments of that call.
  * <p>
  * For internal use only.
  * 
@@ -55,7 +62,9 @@ import com.vaadin.flow.shared.Registration;
 public final class ElementJsInitializerRegistration implements Registration {
 
     private final StateNode node;
-    private final JsFunction initializer;
+    // Exactly one of the two is set
+    private final @Nullable JsFunction initializer;
+    private final @Nullable JsCall moduleCall;
 
     // Allocated lazily from the UI-wide counter on the first emit, then
     // reused for any re-emits and the dispose invocation.
@@ -105,8 +114,35 @@ public final class ElementJsInitializerRegistration implements Registration {
      */
     public ElementJsInitializerRegistration(StateNode node,
             JsFunction initializer) {
+        this(node, Objects.requireNonNull(initializer, "initializer"), null);
+    }
+
+    /**
+     * Creates a new registration for the given call of a
+     * {@link JsModuleInvokers} interface and schedules the first init
+     * invocation if the node is currently attached.
+     * <p>
+     * The call runs as it does through
+     * {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)}, with
+     * the module as <code>this</code>. What it resolves to is the cleanup
+     * function, <code>null</code> or <code>undefined</code>.
+     *
+     * @param node
+     *            the owning state node, not {@code null}
+     * @param moduleCall
+     *            the call to run, not {@code null}
+     * @throws RuntimeException
+     *             if an argument of the call cannot be sent to the client
+     */
+    public ElementJsInitializerRegistration(StateNode node, JsCall moduleCall) {
+        this(node, null, checkArguments(moduleCall));
+    }
+
+    private ElementJsInitializerRegistration(StateNode node,
+            @Nullable JsFunction initializer, @Nullable JsCall moduleCall) {
         this.node = Objects.requireNonNull(node, "node");
-        this.initializer = Objects.requireNonNull(initializer, "initializer");
+        this.initializer = initializer;
+        this.moduleCall = moduleCall;
 
         // Do not convert to lambda: the returned registration captures this
         // listener and is stored in a field here, and lambda deserialization
@@ -121,6 +157,18 @@ public final class ElementJsInitializerRegistration implements Registration {
         if (node.isAttached()) {
             onAttach();
         }
+    }
+
+    /**
+     * Encodes the arguments of the call, which are otherwise encoded only when
+     * the initializer is sent, so that one that cannot be sent fails here, as a
+     * capture of {@link JsFunction#of(String, Object...)} does. Done before
+     * anything is registered, so a failing call leaves nothing behind.
+     */
+    private static JsCall checkArguments(JsCall moduleCall) {
+        Objects.requireNonNull(moduleCall, "moduleCall").flattenArguments()
+                .forEach(JacksonCodec::encodeWithTypeInfo);
+        return moduleCall;
     }
 
     private void onAttach() {
@@ -142,15 +190,35 @@ public final class ElementJsInitializerRegistration implements Registration {
         });
     }
 
+    /**
+     * Sends the initializer ahead of the calls of the element that have not
+     * been sent yet, since those calls may expect the initializer to have set
+     * up the element. This also covers a call held while the element was
+     * detached, which then runs on a new DOM element.
+     */
     private void emitInit(UI ui) {
         if (initializerId == -1) {
             initializerId = ui.getInternals().nextJsInitializerId();
         }
-        createInitializerJs(ui).init(initializerId, initializer);
+        InitializerJs initializerJs = createInitializerJs(ui, true);
+        if (moduleCall != null) {
+            initializerJs.initModuleCall(initializerId,
+                    moduleCall.getFunctionId(),
+                    moduleCall.flattenArguments().toArray());
+        } else {
+            initializerJs.init(initializerId,
+                    Objects.requireNonNull(initializer));
+        }
     }
 
+    /**
+     * Sends the disposal after the calls of the element that are already
+     * pending, which may still use what the initializer set up. Any initializer
+     * of the element added after it takes it along ahead of those calls, so a
+     * replaced initializer is cleaned up before its replacement runs.
+     */
     private void emitDispose(UI ui) {
-        createInitializerJs(ui).dispose(initializerId);
+        createInitializerJs(ui, false).dispose(initializerId);
     }
 
     /**
@@ -159,12 +227,17 @@ public final class ElementJsInitializerRegistration implements Registration {
      * and for the next response, as both are emitted while that response is
      * being built.
      */
-    private InitializerJs createInitializerJs(UI ui) {
+    private InitializerJs createInitializerJs(UI ui, boolean init) {
         Element element = Element.get(node);
-        return JsDefinitionProxy.create(InitializerJs.class,
-                call -> ui.getInternals().addJavaScriptInvocation(node,
-                        new JavaScriptInvocation(call, call.getExpression(),
-                                call.parametersFor(element))));
+        return JsDefinitionProxy.create(InitializerJs.class, call -> {
+            JavaScriptInvocation invocation = new JavaScriptInvocation(call,
+                    call.getExpression(), call.parametersFor(element));
+            return init
+                    ? ui.getInternals().addJavaScriptInitializer(node,
+                            invocation)
+                    : ui.getInternals().addJavaScriptInitializerDisposal(node,
+                            invocation);
+        });
     }
 
     @Override
@@ -216,6 +289,27 @@ public final class ElementJsInitializerRegistration implements Registration {
                 """)
         @JsWithExecutionContext
         void init(int initializerId, JsFunction initializer);
+
+        /**
+         * Runs a call of a module function, as
+         * {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)}
+         * does. Registers the cleanup function that the call resolves to. The
+         * cleanup is called when the client discards the DOM node of the
+         * element or the initializer is disposed of.
+         *
+         * @param initializerId
+         *            the id of the initializer, unique within the UI
+         * @param functionId
+         *            the id of the function of the bundle that runs the call
+         * @param arguments
+         *            the arguments of the call
+         */
+        @JsExpression("""
+                $executionContext.runModuleInitializer($executionContext.getNode(this), $0, $1, $2);
+                """)
+        @JsWithExecutionContext
+        void initModuleCall(int initializerId, String functionId,
+                @Nullable Object... arguments);
 
         /**
          * Calls the cleanup function that the initializer with the given id
