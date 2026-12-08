@@ -50,11 +50,8 @@ const PUSH_ID_PARAMETER = 'v-pushId';
 // atmosphere.js unsubscribes connections by url.
 const PUSH_ATTEMPT_PARAMETER = 'v-pushAttempt';
 
-/**
- * Push parameter: how many milliseconds to wait, while on the fallback
- * transport, before trying the primary transport again. Zero or less disables
- * switching back.
- */
+// Push parameter: milliseconds between attempts to switch from the fallback
+// back to the primary transport; zero or less disables them.
 export const PRIMARY_TRANSPORT_RETRY_INTERVAL_KEY = 'primaryTransportRetryInterval';
 
 // How long an attempt to return to the primary transport may take to open.
@@ -171,7 +168,6 @@ function resetWebsocketErrorRetries(socket: unknown): void {
   }
 }
 
-/** Sets properties of the live atmosphere.js request of the given socket. */
 function updateRequest(socket: unknown, values: Record<string, unknown>): void {
   const request = (socket as { request?: Record<string, unknown> } | null)?.request;
   if (request) {
@@ -179,12 +175,8 @@ function updateRequest(socket: unknown, values: Record<string, unknown>): void {
   }
 }
 
-/**
- * Closes the Atmosphere connection for the given url without telling the
- * server. Connections of one page share the Atmosphere tracking id, so the
- * close request of one would close whichever connection the server currently
- * holds under that id.
- */
+// Closes a connection without a close request: the connections of a page share
+// the Atmosphere tracking id, so the server would close the current one.
 function closeQuietly(socket: unknown, url: string): void {
   updateRequest(socket, { disableDisconnect: true });
   doDisconnect(url);
@@ -265,12 +257,9 @@ export class AtmospherePushConnection implements PushConnection {
 
   #connectedAt: number | null = null;
 
-  // Identifies the connection in #socket; callbacks of replaced connections are
-  // ignored.
   #token: object = {};
 
-  // A connection over the primary transport opened while on the fallback one;
-  // it replaces #socket once it opens.
+  // An attempt to switch from the fallback back to the primary transport.
   #probe: { token: object; uri: string; socket: unknown } | null = null;
 
   #primaryRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -331,168 +320,105 @@ export class AtmospherePushConnection implements PushConnection {
     this.#socket = doConnect(this.#pushUri, this.#config, this.#createCallbacks(this.#token));
   }
 
-  /**
-   * Creates the Atmosphere callbacks of one connection: the current one, or an
-   * attempt to return to the primary transport.
-   */
+  // Events of the current connection are handled; failures of an attempt to
+  // switch back drop it; events of replaced connections are ignored.
   #createCallbacks(token: object): AtmosphereCallbacks {
-    const isCurrent = (): boolean => this.#token === token;
-    const isProbe = (): boolean => this.#probe?.token === token;
-    const probeFailed = (): void => {
-      if (isProbe()) {
-        this.#abortProbe();
-      }
+    type Handler = (...args: unknown[]) => void;
+    const route =
+      (handle: Handler, onProbe?: Handler): Handler =>
+      (...args) => {
+        if (this.#token === token) {
+          handle(...args);
+        } else if (this.#probe?.token === token) {
+          onProbe?.(...args);
+        }
+      };
+    const drop = (): void => {
+      this.#stopPrimaryRetry();
+      this.#schedulePrimaryRetry();
     };
     return {
-      onOpen: (response) => {
-        if (isProbe()) {
-          this.#switchToProbe(response as AtmosphereResponse);
-        } else if (isCurrent()) {
-          this.onOpen(response as AtmosphereResponse);
-        }
-      },
-      onReopen: (response) => {
-        if (isCurrent()) {
-          this.onReopen(response as AtmosphereResponse);
-        }
-      },
-      onMessage: (response) => {
-        if (isCurrent() || isProbe()) {
-          this.onMessage(response as AtmosphereResponse);
-        }
-      },
-      onError: (response) => {
-        if (isCurrent()) {
-          this.onError(response as AtmosphereResponse);
-        } else {
-          probeFailed();
-        }
-      },
-      onTransportFailure: () => {
-        if (isCurrent()) {
-          this.onTransportFailure();
-        } else {
-          probeFailed();
-        }
-      },
-      onClose: (response) => {
-        if (isCurrent()) {
-          this.onClose(response as AtmosphereResponse);
-        } else {
-          probeFailed();
-        }
-      },
-      onReconnect: (request, response) => {
-        if (isCurrent()) {
-          this.onReconnect(request, response as AtmosphereResponse);
-        }
-      },
-      onClientTimeout: (response) => {
-        if (isCurrent()) {
-          this.onClientTimeout(response as AtmosphereResponse);
-        } else {
-          probeFailed();
-        }
-      },
+      onOpen: route(
+        (response) => this.onOpen(response as AtmosphereResponse),
+        (response) => this.#switchToProbe(response as AtmosphereResponse)
+      ),
+      onReopen: route((response) => this.onReopen(response as AtmosphereResponse)),
+      onMessage: route((response) => this.onMessage(response as AtmosphereResponse)),
+      onError: route((response) => this.onError(response as AtmosphereResponse), drop),
+      onTransportFailure: route(() => this.onTransportFailure(), drop),
+      onClose: route((response) => this.onClose(response as AtmosphereResponse), drop),
+      onReconnect: route((request, response) => this.onReconnect(request, response as AtmosphereResponse)),
+      onClientTimeout: route((response) => this.onClientTimeout(response as AtmosphereResponse), drop),
       getLastSeenServerSyncId: () => this.#registry.getMessageHandler().getLastSeenServerSyncId()
     };
   }
 
-  /**
-   * While connected over the fallback transport, schedules an attempt to
-   * return to the primary transport.
-   */
   #schedulePrimaryRetry(): void {
     const interval = Number(this.#config[PRIMARY_TRANSPORT_RETRY_INTERVAL_KEY]);
-    if (
-      this.#primaryRetryTimer !== null ||
-      this.#probe !== null ||
-      !(interval > 0) ||
-      this.#transport === this.#config.transport
-    ) {
-      return;
+    if (this.#primaryRetryTimer === null && this.#probe === null && interval > 0) {
+      this.#primaryRetryTimer = setTimeout(() => {
+        this.#primaryRetryTimer = null;
+        this.#probePrimaryTransport();
+      }, interval);
     }
-    this.#primaryRetryTimer = setTimeout(() => {
-      this.#primaryRetryTimer = null;
-      this.#probePrimaryTransport();
-    }, interval);
   }
 
-  /**
-   * Opens a second connection over the primary transport next to the fallback
-   * one. It neither reconnects nor falls back, so it either opens and replaces
-   * the fallback connection or fails and is dropped.
-   */
+  // Opens a connection over the primary transport next to the fallback one. It
+  // neither reconnects nor falls back: it either opens and takes over, or fails
+  // and is dropped.
   #probePrimaryTransport(): void {
     if (this.#state !== State.CONNECTED || this.#transport === this.#config.transport) {
       return;
     }
-    Console.debug(`Trying to switch the push connection back to ${String(this.#config.transport)}`);
-    const token = {};
     this.#pushAttempt += 1;
-    const uri = addGetParameter(this.#buildPushUri(), PUSH_ATTEMPT_PARAMETER, String(this.#pushAttempt));
-    this.#probe = { token, uri, socket: null };
-    const config = {
-      ...this.#config,
-      fallbackTransport: 'none',
-      reconnect: false,
-      maxWebsocketErrorRetries: 0,
-      connectTimeout: PRIMARY_TRANSPORT_PROBE_TIMEOUT_MS,
-      disableDisconnect: true
+    const probe = {
+      token: {},
+      uri: addGetParameter(this.#buildPushUri(), PUSH_ATTEMPT_PARAMETER, String(this.#pushAttempt)),
+      socket: null as unknown
     };
-    const socket = doConnect(uri, config, this.#createCallbacks(token));
-    if (this.#probe?.token === token) {
-      this.#probe.socket = socket;
-    } else if (this.#token !== token) {
-      // Failed while subscribing, before atmosphere.js registered it.
-      closeQuietly(socket, uri);
-    }
+    this.#probe = probe;
+    probe.socket = doConnect(
+      probe.uri,
+      {
+        ...this.#config,
+        fallbackTransport: 'none',
+        reconnect: false,
+        maxWebsocketErrorRetries: 0,
+        connectTimeout: PRIMARY_TRANSPORT_PROBE_TIMEOUT_MS,
+        disableDisconnect: true
+      },
+      this.#createCallbacks(probe.token)
+    );
   }
 
-  /**
-   * Makes the opened primary transport connection the current one. The server
-   * has already replaced the fallback connection with it.
-   */
+  // The server has already replaced the fallback connection with the new one.
   #switchToProbe(response: AtmosphereResponse): void {
     const probe = this.#probe!;
-    if (this.#state === State.DISCONNECTED) {
-      this.#abortProbe();
-      return;
-    }
     this.#probe = null;
-    const oldSocket = this.#socket;
-    const oldUri = this.#pushUri!;
+    // Switch first: closing fires the callbacks of the closed connection.
+    const [oldSocket, oldUri] = [this.#socket, this.#pushUri!];
     this.#token = probe.token;
     this.#socket = probe.socket;
     this.#pushUri = probe.uri;
+    closeQuietly(oldSocket, oldUri);
     // From now on it reconnects and falls back like the first connection.
     updateRequest(probe.socket, {
       fallbackTransport: this.#config.fallbackTransport,
-      reconnect: this.#config.reconnect ?? true,
+      reconnect: true,
       maxWebsocketErrorRetries: this.#config.maxWebsocketErrorRetries,
-      connectTimeout: this.#config.connectTimeout ?? -1,
-      disableDisconnect: this.#config.disableDisconnect ?? false
+      connectTimeout: -1,
+      disableDisconnect: false
     });
-    closeQuietly(oldSocket, oldUri);
     this.#connectedAt = null;
     this.onOpen(response);
   }
 
-  /** Drops a failed attempt to return to the primary transport and plans the next one. */
-  #abortProbe(): void {
-    this.#stopPrimaryRetry();
-    this.#schedulePrimaryRetry();
-  }
-
-  /** Cancels a planned or running attempt to return to the primary transport. */
   #stopPrimaryRetry(): void {
-    if (this.#primaryRetryTimer !== null) {
-      clearTimeout(this.#primaryRetryTimer);
-      this.#primaryRetryTimer = null;
-    }
+    clearTimeout(this.#primaryRetryTimer ?? undefined);
+    this.#primaryRetryTimer = null;
     const probe = this.#probe;
+    this.#probe = null;
     if (probe !== null) {
-      this.#probe = null;
       closeQuietly(probe.socket, probe.uri);
     }
   }

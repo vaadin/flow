@@ -45,7 +45,11 @@ function setupPush(serviceUrl = '/app/', contextRootUrl = '/', parameters = new 
         capture.sockets.push(socket as { request: Record<string, unknown> });
         return socket;
       },
-      unsubscribeUrl: (url: string) => log.disconnected.push(url)
+      unsubscribeUrl: (url: string) => {
+        log.disconnected.push(url);
+        // atmosphere.js fires onClose while unsubscribing.
+        capture.configs.find((config) => (config.url as unknown) === url)?.onClose?.(response('closed'));
+      }
     }
   };
   const registry = testRegistry({
