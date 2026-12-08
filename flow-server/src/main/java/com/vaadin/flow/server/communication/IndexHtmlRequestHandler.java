@@ -104,6 +104,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     public static final String LIVE_RELOAD_PORT_ATTR = "livereload.port";
     private static final String CONTENT_SECURITY_POLICY_HEADER = "Content-Security-Policy";
     private static final String CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER = "Content-Security-Policy-Report-Only";
+    private static final String USAGE_STATISTICS_ORIGIN = "https://tools.vaadin.com";
 
     // Not static: a SecureRandom in a static field would be created at build
     // time in native images that initialize classes at build time (Quarkus)
@@ -169,8 +170,14 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             // The warn mode creates the same policy as the strict mode, so
             // that the policy it reports on is the one that will be enforced
             String nonce = createContentSecurityPolicyNonce();
-            indexHtmlResponse.setContentSecurityPolicy(nonce,
-                    StrictContentSecurityPolicy.create(nonce));
+            ContentSecurityPolicy policy = StrictContentSecurityPolicy
+                    .create(nonce);
+            if (config.isUsageStatisticsEnabled()) {
+                // The browser sends the development mode usage statistics
+                // to tools.vaadin.com
+                policy.addSources("connect-src", USAGE_STATISTICS_ORIGIN);
+            }
+            indexHtmlResponse.setContentSecurityPolicy(nonce, policy);
         }
 
         addInitialFlow(initialJson, indexDocument, request);
