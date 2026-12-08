@@ -22,9 +22,11 @@ import jakarta.servlet.ServletRegistration.Dynamic;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import org.atmosphere.cpr.ApplicationConfig;
+import org.springframework.core.convert.support.DefaultConversionService;
 import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.WebApplicationInitializer;
@@ -39,6 +41,11 @@ import com.vaadin.flow.server.Constants;
  * <p>
  * Extend this class in your Spring MVC application and provide your
  * configuration classes via the {@link #getConfigurationClasses()} method.
+ * <p>
+ * The Vaadin servlet is loaded when the application starts, so that the Spring
+ * Security integration can find it before the first request. Set the
+ * {@code vaadin.load-on-startup} property to {@code false} to load it on the
+ * first request instead.
  *
  * @author Vaadin Ltd
  *
@@ -88,14 +95,16 @@ public abstract class VaadinMVCWebAppInitializer
 
         registration.setInitParameters(initParameters);
 
-        registration.setAsyncSupported(
-                Boolean.TRUE.toString().equals(env.getProperty(
-                        "vaadin.asyncSupported", Boolean.TRUE.toString())));
+        registration.setAsyncSupported(Boolean.TRUE.toString()
+                .equals(Objects.requireNonNullElse(
+                        SpringUtil.getVaadinProperty(env, "asyncSupported"),
+                        Boolean.TRUE.toString())));
         // Spring Security checks need the initialized servlet, also before
         // the first request reaches it
-        registration.setLoadOnStartup(
-                env.getProperty("vaadin.loadOnStartup", Boolean.class, true) ? 1
-                        : -1);
+        registration.setLoadOnStartup(!Boolean.FALSE
+                .equals(DefaultConversionService.getSharedInstance().convert(
+                        SpringUtil.getVaadinProperty(env, "loadOnStartup"),
+                        Boolean.class)) ? 1 : -1);
     }
 
     static String makeContextRelative(String url) {

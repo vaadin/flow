@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 import com.vaadin.flow.server.VaadinServlet;
@@ -75,6 +76,11 @@ class SpringServletTest {
             verify(servletContext)
                     .removeAttribute(SpringServlet.class.getName());
         }
+    }
+
+    @Test
+    void destroy_notInitialized_doesNotThrow() {
+        new SpringServlet(mock(ApplicationContext.class), false).destroy();
     }
 
     @Test

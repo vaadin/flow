@@ -86,7 +86,7 @@ public class RootMappedCondition implements Condition {
                 return null;
             }
         } else {
-            return environment.getProperty(URL_MAPPING_PROPERTY);
+            return SpringUtil.getVaadinProperty(environment, "urlMapping");
         }
     }
 

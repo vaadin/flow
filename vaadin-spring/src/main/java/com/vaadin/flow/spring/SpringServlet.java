@@ -124,10 +124,13 @@ public class SpringServlet extends VaadinServlet {
     @Override
     public void destroy() {
         try {
-            VaadinServletContext vaadinContext = new VaadinServletContext(
-                    getServletContext());
-            if (vaadinContext.getAttribute(SpringServlet.class) == this) {
-                vaadinContext.removeAttribute(SpringServlet.class);
+            // A servlet that was never initialized has no servlet context
+            if (getServletConfig() != null) {
+                VaadinServletContext vaadinContext = new VaadinServletContext(
+                        getServletContext());
+                if (vaadinContext.getAttribute(SpringServlet.class) == this) {
+                    vaadinContext.removeAttribute(SpringServlet.class);
+                }
             }
         } finally {
             super.destroy();
