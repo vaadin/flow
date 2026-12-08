@@ -2377,8 +2377,8 @@ public class Element extends Node<Element> {
      * This works like {@link #addJsInitializer(JsFunction)}, but the
      * initializer is a call of a function of a JavaScript module, declared by
      * an interface that extends {@link JsModuleInvokers}. Use it to set up an
-     * element with the connector of a component. The initializer makes the call
-     * on the instance it gets, and gets this element too, to pass to the call:
+     * element with the connector of a component. The initializer gets the
+     * instance and this element, and makes the call on the instance:
      *
      * <pre>
      * &#64;JsDefinition
