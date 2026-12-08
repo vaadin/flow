@@ -17,6 +17,7 @@ package com.vaadin.flow.test.dom;
 
 import org.junit.jupiter.api.Assertions;
 import org.openqa.selenium.By;
+import org.openqa.selenium.TimeoutException;
 
 import com.vaadin.flow.test.AbstractDefaultIT;
 import com.vaadin.flow.test.TestFor;
@@ -32,6 +33,7 @@ public class ViewTransitionIT extends AbstractDefaultIT {
 
         findElement(By.id("transition")).click();
         waitForLabelText("with transition");
+        checkLogsForErrors();
 
         Assertions.assertEquals("initial -> with transition", getTransitions(),
                 "The update should run in one view transition, which sees the old text before and the new text after it");
@@ -43,7 +45,13 @@ public class ViewTransitionIT extends AbstractDefaultIT {
         recordViewTransitions();
 
         findElement(By.id("hide")).click();
-        waitUntil(driver -> !findElement(By.id("label")).isDisplayed());
+        try {
+            waitUntil(driver -> !findElement(By.id("label")).isDisplayed());
+        } catch (TimeoutException e) {
+            Assertions
+                    .fail("The label should be hidden, but it is still shown");
+        }
+        checkLogsForErrors();
 
         Assertions.assertEquals("initial -> hidden", getTransitions(),
                 "The label should still be visible when the transition takes its snapshot");
@@ -56,6 +64,7 @@ public class ViewTransitionIT extends AbstractDefaultIT {
 
         findElement(By.id("no-transition")).click();
         waitForLabelText("without transition");
+        checkLogsForErrors();
 
         Assertions.assertEquals("", getTransitions(),
                 "No view transition should be started");
@@ -78,7 +87,13 @@ public class ViewTransitionIT extends AbstractDefaultIT {
     }
 
     private void waitForLabelText(String text) {
-        waitUntil(driver -> text.equals(findElement(By.id("label")).getText()));
+        try {
+            waitUntil(driver -> text
+                    .equals(findElement(By.id("label")).getText()));
+        } catch (TimeoutException e) {
+            Assertions.fail("The label text does not match. Expected: " + text
+                    + ", Actual: " + findElement(By.id("label")).getText());
+        }
     }
 
     private String getTransitions() {
