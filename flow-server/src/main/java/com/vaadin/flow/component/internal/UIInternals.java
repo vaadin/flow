@@ -927,7 +927,8 @@ public class UIInternals implements Serializable {
     /**
      * Gets all the pending JavaScript invocations that are ready to be sent to
      * a client. Retains pending JavaScript invocations owned by invisible
-     * components in the queue.
+     * components in the queue, unless they are sent whether their owner is
+     * visible or not.
      *
      * @return a list of pending JavaScript invocations
      */
@@ -942,7 +943,7 @@ public class UIInternals implements Serializable {
 
         Map<Boolean, List<PendingJavaScriptInvocation>> partition = getPendingJavaScriptInvocations()
                 .collect(Collectors.partitioningBy(
-                        invocation -> invocation.getOwner().isVisible()));
+                        PendingJavaScriptInvocation::isReadyToSend));
 
         List<PendingJavaScriptInvocation> readyToSend = partition.get(true);
         readyToSend.forEach(PendingJavaScriptInvocation::setSentToBrowser);
@@ -1856,7 +1857,7 @@ public class UIInternals implements Serializable {
      */
     public boolean isDirty() {
         return getStateTree().isDirty() || getPendingJavaScriptInvocations()
-                .anyMatch(invocation -> invocation.getOwner().isVisible());
+                .anyMatch(PendingJavaScriptInvocation::isReadyToSend);
     }
 
     /**

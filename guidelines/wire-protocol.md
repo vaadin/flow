@@ -315,6 +315,14 @@ and for declared JavaScript also the `JsCall` it came from — wrap it in a
   and retains the rest; detaching the owner discards them. **New code
   must not assume an `executeJs` issued during a request is sent in that
   request's response.**
+- The owner of a call of declared JavaScript made through the page is the
+  first `Element` or `Component` parameter of the method that is not
+  annotated with `@OptionalElement`, so `module.method(element)` is held
+  the same way as `element.executeJs(Class)`. A call without such a
+  parameter, or of a method annotated with `@OptionalElement`, is owned
+  by the root node and sent with the next response. Through the element,
+  a method annotated with `@OptionalElement` is still owned by the element
+  but not held while it is invisible.
 - `then(...)` subscribes to the return value and throws
   `IllegalStateException` once the invocation has been sent. When there
   is a subscriber, `UidlWriter` appends two return-channel parameters,

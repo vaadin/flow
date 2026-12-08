@@ -28,7 +28,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.Direction;
+import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
@@ -42,6 +44,7 @@ import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinService;
@@ -102,6 +105,107 @@ class PageTest {
                 invocation.getJsCall());
         assertEquals(Arrays.asList("grid", null), invocation.getParameters(),
                 "the arguments should be followed by nothing to run the function on");
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./chart-connector.js")
+    interface ChartConnectorJs extends JsModuleInvokers {
+        void setData(Component chart, String data);
+
+        void linkLegend(Element chart, @OptionalElement Element legend);
+
+        @OptionalElement
+        void reset(Element chart);
+    }
+
+    @Test
+    void executeModuleJs_ownerArgumentHiddenOrNotAttached_heldUntilShown() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        chart.setVisible(false);
+        ChartConnectorJs connector = mockUI.getPage()
+                .executeModuleJs(ChartConnectorJs.class);
+
+        connector.setData(chart, "secret");
+        assertEquals(List.of(), dumpJsCalls(mockUI),
+                "a call should wait for its owner to be attached");
+
+        mockUI.add(chart);
+        assertEquals(List.of(), dumpJsCalls(mockUI),
+                "a call should not carry the data of a hidden owner");
+
+        chart.setVisible(true);
+        assertEquals(List.of(new JsCall(ChartConnectorJs.class, "setData",
+                List.of(chart, "secret"))), dumpJsCalls(mockUI));
+    }
+
+    @Test
+    void executeModuleJs_optionalElement_doesNotHoldTheCall() {
+        MockUI mockUI = new MockUI();
+        Element chart = new Element("div");
+        Element legend = new Element("div");
+        mockUI.getElement().appendChild(chart, legend);
+        legend.setVisible(false);
+        ChartConnectorJs connector = mockUI.getPage()
+                .executeModuleJs(ChartConnectorJs.class);
+
+        connector.linkLegend(chart, legend);
+        assertEquals(
+                List.of(new JsCall(ChartConnectorJs.class, "linkLegend",
+                        List.of(chart, legend))),
+                dumpJsCalls(mockUI),
+                "a hidden optional element should not hold the call");
+
+        chart.setVisible(false);
+        connector.linkLegend(chart, legend);
+        connector.reset(chart);
+        assertEquals(
+                List.of(new JsCall(ChartConnectorJs.class, "reset",
+                        List.of(chart))),
+                dumpJsCalls(mockUI),
+                "the first required element should own the call, and a method annotated with @OptionalElement should wait for none");
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./chart-connector.js")
+    interface TwoOwnersJs extends JsModuleInvokers {
+        void link(Element chart, Element legend);
+    }
+
+    @JsDefinition
+    interface OptionalStringJs extends JsInvokers {
+        @JsExpression("window.alert($0)")
+        void showGreeting(@OptionalElement String greeting);
+    }
+
+    @Test
+    void executeJsWithDefinition_ambiguousOrMisplacedOptionalElement_refused() {
+        Page page = new MockUI().getPage();
+
+        IllegalArgumentException twoOwners = assertThrows(
+                IllegalArgumentException.class,
+                () -> page.executeModuleJs(TwoOwnersJs.class));
+        assertTrue(twoOwners.getMessage().contains("link"),
+                twoOwners.getMessage());
+        assertTrue(twoOwners.getMessage().contains("@OptionalElement"),
+                twoOwners.getMessage());
+
+        IllegalArgumentException misplaced = assertThrows(
+                IllegalArgumentException.class,
+                () -> page.executeJs(OptionalStringJs.class));
+        assertTrue(misplaced.getMessage().contains("showGreeting"),
+                misplaced.getMessage());
+        assertTrue(misplaced.getMessage().contains("parameter 0"),
+                misplaced.getMessage());
+    }
+
+    @Tag("div")
+    private static class ChartComponent extends Component {
+    }
+
+    private static List<JsCall> dumpJsCalls(MockUI mockUI) {
+        return mockUI.dumpPendingJsInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()).toList();
     }
 
     // Only extended, so not annotated

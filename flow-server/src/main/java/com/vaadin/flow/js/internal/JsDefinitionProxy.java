@@ -20,6 +20,7 @@ import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Parameter;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
@@ -43,6 +44,7 @@ import tools.jackson.databind.JavaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.type.TypeFactory;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.internal.TypedJavaScriptResultUtil;
 import com.vaadin.flow.component.page.JavaScriptResult;
 import com.vaadin.flow.component.page.Page;
@@ -51,6 +53,7 @@ import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.dom.Node;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.internal.BundleUtils;
@@ -59,6 +62,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
+import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
@@ -69,6 +73,7 @@ import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.OptionalElement;
 
 /**
  * Hands out implementations of JavaScript definitions, the interfaces annotated
@@ -131,6 +136,15 @@ public final class JsDefinitionProxy {
      */
     private static final ReflectionCache<Object, Map<Method, JavaType>> resultTypes = ReflectionCache
             .clearedBeforeHotswap(JsDefinitionProxy::collectResultTypes);
+
+    /**
+     * The parameters of each method of a checked JavaScript definition that can
+     * own a call made through the page, keyed by the name and the parameter
+     * count of the method, which is how a {@link JsCall} identifies it. Cleared
+     * before a redefined class is hotswapped.
+     */
+    private static final ReflectionCache<Object, Map<String, CallOwnership>> callOwnerships = ReflectionCache
+            .clearedBeforeHotswap(JsDefinitionProxy::collectCallOwnerships);
 
     private static final String RETURN_TYPES = "An interface that extends"
             + " JsInvokers or JsModuleInvokers declares JavaScript to run, with"
@@ -394,6 +408,7 @@ public final class JsDefinitionProxy {
             // imports of the interface that declares it
             importingTypes.add(method.getDeclaringClass());
             declaringTypes.add(method.getDeclaringClass());
+            checkOptionalElements(definitionType, method, snippets);
             if (method.isDefault()
                     || Modifier.isStatic(method.getModifiers())) {
                 inJava.add(method.getName());
@@ -479,6 +494,169 @@ public final class JsDefinitionProxy {
             checkImports(definitionType, importingType, snippets, module,
                     declaringTypes.contains(importingType));
         }
+    }
+
+    /**
+     * Checks that {@link OptionalElement} is only where it changes what a call
+     * waits for: on a method that runs JavaScript when it is called, or on a
+     * parameter of one that can own the call. On anything else it would look
+     * like it protects something while it does nothing.
+     */
+    private static void checkOptionalElements(Class<?> definitionType,
+            Method method, boolean snippets) {
+        Parameter[] parameters = method.getParameters();
+        boolean annotated = method.isAnnotationPresent(OptionalElement.class)
+                || Stream.of(parameters).anyMatch(parameter -> parameter
+                        .isAnnotationPresent(OptionalElement.class));
+        if (snippets && annotated) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " has " + method.getName()
+                    + " annotated with @OptionalElement, which only applies to"
+                    + " a method that runs JavaScript when it is called");
+        }
+        List<String> misplaced = new ArrayList<>();
+        for (int index = 0; index < parameters.length; index++) {
+            if (parameters[index].isAnnotationPresent(OptionalElement.class)
+                    && !canOwnCall(parameters[index].getType())) {
+                misplaced.add("parameter " + index);
+            }
+        }
+        if (!misplaced.isEmpty()) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " has " + method.getName() + " with its "
+                    + String.join(", ", misplaced)
+                    + " annotated with @OptionalElement, which only applies to"
+                    + " a parameter of type Element or Component");
+        }
+    }
+
+    private static boolean canOwnCall(Class<?> parameterType) {
+        return Node.class.isAssignableFrom(parameterType)
+                || Component.class.isAssignableFrom(parameterType);
+    }
+
+    private static Map<String, CallOwnership> collectCallOwnerships(
+            Class<?> definitionType) {
+        Map<String, CallOwnership> ownerships = new HashMap<>();
+        // Not getMethods(), whose inherited methods keep the annotations they
+        // had before the interface declaring them was hotswapped
+        for (Method method : ReflectTools
+                .getCurrentPublicMethods(definitionType)) {
+            Parameter[] parameters = method.getParameters();
+            List<Integer> owners = new ArrayList<>();
+            for (int index = 0; index < parameters.length; index++) {
+                if (canOwnCall(parameters[index].getType())
+                        && !parameters[index]
+                                .isAnnotationPresent(OptionalElement.class)) {
+                    owners.add(index);
+                }
+            }
+            ownerships.put(ownershipKey(method.getName(), parameters.length),
+                    new CallOwnership(method.getName(),
+                            method.isAnnotationPresent(OptionalElement.class),
+                            List.copyOf(owners)));
+        }
+        return Map.copyOf(ownerships);
+    }
+
+    private static String ownershipKey(String methodName, int parameterCount) {
+        return methodName + "/" + parameterCount;
+    }
+
+    private static CallOwnership findCallOwnership(JsCall call) {
+        return Objects.requireNonNull(
+                callOwnerships.get(call.definitionType())
+                        .get(ownershipKey(call.methodName(),
+                                call.arguments().size())),
+                () -> "No method " + call.methodName() + " in "
+                        + call.definitionType().getName());
+    }
+
+    /**
+     * Checks that every method of the given JavaScript definition has at most
+     * one parameter that owns a call made through the page, so that which
+     * element a call waits for is never a guess.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if a method has more than one {@link Element} or
+     *             {@link Component} parameter without {@link OptionalElement},
+     *             and is not annotated with it either
+     */
+    public static void checkCallOwners(Class<?> definitionType) {
+        List<String> ambiguous = callOwnerships.get(definitionType).values()
+                .stream()
+                .filter(ownership -> !ownership.optional()
+                        && ownership.owners().size() > 1)
+                .map(CallOwnership::methodName).distinct().sorted().toList();
+        if (!ambiguous.isEmpty()) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " has " + String.join(", ", ambiguous)
+                    + " with more than one Element or Component parameter. A"
+                    + " call through the page waits while the element it is"
+                    + " for is hidden, so annotate all but that one with"
+                    + " @OptionalElement, or the method to wait for none");
+        }
+    }
+
+    /**
+     * Finds the node that owns the given call made through the page: the node
+     * of the first {@link Element} or {@link Component} argument whose
+     * parameter is not annotated with {@link OptionalElement}, unless the
+     * method is.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param call
+     *            a call of a JavaScript definition, not <code>null</code>
+     * @return the owner node, or <code>null</code> if the call has no owner
+     *         argument or that argument is <code>null</code>
+     */
+    public static @Nullable StateNode findCallOwner(JsCall call) {
+        CallOwnership ownership = findCallOwnership(call);
+        if (ownership.optional() || ownership.owners().isEmpty()) {
+            return null;
+        }
+        Object owner = call.arguments().get(ownership.owners().get(0));
+        if (owner instanceof Component component) {
+            return component.getElement().getNode();
+        }
+        return owner instanceof Node<?> node ? node.getNode() : null;
+    }
+
+    /**
+     * Checks whether the method of the given call is annotated with
+     * {@link OptionalElement}, so that the call is sent without waiting for any
+     * element to be visible.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param call
+     *            a call of a JavaScript definition, not <code>null</code>
+     * @return <code>true</code> if the method is annotated with
+     *         {@link OptionalElement}
+     */
+    public static boolean isOptionalElementMethod(JsCall call) {
+        return findCallOwnership(call).optional();
+    }
+
+    /**
+     * Which parameters of a method of a JavaScript definition can own a call
+     * through the page.
+     *
+     * @param methodName
+     *            the name of the method
+     * @param optional
+     *            whether the method is annotated with {@link OptionalElement}
+     * @param owners
+     *            the indexes of the {@link Element} and {@link Component}
+     *            parameters that are not annotated with {@link OptionalElement}
+     */
+    private record CallOwnership(String methodName, boolean optional,
+            List<Integer> owners) implements Serializable {
     }
 
     /**
