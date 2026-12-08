@@ -68,9 +68,8 @@ public enum ContentSecurityPolicyMode {
      * application also declares in a {@code Reporting-Endpoints} response
      * header. Switching to the {@link #STRICT} mode then enforces the same
      * policy in production mode. The header is sent in development mode too,
-     * since a report-only policy blocks nothing that the development server and
-     * the development tools need, so the reports show up during development. No
-     * header is sent if the response already has a
+     * since a report-only policy blocks nothing, so the reports show up during
+     * development. No header is sent if the response already has a
      * {@code Content-Security-Policy-Report-Only} header, which is logged as a
      * warning once. An enforced {@code Content-Security-Policy} header that the
      * application sends is left as it is. This is logged as a warning once,
@@ -97,13 +96,12 @@ public enum ContentSecurityPolicyMode {
      * <p>
      * In development mode, the same policy is sent as a
      * {@code Content-Security-Policy-Report-Only} header, with the nonce on the
-     * scripts. A source that the policy does not allow yet then never breaks
-     * development, while the reports show what production mode would block.
+     * scripts, so that a source the policy does not allow yet never breaks
+     * development. The browser then reports in its console what the policy
+     * would block in production mode, such as inline scripts, {@code eval} in
+     * client-side code or resources from other origins, without blocking it.
      * When usage statistics are enabled, its {@code connect-src} also allows
-     * {@code https://tools.vaadin.com}, where the browser sends them. The
-     * browser then reports in its console what the policy would block in
-     * production mode, such as inline scripts, {@code eval} in client-side code
-     * or resources from other origins, without blocking it. As in the
+     * {@code https://tools.vaadin.com}, where the browser sends them. As in the
      * {@link #WARN} mode, no header is sent if the response already has a
      * {@code Content-Security-Policy-Report-Only} header. An enforced
      * {@code Content-Security-Policy} header is left as it is. Both cases are
