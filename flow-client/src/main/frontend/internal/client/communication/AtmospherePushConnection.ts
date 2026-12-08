@@ -50,8 +50,9 @@ const PUSH_ID_PARAMETER = 'v-pushId';
 // atmosphere.js unsubscribes connections by url.
 const PUSH_ATTEMPT_PARAMETER = 'v-pushAttempt';
 
-// Push parameter: milliseconds between attempts to switch from the fallback
-// back to the primary transport; zero or less disables them.
+// Push parameter: milliseconds until the first attempt to switch from the
+// fallback back to the primary transport; each failed attempt doubles the wait.
+// Zero or less disables them.
 export const PRIMARY_TRANSPORT_RETRY_INTERVAL_KEY = 'primaryTransportRetryInterval';
 
 // How long an attempt to return to the primary transport may take to open.
@@ -264,6 +265,10 @@ export class AtmospherePushConnection implements PushConnection {
 
   #primaryRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // Wait before the next attempt; stays 0 until the primary transport has
+  // worked once, as a client that never had it has no reason to try again.
+  #primaryRetryDelay = 0;
+
   #pushAttempt = 0;
 
   // The fallback transports in the order to try them.
@@ -342,6 +347,8 @@ export class AtmospherePushConnection implements PushConnection {
       };
     const drop = (): void => {
       this.#stopPrimaryRetry();
+      // Capped at the longest delay setTimeout supports.
+      this.#primaryRetryDelay = Math.min(this.#primaryRetryDelay * 2, 2 ** 31 - 1);
       this.#schedulePrimaryRetry();
     };
     return {
@@ -361,12 +368,11 @@ export class AtmospherePushConnection implements PushConnection {
   }
 
   #schedulePrimaryRetry(): void {
-    const interval = Number(this.#config[PRIMARY_TRANSPORT_RETRY_INTERVAL_KEY]);
-    if (this.#primaryRetryTimer === null && this.#probe === null && interval > 0) {
+    if (this.#primaryRetryTimer === null && this.#probe === null && this.#primaryRetryDelay > 0) {
       this.#primaryRetryTimer = setTimeout(() => {
         this.#primaryRetryTimer = null;
         this.#probePrimaryTransport();
-      }, interval);
+      }, this.#primaryRetryDelay);
     }
   }
 
@@ -540,6 +546,12 @@ export class AtmospherePushConnection implements PushConnection {
       default:
         throw new Error(`Got onOpen event when connection state is ${this.#state}. This should never happen.`);
     }
+    // A new connection, also of the fallback after it was lost, makes trying
+    // the primary transport worthwhile again soon.
+    if (this.#transport === this.#config.transport || this.#primaryRetryDelay > 0) {
+      this.#primaryRetryDelay = Number(this.#config[PRIMARY_TRANSPORT_RETRY_INTERVAL_KEY]);
+    }
+    this.#stopPrimaryRetry();
     this.#schedulePrimaryRetry();
   }
 

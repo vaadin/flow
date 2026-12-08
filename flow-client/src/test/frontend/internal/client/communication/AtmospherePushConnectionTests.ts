@@ -317,6 +317,9 @@ describe('AtmospherePushConnection', () => {
         const connection = new AtmospherePushConnection(setup.registry);
         await tick();
         clock = sinon.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        // The websocket works at first and is then lost.
+        setup.capture.config!.onOpen(response('websocket'));
+        setup.capture.config!.onReconnect({}, response('websocket'));
         setup.capture.config!.onTransportFailure('websocket failed', {});
         setup.capture.config!.onOpen(response('long-polling'));
         return { ...setup, connection };
@@ -351,7 +354,7 @@ describe('AtmospherePushConnection', () => {
 
         expect(connection.getTransportType()).to.equal('websocket');
         expect(connection.isBidirectional()).to.be.true;
-        expect(log.pushOk).to.equal(1); // stayed connected throughout
+        expect(log.pushOk).to.equal(2); // no new one: stayed connected throughout
         expect(log.disconnected).to.deep.equal(['/app/VAADIN/push?v-r=push&v-uiId=1']);
         // No close request: it would close the new connection on the server.
         expect(fakeSocket.request).to.include({ disableDisconnect: true });
@@ -387,8 +390,38 @@ describe('AtmospherePushConnection', () => {
         expect(connection.getTransportType()).to.equal('long-polling');
         expect(connection.isActive()).to.be.true;
 
-        clock.tick(30000);
+        // Each failed attempt doubles the wait.
+        clock.tick(59999);
+        expect(capture.configs).to.have.length(2);
+        clock.tick(1);
         expect((capture.configs[2] as Record<string, unknown>).url).to.contain('v-pushAttempt=2');
+        capture.configs[2].onClose(response('websocket'));
+        clock.tick(119999);
+        expect(capture.configs).to.have.length(3);
+        clock.tick(1);
+        expect(capture.configs).to.have.length(4);
+      });
+
+      it('tries again soon when the fallback connection was lost', async () => {
+        const { capture } = await onFallback();
+        clock.tick(30000);
+        capture.configs[1].onClose(response('websocket'));
+
+        capture.configs[0].onReconnect({}, response('long-polling'));
+        capture.configs[0].onReopen(response('long-polling'));
+        clock.tick(30000);
+        expect(capture.configs).to.have.length(3);
+      });
+
+      it('does not try when the primary transport never worked', async () => {
+        const { registry, capture } = setupPush();
+        new AtmospherePushConnection(registry);
+        await tick();
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        capture.config!.onTransportFailure('websocket failed', {});
+        capture.config!.onOpen(response('long-polling'));
+        clock.tick(600000);
+        expect(capture.configs).to.have.length(1);
       });
 
       it('stops trying when the connection is disconnected', async () => {
