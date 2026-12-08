@@ -13,25 +13,33 @@
  * License for the specific language governing permissions and limitations under
  * the License.
  */
-package com.vaadin.flow.uitest.ui;
+package com.vaadin.flow.test.dom;
 
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.router.Route;
-import com.vaadin.flow.uitest.servlet.ViewTestLayout;
 
-@Route(value = "com.vaadin.flow.uitest.ui.ViewTransitionView", layout = ViewTestLayout.class)
-public class ViewTransitionView extends AbstractDivView {
+@Route("view-transition")
+public class ViewTransitionView extends Div {
 
     public ViewTransitionView() {
         Span label = new Span("initial");
         label.setId("label");
 
-        add(label,
-                createButton("Update with transition", "transition", event -> {
+        NativeButton withTransition = new NativeButton("Update with transition",
+                event -> {
                     event.getSource().getUI().orElseThrow()
                             .enableViewTransition();
                     label.setText("with transition");
-                }), createButton("Update without transition", "no-transition",
-                        event -> label.setText("without transition")));
+                });
+        withTransition.setId("transition");
+
+        NativeButton withoutTransition = new NativeButton(
+                "Update without transition",
+                event -> label.setText("without transition"));
+        withoutTransition.setId("no-transition");
+
+        add(label, withTransition, withoutTransition);
     }
 }

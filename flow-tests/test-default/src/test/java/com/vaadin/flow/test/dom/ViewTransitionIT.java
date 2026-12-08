@@ -13,44 +13,45 @@
  * License for the specific language governing permissions and limitations under
  * the License.
  */
-package com.vaadin.flow.uitest.ui;
+package com.vaadin.flow.test.dom;
 
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Assertions;
 import org.openqa.selenium.By;
 
-import com.vaadin.flow.testutil.ChromeBrowserTest;
+import com.vaadin.flow.test.AbstractDefaultIT;
+import com.vaadin.flow.test.TestFor;
+import com.vaadin.testbench.BrowserTest;
 
-public class ViewTransitionIT extends ChromeBrowserTest {
+@TestFor(ViewTransitionView.class)
+public class ViewTransitionIT extends AbstractDefaultIT {
 
-    @Test
+    @BrowserTest
     public void enableViewTransition_changesAppliedInsideTransition() {
         open();
         recordViewTransitions();
 
         findElement(By.id("transition")).click();
-        waitForElementText("with transition");
+        waitForLabelText("with transition");
 
-        Assert.assertEquals(
-                "The update should run in one view transition, which sees the old text before and the new text after it",
-                "initial -> with transition", getTransitions());
+        Assertions.assertEquals("initial -> with transition", getTransitions(),
+                "The update should run in one view transition, which sees the old text before and the new text after it");
     }
 
-    @Test
+    @BrowserTest
     public void noViewTransitionRequested_changesAppliedDirectly() {
         open();
         recordViewTransitions();
 
         findElement(By.id("no-transition")).click();
-        waitForElementText("without transition");
+        waitForLabelText("without transition");
 
-        Assert.assertEquals("No view transition should be started", "",
-                getTransitions());
+        Assertions.assertEquals("", getTransitions(),
+                "No view transition should be started");
     }
 
     private void recordViewTransitions() {
         waitForElementPresent(By.id("label"));
-        getCommandExecutor().executeScript("""
+        executeScript("""
                 window.transitions = [];
                 const original = document.startViewTransition.bind(document);
                 document.startViewTransition = (update) => original(() => {
@@ -62,12 +63,11 @@ public class ViewTransitionIT extends ChromeBrowserTest {
                 """);
     }
 
-    private void waitForElementText(String text) {
+    private void waitForLabelText(String text) {
         waitUntil(driver -> text.equals(findElement(By.id("label")).getText()));
     }
 
     private String getTransitions() {
-        return (String) getCommandExecutor()
-                .executeScript("return window.transitions.join(', ');");
+        return (String) executeScript("return window.transitions.join(', ');");
     }
 }
