@@ -19,14 +19,22 @@
      through other BOMs, such as the ones spring-boot-dependencies imports.
      For these it puts back the super POM's central, which points at Central
      itself. It also moves that repository behind central-direct. The
-     <mirror> of central sends that repository to Google too. The groupId filter lets central-direct
-     serve only the groups listed in
+     <mirror> of central sends that repository to Google too. The groupId
+     filter lets central-direct serve only the groups listed in
      remote-repository-filters/groupId-central-direct.txt, so the BOMs are not
      read from Central ahead of the mirror. Without both, a job with an empty
      cache reads about 60 BOMs from Central and stalls on its 429 answers.
      Only the exact groups listed can fall back to Central, not their
      subgroups: those are the ones released together with the code that
      tests them.
+
+     The resolver does not filter a repository it finds no file for, and it
+     reports nothing. So the filter stops working, with only slower jobs and
+     429 warnings in their logs, when the file name no longer matches the id
+     central-direct, the directory is renamed or moved away from
+     $GITHUB_WORKSPACE, or the runner's Maven stops passing settings profile
+     properties to the resolver. Check with -X after such a change: imported
+     BOMs must resolve from central, not from central-direct.
 
      The mirror keeps the id central because Maven records in
      _remote.repositories which repository id each cached file came from, and
