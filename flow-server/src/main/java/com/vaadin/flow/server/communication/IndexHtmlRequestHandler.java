@@ -281,10 +281,10 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                 indexDocument);
 
         if (indexHtmlResponse.getContentSecurityPolicy() != null) {
-            // The dev server and dev tools need eval, so the policy is only
-            // enforced in production mode. A report-only policy blocks
-            // nothing, so it is sent in development mode too, where the
-            // developer sees its reports.
+            // The policy is only enforced in production mode, so that a
+            // source it does not allow yet never breaks development. A
+            // report-only policy blocks nothing, so it is sent in development
+            // mode too, where the developer sees its reports.
             boolean enforced = config.isProductionMode() && config
                     .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT;
             applyContentSecurityPolicy(indexHtmlResponse,
