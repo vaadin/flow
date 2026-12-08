@@ -911,14 +911,12 @@ public class UIInternals implements Serializable {
     }
 
     /**
-     * Adds a JavaScript invocation to be sent to the client ahead of the other
-     * pending invocations of the same owner node. It is placed just before the
-     * first pending invocation of the owner, or last when the owner has none.
-     * Invocations added this way for the same owner keep the order they were
-     * added in.
-     * <p>
-     * This is for JavaScript that sets up a new DOM element for the node, which
-     * the other invocations of the node expect to be done when they run.
+     * Adds an invocation that initializes the DOM element of the owner node, to
+     * be sent to the client ahead of the other pending invocations of that
+     * node, which expect the element to be initialized when they run. It is
+     * placed just before the first pending invocation of the owner that is not
+     * an initializer, or last when there is none. Initializers of the same
+     * owner keep the order they were added in.
      *
      * @param owner
      *            the node the invocation belongs to, not <code>null</code>
@@ -926,19 +924,23 @@ public class UIInternals implements Serializable {
      *            the invocation to add, not <code>null</code>
      * @return the invocation, which answers with what the client returns
      */
-    public PendingJavaScriptResult addJavaScriptInvocationAheadOfOwner(
-            StateNode owner, JavaScriptInvocation invocation) {
+    public PendingJavaScriptResult addJavaScriptInitializer(StateNode owner,
+            JavaScriptInvocation invocation) {
         session.checkHasLock();
         PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
                 owner, invocation);
-        pending.markAheadOfOwner();
+        pending.markInitializer();
         Set<PendingJavaScriptInvocation> reordered = new LinkedHashSet<>();
         for (PendingJavaScriptInvocation queued : pendingJsInvocations) {
-            if (queued.getOwner() == owner && !queued.isAheadOfOwner()) {
+            // Adding to a set: only the first add places the initializer, and
+            // the adds after it, including the one after the loop, do nothing
+            if (queued.getOwner() == owner && !queued.isInitializer()) {
                 reordered.add(pending);
             }
             reordered.add(queued);
         }
+        // Last, when the owner has no pending invocation that is not an
+        // initializer
         reordered.add(pending);
         pendingJsInvocations = reordered;
         pendingJsInvocationOwners.add(owner);

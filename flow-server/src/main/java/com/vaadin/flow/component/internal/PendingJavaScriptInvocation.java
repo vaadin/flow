@@ -48,11 +48,11 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
     private boolean canceled = false;
 
     /**
-     * Whether this invocation was queued ahead of the other invocations of its
-     * owner, with
-     * {@link UIInternals#addJavaScriptInvocationAheadOfOwner(StateNode, UIInternals.JavaScriptInvocation)}.
+     * Whether this invocation initializes the DOM element of its owner, added
+     * with
+     * {@link UIInternals#addJavaScriptInitializer(StateNode, UIInternals.JavaScriptInvocation)}.
      */
-    private boolean aheadOfOwner = false;
+    private boolean initializer = false;
 
     /**
      * The UI internals whose undelivered invocation count includes this
@@ -86,21 +86,20 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
     }
 
     /**
-     * Marks this invocation as queued ahead of the other invocations of its
+     * Marks this invocation as one that initializes the DOM element of its
      * owner.
      */
-    void markAheadOfOwner() {
-        aheadOfOwner = true;
+    void markInitializer() {
+        initializer = true;
     }
 
     /**
-     * Checks whether this invocation was queued ahead of the other invocations
-     * of its owner.
+     * Checks whether this invocation initializes the DOM element of its owner.
      *
-     * @return <code>true</code> if it was queued ahead of them
+     * @return <code>true</code> if it is an initializer
      */
-    boolean isAheadOfOwner() {
-        return aheadOfOwner;
+    boolean isInitializer() {
+        return initializer;
     }
 
     /**
