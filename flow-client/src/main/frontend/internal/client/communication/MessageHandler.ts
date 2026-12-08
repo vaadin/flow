@@ -485,9 +485,24 @@ export class MessageHandler {
       if (meta?.[META_VIEW_TRANSITION] && typeof document.startViewTransition === 'function') {
         // The browser runs the update callback asynchronously, after taking a
         // snapshot of the current DOM. Applying the changes and ending the
-        // request both wait for it, so the response lock stays held and the
-        // client stays active until the DOM has actually been updated.
-        const transition = document.startViewTransition(() => this.#applyChanges(valueMap, lock, start));
+        // request both wait for it, so the response lock stays held until the
+        // DOM has actually been updated. A pushed message has no request to
+        // keep open, so the pending callback is tracked as scheduled work to
+        // keep the client active (e.g. for TestBench's waitForVaadin).
+        const workDone = getScheduler().trackWork();
+        let transition: ViewTransition;
+        try {
+          transition = document.startViewTransition(() => {
+            try {
+              this.#applyChanges(valueMap, lock, start);
+            } finally {
+              workDone();
+            }
+          });
+        } catch (e) {
+          workDone();
+          throw e;
+        }
         finishDelegated = true;
         // ready rejects when the browser skips the animation (e.g. hidden
         // tab, or another transition starting); the changes are still

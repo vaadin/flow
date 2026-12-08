@@ -774,6 +774,25 @@ class UidlWriterTest {
     }
 
     @Test
+    void viewTransitionRequestedInBeforeClientResponse_appliesToSameResponse()
+            throws Exception {
+        UI ui = initializeUIForDependenciesTest(new TestUI());
+        UidlWriter uidlWriter = new UidlWriter();
+
+        ui.beforeClientResponse(ui,
+                context -> ui.getInternals().setViewTransitionRequested(true));
+
+        ObjectNode response = uidlWriter.createUidl(ui, false);
+        assertTrue(response.has("meta"), "Response should contain meta");
+        assertTrue(
+                response.get("meta").get(JsonConstants.META_VIEW_TRANSITION)
+                        .booleanValue(),
+                "Meta should request a view transition");
+        assertFalse(ui.getInternals().isViewTransitionRequested(),
+                "View transition flag should be reset after writing response");
+    }
+
+    @Test
     void createUidl_allChangesCollected_uiIsNotDirty() throws Exception {
         UI ui = initializeUIForDependenciesTest(new TestUI());
 

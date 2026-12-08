@@ -14,6 +14,7 @@ import {
 } from '../../../../../main/frontend/internal/client/communication/MessageHandler';
 import { ConstantPool } from '../../../../../main/frontend/internal/client/flow/ConstantPool';
 import { ResynchronizationState } from '../../../../../main/frontend/internal/client/communication/MessageSender';
+import { getScheduler } from '../../../../../main/frontend/internal/client/TrackingScheduler';
 import { DependencyLoader } from '../../../../../main/frontend/internal/client/DependencyLoader';
 import { ResourceLoader } from '../../../../../main/frontend/internal/client/ResourceLoader';
 import { runWhenEagerDependenciesLoaded } from '../../../../../main/frontend/internal/client/EagerDependencyTracker';
@@ -750,6 +751,25 @@ describe('MessageHandler', () => {
         pendingUpdate!();
 
         expect(handler.getLastSeenServerSyncId()).to.equal(1);
+      });
+
+      it('keeps the client busy until the view transition of a pushed message has applied the changes', async () => {
+        stubStartViewTransition(true);
+        const handler = new MessageHandler(makeRegistry().registry);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(getScheduler().hasWorkQueued()).to.be.false;
+
+        handle(handler, { syncId: 0, meta: { async: true, viewTransition: true } });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        expect(flushes).to.equal(0);
+        expect(getScheduler().hasWorkQueued()).to.be.true;
+
+        runPendingUpdate();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        expect(flushes).to.equal(1);
+        expect(getScheduler().hasWorkQueued()).to.be.false;
       });
 
       it('does not report a skipped view transition as an unhandled rejection', async () => {
