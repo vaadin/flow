@@ -465,26 +465,12 @@ export class MessageHandler {
     }
     let finishDelegated = false;
     try {
-      const processUidlStart = performance.now();
-      if ('changes' in valueMap) {
-        this.#processChanges(valueMap);
-      }
-      if (UIDL_KEY_EXECUTE in valueMap) {
-        // Invoke JS only after all tree changes and post-flush listeners added
-        // during message processing (hence the doubly-nested post-flush).
-        Reactive.addPostFlushListener(() =>
-          Reactive.addPostFlushListener(() =>
-            this.#registry.getExecuteJavaScriptProcessor().execute(valueMap[UIDL_KEY_EXECUTE] as unknown[][])
-          )
-        );
-      }
-
-      Console.debug(`handleUIDLMessage: ${Math.round(performance.now() - processUidlStart)} ms`);
-
       const meta = valueMap.meta as ValueMap | undefined;
       if (meta?.[META_VIEW_TRANSITION] && typeof document.startViewTransition === 'function') {
         // The browser runs the update callback asynchronously, after taking a
-        // snapshot of the current DOM. Applying the changes and ending the
+        // snapshot of the current DOM. Applying the tree changes waits for it,
+        // since some of them (e.g. visibility) update the DOM right away
+        // instead of in the reactive flush. Applying the changes and ending the
         // request both wait for it, so the response lock stays held until the
         // DOM has actually been updated. A pushed message has no request to
         // keep open, so the pending callback is tracked as scheduled work to
@@ -526,7 +512,8 @@ export class MessageHandler {
   }
 
   /**
-   * Propagates the changes of a message to the DOM and handles its metadata.
+   * Applies the tree changes of a message, propagates them to the DOM and
+   * handles its metadata.
    *
    * @param valueMap - the message payload
    * @param lock - the lock object for this response
@@ -535,6 +522,22 @@ export class MessageHandler {
   #applyChanges(valueMap: ValueMap, lock: object, start: number): void {
     let applied = false;
     try {
+      const processUidlStart = performance.now();
+      if ('changes' in valueMap) {
+        this.#processChanges(valueMap);
+      }
+      if (UIDL_KEY_EXECUTE in valueMap) {
+        // Invoke JS only after all tree changes and post-flush listeners added
+        // during message processing (hence the doubly-nested post-flush).
+        Reactive.addPostFlushListener(() =>
+          Reactive.addPostFlushListener(() =>
+            this.#registry.getExecuteJavaScriptProcessor().execute(valueMap[UIDL_KEY_EXECUTE] as unknown[][])
+          )
+        );
+      }
+
+      Console.debug(`handleUIDLMessage: ${Math.round(performance.now() - processUidlStart)} ms`);
+
       Reactive.flush();
 
       const meta = valueMap.meta as ValueMap | undefined;

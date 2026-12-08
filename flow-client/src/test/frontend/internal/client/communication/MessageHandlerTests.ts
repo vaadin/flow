@@ -736,6 +736,29 @@ describe('MessageHandler', () => {
         expect(registry.log.stopLoadings).to.equal(1);
       });
 
+      it('applies the tree changes only once the view transition runs its update', async () => {
+        stubStartViewTransition(true);
+        const wired = makeWiredRegistry();
+        const node = new StateNode(2, wired.tree);
+        wired.tree.registerNode(node);
+        const properties = node.getMap(NodeFeatures.ELEMENT_PROPERTIES);
+
+        wired.messageHandler.callHandleJSON({
+          syncId: 0,
+          meta: { viewTransition: true },
+          changes: [{ node: 2, type: 'put', feat: NodeFeatures.ELEMENT_PROPERTIES, key: 'foo', value: 'bar' }]
+        });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        // Some tree changes, such as visibility, update the DOM right away, so
+        // none may be applied before the browser has taken its snapshot
+        expect(properties.hasPropertyValue('foo')).to.be.false;
+
+        runPendingUpdate();
+
+        expect(properties.getProperty('foo').getValue()).to.equal('bar');
+      });
+
       it('holds back the next message until the view transition has applied the changes', () => {
         stubStartViewTransition(true);
         const registry = makeRegistry();

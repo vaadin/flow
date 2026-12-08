@@ -38,6 +38,18 @@ public class ViewTransitionIT extends AbstractDefaultIT {
     }
 
     @BrowserTest
+    public void enableViewTransition_visibilityChangeAppliedInsideTransition() {
+        open();
+        recordViewTransitions();
+
+        findElement(By.id("hide")).click();
+        waitUntil(driver -> !findElement(By.id("label")).isDisplayed());
+
+        Assertions.assertEquals("initial -> hidden", getTransitions(),
+                "The label should still be visible when the transition takes its snapshot");
+    }
+
+    @BrowserTest
     public void noViewTransitionRequested_changesAppliedDirectly() {
         open();
         recordViewTransitions();
@@ -51,16 +63,18 @@ public class ViewTransitionIT extends AbstractDefaultIT {
 
     private void recordViewTransitions() {
         waitForElementPresent(By.id("label"));
-        executeScript("""
-                window.transitions = [];
-                const original = document.startViewTransition.bind(document);
-                document.startViewTransition = (update) => original(() => {
-                  const label = document.getElementById('label');
-                  const before = label.textContent;
-                  update();
-                  window.transitions.push(before + ' -> ' + label.textContent);
-                });
-                """);
+        executeScript(
+                """
+                        window.transitions = [];
+                        const original = document.startViewTransition.bind(document);
+                        document.startViewTransition = (update) => original(() => {
+                          const label = document.getElementById('label');
+                          const state = () => label.hidden ? 'hidden' : label.textContent;
+                          const before = state();
+                          update();
+                          window.transitions.push(before + ' -> ' + state());
+                        });
+                        """);
     }
 
     private void waitForLabelText(String text) {

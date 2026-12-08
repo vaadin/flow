@@ -40,6 +40,14 @@ public class ViewTransitionView extends Div {
                 event -> label.setText("without transition"));
         withoutTransition.setId("no-transition");
 
-        add(label, withTransition, withoutTransition);
+        NativeButton hideWithTransition = new NativeButton(
+                "Hide with transition", event -> {
+                    event.getSource().getUI().orElseThrow()
+                            .enableViewTransition();
+                    label.setVisible(false);
+                });
+        hideWithTransition.setId("hide");
+
+        add(label, withTransition, withoutTransition, hideWithTransition);
     }
 }
