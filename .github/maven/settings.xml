@@ -9,15 +9,23 @@
      read from Google's mirror of Central first, which serves the same
      artifacts without that limit.
 
-     The mirror is not a <mirror> of central: a mirror replaces Central, and
      Google syncs from Central with a delay, so an artifact that was released
-     minutes ago is missing there and the build fails. Instead an active
-     settings profile redefines the repository central with the mirror's URL
-     and adds Central itself after it as central-direct. Settings profile
-     repositories come before the repositories of the poms, so Maven asks the
-     mirror first and falls back to Central, and then to the pom repositories,
-     when the mirror answers 404. Only artifacts the mirror does not have yet
-     are downloaded from Central.
+     minutes ago is missing there. An active settings profile therefore
+     redefines the repository central with the mirror's URL and adds Central
+     itself after it as central-direct, so Maven asks the mirror first and
+     falls back to Central when the mirror answers 404.
+
+     Two more pieces keep everything else on the mirror. When Maven reads a
+     BOM imported by another BOM, such as the ones spring-boot-dependencies
+     imports, it puts back the super POM's central, which points at Central
+     itself, and moves it behind central-direct. The <mirror> of central sends
+     that repository to Google too. The groupId filter lets central-direct
+     serve only the groups listed in
+     remote-repository-filters/groupId-central-direct.txt, so the BOMs are not
+     read from Central ahead of the mirror. Without both, a job with an empty
+     cache reads about 60 BOMs from Central and stalls on its 429 answers.
+     Only the listed groups can fall back to Central: those are the ones
+     released together with the code that tests them.
 
      The mirror keeps the id central because Maven records in
      _remote.repositories which repository id each cached file came from, and
@@ -43,6 +51,11 @@
           xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
   <mirrors>
     <mirror>
+      <id>central</id>
+      <mirrorOf>central</mirrorOf>
+      <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+    </mirror>
+    <mirror>
       <id>jboss-public-via-central</id>
       <mirrorOf>jboss-public-repository-group,jboss-public-repository,jboss,JBoss-Archive,nexus,public-jboss,public-jboss-plugins</mirrorOf>
       <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
@@ -51,6 +64,10 @@
   <profiles>
     <profile>
       <id>google-mirror-first</id>
+      <properties>
+        <aether.remoteRepositoryFilter.groupId>true</aether.remoteRepositoryFilter.groupId>
+        <aether.remoteRepositoryFilter.groupId.basedir>${env.GITHUB_WORKSPACE}/.github/maven/remote-repository-filters</aether.remoteRepositoryFilter.groupId.basedir>
+      </properties>
       <repositories>
         <repository>
           <id>central</id>
