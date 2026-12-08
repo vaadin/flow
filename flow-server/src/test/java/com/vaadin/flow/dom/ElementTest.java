@@ -2960,8 +2960,9 @@ class ElementTest extends AbstractNodeTest {
             connector.initLazy(element, "lazy");
         });
 
+        ConnectorJs connector = kept.get(0);
         assertThrows(IllegalStateException.class,
-                () -> kept.get(0).initLazy(element, "later"));
+                () -> connector.initLazy(element, "later"));
     }
 
     @Test

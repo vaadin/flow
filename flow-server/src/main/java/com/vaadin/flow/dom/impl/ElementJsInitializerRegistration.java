@@ -138,18 +138,6 @@ public final class ElementJsInitializerRegistration implements Registration {
         this(node, null, checkArguments(moduleCall));
     }
 
-    /**
-     * Encodes the arguments of the call, which are otherwise encoded only when
-     * the initializer is sent, so that one that cannot be sent fails here, as a
-     * capture of {@link JsFunction#of(String, Object...)} does. Done before
-     * anything is registered, so a failing call leaves nothing behind.
-     */
-    private static JsCall checkArguments(JsCall moduleCall) {
-        Objects.requireNonNull(moduleCall, "moduleCall").flattenArguments()
-                .forEach(JacksonCodec::encodeWithTypeInfo);
-        return moduleCall;
-    }
-
     private ElementJsInitializerRegistration(StateNode node,
             @Nullable JsFunction initializer, @Nullable JsCall moduleCall) {
         this.node = Objects.requireNonNull(node, "node");
@@ -169,6 +157,18 @@ public final class ElementJsInitializerRegistration implements Registration {
         if (node.isAttached()) {
             onAttach();
         }
+    }
+
+    /**
+     * Encodes the arguments of the call, which are otherwise encoded only when
+     * the initializer is sent, so that one that cannot be sent fails here, as a
+     * capture of {@link JsFunction#of(String, Object...)} does. Done before
+     * anything is registered, so a failing call leaves nothing behind.
+     */
+    private static JsCall checkArguments(JsCall moduleCall) {
+        Objects.requireNonNull(moduleCall, "moduleCall").flattenArguments()
+                .forEach(JacksonCodec::encodeWithTypeInfo);
+        return moduleCall;
     }
 
     private void onAttach() {
