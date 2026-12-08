@@ -82,7 +82,6 @@ import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
-import com.vaadin.flow.spring.SpringUtil;
 
 /**
  * A {@link SecurityConfigurer} specifically designed for Vaadin applications.
@@ -1095,7 +1094,11 @@ public final class VaadinSecurityConfigurer
             }
         }
         Environment env = getApplicationContext().getEnvironment();
-        String value = SpringUtil.getVaadinProperty(env, name);
+        // Both spellings of the Spring property, as SpringUtil reads them
+        String value = env.getProperty("vaadin.content-security-policy");
+        if (value == null) {
+            value = env.getProperty("vaadin." + name);
+        }
         // A context parameter of the servlet context has no prefix
         return value != null ? value : env.getProperty(name);
     }
