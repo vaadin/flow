@@ -16,6 +16,7 @@
 package com.vaadin.flow.spring;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -24,6 +25,11 @@ import java.io.IOException;
 import java.io.PrintWriter;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+
+import com.vaadin.flow.server.VaadinServlet;
+import com.vaadin.flow.server.VaadinServletService;
+import com.vaadin.flow.spring.instantiator.SpringInstantiatorTest;
 
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -39,6 +45,19 @@ class SpringServletTest {
     private final ServletOutputStream outputStream = mock(
             ServletOutputStream.class);
     private final PrintWriter writer = mock(PrintWriter.class);
+
+    @Test
+    void init_registersServletInVaadinContext() throws ServletException {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.refresh();
+            VaadinServletService service = (VaadinServletService) SpringInstantiatorTest
+                    .getService(context, null);
+            VaadinServlet servlet = service.getServlet();
+
+            verify(servlet.getServletContext())
+                    .setAttribute(SpringServlet.class.getName(), servlet);
+        }
+    }
 
     @Test
     void forward_closesOutputStreamThroughGivenResponse() throws IOException {

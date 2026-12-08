@@ -26,9 +26,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockServletContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -44,6 +44,7 @@ import com.vaadin.flow.router.Router;
 import com.vaadin.flow.server.HandlerHelper.RequestType;
 import com.vaadin.flow.server.MockVaadinContext;
 import com.vaadin.flow.server.RouteRegistry;
+import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.AccessPathChecker;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import com.vaadin.flow.server.startup.ApplicationRouteRegistry;
@@ -67,6 +68,8 @@ import static org.mockito.Mockito.when;
         SpringSecurityAutoConfiguration.class, })
 class RequestUtilPathAccessTest {
 
+    private static final MockServletContext SERVLET_CONTEXT = new MockServletContext();
+
     @Autowired
     RequestUtil requestUtil;
 
@@ -77,13 +80,11 @@ class RequestUtilPathAccessTest {
     VaadinConfigurationProperties vaadinConfigurationProperties;
 
     @MockitoBean
-    private ServletRegistrationBean<SpringServlet> springServletRegistration;
-
-    @MockitoBean
     private AccessPathChecker accessPathChecker;
 
     @BeforeEach
     void setupMockAccessPathChecker() {
+        SERVLET_CONTEXT.removeAttribute(SpringServlet.class.getName());
         Set<String> publicPaths = Set.of("", "alias/public", "other",
                 "alias/other");
         Set<String> publicPathsPrefix = Set.of("tpl/public/", "tpl/other/");
@@ -372,7 +373,8 @@ class RequestUtilPathAccessTest {
         DeploymentConfiguration deploymentConfiguration = mock(
                 DeploymentConfiguration.class);
 
-        when(springServletRegistration.getServlet()).thenReturn(servlet);
+        new VaadinServletContext(SERVLET_CONTEXT)
+                .setAttribute(SpringServlet.class, servlet);
         if (inited) {
             when(servlet.getService()).thenReturn(service);
         }
@@ -410,7 +412,8 @@ class RequestUtilPathAccessTest {
     static MockHttpServletRequest createRequest(String pathInfo,
             RequestType type, Map<String, String> headers) {
         String uri = (pathInfo == null ? "/" : pathInfo);
-        MockHttpServletRequest r = new MockHttpServletRequest("GET", uri);
+        MockHttpServletRequest r = new MockHttpServletRequest(SERVLET_CONTEXT,
+                "GET", uri);
         r.setPathInfo(pathInfo);
         if (type != null) {
             r.setParameter(ApplicationConstants.REQUEST_TYPE_PARAMETER,

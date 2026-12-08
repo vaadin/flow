@@ -16,6 +16,7 @@
 package com.vaadin.flow.spring;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -37,6 +38,7 @@ import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.ServiceException;
 import com.vaadin.flow.server.VaadinServlet;
+import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.VaadinServletService;
 
 /**
@@ -107,6 +109,15 @@ public class SpringServlet extends VaadinServlet {
     public SpringServlet(ApplicationContext context, boolean rootMapping) {
         this.context = context;
         this.rootMapping = rootMapping;
+    }
+
+    @Override
+    public void init(ServletConfig servletConfig) throws ServletException {
+        super.init(servletConfig);
+        // Lets the Spring Security integration find the service also when the
+        // servlet is not registered through a Spring Boot registration bean
+        new VaadinServletContext(getServletContext())
+                .setAttribute(SpringServlet.class, this);
     }
 
     @Override
