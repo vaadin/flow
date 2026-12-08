@@ -82,9 +82,11 @@ import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.server.ErrorEvent;
 import com.vaadin.flow.server.MockVaadinServletService;
@@ -2886,6 +2888,61 @@ class ElementTest extends AbstractNodeTest {
         assertTrue(exception.getMessage().contains("[event]"),
                 "the message should name the declared arguments: "
                         + exception.getMessage());
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./connector.js")
+    interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(Element element, String mode);
+
+        PendingJavaScriptResult initWithResult(Element element);
+    }
+
+    @Test
+    void addJsInitializer_moduleCall_emitsInitWithFunctionAndArguments() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        element.addJsInitializer(ConnectorJs.class,
+                connector -> connector.initLazy(element, "lazy"));
+        ui.getElement().appendChild(element);
+
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<PendingJavaScriptInvocation> pending = ui.getInternals()
+                .dumpPendingJavaScriptInvocations();
+        assertEquals(1, pending.size());
+        JavaScriptInvocation invocation = pending.get(0).getInvocation();
+        assertInitializerCall("initModuleCall", invocation);
+        String functionId = new JsCall(ConnectorJs.class, "initLazy",
+                List.of(element, "lazy")).getFunctionId();
+        assertEquals(List.of(0, functionId, element, "lazy", element),
+                invocation.getParameters(),
+                "the module function should be called with the arguments of the call, and the init call run on the element");
+    }
+
+    @Test
+    void addJsInitializer_moduleCallNotMadeOnce_throws() {
+        Element element = ElementFactory.createDiv();
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> element.addJsInitializer(ConnectorJs.class, connector -> {
+                    connector.initLazy(element, "first");
+                    connector.initLazy(element, "second");
+                }));
+        assertTrue(exception.getMessage().contains("2 calls"),
+                exception.getMessage());
+    }
+
+    @Test
+    void addJsInitializer_moduleCallResultSubscribed_throws() {
+        Element element = ElementFactory.createDiv();
+
+        assertThrows(IllegalStateException.class,
+                () -> element.addJsInitializer(ConnectorJs.class,
+                        connector -> connector.initWithResult(element)
+                                .then(value -> {
+                                })));
     }
 
     @JsDefinition

@@ -4,7 +4,8 @@ import {
   disposeInitializer,
   populateModelProperties,
   registerInitializer,
-  registerUpdatableModelProperties
+  registerUpdatableModelProperties,
+  runModuleInitializer
 } from '../../../../main/frontend/internal/client/ExecuteJavaScriptElementUtils';
 import { UpdatableModelProperties } from '../../../../main/frontend/internal/client/flow/model/UpdatableModelProperties';
 import { StateNode } from '../../../../main/frontend/internal/client/flow/StateNode';
@@ -108,6 +109,77 @@ describe('ExecuteJavaScriptElementUtils', () => {
       registerInitializer(node, 2, () => cleaned.push('2'));
       expect(() => tree.unregisterNode(node)).to.not.throw();
       expect(cleaned).to.deep.equal(['2']);
+    });
+  });
+
+  describe('module call initializers', () => {
+    type Flow = { jsDefinitions?: Record<string, (...args: unknown[]) => unknown> };
+    const flow = (): Flow => {
+      const w = window as unknown as { Vaadin: { Flow: Flow } };
+      w.Vaadin ??= { Flow: {} };
+      w.Vaadin.Flow ??= {};
+      return w.Vaadin.Flow;
+    };
+    let previous: Flow['jsDefinitions'];
+
+    beforeEach(() => {
+      previous = flow().jsDefinitions;
+    });
+    afterEach(() => {
+      flow().jsDefinitions = previous;
+    });
+
+    // Declares a module call whose promises the case resolves when it wants
+    // to, one resolver per call, each to a cleanup named after the call.
+    function declareCall(cleaned: string[]): { calls: unknown[][]; resolvers: Array<() => void> } {
+      const calls: unknown[][] = [];
+      const resolvers: Array<() => void> = [];
+      flow().jsDefinitions = {
+        ...previous,
+        callId: async (...args: unknown[]) => {
+          calls.push(args);
+          return new Promise((done) => {
+            resolvers.push(() => done(() => cleaned.push(`cleanup ${String(args[0])}`)));
+          });
+        }
+      };
+      return { calls, resolvers };
+    }
+
+    // Lets the promise callbacks of the resolved calls run.
+    const settle = async (): Promise<void> => new Promise((done) => setTimeout(done));
+
+    it('registers the cleanup that the call resolves to', async () => {
+      const node = makeNode();
+      const cleaned: string[] = [];
+      const call = declareCall(cleaned);
+      runModuleInitializer(node, 1, 'callId', ['a', 2]);
+      expect(call.calls).to.deep.equal([['a', 2]]);
+      call.resolvers[0]();
+      await settle();
+      expect(cleaned).to.deep.equal([]);
+      disposeInitializer(node, 1);
+      expect(cleaned).to.deep.equal(['cleanup a']);
+    });
+
+    it('calls a cleanup that arrives after the initializer is gone', async () => {
+      const disposedNode = makeNode();
+      const drainedNode = makeNode();
+      const cleaned: string[] = [];
+      const call = declareCall(cleaned);
+      runModuleInitializer(disposedNode, 1, 'callId', ['disposed']);
+      runModuleInitializer(drainedNode, 2, 'callId', ['drained']);
+      disposeInitializer(disposedNode, 1);
+      tree.unregisterNode(drainedNode);
+      expect(cleaned).to.deep.equal([]);
+      call.resolvers.forEach((resolve) => resolve());
+      await settle();
+      expect(cleaned.sort()).to.deep.equal(['cleanup disposed', 'cleanup drained']);
+    });
+
+    it('throws for a function that the bundle does not have', () => {
+      flow().jsDefinitions = {};
+      expect(() => runModuleInitializer(makeNode(), 1, 'missingId', [])).to.throw('missingId');
     });
   });
 
