@@ -578,10 +578,15 @@ public class Page implements Serializable {
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
      * in Java is not sent to a production browser either.
      * <p>
-     * A call of a method that has an {@link Element} or a
+     * A call of a method that has an {@link Element}, another
+     * {@link com.vaadin.flow.dom.Node} or a
      * {@link com.vaadin.flow.component.Component} parameter is held while the
      * element given in the first such parameter is not attached or not visible,
-     * as described for {@link #executeModuleJs(Class)}.
+     * as described for {@link #executeModuleJs(Class)}. Calling a method with
+     * more than one such parameter without {@link OptionalElement} throws an
+     * {@link IllegalArgumentException}. The other methods of the interface
+     * still work, since the interface may also be used with
+     * {@link Element#executeJs(Class)}.
      * <p>
      * To call the functions of a JavaScript module, use
      * {@link #executeModuleJs(Class)}.
@@ -691,7 +696,8 @@ public class Page implements Serializable {
      * interface that declares no methods, such as a definition that only
      * inherits them, must not have any {@link JsDefinitionImport}.
      * <p>
-     * A call of a method that has an {@link Element} or a
+     * A call of a method that has an {@link Element}, another
+     * {@link com.vaadin.flow.dom.Node} or a
      * {@link com.vaadin.flow.component.Component} parameter is for the element
      * given in the first such parameter. It is held on the server while that
      * element is not attached or not visible. It is discarded if the element is

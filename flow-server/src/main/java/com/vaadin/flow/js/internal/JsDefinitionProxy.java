@@ -603,9 +603,9 @@ public final class JsDefinitionProxy {
 
     /**
      * Finds the node that owns the given call made through the page: the node
-     * of the first {@link Element} or {@link Component} argument whose
-     * parameter is not annotated with {@link OptionalElement}, unless the
-     * method is.
+     * of the first {@link Element}, other {@link Node} or {@link Component}
+     * argument whose parameter is not annotated with {@link OptionalElement},
+     * unless the method is.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
@@ -614,10 +614,11 @@ public final class JsDefinitionProxy {
      * @return the owner node, or <code>null</code> if the call has no owner
      *         argument or that argument is <code>null</code>
      * @throws IllegalArgumentException
-     *             if the method has more than one {@link Element} or
+     *             if the method has more than one {@link Node} or
      *             {@link Component} parameter without {@link OptionalElement},
      *             and is not annotated with it either, so which element the
-     *             call waits for would be a guess
+     *             call waits for would be a guess. A module definition with
+     *             such a method is refused before any call is made
      */
     public static @Nullable StateNode findCallOwner(JsCall call) {
         CallOwnership ownership = findCallOwnership(call);

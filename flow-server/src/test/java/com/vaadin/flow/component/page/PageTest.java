@@ -115,7 +115,7 @@ class PageTest {
         void linkLegend(Element chart, @OptionalElement Element legend);
 
         @OptionalElement
-        void reset(Element chart);
+        void reset(Element chart, Element legend);
     }
 
     @Test
@@ -198,10 +198,10 @@ class PageTest {
 
         chart.setVisible(false);
         connector.linkLegend(chart, legend);
-        connector.reset(chart);
+        connector.reset(chart, legend);
         assertEquals(
                 List.of(new JsCall(ChartConnectorJs.class, "reset",
-                        List.of(chart))),
+                        List.of(chart, legend))),
                 dumpJsCalls(mockUI),
                 "the first required element should own the call, and a method annotated with @OptionalElement should wait for none");
     }
