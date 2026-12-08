@@ -77,8 +77,7 @@ public class DeclaredJsModuleView extends Div {
         Span initialized = new Span("waiting");
         initialized.setId("initialized");
         Element element = initialized.getElement();
-        element.addJsInitializer(ConnectorJs.class,
-                connector -> connector.initLazy(element));
+        element.addJsInitializer(ConnectorJs.class, ConnectorJs::initLazy);
         element.executeJs(ConnectedJs.class)
                 .setStatus("connected by initializer");
         return initialized;

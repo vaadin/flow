@@ -60,6 +60,7 @@ import com.vaadin.flow.dom.impl.BasicTextElementStateProvider;
 import com.vaadin.flow.dom.impl.CustomAttribute;
 import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration;
 import com.vaadin.flow.dom.impl.ThemeListImpl;
+import com.vaadin.flow.function.SerializableBiConsumer;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
@@ -2376,8 +2377,8 @@ public class Element extends Node<Element> {
      * This works like {@link #addJsInitializer(JsFunction)}, but the
      * initializer is a call of a function of a JavaScript module, declared by
      * an interface that extends {@link JsModuleInvokers}. Use it to set up an
-     * element with the connector of a component. The consumer makes the call on
-     * the instance it gets:
+     * element with the connector of a component. The initializer makes the call
+     * on the instance it gets, and gets this element too, to pass to the call:
      *
      * <pre>
      * &#64;JsDefinition
@@ -2388,9 +2389,8 @@ public class Element extends Node<Element> {
      *     void initLazy(Element grid);
      * }
      *
-     * Element grid = getElement();
-     * grid.addJsInitializer(GridConnectorJs.class,
-     *         connector -&gt; connector.initLazy(grid));
+     * getElement().addJsInitializer(GridConnectorJs.class,
+     *         GridConnectorJs::initLazy);
      * </pre>
      * <p>
      * The call runs as one made through
@@ -2404,8 +2404,8 @@ public class Element extends Node<Element> {
      * away. The browser sends nothing back. Subscribing to the result of a
      * method that declares one throws an {@link IllegalStateException}.
      * <p>
-     * The instance only records the call while the consumer runs. Do not keep
-     * it for later: a call made on it after this method returns throws an
+     * The instance only records the call while the initializer runs. Do not
+     * keep it for later: a call made on it after this method returns throws an
      * {@link IllegalStateException}. Use
      * {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)} for a
      * call made later.
@@ -2422,8 +2422,8 @@ public class Element extends Node<Element> {
      *            the JavaScript definition that declares the call, not
      *            <code>null</code>
      * @param initializer
-     *            makes the call of the initializer on the given instance, not
-     *            <code>null</code>
+     *            makes the call of the initializer on the given instance, and
+     *            gets this element, not <code>null</code>
      * @return a registration that, when removed, invokes the cleanup callback
      *         on the client
      * @throws IllegalArgumentException
@@ -2436,7 +2436,8 @@ public class Element extends Node<Element> {
      *             if an argument of the call cannot be sent to the client
      */
     public <T extends JsModuleInvokers> Registration addJsInitializer(
-            Class<T> definitionType, SerializableConsumer<T> initializer) {
+            Class<T> definitionType,
+            SerializableBiConsumer<T, Element> initializer) {
         Objects.requireNonNull(definitionType,
                 "Definition type cannot be null");
         Objects.requireNonNull(initializer, "Initializer cannot be null");
@@ -2453,7 +2454,7 @@ public class Element extends Node<Element> {
                     }
                     calls.add(call);
                     return InitializerCallResult.INSTANCE;
-                }));
+                }), this);
         recording.set(false);
         if (calls.size() != 1) {
             throw new IllegalArgumentException("An initializer makes one"
@@ -2466,7 +2467,7 @@ public class Element extends Node<Element> {
 
     /**
      * What a call made by the initializer of
-     * {@link #addJsInitializer(Class, SerializableConsumer)} returns, for a
+     * {@link #addJsInitializer(Class, SerializableBiConsumer)} returns, for a
      * method that declares a result. The call runs each time the element gets a
      * new DOM node, and nothing is sent back from any of those runs.
      */

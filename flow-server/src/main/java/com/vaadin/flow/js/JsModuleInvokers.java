@@ -28,7 +28,7 @@ import com.vaadin.flow.dom.Element;
  * the call, and the browser runs it. To run a call each time the browser
  * creates the DOM node of an element, such as one that installs a connector,
  * add it with
- * {@link Element#addJsInitializer(Class, com.vaadin.flow.function.SerializableConsumer)}.
+ * {@link Element#addJsInitializer(Class, com.vaadin.flow.function.SerializableBiConsumer)}.
  * <p>
  * The module is the one that the interface imports with a
  * {@link JsDefinitionImport} that sets only <code>from</code>. The interface

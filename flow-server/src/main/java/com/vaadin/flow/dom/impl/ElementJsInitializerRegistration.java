@@ -23,7 +23,7 @@ import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
-import com.vaadin.flow.function.SerializableConsumer;
+import com.vaadin.flow.function.SerializableBiConsumer;
 import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.internal.StateTree;
@@ -43,7 +43,7 @@ import com.vaadin.flow.shared.Registration;
  * Server-side bookkeeping for a JavaScript initializer registered through
  * {@link Element#addJsInitializer(String, Object...)},
  * {@link Element#addJsInitializer(JsFunction)} or
- * {@link Element#addJsInitializer(Class, SerializableConsumer)}.
+ * {@link Element#addJsInitializer(Class, SerializableBiConsumer)}.
  * <p>
  * Re-emits the init invocation each time the client acquires a fresh DOM for
  * this element, and emits a matching dispose when the registration is removed.

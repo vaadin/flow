@@ -2904,8 +2904,8 @@ class ElementTest extends AbstractNodeTest {
     void addJsInitializer_moduleCall_emitsInitWithFunctionAndArguments() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
-        element.addJsInitializer(ConnectorJs.class,
-                connector -> connector.initLazy(element, "lazy"));
+        element.addJsInitializer(ConnectorJs.class, (connector,
+                initialized) -> connector.initLazy(initialized, "lazy"));
         ui.getElement().appendChild(element);
 
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
@@ -2928,10 +2928,11 @@ class ElementTest extends AbstractNodeTest {
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> element.addJsInitializer(ConnectorJs.class, connector -> {
-                    connector.initLazy(element, "first");
-                    connector.initLazy(element, "second");
-                }));
+                () -> element.addJsInitializer(ConnectorJs.class,
+                        (connector, initialized) -> {
+                            connector.initLazy(element, "first");
+                            connector.initLazy(element, "second");
+                        }));
         assertTrue(exception.getMessage().contains("2 calls"),
                 exception.getMessage());
     }
@@ -2942,8 +2943,8 @@ class ElementTest extends AbstractNodeTest {
         Element element = ElementFactory.createDiv();
         ui.getElement().appendChild(element);
 
-        assertThrows(RuntimeException.class, () -> element
-                .addJsInitializer(ConnectorJs.class, connector -> connector
+        assertThrows(RuntimeException.class, () -> element.addJsInitializer(
+                ConnectorJs.class, (connector, initialized) -> connector
                         .initWithValue(new JsFunctionTest.Unencodable())));
 
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
@@ -2955,10 +2956,11 @@ class ElementTest extends AbstractNodeTest {
     void addJsInitializer_moduleCallMadeAfterInitializerReturned_throws() {
         Element element = ElementFactory.createDiv();
         List<ConnectorJs> kept = new ArrayList<>();
-        element.addJsInitializer(ConnectorJs.class, connector -> {
-            kept.add(connector);
-            connector.initLazy(element, "lazy");
-        });
+        element.addJsInitializer(ConnectorJs.class,
+                (connector, initialized) -> {
+                    kept.add(connector);
+                    connector.initLazy(element, "lazy");
+                });
 
         ConnectorJs connector = kept.get(0);
         assertThrows(IllegalStateException.class,
@@ -2971,8 +2973,8 @@ class ElementTest extends AbstractNodeTest {
 
         assertThrows(IllegalStateException.class,
                 () -> element.addJsInitializer(ConnectorJs.class,
-                        connector -> connector.initWithResult(element)
-                                .then(value -> {
+                        (connector, initialized) -> connector
+                                .initWithResult(initialized).then(value -> {
                                 })));
     }
 
