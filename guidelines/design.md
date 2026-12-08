@@ -154,6 +154,79 @@ The reasoning behind the rules in the Nullability section of
   permits omissions; translating it at the boundary keeps those nulls out of
   the public API.
 
+#### Annotating existing API
+
+The rules above are written for new code. Retrofitting JSpecify annotations
+onto a class that already ships has traps of its own, and the fix for one of
+them tends to break something else. The points below explain the rules on
+annotating existing classes in the Nullability section of
+[`CONVENTIONS.md`](../CONVENTIONS.md#nullability):
+
+- **It can be a Kotlin source break.** Kotlin reads JSpecify annotations as
+  strict (the default since Kotlin 2.1), so marking an existing getter such as
+  `Element.getParent()` `@Nullable` makes `el.parent.tag` a compile error.
+  Making a parameter `@Nullable` relaxes the contract for callers, but a Kotlin
+  subclass whose override still declares that parameter non-null stops
+  compiling. Null-marking a class breaks the other way round, because every
+  unannotated type in it becomes non-null for Kotlin: a Kotlin caller passing
+  `null` to such a parameter stops compiling, and so does a Kotlin override
+  that declares the parameter nullable. Return types only get stricter:
+  callers do not notice, but a Kotlin override declaring a nullable return
+  type stops compiling. Java callers are unaffected unless they run NullAway,
+  which is why the change looks safe from the Java side.
+- **Wildcards clash with overrides.** Changing a parameter of a non-final
+  method from `SerializableFunction<UI, Registration>` to
+  `SerializableFunction<UI, ? extends @Nullable Registration>` keeps the
+  erasure but changes the signature, so an existing override with the old
+  parameter type fails with "name clash: … have the same erasure, yet neither
+  overrides the other".
+- **An annotated type argument is not equivalent.** Annotating the type argument
+  suits a parameter that callers fill with a lambda, such as
+  `whenAttached(SerializableFunction<UI, @Nullable Registration>)`: a lambda
+  adapts to the expected type, and a plain Java override that keeps the old type
+  argument still compiles and is called. Type arguments are invariant, though,
+  so a variable declared as `SerializableFunction<UI, Registration>` no longer
+  fits in Kotlin or under NullAway, and neither does a Kotlin or null-marked
+  Java override with the old type argument.
+- **When `@NullUnmarked` is the right tool.** `Element.bindText` accepts a
+  signal whose value may be `null`, so its accurate type is
+  `Signal<@Nullable String>`, and a new method would declare exactly that.
+  Retrofitting it breaks the most common call, though: type arguments are
+  invariant, so a Kotlin or NullAway caller passing a `ValueSignal<String>` gets
+  a type mismatch (plain `javac` ignores the annotation), and the returned
+  `SignalBinding<String>` would have to change with it. Leaving `Signal<String>`
+  in a null-marked class is wrong the other way: it says the value is never
+  `null`, so a Kotlin caller holding a `Signal<String?>` cannot pass it.
+  `Signal<? extends @Nullable String>` accepts both but breaks overrides, as
+  above. `@NullUnmarked` on the method leaves the parameter's nullness
+  unspecified, so both kinds of signal are accepted and the signature stays as
+  it is. An override in a null-marked subclass is best left `@NullUnmarked` too,
+  so that callers going through the subclass type are not broken in the same
+  way. A major version, where source breaks are allowed, can switch to
+  `Signal<@Nullable String>`. Until then, the cost is that `@NullUnmarked` turns
+  off checking for every parameter and the return type of the method, so it is
+  only for methods where no annotation works, with a comment on each saying why,
+  so that nobody "fixes" it by annotating the type argument before then.
+- **Overloads keep their delegation.** If `getProperty(String)` delegates to
+  `getProperty(String, String)`, a subclass may override either one and rely
+  on the other going through it. Splitting the two to give them different
+  nullness changes which override takes effect. Check how callers actually use
+  an overload before tightening it, too: `getProperty(name, null)` is a common
+  idiom, so a non-null `defaultValue` contract would not hold.
+- **Siblings agree.** `callJsFunction`, `executeJs(String, Object...)` and
+  `addJsInitializer(String, Object...)` all take a varargs array of JavaScript
+  arguments, and all treat a `null` array as no arguments. The two string-based
+  ones are deprecated, because the strict Content Security Policy mode rejects
+  them unless the string is declared in an interface marked `@JsStringFallback`,
+  but they still ship and keep the same contract. A caller should not find that
+  `null` is accepted by one and throws a `NullPointerException` in another.
+- **Package-level `@NullMarked` covers every class.** With NullAway's
+  `OnlyNullMarked`, `@NullMarked` in `package-info.java` makes every class in
+  the package checked, and for Kotlin every unannotated type in it becomes
+  non-null without anyone having audited it. Marking class by class, as the
+  `Table*` and media classes in `com.vaadin.flow.component.html` are, keeps
+  that to the classes that have been reviewed.
+
 ### Lifecycle and cleanup
 
 Resources that outlive a single request — watches, DOM listeners, timers,

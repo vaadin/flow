@@ -140,8 +140,9 @@ then say what is different about it. See `guidelines/design.md`.
 
 ## Nullability
 
-Apply `@NullMarked` (JSpecify) at the package level and annotate only what
-genuinely may be null with `@Nullable`.
+Apply `@NullMarked` (JSpecify) at the package level for a new package, and
+on the class for a new class in a package that is not null-marked yet.
+Annotate only what genuinely may be null with `@Nullable`.
 
 Return an empty collection, array, map or stream — never `null` — when there
 are no values.
@@ -160,6 +161,38 @@ shape at the boundary.
 Put `@Nullable` on the declared type (`ValueSignal<@Nullable X>`). NullAway
 infers it for the constructor, so no repeated type argument or type witness is
 needed.
+
+When annotating existing classes, put `@NullMarked` on each class you have
+audited. Add it at the package level (in `package-info.java`) only once every
+class in the package has been audited, because it opts the whole package in.
+See `guidelines/design.md`.
+
+Adding `@Nullable` or `@NullMarked` to existing public API can break Kotlin
+code, which treats JSpecify annotations as strict. Mark such a change as
+breaking even though Java callers without NullAway compile unchanged: a `!` in
+the commit and pull request title and a ⚠️ Breaking change entry in the
+description's risks, as the skill linked from the Commit & PR Hygiene section
+describes. See `guidelines/design.md`.
+
+Do not introduce a wildcard such as `? extends @Nullable T` into a parameter
+type of an existing overridable method: overrides with the old signature stop
+compiling. See `guidelines/design.md`.
+
+Keep the existing delegation between overloads when annotating them. Do not
+split overloads to give them different nullness. See `guidelines/design.md`.
+
+When a generic parameter of an existing method needs a nullable type argument,
+annotate the type argument (`SerializableFunction<UI, @Nullable Registration>`)
+if callers usually pass a lambda. If they usually pass a variable of the
+unannotated type, use a wildcard (`Signal<? extends @Nullable String>`) where
+the wildcard rule above allows it. Use `@NullUnmarked` on the method only when
+neither works, as with the overridable `Element.bindText(Signal<String>)`, and
+add a short comment saying which value may be null and why it is not annotated.
+See `guidelines/design.md`.
+
+Give the same parameter the same nullness across sibling methods: all methods
+that take JavaScript arguments as varargs, such as `callJsFunction`, either
+accept a `null` array or reject it. See `guidelines/design.md`.
 
 ## `toString()`
 
@@ -208,6 +241,22 @@ current `UI`, and its code reaches the session through its parameters.
 
 State in the Javadoc of every new listener or callback API whether it runs
 with the session lock held.
+
+## Calling Application Code
+
+Do not catch `RuntimeException` around a call into application code —
+listeners, callbacks, handlers, overridable methods, lambdas and beans the
+application provides. Application code can throw a checked exception it does
+not declare, for example through a "sneaky throw", Lombok's `@SneakyThrows`
+or Kotlin code, and that exception skips the `catch` block. Put cleanup
+or state restoration in a `finally` block, and catch `Exception` when the
+exception is handled, such as by passing it to the `ErrorHandler`; a `catch
+(Exception e)` block can still `throw e`, and the method has to declare only the
+checked exceptions that the code in the `try` block can throw. Catching `RuntimeException` around
+Flow's own code or a library with known exceptions is fine, unless that call
+runs application code before it returns and passes on what it throws, such as
+attaching or detaching a component, which runs `onAttach`, `onDetach` and the
+listeners. See `guidelines/architecture.md`.
 
 ## Client-Side JavaScript
 
@@ -618,3 +667,10 @@ Read it before committing or opening a pull request.
 Keep a pull request to one increment. When a follow-up — a second entry point,
 converting the existing call sites — is a behavior change of its own, open it
 on top of the branch under review instead of growing that branch.
+
+Backport a change to every minor version from the one it has to reach up to
+`main`, not only to that one, so that a fix never disappears when an
+application upgrades to a newer minor or major. For example, with `main` at
+25.5, to get a fix into 24.4 also add the `target/` labels for 24.10, 24.9 and
+every other 24.x minor down to 24.4, and for 25.4, 25.3 and every other 25.x
+minor down to 25.0.
