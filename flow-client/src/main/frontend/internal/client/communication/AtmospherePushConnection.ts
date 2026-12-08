@@ -175,8 +175,8 @@ function updateRequest(socket: unknown, values: Record<string, unknown>): void {
   }
 }
 
-// Closes a connection without a close request: the connections of a page share
-// the Atmosphere tracking id, so the server would close the current one.
+// Closes a connection without a close request: the server already dropped a
+// replaced connection, and a failed attempt never got that far.
 function closeQuietly(socket: unknown, url: string): void {
   updateRequest(socket, { disableDisconnect: true });
   doDisconnect(url);
@@ -371,8 +371,10 @@ export class AtmospherePushConnection implements PushConnection {
   }
 
   // Opens a connection over the primary transport next to the fallback one. It
-  // neither reconnects nor falls back: it either opens and takes over, or fails
-  // and is dropped.
+  // does not fall back: it either opens and takes over, or fails and is
+  // dropped on its first close, before atmosphere.js could reconnect it.
+  // Setting reconnect: false is no option: atmosphere.js keeps that value and
+  // the connection would never reconnect after taking over.
   #probePrimaryTransport(): void {
     if (this.#state !== State.CONNECTED || this.#transport === this.#config.transport) {
       return;
@@ -389,7 +391,6 @@ export class AtmospherePushConnection implements PushConnection {
       {
         ...this.#config,
         fallbackTransport: 'none',
-        reconnect: false,
         maxWebsocketErrorRetries: 0,
         connectTimeout: PRIMARY_TRANSPORT_PROBE_TIMEOUT_MS,
         disableDisconnect: true
@@ -411,7 +412,6 @@ export class AtmospherePushConnection implements PushConnection {
     // From now on it reconnects and falls back like the first connection.
     updateRequest(probe.socket, {
       fallbackTransport: this.#config.fallbackTransport,
-      reconnect: true,
       maxWebsocketErrorRetries: this.#config.maxWebsocketErrorRetries,
       connectTimeout: -1,
       disableDisconnect: false

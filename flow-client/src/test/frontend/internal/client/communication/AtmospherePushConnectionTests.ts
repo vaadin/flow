@@ -334,7 +334,9 @@ describe('AtmospherePushConnection', () => {
         expect(probe.url).to.equal('/app/VAADIN/push?v-r=push&v-uiId=1&v-pushAttempt=1');
         expect(probe.transport).to.equal('websocket');
         expect(probe.fallbackTransport).to.equal('none');
-        expect(probe.reconnect).to.be.false;
+        // atmosphere.js would keep reconnect: false after the switch, so the
+        // connection could never reconnect.
+        expect(probe).to.not.have.property('reconnect');
         // The fallback connection keeps working until the websocket is open.
         expect(connection.getTransportType()).to.equal('long-polling');
       });
@@ -356,7 +358,6 @@ describe('AtmospherePushConnection', () => {
         // The new connection reconnects and falls back like the first one.
         expect(capture.sockets[1].request).to.include({
           fallbackTransport: 'long-polling',
-          reconnect: true,
           maxWebsocketErrorRetries: 12,
           connectTimeout: -1,
           disableDisconnect: false
