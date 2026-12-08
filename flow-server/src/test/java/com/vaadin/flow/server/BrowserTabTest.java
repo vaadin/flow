@@ -17,6 +17,8 @@ package com.vaadin.flow.server;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
@@ -77,6 +79,26 @@ class BrowserTabTest {
 
         assertSame(BrowserTab.get(ui), BrowserTab.get(ui));
         assertNotSame(BrowserTab.get(ui), BrowserTab.get(otherUI));
+    }
+
+    @Test
+    void attributes_backgroundThreadWithoutLock_locksSession()
+            throws Exception {
+        UI ui = addUI("tab-a");
+        session.unlock();
+        try {
+            CompletableFuture<Object> value = CompletableFuture
+                    .supplyAsync(() -> {
+                        BrowserTab tab = BrowserTab.get(ui);
+                        tab.setAttribute("key", "value");
+                        tab.addDestroyListener(destroyedTab -> {
+                        }).remove();
+                        return tab.getAttribute("key");
+                    });
+            assertEquals("value", value.get(10, TimeUnit.SECONDS));
+        } finally {
+            session.lock();
+        }
     }
 
     @Test

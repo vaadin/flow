@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -94,8 +95,11 @@ import com.vaadin.flow.shared.Registration;
  * {@link #addDestroyListener(SerializableConsumer)} to release resources held
  * by the tab.
  * <p>
- * The browser tab is stored in the {@link VaadinSession} and all its methods
- * require the session to be locked, like the session attributes.
+ * The browser tab is stored in the {@link VaadinSession}. Its methods lock the
+ * session while they run, so they can also be used from a background thread
+ * without {@link VaadinSession#access(Command)}. Keep the session locked
+ * yourself when several calls have to see a consistent state, for example when
+ * checking for an attribute and then setting it.
  */
 @NullMarked
 public final class BrowserTab implements Serializable {
@@ -154,7 +158,10 @@ public final class BrowserTab implements Serializable {
             throw new IllegalStateException(
                     "The UI does not belong to a session");
         }
-        session.checkHasLock();
+        return locked(session, () -> getLocked(session, ui));
+    }
+
+    private static BrowserTab getLocked(VaadinSession session, UI ui) {
         BrowserTab tab = findTab(session, ui);
         if (tab == null) {
             String windowName = getWindowName(ui);
@@ -210,12 +217,15 @@ public final class BrowserTab implements Serializable {
      */
     public void setAttribute(String name, @Nullable Object value) {
         Objects.requireNonNull(name, "Attribute name can not be null");
-        checkNotDestroying();
-        if (value == null) {
-            attributes.remove(name);
-        } else {
-            attributes.put(name, value);
-        }
+        locked(session, () -> {
+            checkNotDestroying();
+            if (value == null) {
+                attributes.remove(name);
+            } else {
+                attributes.put(name, value);
+            }
+            return null;
+        });
     }
 
     /**
@@ -255,8 +265,10 @@ public final class BrowserTab implements Serializable {
      */
     public @Nullable Object getAttribute(String name) {
         Objects.requireNonNull(name, "Attribute name can not be null");
-        checkNotDestroyed();
-        return attributes.get(name);
+        return locked(session, () -> {
+            checkNotDestroyed();
+            return attributes.get(name);
+        });
     }
 
     /**
@@ -298,8 +310,12 @@ public final class BrowserTab implements Serializable {
     public Registration addDestroyListener(
             SerializableConsumer<BrowserTab> listener) {
         Objects.requireNonNull(listener, "Listener can not be null");
-        checkNotDestroying();
-        return Registration.addAndRemove(destroyListeners, listener);
+        return locked(session, () -> {
+            checkNotDestroying();
+            destroyListeners.add(listener);
+            return () -> locked(session,
+                    () -> destroyListeners.remove(listener));
+        });
     }
 
     /**
@@ -373,7 +389,6 @@ public final class BrowserTab implements Serializable {
     }
 
     private void checkNotDestroyed() {
-        session.checkHasLock();
         if (destroyed) {
             throw new IllegalStateException(
                     "The browser tab has been destroyed");
@@ -385,6 +400,15 @@ public final class BrowserTab implements Serializable {
         if (destroying) {
             throw new IllegalStateException(
                     "The browser tab is being destroyed");
+        }
+    }
+
+    private static <T> T locked(VaadinSession session, Supplier<T> action) {
+        session.lock();
+        try {
+            return action.get();
+        } finally {
+            session.unlock();
         }
     }
 
