@@ -48,6 +48,13 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
     private boolean canceled = false;
 
     /**
+     * Whether this invocation was queued ahead of the other invocations of its
+     * owner, with
+     * {@link UIInternals#addJavaScriptInvocationAheadOfOwner(StateNode, UIInternals.JavaScriptInvocation)}.
+     */
+    private boolean aheadOfOwner = false;
+
+    /**
      * The UI internals whose undelivered invocation count includes this
      * invocation, or <code>null</code> if it is not counted, either because its
      * owner is not attached to a UI or because it is no longer waiting to be
@@ -76,6 +83,24 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
 
         this.owner = owner;
         this.invocation = invocation;
+    }
+
+    /**
+     * Marks this invocation as queued ahead of the other invocations of its
+     * owner.
+     */
+    void markAheadOfOwner() {
+        aheadOfOwner = true;
+    }
+
+    /**
+     * Checks whether this invocation was queued ahead of the other invocations
+     * of its owner.
+     *
+     * @return <code>true</code> if it was queued ahead of them
+     */
+    boolean isAheadOfOwner() {
+        return aheadOfOwner;
     }
 
     /**
