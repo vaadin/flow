@@ -238,6 +238,13 @@ public class SpringInstantiatorTest {
     public static VaadinService getService(ApplicationContext context,
             Properties configProperties, boolean rootMapping)
             throws ServletException {
+        return getService(context, configProperties, rootMapping,
+                mock(ServletContext.class));
+    }
+
+    public static VaadinService getService(ApplicationContext context,
+            Properties configProperties, boolean rootMapping,
+            ServletContext servletContext) throws ServletException {
         SpringServlet servlet = new SpringServlet(context, rootMapping) {
             @Override
             protected DeploymentConfiguration createDeploymentConfiguration(
@@ -253,7 +260,6 @@ public class SpringInstantiatorTest {
         String servletName = SpringServlet.class.getSimpleName();
 
         ServletConfig config = mock(ServletConfig.class);
-        ServletContext servletContext = mock(ServletContext.class);
 
         when(servletContext.getClassLoader())
                 .thenReturn(servlet.getClass().getClassLoader());

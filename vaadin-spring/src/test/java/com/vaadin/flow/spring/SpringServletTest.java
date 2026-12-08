@@ -32,6 +32,8 @@ import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.spring.instantiator.SpringInstantiatorTest;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -63,6 +65,26 @@ class SpringServletTest {
                     .thenReturn(servlet);
             servlet.destroy();
             verify(servletContext)
+                    .removeAttribute(SpringServlet.class.getName());
+        }
+    }
+
+    @Test
+    void init_otherServletRegistered_keepsOtherServletRegistered()
+            throws ServletException {
+        SpringServlet otherServlet = mock(SpringServlet.class);
+        ServletContext servletContext = mock(ServletContext.class);
+        when(servletContext.getAttribute(SpringServlet.class.getName()))
+                .thenReturn(otherServlet);
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.refresh();
+            VaadinServletService service = (VaadinServletService) SpringInstantiatorTest
+                    .getService(context, null, false, servletContext);
+            service.getServlet().destroy();
+
+            verify(servletContext, never())
+                    .setAttribute(eq(SpringServlet.class.getName()), any());
+            verify(servletContext, never())
                     .removeAttribute(SpringServlet.class.getName());
         }
     }
