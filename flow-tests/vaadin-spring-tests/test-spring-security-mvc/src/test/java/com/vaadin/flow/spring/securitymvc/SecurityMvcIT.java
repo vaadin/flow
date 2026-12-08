@@ -33,12 +33,14 @@ public class SecurityMvcIT extends ChromeBrowserTest {
         open("");
         Assert.assertEquals("Public view",
                 waitUntil(driver -> $("*").id("public-view")).getText());
+        checkLogsForErrors();
     }
 
     @Test
     public void privateView_requiresLogin_shownAfterLogin() {
         open("private");
         waitUntil(driver -> driver.getCurrentUrl().endsWith("/login"));
+        checkLogsForErrors();
 
         $("*").id("username").sendKeys("john");
         $("*").id("password").sendKeys("john");
@@ -48,6 +50,7 @@ public class SecurityMvcIT extends ChromeBrowserTest {
                 driver -> $("*").id("private-view"));
         Assert.assertEquals("Private view for john", privateView.getText());
         Assert.assertTrue(getDriver().getCurrentUrl().contains("/private"));
+        checkLogsForErrors();
     }
 
     private void open(String path) {
