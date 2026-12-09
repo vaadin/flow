@@ -359,8 +359,9 @@ final class DevLoopRedefiner {
         hotswapper.onHotswap(requested.toArray(new String[0]), Boolean.TRUE);
         long hotswapMs = (System.nanoTime() - hotswapStart) / 1_000_000;
 
-        Set<String> unregisteredImports = unregisteredImports(requested,
-                loaded);
+        Set<String> unregisteredImports = unregisteredImports(
+                DevLoopRegistration.service(), requested, loaded,
+                Thread.currentThread().getContextClassLoader());
 
         boolean completed = observer != null && observer.isCompleted();
         boolean pageReload = observer != null
@@ -453,14 +454,30 @@ final class DevLoopRedefiner {
      * daemon's question, and a class the application had since startup had its
      * imports loaded then.
      * <p>
+     * When this cannot tell - no service, a class that does not load, or a
+     * check that fails - the classes are reported, so that the daemon restarts
+     * rather than claim a change live that may not be.
+     * <p>
      * Asked after the refresh, which loads a class the change-set adds.
+     *
+     * @param service
+     *            the service of the application, or <code>null</code> when none
+     *            is registered
+     * @param requested
+     *            the requested binary names
+     * @param loaded
+     *            the loaded copies of them, by binary name
+     * @param loader
+     *            what loads a requested class that has no loaded copy
+     * @return the binary names of the classes to report
      */
-    private static Set<String> unregisteredImports(List<String> requested,
-            Map<String, List<Class<?>>> loaded) {
-        VaadinService service = DevLoopRegistration.service();
+    static Set<String> unregisteredImports(VaadinService service,
+            List<String> requested, Map<String, List<Class<?>>> loaded,
+            ClassLoader loader) {
         if (service == null) {
-            return Set.of();
+            return new LinkedHashSet<>(requested);
         }
+        Set<String> names = new LinkedHashSet<>();
         List<Class<?>> classes = new ArrayList<>();
         for (String name : requested) {
             List<Class<?>> copies = loaded.getOrDefault(name, List.of());
@@ -469,23 +486,20 @@ final class DevLoopRedefiner {
                 continue;
             }
             try {
-                classes.add(Class.forName(name, false,
-                        Thread.currentThread().getContextClassLoader()));
+                classes.add(Class.forName(name, false, loader));
             } catch (ClassNotFoundException | LinkageError e) {
                 LOGGER.debug("Cannot load {} to check its imports", name, e);
+                names.add(name);
             }
         }
         try {
-            Set<String> names = new LinkedHashSet<>();
             FrontendImportsHotswapper.findUnregisteredImports(service, classes)
                     .forEach(type -> names.add(type.getName()));
-            return names;
         } catch (RuntimeException e) {
-            // Not knowing is reported as nothing to restart for, as before
-            // this was asked
             LOGGER.debug("Could not check the frontend imports", e);
-            return Set.of();
+            classes.forEach(type -> names.add(type.getName()));
         }
+        return names;
     }
 
     /**

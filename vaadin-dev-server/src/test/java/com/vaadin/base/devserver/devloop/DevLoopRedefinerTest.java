@@ -42,6 +42,7 @@ import com.vaadin.flow.component.internal.BundledEventData;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
@@ -51,13 +52,20 @@ import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.server.MockVaadinServletService;
+import com.vaadin.flow.server.Mode;
+import com.vaadin.flow.server.startup.ApplicationConfiguration;
+import com.vaadin.flow.server.startup.ApplicationConfigurationFactory;
 import com.vaadin.flow.theme.Theme;
+import com.vaadin.tests.util.MockDeploymentConfiguration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * The connector must always answer exactly one line, even on failure, or the
@@ -891,6 +899,60 @@ class DevLoopRedefinerTest {
                 + " stereotypes=com.example.NewBean" + " hierarchy=TaskEditor"
                 + " unregisteredImports=com.example.NewWidget",
                 DevLoopRedefiner.reply(inspected, applied));
+    }
+
+    @JsModule("./unregistered-widget.js")
+    static class UnregisteredWidget extends Component {
+    }
+
+    @JsModule("./registered-widget.js")
+    static class RegisteredWidget extends Component {
+    }
+
+    @Test
+    void unregisteredImports_newClassReportedByBinaryName(@TempDir File project)
+            throws IOException {
+        MockDeploymentConfiguration deploymentConfiguration = new MockDeploymentConfiguration();
+        deploymentConfiguration.setProjectFolder(project);
+        MockVaadinServletService service = new MockVaadinServletService(
+                deploymentConfiguration);
+        File frontend = FrontendUtils
+                .getProjectFrontendDir(deploymentConfiguration);
+        File imports = FrontendUtils.getFlowGeneratedImports(frontend);
+        imports.getParentFile().mkdirs();
+        Files.writeString(imports.toPath(),
+                "import 'Frontend/registered-widget.js';\n");
+        for (String module : List.of("unregistered-widget.js",
+                "registered-widget.js")) {
+            Files.writeString(frontend.toPath().resolve(module), "");
+        }
+        ApplicationConfiguration configuration = mock(
+                ApplicationConfiguration.class);
+        when(configuration.getMode())
+                .thenReturn(Mode.DEVELOPMENT_FRONTEND_LIVERELOAD);
+        when(service.getLookup().lookup(ApplicationConfigurationFactory.class))
+                .thenReturn(context -> configuration);
+        ClassLoader loader = getClass().getClassLoader();
+        String unregistered = UnregisteredWidget.class.getName();
+        String registered = RegisteredWidget.class.getName();
+
+        // Not loaded before the redefine: loaded by name, and reported by its
+        // binary name, which a nested class spells with a '$'
+        assertEquals(Set.of(unregistered), DevLoopRedefiner.unregisteredImports(
+                service, List.of(unregistered, registered), Map.of(), loader));
+        // A loaded copy answers as well
+        assertEquals(Set.of(unregistered),
+                DevLoopRedefiner.unregisteredImports(service,
+                        List.of(unregistered),
+                        Map.of(unregistered, List.of(UnregisteredWidget.class)),
+                        loader));
+        // What can not be told is reported, so that the daemon restarts
+        assertEquals(Set.of("com.example.Gone"),
+                DevLoopRedefiner.unregisteredImports(service,
+                        List.of("com.example.Gone", registered), Map.of(),
+                        loader));
+        assertEquals(Set.of(registered), DevLoopRedefiner.unregisteredImports(
+                null, List.of(registered), Map.of(), loader));
     }
 
     /** The module's own test output, which is a real classpath directory. */

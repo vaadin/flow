@@ -16,6 +16,7 @@
 package com.vaadin.base.devserver.hotswap.impl;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,6 +32,7 @@ import com.vaadin.flow.component.dependency.CssImport;
 import com.vaadin.flow.component.dependency.JavaScript;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.server.FrontendDependencyUrlResolver;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.TaskGenerateJsDefinitions;
@@ -80,24 +82,29 @@ public class FrontendImportsHotswapper implements VaadinHotswapper {
 
     /**
      * Finds the given classes that declare a frontend import that the
-     * application did not load when it started: a {@link JsModule}, a bundled
-     * {@link JavaScript}, a {@link CssImport} or the {@link JsDefinitionImport}
-     * of a {@code JsDefinition}. Only a restart loads such an import.
+     * application may not have loaded when it started: a {@link JsModule}, a
+     * bundled {@link JavaScript}, a {@link CssImport} or the
+     * {@link JsDefinitionImport} of a {@code JsDefinition}. Only a restart
+     * loads such an import.
      * <p>
-     * Only the generated imports that the frontend dev server serves are
-     * checked. Without the dev server, nothing is found.
+     * With the frontend dev server, the imports it serves tell which modules
+     * are loaded, and only the classes declaring a module they do not load are
+     * returned. Without it, the browser runs a bundle that is not compared
+     * here, so every class that declares such an import is returned.
      *
      * @param service
      *            the service of the application, not <code>null</code>
      * @param classes
      *            the classes to check, not <code>null</code>
-     * @return those of them that declare an import that is not loaded, empty
-     *         when there are none
+     * @return those of them that declare an import that may not be loaded,
+     *         empty when there are none
      */
     public static List<Class<?>> findUnregisteredImports(VaadinService service,
             Collection<Class<?>> classes) {
         if (!JsDefinitionHotswapper.canReplaceInTheBrowser(service)) {
-            return List.of();
+            return classes.stream()
+                    .filter(FrontendImportsHotswapper::declaresImports)
+                    .toList();
         }
         Options options = JsDefinitionHotswapper.buildOptions(service);
         Set<Class<?>> unregistered = new LinkedHashSet<>(
@@ -105,6 +112,18 @@ public class FrontendImportsHotswapper implements VaadinHotswapper {
         unregistered.addAll(TaskGenerateJsDefinitions
                 .findUnregisteredImports(options, classes));
         return new ArrayList<>(unregistered);
+    }
+
+    private static boolean declaresImports(Class<?> type) {
+        return type.getDeclaredAnnotationsByType(JsModule.class).length > 0
+                || type.getDeclaredAnnotationsByType(CssImport.class).length > 0
+                || type.getDeclaredAnnotationsByType(
+                        JsDefinitionImport.class).length > 0
+                || Arrays
+                        .stream(type
+                                .getDeclaredAnnotationsByType(JavaScript.class))
+                        .anyMatch(script -> !FrontendDependencyUrlResolver
+                                .isRuntimeJavaScript(script));
     }
 
     /**

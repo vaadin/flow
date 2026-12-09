@@ -699,13 +699,15 @@ carry the new annotation, and the import is in no chunk the client can load.
 `REDEFINE` reports `frontendImports=<classes>`, compared before and after
 through `AnnotationReader`, and `blockedReason` escalates. No file under the
 frontend folder need have changed, which is why the tree alone cannot catch it.
-A class the change-set adds has no "before" to compare, so `REDEFINE` also
-reports `unregisteredImports=<binary names>`: the requested classes whose
-`@JsModule`, bundled `@JavaScript`, `@CssImport` or `@JsDefinitionImport` the
-generated imports do not load. As for a new bean, only the classes the app
-never had escalate. An import that the generated imports already load for
-another class does not. Only the frontend dev server's imports are checked, so
-this needs hot deploy.
+A class the change-set adds has no "before" to compare. `REDEFINE` therefore
+also reports `unregisteredImports=<binary names>`. These are the requested
+classes with a `@JsModule`, bundled `@JavaScript`, `@CssImport` or
+`@JsDefinitionImport` that the generated imports do not load. As for a new
+bean, only the classes the app never had escalate. With hot deploy, an import
+that the generated imports already load for another class does not. Without
+it, or when the connector cannot tell, every such class is reported. A new
+class with only an `@NpmPackage` is not reported, and a `@JsModule` under a
+legacy theme's base URL is always reported.
 `@StyleSheet` is excluded: those are already live through
 `StyleSheetHotswapper`.
 
