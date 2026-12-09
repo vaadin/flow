@@ -959,7 +959,7 @@ public class UI extends Component
      * by adding {@code com.vaadin.experimental.viewTransitions=true} to
      * {@code src/main/resources/vaadin-featureflags.properties}.
      *
-     * @throws UIDetachedException
+     * @throws IllegalStateException
      *             if this UI is not attached to a session
      * @throws DisabledFeatureException
      *             if the view transitions feature flag is not enabled
@@ -968,11 +968,7 @@ public class UI extends Component
      *      Transition API</a>
      */
     public void enableViewTransition() {
-        VaadinSession session = getSession();
-        if (session == null) {
-            throw new UIDetachedException(
-                    "Cannot enable a view transition for a detached UI");
-        }
+        VaadinSession session = getSessionOrThrow();
         session.checkHasLock();
         if (!FeatureFlags.get(session.getService().getContext())
                 .isEnabled(CoreFeatureFlagProvider.VIEW_TRANSITIONS)) {

@@ -2068,7 +2068,7 @@ public class UITest {
     public void enableViewTransition_detachedUI_throws() {
         UI ui = new UI();
 
-        assertThrows(UIDetachedException.class, ui::enableViewTransition);
+        assertThrows(IllegalStateException.class, ui::enableViewTransition);
         assertFalse(ui.getInternals().isViewTransitionRequested());
     }
 
