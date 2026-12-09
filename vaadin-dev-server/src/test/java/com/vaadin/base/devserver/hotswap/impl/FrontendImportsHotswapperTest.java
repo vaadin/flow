@@ -123,8 +123,10 @@ class FrontendImportsHotswapperTest {
     static class CssOnly extends Component {
     }
 
+    // One bundled script is enough, beside one the page loads
+    @JavaScript("context://other-runtime.js")
     @JavaScript("./new-script.js")
-    static class BundledScriptOnly extends Component {
+    static class BundledScript extends Component {
     }
 
     // Loaded by the page rather than bundled
@@ -143,11 +145,11 @@ class FrontendImportsHotswapperTest {
         assertEquals(List.of(), hotswapper.warned);
         // The bundle is not compared, so what can not be told is found
         assertEquals(List.of(NewWidget.class, RegisteredWidget.class,
-                NewConnectorJs.class, CssOnly.class, BundledScriptOnly.class),
+                NewConnectorJs.class, CssOnly.class, BundledScript.class),
                 FrontendImportsHotswapper.findUnregisteredImports(service,
                         List.of(NewWidget.class, RegisteredWidget.class,
                                 NewConnectorJs.class, NoImports.class,
-                                CssOnly.class, BundledScriptOnly.class,
+                                CssOnly.class, BundledScript.class,
                                 RuntimeScriptOnly.class)));
     }
 
