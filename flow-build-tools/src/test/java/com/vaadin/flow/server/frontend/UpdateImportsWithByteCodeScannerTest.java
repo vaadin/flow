@@ -593,9 +593,12 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     public static class NotAComponent {
     }
 
-    // Inherits what the imports do not load, which is checked with the
-    // class that declares it
+    // The first class to use a supertype whose module nothing loaded
     public static class InheritingComponent extends NewJsModuleComponent {
+    }
+
+    // Inherits only what the imports already load
+    public static class ExtendingLazyComponent extends LazyComponent {
     }
 
     // The app shell's CSS is written to a file of its own
@@ -624,13 +627,15 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
 
         assertEquals(
                 List.of(NewJsModuleComponent.class, NewCssImportComponent.class,
-                        NewJavaScriptComponent.class, NotAComponent.class),
+                        NewJavaScriptComponent.class, InheritingComponent.class,
+                        NotAComponent.class),
                 TaskUpdateImports.findUnregisteredImports(options, List.of(
                         LazyComponent.class, EagerComponent.class,
                         NewJsModuleComponent.class, NewCssImportComponent.class,
                         NewJavaScriptComponent.class, ReusingComponent.class,
                         RuntimeOnlyComponent.class, InheritingComponent.class,
-                        CssAppShell.class, NotAComponent.class)));
+                        CssAppShell.class, NotAComponent.class,
+                        ExtendingLazyComponent.class)));
     }
 
     @Test
