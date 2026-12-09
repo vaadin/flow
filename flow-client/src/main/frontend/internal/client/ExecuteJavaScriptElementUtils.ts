@@ -31,6 +31,7 @@ import { UpdatableModelProperties } from './flow/model/UpdatableModelProperties'
 import { Console } from './Console';
 import {
   describeMissingFunction,
+  describeMissingModule,
   findDeclaredFunction,
   findMissingModule,
   getNameOf
@@ -234,7 +235,7 @@ export function runModuleInitializer(node: StateNode, id: number, functionId: st
   }
   const missingModule = findMissingModule(functionId);
   if (missingModule !== undefined) {
-    throw new Error(`${getNameOf(functionId)} imports ${missingModule}, which could not be loaded.`);
+    throw new Error(describeMissingModule(functionId, missingModule));
   }
   // Stands in for the cleanup until the call resolves. Disposing of the
   // initializer, draining the node or running the initializer again removes

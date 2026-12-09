@@ -954,8 +954,8 @@ public class UIInternals implements Serializable {
      * same node keep the order they were added in. A pending disposal of an
      * initializer of the node, added with
      * {@link #addJavaScriptInitializerDisposal(StateNode, JavaScriptInvocation)},
-     * is moved ahead with it, so a replaced initializer is cleaned up before
-     * its replacement runs.
+     * is moved ahead with it, so the disposal of a replaced initializer is sent
+     * before its replacement.
      *
      * @param owner
      *            the node the invocation belongs to, not <code>null</code>

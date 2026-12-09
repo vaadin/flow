@@ -103,6 +103,17 @@ export function describeMissingFunction(functionId: string): string {
 }
 
 /**
+ * Describes a call of a function whose module could not be loaded.
+ *
+ * @param functionId - the identifier of the function
+ * @param path - the path of the module that is not loaded
+ * @returns the message
+ */
+export function describeMissingModule(functionId: string, path: string): string {
+  return `${getNameOf(functionId)} imports ${path}, which could not be loaded.`;
+}
+
+/**
  * Starts loading the modules that the function with the given identifier
  * imports and that are not loaded yet, and registers each one where the
  * function takes it from when it has loaded. A module that fails to load is

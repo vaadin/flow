@@ -440,8 +440,8 @@ invocation dropped.
   need and that are not registered yet. It holds the message on the eager
   dependency gate until they have loaded, as it does for its chunks. The
   wire carries nothing else for this: the function ids of the message,
-  with those in `m`, are enough. A call whose module failed to load is reported through its error
-  channel instead of running.
+  with those in `m`, are enough. A call whose module failed to load is
+  reported through its error channel instead of running.
 
 **An invocation referencing a node that is not bound yet is deferred, not
 dropped**: the processor registers a DOM-node listener and retries the

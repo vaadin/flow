@@ -39,6 +39,7 @@ import { needsRebind } from './binding/SimpleElementBindingStrategy';
 import { decodeStateNode, decodeWithTypeInfo } from './util/ClientJsonCodec';
 import {
   describeMissingFunction,
+  describeMissingModule,
   findDeclaredFunction,
   findDeclaredFunctionWithExecutionContext,
   findMissingModule,
@@ -316,7 +317,7 @@ export class ExecuteJavaScriptProcessor {
     // handled, so one is missing only when it failed to load
     const missingModule = findMissingModule(functionId);
     if (missingModule !== undefined) {
-      const message = `${name} imports ${missingModule}, which could not be loaded.`;
+      const message = describeMissingModule(functionId, missingModule);
       Console.error(message);
       reportThroughChannel(parameters, message);
       return;
