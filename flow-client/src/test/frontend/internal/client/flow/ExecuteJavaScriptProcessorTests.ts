@@ -103,6 +103,8 @@ describe('ExecuteJavaScriptProcessor', () => {
           jsDefinitions?: Record<string, DefinitionFunction>;
           jsDefinitionsWithExecutionContext?: Record<string, DefinitionFunction>;
           jsDefinitionNames?: Record<string, string>;
+          jsDefinitionModules?: Record<string, unknown>;
+          jsDefinitionModuleLoaders?: Record<string, Record<string, () => Promise<unknown>>>;
         };
       };
     };
@@ -151,6 +153,7 @@ describe('ExecuteJavaScriptProcessor', () => {
         delete flow?.jsDefinitions?.[functionId];
         delete flow?.jsDefinitionsWithExecutionContext?.[functionId];
         delete flow?.jsDefinitionNames?.[functionId];
+        delete flow?.jsDefinitionModuleLoaders?.[functionId];
       }
     });
 
@@ -431,6 +434,22 @@ describe('ExecuteJavaScriptProcessor', () => {
       expect(errors).to.have.lengthOf(1);
       // Nothing registered it, so the message has only the identifier
       expect(String(errors[0])).to.contain(VALUE);
+    });
+
+    it('reports a call whose module did not load to the error channel instead of running it', () => {
+      const calls: unknown[] = [];
+      registerDefinition(GREETING, () => calls.push('ran'), 'GreetingJs.greet/0');
+      const flow = (window as DefinitionWindow).Vaadin!.Flow!;
+      flow.jsDefinitionModuleLoaders = flow.jsDefinitionModuleLoaders ?? {};
+      flow.jsDefinitionModuleLoaders[GREETING] = { './failed-to-load.js': () => Promise.reject(new Error('offline')) };
+      const errors: unknown[] = [];
+
+      run([{ tagName: 'div' }, () => {}, (error: unknown) => errors.push(error), greeting]);
+
+      expect(calls).to.be.empty;
+      expect(errors).to.have.lengthOf(1);
+      expect(String(errors[0])).to.contain('GreetingJs.greet/0');
+      expect(String(errors[0])).to.contain('./failed-to-load.js');
     });
 
     it('does not resolve a function or its name to what the registry inherits', () => {

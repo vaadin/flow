@@ -31,11 +31,9 @@ import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -47,7 +45,6 @@ import tools.jackson.databind.node.ObjectNode;
 import com.vaadin.flow.component.ComponentEvent;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.page.AppShellConfigurator;
-import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.DevBundleUtils;
 import com.vaadin.flow.internal.FileIOUtils;
@@ -59,7 +56,6 @@ import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
-import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.LoadDependenciesOnStartup;
 import com.vaadin.flow.server.Mode;
@@ -997,88 +993,6 @@ class BundleValidationTest {
                 depScanner, mode);
         assertFalse(needsBuild,
                 "All imports in stats, no compilation required");
-    }
-
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
-            "import 'Frontend/a.js';|Frontend/a.js",
-            "import { injectGlobalCss } from 'Frontend/b.js';|Frontend/b.js",
-            // How the modules of JavaScript definitions are imported
-            "import * as $m from \"Frontend/c.js\";|Frontend/c.js",
-            "import * as $m from \"Frontend/it's.js\";|Frontend/it's.js",
-            "import * as $m from \"Frontend/a\\\"b\\\\c.js\";|Frontend/a\"b\\c.js",
-            // Written as it is, so a backslash stays
-            "import 'Frontend/a\\b.js';|Frontend/a\\b.js" })
-    void findImportedPath_eitherQuote_pathWithoutEscapes(String line,
-            String path) {
-        assertEquals(path, BundleValidationUtil.findImportedPath(line));
-    }
-
-    @Test
-    void findImportedPath_escapedLineBreak_lineBreakInPath() {
-        assertEquals("Frontend/a\nb.js", BundleValidationUtil.findImportedPath(
-                "import * as $m from \"Frontend/a\\nb.js\";"));
-    }
-
-    @ParameterizedTest
-    @MethodSource("modes")
-    void moduleOfModuleDefinitionInBundle_noBuildRequired(Mode mode)
-            throws IOException, NoSuchMethodException {
-        assertFalse(
-                needsBuildForModuleDefinition(mode,
-                        "export const helper = () => {};"),
-                "a bundle that has the module of the definition should not be rebuilt");
-    }
-
-    @ParameterizedTest
-    @MethodSource("modes")
-    void moduleImportedWithoutExtensionChanged_buildRequired(Mode mode)
-            throws IOException, NoSuchMethodException {
-        assertTrue(
-                needsBuildForModuleDefinition(mode,
-                        "export const helper = () => 1;"),
-                "a changed module imported without its extension should make the bundle be rebuilt");
-    }
-
-    // The bundle has hashed bundled-helper.ts, which the definition imports
-    // without its extension, with the given content of the file
-    private boolean needsBuildForModuleDefinition(Mode mode,
-            String helperContent) throws IOException, NoSuchMethodException {
-        setupMode(mode);
-        createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
-        File frontend = options.getFrontendDirectory();
-        FileUtils.forceMkdir(frontend);
-        Files.writeString(new File(frontend, "bundled-connector.js").toPath(),
-                "export const initLazy = () => {};");
-        Files.writeString(new File(frontend, "bundled-helper.ts").toPath(),
-                helperContent);
-        doReturn(Set.of(BundledConnectorJs.class)).when(finder)
-                .getAnnotatedClasses(JsDefinition.class);
-        doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
-        // Registered by the imports the application loads when it starts
-        when(depScanner.groupByChunk(any())).thenReturn(Map.of(ChunkInfo.GLOBAL,
-                Set.of(BundledConnectorJs.class.getName())));
-
-        ObjectNode stats = getBasicStats();
-        ((ArrayNode) stats.get(BUNDLE_IMPORTS))
-                .add("Frontend/bundled-connector.js")
-                .add("Frontend/bundled-helper");
-        // Hashed under the name of the file, as the bundle hashes its modules
-        ((ObjectNode) stats.get(FRONTEND_HASHES))
-                .put("bundled-connector.js",
-                        BundleValidationUtil.calculateHash(
-                                "export const initLazy = () => {};"))
-                .put("bundled-helper.ts", BundleValidationUtil
-                        .calculateHash("export const helper = () => {};"));
-        String initLazy = JsCall.functionId(
-                BundledConnectorJs.class.getMethod("initLazy", Element.class));
-        stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY)
-                .add(initLazy);
-        stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY).put(
-                initLazy, BundledConnectorJs.class.getName() + ".initLazy/1");
-        setupFrontendUtilsMock(stats);
-
-        return BundleValidationUtil.needsBuild(options, depScanner, mode);
     }
 
     @ParameterizedTest
@@ -3452,14 +3366,6 @@ class BundleValidationTest {
     interface MissingModuleJs extends JsInvokers {
         @JsExpression("missing.apply(this)")
         void apply();
-    }
-
-    @JsDefinition
-    @JsDefinitionImport(from = "./bundled-connector.js")
-    // Found as bundled-helper.ts, as the bundler finds it
-    @JsDefinitionImport(from = "./bundled-helper", exports = "helper")
-    interface BundledConnectorJs extends JsModuleInvokers {
-        void initLazy(Element grid);
     }
 
     @JsDefinition

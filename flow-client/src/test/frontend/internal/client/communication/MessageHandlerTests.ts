@@ -210,7 +210,7 @@ function makeWiredRegistry() {
       requestResynchronize: () => true,
       resynchronize: () => {}
     })
-    .register('ExecuteJavaScriptProcessor', { execute: () => {} })
+    .register('ExecuteJavaScriptProcessor', { execute: () => order.push('ExecuteJavaScriptProcessor') })
     .register('SystemErrorHandler', { handleSessionExpiredError: () => {}, handleUnrecoverableError: () => {} });
   registry.register('DependencyLoader', new DependencyLoader(registry));
 
@@ -555,6 +555,52 @@ describe('MessageHandler', () => {
       expect(events[0]).to.equal('test-dependency');
       expect(wired.order).to.deep.equal(['ResourceLoader', 'StateTree']);
       delete (window as { testEvents?: string[] }).testEvents;
+    });
+
+    it('loads the modules of a declared call before applying the message, and only once', async () => {
+      type ModuleWindow = Window & {
+        Vaadin?: {
+          Flow?: {
+            jsDefinitionModules?: Record<string, unknown>;
+            jsDefinitionModuleLoaders?: Record<string, Record<string, () => Promise<unknown>>>;
+          };
+        };
+      };
+      const wired = makeWiredRegistry();
+      const flow = (((window as ModuleWindow).Vaadin ??= {}).Flow ??= {});
+      const module = { initLazy: () => {} };
+      let loads = 0;
+      flow.jsDefinitionModuleLoaders = {
+        'connector-call': {
+          './connector.js': () =>
+            new Promise((resolve) => {
+              loads++;
+              setTimeout(() => {
+                wired.order.push('module');
+                resolve(module);
+              }, 0);
+            })
+        }
+      };
+      const message = {
+        changes: [],
+        constants: { c: { f: 'connector-call' } },
+        execute: [['c']]
+      };
+
+      wired.messageHandler.callHandleJSON({ syncId: 0, ...message });
+      await afterDeferred();
+
+      // The call finds its module registered, so nothing in it waits
+      expect(wired.order).to.deep.equal(['module', 'StateTree', 'ExecuteJavaScriptProcessor']);
+      expect(flow.jsDefinitionModules?.['./connector.js']).to.equal(module);
+
+      wired.messageHandler.callHandleJSON({ syncId: 1, ...message });
+      await afterDeferred();
+
+      expect(loads).to.equal(1);
+      delete flow.jsDefinitionModuleLoaders;
+      delete flow.jsDefinitionModules;
     });
 
     it('requests a resync when an out-of-order message is not resolved in time', async () => {

@@ -1,6 +1,5 @@
-// Called through a JsModuleInvokers definition of a view, whose chunk loads
-// and registers this module, so a call runs before the calls that follow it.
-window.jsDefinitionConnectorLoaded = true;
+// Called through a JsModuleInvokers definition of a view, and set up for the
+// calls that follow in the same round trip.
 
 export function initLazy(element) {
   element.$connector = {

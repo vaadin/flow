@@ -424,6 +424,18 @@ invocation dropped.
   marker is part of the function id, so the same JavaScript with and
   without it is two functions. It is for framework code that needs the
   callbacks of the context, such as `stopApplication`, and not an API.
+- A function whose interface imports modules with `@JsDefinitionImport`
+  takes them from `window.Vaadin.Flow.jsDefinitionModules` without
+  awaiting anything, so it runs in the order of the calls. The bundle
+  registers a loader per module for the function in
+  `window.Vaadin.Flow.jsDefinitionModuleLoaders`, each importing a literal
+  path so that Vite chunks the module. Before a message is handled,
+  `MessageHandler` calls the loaders of the modules its declared calls need
+  and that are not registered yet, and holds the message on the eager
+  dependency gate until they have loaded, as it does for its chunks. The
+  wire carries nothing for this: the function ids of the message are
+  enough. A call whose module failed to load is reported through its error
+  channel instead of running.
 
 **An invocation referencing a node that is not bound yet is deferred, not
 dropped**: the processor registers a DOM-node listener and retries the

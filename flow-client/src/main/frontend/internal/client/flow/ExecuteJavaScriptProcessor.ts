@@ -41,6 +41,7 @@ import {
   describeMissingFunction,
   findDeclaredFunction,
   findDeclaredFunctionWithExecutionContext,
+  findMissingModule,
   getNameOf
 } from './util/DeclaredJavaScript';
 import {
@@ -305,6 +306,15 @@ export class ExecuteJavaScriptProcessor {
       // of them, so the error channel is the last parameter. Report through it
       // when there is one, or the pending result of the call is never
       // completed on the server.
+      reportThroughChannel(parameters, message);
+      return;
+    }
+    // The modules are loaded before the message that calls the function is
+    // handled, so one is missing only when it failed to load
+    const missingModule = findMissingModule(functionId);
+    if (missingModule !== undefined) {
+      const message = `${name} imports ${missingModule}, which could not be loaded.`;
+      Console.error(message);
       reportThroughChannel(parameters, message);
       return;
     }

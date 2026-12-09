@@ -59,22 +59,21 @@ public class DeclaredJsModuleView extends Div {
         NativeButton connect = new NativeButton("Connect",
                 event -> connect(later.getElement(), "connected later"));
         connect.setId("connect");
-        Span unregistered = new Span("waiting");
-        unregistered.setId("unregistered");
-        NativeButton connectUnregistered = new NativeButton(
-                "Connect unregistered",
-                event -> connectUnregistered(unregistered.getElement()));
-        connectUnregistered.setId("connect-unregistered");
-        add(connect, later, connectUnregistered, unregistered);
+        Span otherView = new Span("waiting");
+        otherView.setId("other-view");
+        NativeButton connectOtherView = new NativeButton("Connect other view",
+                event -> connectOtherView(otherView.getElement()));
+        connectOtherView.setId("connect-other-view");
+        add(connect, later, connectOtherView, otherView);
     }
 
-    // Through reflection, so that the build does not reach the definition
-    // from this view and its chunk does not register the module
-    private void connectUnregistered(Element element) {
+    // Through reflection, so that the build reaches the definition only from
+    // the other view, which has not been shown
+    private void connectOtherView(Element element) {
         try {
             Class<?> definition = Class.forName(DeclaredJsModuleView.class
                     .getPackageName()
-                    + ".DeclaredJsModuleOtherView$UnregisteredConnectorJs");
+                    + ".DeclaredJsModuleOtherView$OtherViewConnectorJs");
             Object connector = getUI().orElseThrow().getPage().executeModuleJs(
                     definition.asSubclass(JsModuleInvokers.class));
             definition.getMethod("initLazy", Element.class).invoke(connector,

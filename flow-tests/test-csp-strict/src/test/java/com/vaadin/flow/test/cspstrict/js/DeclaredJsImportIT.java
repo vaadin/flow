@@ -49,15 +49,12 @@ public class DeclaredJsImportIT extends AbstractCspStrictIT {
     }
 
     @BrowserTest
-    public void moduleDefinition_callsTheExportsOfTheModuleLoadedWithTheView() {
+    public void moduleDefinition_callsTheExportsOfTheModuleLoadedForTheCall() {
         open();
 
-        Assertions.assertEquals(Boolean.TRUE,
-                executeScript("return window.jsDefinitionModuleLoaded"),
-                "the module should be loaded with the view that calls it");
         Assertions.assertNotEquals(Boolean.TRUE,
-                executeScript("return window.jsDefinitionConnectorLoaded"),
-                "the module of another view should not be loaded");
+                executeScript("return window.jsDefinitionModuleLoaded"),
+                "the module should not be loaded before a call needs it");
 
         $(NativeButtonElement.class).id("run-module").click();
         waitUntil(ExpectedConditions.textToBe(By.id("module-status"),
