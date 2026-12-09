@@ -1,4 +1,6 @@
 import { expect } from '@open-wc/testing';
+import sinon from 'sinon';
+import { Console } from '../../../../main/frontend/internal/client/Console';
 import {
   attachExistingElement,
   disposeInitializer,
@@ -189,6 +191,36 @@ describe('ExecuteJavaScriptElementUtils', () => {
       expect(cleaned).to.deep.equal(['cleanup replaced']);
       disposeInitializer(node, 1);
       expect(cleaned).to.deep.equal(['cleanup replaced', 'cleanup rerun']);
+    });
+
+    it('registers no cleanup when the call fails, such as for a module that is not loaded', async () => {
+      const node = makeNode();
+      const logged: unknown[] = [];
+      sinon.stub(Console, 'reportStacktrace');
+      sinon.stub(Console, 'error').callsFake((message: unknown) => logged.push(message));
+      flow().jsDefinitions = {
+        ...previous,
+        callId: async () => {
+          throw new Error('./connector.js is not loaded');
+        }
+      };
+      try {
+        runModuleInitializer(node, 1, 'callId', []);
+        await settle();
+      } finally {
+        sinon.restore();
+      }
+      expect(logged.map(String)).to.deep.equal([
+        logged.map(String).find((m) => m.includes('Exception is thrown while running the addJsInitializer call'))
+      ]);
+      // A later run of the same id registers its own cleanup
+      const cleaned: string[] = [];
+      const call = declareCall(cleaned);
+      runModuleInitializer(node, 1, 'callId', ['rerun']);
+      call.resolvers[0]();
+      await settle();
+      disposeInitializer(node, 1);
+      expect(cleaned).to.deep.equal(['cleanup rerun']);
     });
 
     it('throws for a function that the bundle does not have', () => {
