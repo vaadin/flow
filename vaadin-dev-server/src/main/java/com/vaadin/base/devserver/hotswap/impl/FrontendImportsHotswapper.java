@@ -136,7 +136,11 @@ public class FrontendImportsHotswapper implements VaadinHotswapper {
      *            the classes whose modules are not loaded, never empty
      */
     void warnAboutUnregisteredImports(List<Class<?>> classes) {
-        getLogger().warn(
+        Logger logger = getLogger();
+        if (!logger.isWarnEnabled()) {
+            return;
+        }
+        logger.warn(
                 "{} declares a frontend import that the application did not load when it started. "
                         + "@JsModule, @JavaScript and @CssImport are read when the application starts, so the import is not loaded in the browser until the application is restarted.",
                 classes.stream().map(Class::getName)
