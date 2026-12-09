@@ -321,6 +321,19 @@ and for declared JavaScript also the `JsCall` it came from — wrap it in a
   and retains the rest; detaching the owner discards them. **New code
   must not assume an `executeJs` issued during a request is sent in that
   request's response.**
+- The owner of a call of declared JavaScript made through the page is the
+  first `Element`, other `Node` or `Component` parameter of the method
+  that is not annotated with `@OptionalElement`, so
+  `module.method(element)` is held the same way as
+  `element.executeJs(Class)`: it is scheduled through the same path and
+  queued when the response is written. A connector setup call that has to
+  run before the element's other calls marks its element parameter with
+  `@OptionalElement`, so it is owned by the root node and queued when made.
+  A call without such a parameter, or of a method annotated with
+  `@OptionalElement`, is owned by the root node and sent with the next
+  response. `Element.executeJs(Class)` refuses an interface with a method
+  annotated with `@OptionalElement`, since its calls are always owned by
+  the element.
 - `then(...)` subscribes to the return value and throws
   `IllegalStateException` once the invocation has been sent. When there
   is a subscriber, `UidlWriter` appends two return-channel parameters,

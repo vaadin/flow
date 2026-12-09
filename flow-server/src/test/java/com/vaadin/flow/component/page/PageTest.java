@@ -22,13 +22,17 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.Direction;
+import com.vaadin.flow.component.HasElement;
+import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
@@ -42,6 +46,7 @@ import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinService;
@@ -102,6 +107,306 @@ class PageTest {
                 invocation.getJsCall());
         assertEquals(Arrays.asList("grid", null), invocation.getParameters(),
                 "the arguments should be followed by nothing to run the function on");
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./chart-connector.js")
+    interface ChartConnectorJs extends JsModuleInvokers {
+        void setData(Component chart, String data);
+
+        void linkLegend(Element chart, @OptionalElement Element legend);
+
+        void linkChart(@OptionalElement Element legend, Element chart);
+
+        void showAny(Object target);
+
+        void showHasElement(HasElement target);
+
+        @OptionalElement
+        void reset(Element chart, Element legend);
+
+        void init(@OptionalElement Component chart);
+    }
+
+    @Test
+    void executeModuleJs_ownerArgumentHiddenOrNotAttached_heldUntilShown() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        chart.setVisible(false);
+        ChartConnectorJs connector = mockUI.getPage()
+                .executeModuleJs(ChartConnectorJs.class);
+
+        connector.setData(chart, "secret");
+        assertEquals(List.of(), dumpJsCalls(mockUI),
+                "a call should wait for its owner to be attached");
+
+        mockUI.add(chart);
+        assertEquals(List.of(), dumpJsCalls(mockUI),
+                "a call should not carry the data of a hidden owner");
+
+        chart.setVisible(true);
+        assertEquals(List.of(new JsCall(ChartConnectorJs.class, "setData",
+                List.of(chart, "secret"))), dumpJsCalls(mockUI));
+    }
+
+    @Test
+    void executeModuleJs_ownerDetachedWhileHeld_callDiscarded() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        chart.setVisible(false);
+        mockUI.add(chart);
+
+        mockUI.getPage().executeModuleJs(ChartConnectorJs.class).setData(chart,
+                "secret");
+        assertEquals(List.of(), dumpJsCalls(mockUI));
+
+        mockUI.remove(chart);
+        chart.setVisible(true);
+        mockUI.add(chart);
+        assertEquals(List.of(), dumpJsCalls(mockUI));
+    }
+
+    @JsDefinition
+    interface FocusJs extends JsInvokers {
+        @JsExpression("$0.focus()")
+        void focus(Element target);
+    }
+
+    @Test
+    void executeJsWithDefinition_ownerArgumentHiddenOrNull_heldOnlyForTheElement() {
+        MockUI mockUI = new MockUI();
+        Element hidden = new Element("input");
+        mockUI.getElement().appendChild(hidden);
+        hidden.setVisible(false);
+
+        mockUI.getPage().executeJs(FocusJs.class).focus(hidden);
+        mockUI.getPage().executeJs(FocusJs.class).focus(null);
+
+        assertEquals(
+                List.of(new JsCall(FocusJs.class, "focus",
+                        Arrays.asList((Object) null))),
+                dumpJsCalls(mockUI),
+                "a call with no element to hold it for should be sent at once");
+    }
+
+    @Test
+    void executeModuleJs_optionalElement_doesNotHoldTheCall() {
+        MockUI mockUI = new MockUI();
+        Element chart = new Element("div");
+        Element legend = new Element("div");
+        mockUI.getElement().appendChild(chart, legend);
+        legend.setVisible(false);
+        ChartConnectorJs connector = mockUI.getPage()
+                .executeModuleJs(ChartConnectorJs.class);
+
+        connector.linkLegend(chart, legend);
+        assertEquals(
+                List.of(new JsCall(ChartConnectorJs.class, "linkLegend",
+                        List.of(chart, legend))),
+                dumpJsCalls(mockUI),
+                "a hidden optional element should not hold the call");
+
+        connector.linkChart(legend, chart);
+        assertEquals(
+                List.of(new JsCall(ChartConnectorJs.class, "linkChart",
+                        List.of(legend, chart))),
+                dumpJsCalls(mockUI),
+                "an optional element listed first should not own the call");
+
+        chart.setVisible(false);
+        connector.linkLegend(chart, legend);
+        connector.reset(chart, legend);
+        assertEquals(
+                List.of(new JsCall(ChartConnectorJs.class, "reset",
+                        List.of(chart, legend))),
+                dumpJsCalls(mockUI),
+                "the first required element should own the call, and a method annotated with @OptionalElement should wait for none");
+
+        connector.linkChart(legend, chart);
+        assertEquals(List.of(), dumpJsCalls(mockUI),
+                "a required element after an optional one should own the call");
+        chart.setVisible(true);
+        assertEquals(List.of(
+                new JsCall(ChartConnectorJs.class, "linkLegend",
+                        List.of(chart, legend)),
+                new JsCall(ChartConnectorJs.class, "linkChart",
+                        List.of(legend, chart))),
+                dumpJsCalls(mockUI));
+    }
+
+    @Test
+    void executeModuleJs_elementThroughOtherParameterType_doesNotHoldTheCall() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        mockUI.add(chart);
+        chart.setVisible(false);
+        ChartConnectorJs connector = mockUI.getPage()
+                .executeModuleJs(ChartConnectorJs.class);
+
+        connector.showAny(chart.getElement());
+        connector.showHasElement(chart);
+
+        assertEquals(
+                List.of(new JsCall(ChartConnectorJs.class, "showAny",
+                        List.of(chart.getElement())),
+                        new JsCall(ChartConnectorJs.class, "showHasElement",
+                                List.of(chart))),
+                dumpJsCalls(mockUI),
+                "only a parameter declared as an element type should own the call");
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./chart-connector.js")
+    interface TwoOwnersModuleJs extends JsModuleInvokers {
+        void link(Element chart, Element legend);
+    }
+
+    @JsDefinition
+    interface TwoOwnersJs extends JsInvokers {
+        @JsExpression("$0.append($1)")
+        void move(Element target, Component child);
+
+        @JsExpression("$0.replaceChildren()")
+        void clear(Element target);
+    }
+
+    @Test
+    void executeJsWithDefinition_twoPossibleOwners_refused() {
+        MockUI mockUI = new MockUI();
+        Page uiPage = mockUI.getPage();
+
+        Map<Class<?>, String> methods = Map.of(TwoOwnersModuleJs.class,
+                " has link ", TwoOwnersJs.class, " has move ");
+        methods.forEach((definition, method) -> {
+            String message = assertThrows(IllegalArgumentException.class,
+                    () -> obtain(uiPage, definition)).getMessage();
+            assertTrue(message.contains(definition.getName() + method)
+                    && message.contains("@OptionalElement")
+                    && message.contains("owner of a call through the page is"
+                            + " ambiguous"),
+                    message);
+        });
+
+        Element chart = new Element("div");
+        mockUI.getElement().appendChild(chart);
+        chart.executeJs(TwoOwnersJs.class).clear(chart);
+        assertEquals(
+                List.of(new JsCall(TwoOwnersJs.class, "clear", List.of(chart))),
+                dumpJsCalls(mockUI),
+                "the interface should still work on an element, which owns the call");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object obtain(Page page, Class<?> definition) {
+        return JsModuleInvokers.class.isAssignableFrom(definition)
+                ? page.executeModuleJs(
+                        (Class<? extends JsModuleInvokers>) definition)
+                : page.executeJs((Class<? extends JsInvokers>) definition);
+    }
+
+    @Test
+    void executeModuleJs_ownerArgument_queuedLikeTheElementCalls() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        mockUI.add(chart);
+        Page uiPage = mockUI.getPage();
+
+        chart.getElement().executeJs(TestPageJs.class).showGreeting("before");
+        uiPage.executeModuleJs(ChartConnectorJs.class).setData(chart, "data");
+        chart.getElement().executeJs(TestPageJs.class).showGreeting("after");
+        uiPage.executeJs(FocusJs.class).focus(null);
+
+        assertEquals(List.of(
+                new JsCall(FocusJs.class, "focus",
+                        Arrays.asList((Object) null)),
+                new JsCall(TestPageJs.class, "showGreeting", List.of("before")),
+                new JsCall(ChartConnectorJs.class, "setData",
+                        List.of(chart, "data")),
+                new JsCall(TestPageJs.class, "showGreeting", List.of("after"))),
+                dumpJsCalls(mockUI),
+                "a call for an element should keep its place among the calls of the element, after the page calls for no element");
+    }
+
+    @Test
+    void executeModuleJs_optionalElementSetupInOnAttach_runsBeforeTheElementCalls() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        // Scheduled before attach, like a call made in a constructor
+        chart.getElement().executeJs(TestPageJs.class).showGreeting("after");
+        chart.addAttachListener(event -> mockUI.getPage()
+                .executeModuleJs(ChartConnectorJs.class).init(chart));
+
+        mockUI.add(chart);
+
+        assertEquals(List.of(
+                new JsCall(ChartConnectorJs.class, "init", List.of(chart)),
+                new JsCall(TestPageJs.class, "showGreeting", List.of("after"))),
+                dumpJsCalls(mockUI),
+                "a setup call that waits for no element should run before the calls of the element");
+
+        // Removed in the round trip of the call, so the call waits for the
+        // chart to be attached again
+        mockUI.getPage().executeModuleJs(ChartConnectorJs.class).setData(chart,
+                "data");
+        mockUI.remove(chart);
+        assertEquals(List.of(), dumpJsCalls(mockUI));
+        mockUI.add(chart);
+
+        assertEquals(List.of(
+                new JsCall(ChartConnectorJs.class, "init", List.of(chart)),
+                new JsCall(ChartConnectorJs.class, "setData",
+                        List.of(chart, "data"))),
+                dumpJsCalls(mockUI),
+                "a setup call that waits for no element should also run before a call that waited for the element to be attached again");
+    }
+
+    @Test
+    void executeModuleJs_ownerReattached_waitingCallRunsBeforeOwnedSetupInOnAttach() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        mockUI.add(chart);
+        dumpJsCalls(mockUI);
+        chart.addAttachListener(event -> chart.getElement()
+                .executeJs(TestPageJs.class).showGreeting("setup"));
+
+        // Removed in the round trip of the call, so the call waits for the
+        // chart to be attached again
+        mockUI.getPage().executeModuleJs(ChartConnectorJs.class).setData(chart,
+                "data");
+        mockUI.remove(chart);
+        assertEquals(List.of(), dumpJsCalls(mockUI));
+        mockUI.add(chart);
+
+        assertEquals(List.of(
+                new JsCall(ChartConnectorJs.class, "setData",
+                        List.of(chart, "data")),
+                new JsCall(TestPageJs.class, "showGreeting", List.of("setup"))),
+                dumpJsCalls(mockUI),
+                "a call that waited for its owner should run before a setup call of the owner made on attach");
+    }
+
+    @Test
+    void executeModuleJs_ownerMovedBeforeResponse_callKept() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        mockUI.add(chart);
+
+        mockUI.getPage().executeModuleJs(ChartConnectorJs.class).setData(chart,
+                "data");
+        mockUI.remove(chart);
+        mockUI.add(chart);
+
+        assertEquals(List.of(new JsCall(ChartConnectorJs.class, "setData",
+                List.of(chart, "data"))), dumpJsCalls(mockUI));
+    }
+
+    @Tag("div")
+    private static class ChartComponent extends Component {
+    }
+
+    private static List<JsCall> dumpJsCalls(MockUI mockUI) {
+        return mockUI.dumpPendingJsInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()).toList();
     }
 
     // Only extended, so not annotated
@@ -267,10 +572,11 @@ class PageTest {
             public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
                 // The details are asked for through declared JavaScript, so
                 // the stub has to answer that call rather than an expression
-                return JsDefinitionProxy.create(definitionType, call -> {
-                    super.executeJs(call.getExpression());
-                    return answerWithDetails();
-                });
+                return JsDefinitionProxy.create(definitionType,
+                        JsDefinitionProxy.Role.PAGE, call -> {
+                            super.executeJs(call.getExpression());
+                            return answerWithDetails();
+                        });
             }
 
             @Override
