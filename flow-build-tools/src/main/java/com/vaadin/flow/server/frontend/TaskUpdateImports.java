@@ -15,11 +15,22 @@
  */
 package com.vaadin.flow.server.frontend;
 
-import org.slf4j.Logger;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.vaadin.flow.component.dependency.CssImport;
+import com.vaadin.flow.component.dependency.JavaScript;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.FrontendDependencyUrlResolver;
 import com.vaadin.flow.theme.Theme;
 
 /**
@@ -74,6 +85,66 @@ public class TaskUpdateImports extends NodeUpdater {
         UpdateMainImportsFile mainUpdate = new UpdateMainImportsFile(options,
                 generatedFilesSupport);
         mainUpdate.run();
+    }
+
+    /**
+     * Finds the given classes that declare a {@link JsModule}, a bundled
+     * {@link JavaScript} or a {@link CssImport} that the generated imports of
+     * the application do not import. The imports are written when the
+     * application starts, so a module that a class declares only after a
+     * hotswap is not loaded in the browser until a restart.
+     * <p>
+     * Only what each class declares itself is checked: what it inherits was
+     * checked with the class that declares it. A module that the imports load
+     * for some other class counts as imported. A value that is loaded at
+     * runtime, such as an external URL, is not checked.
+     *
+     * @param options
+     *            where the generated imports are, not <code>null</code>
+     * @param classes
+     *            the classes to check, not <code>null</code>
+     * @return those of them that declare a module that is not imported, empty
+     *         when there are none
+     */
+    public static List<Class<?>> findUnregisteredImports(Options options,
+            Collection<Class<?>> classes) {
+        FrontendModuleResolver resolver = new FrontendModuleResolver(options,
+                LoggerFactory.getLogger(TaskUpdateImports.class), () -> null);
+        Map<Class<?>, List<String>> paths = new LinkedHashMap<>();
+        for (Class<?> type : classes) {
+            List<String> imports = new ArrayList<>();
+            for (JsModule module : type
+                    .getDeclaredAnnotationsByType(JsModule.class)) {
+                imports.add(module.value());
+            }
+            for (JavaScript script : type
+                    .getDeclaredAnnotationsByType(JavaScript.class)) {
+                if (!FrontendDependencyUrlResolver
+                        .isRuntimeJavaScript(script)) {
+                    imports.add(script.value());
+                }
+            }
+            for (CssImport css : type
+                    .getDeclaredAnnotationsByType(CssImport.class)) {
+                // The query the generated imports load a CSS file with
+                imports.add(css.value() + "?inline");
+            }
+            List<String> resolved = imports.stream().filter(
+                    value -> !AbstractUpdateImports.isLoadedAtRuntime(value))
+                    .map(resolver::resolveImport).toList();
+            if (!resolved.isEmpty()) {
+                paths.put(type, resolved);
+            }
+        }
+        if (paths.isEmpty()) {
+            return List.of();
+        }
+        Set<String> imported = AbstractUpdateImports.findImportedModules(
+                options.getFrontendDirectory(),
+                paths.values().stream().flatMap(List::stream).toList());
+        return paths.entrySet().stream()
+                .filter(entry -> !imported.containsAll(entry.getValue()))
+                .<Class<?>> map(Map.Entry::getKey).toList();
     }
 
     private String getAbsentPackagesMessage() {

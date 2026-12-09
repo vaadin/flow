@@ -302,6 +302,26 @@ class TransactionEngineTest {
     }
 
     @Test
+    void blockedReason_escalatesForANewClassWithFrontendImports() {
+        // A new class has no "before" to compare its imports with, so
+        // frontendImports stays empty for it, and the module it declares is in
+        // no import the browser loads until a restart.
+        String reply = "OK redefined=1 entities=- frontendImports=-"
+                + " structural=- unregisteredImports=com.example.NewWidget";
+
+        assertEquals(
+                Optional.of("new class with frontend imports (NewWidget):"
+                        + " @JsModule and friends are read at startup"
+                        + " (dev bundle rebuild)"),
+                TransactionEngine.blockedReason(Connector.fields(reply),
+                        List.of("com.example.NewWidget")));
+        // A class the application started with had its imports loaded then,
+        // so naming it is no reason to restart.
+        assertTrue(TransactionEngine
+                .blockedReason(Connector.fields(reply), List.of()).isEmpty());
+    }
+
+    @Test
     void devServerFailure_isTheVerdictForAnErrorLoggedWhenTheFileWasSaved() {
         // Vite compiles on save, so its error is in the log before apply even
         // starts - which is why it is carried across the window boundary - and
