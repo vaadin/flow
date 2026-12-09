@@ -33,6 +33,7 @@ import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 
 /**
@@ -259,6 +260,9 @@ public abstract class AbstractNodeStateProvider
          */
         @JsExpression("$executionContext.attachExistingElement($0, $1, $2, $3);")
         @JsWithExecutionContext
+        // Carries no data of the elements, and the server waits for the
+        // answer to attach the proposed node, so it is not held for them
+        @OptionalElement
         void attachExistingElement(Node<?> parent, Element previousSibling,
                 String tagName, int id);
     }
