@@ -90,7 +90,7 @@ class FrontendImportsHotswapperTest {
         File frontendFolder = FrontendUtils
                 .getProjectFrontendDir(deploymentConfiguration);
         for (String module : List.of("new-widget.js", "registered.js",
-                "new-connector.js", "chunked.js")) {
+                "new-connector.js", "chunked.js", "chunked-connector.js")) {
             File file = new File(frontendFolder, module);
             file.getParentFile().mkdirs();
             Files.writeString(file.toPath(), "");
@@ -103,7 +103,8 @@ class FrontendImportsHotswapperTest {
         // What only a lazy route loads
         File chunk = new File(imports.getParentFile(), "chunks/chunk-1.js");
         chunk.getParentFile().mkdirs();
-        Files.writeString(chunk.toPath(), "import 'Frontend/chunked.js';\n");
+        Files.writeString(chunk.toPath(), "import 'Frontend/chunked.js';\n"
+                + "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/chunked-connector.js\"] = $jsDefinitionModule_0;\n");
 
         configuration = mock(ApplicationConfiguration.class);
         when(configuration.getMode())
@@ -124,6 +125,13 @@ class FrontendImportsHotswapperTest {
     static class ChunkedWidget extends Component {
     }
 
+    @JsDefinition
+    @JsDefinitionImport(from = "./chunked-connector.js", exports = "connect")
+    interface ChunkedConnectorJs extends JsInvokers {
+        @JsExpression("connect(this)")
+        void connect();
+    }
+
     @Test
     void moduleOnlyALazyRouteLoads_notWarnedButFound() {
         hotswapper.onClassesChange(new HotswapClassEvent(service,
@@ -131,9 +139,9 @@ class FrontendImportsHotswapperTest {
 
         assertEquals(List.of(), hotswapper.warned);
         // A new class may be used on another route, which does not load it
-        assertEquals(List.of(ChunkedWidget.class),
-                FrontendImportsHotswapper.findUnregisteredImports(service,
-                        List.of(ChunkedWidget.class)));
+        assertEquals(List.of(ChunkedWidget.class, ChunkedConnectorJs.class),
+                FrontendImportsHotswapper.findUnregisteredImports(service, List
+                        .of(ChunkedWidget.class, ChunkedConnectorJs.class)));
     }
 
     static class NoImports extends Component {
