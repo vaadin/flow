@@ -15,7 +15,11 @@
  */
 package com.example.application;
 
+import java.util.function.Predicate;
+
+import org.junit.Assert;
 import org.junit.Test;
+import org.openqa.selenium.TimeoutException;
 
 import com.vaadin.flow.component.html.testbench.NativeButtonElement;
 import com.vaadin.flow.component.html.testbench.SpanElement;
@@ -35,9 +39,7 @@ public class OptionalElementIT extends ChromeBrowserTest {
         $(NativeButtonElement.class)
                 .id(OptionalElementView.OPTIONAL_PARAMETER_ID).click();
 
-        SpanElement result = $(SpanElement.class)
-                .id(OptionalElementView.RESULT_ID);
-        waitUntil(driver -> "parameter: element".equals(result.getText()));
+        waitForResult("parameter: element"::equals, "'parameter: element'");
     }
 
     @Test
@@ -47,9 +49,7 @@ public class OptionalElementIT extends ChromeBrowserTest {
         $(NativeButtonElement.class).id(OptionalElementView.OPTIONAL_METHOD_ID)
                 .click();
 
-        SpanElement result = $(SpanElement.class)
-                .id(OptionalElementView.RESULT_ID);
-        waitUntil(driver -> "method: element".equals(result.getText()));
+        waitForResult("method: element"::equals, "'method: element'");
     }
 
     @Test
@@ -59,9 +59,24 @@ public class OptionalElementIT extends ChromeBrowserTest {
         $(NativeButtonElement.class).id(OptionalElementView.ELEMENT_CALL_ID)
                 .click();
 
+        waitForResult(
+                text -> text.contains(
+                        "reportMethod annotated with @OptionalElement"),
+                "a text with 'reportMethod annotated with @OptionalElement'");
+    }
+
+    /**
+     * Waits until the result text matches. On a timeout, fails with the text
+     * shown, which is the error message when a call was refused.
+     */
+    private void waitForResult(Predicate<String> check, String expected) {
         SpanElement result = $(SpanElement.class)
                 .id(OptionalElementView.RESULT_ID);
-        waitUntil(driver -> result.getText()
-                .contains("reportMethod annotated with @OptionalElement"));
+        try {
+            waitUntil(driver -> check.test(result.getText()));
+        } catch (TimeoutException e) {
+            Assert.fail("Expected " + expected + " but the result was '"
+                    + result.getText() + "'");
+        }
     }
 }
