@@ -116,9 +116,11 @@ class DevLoopFrontendIT extends AbstractDevLoopIT {
 
     @Test
     void addingANewClassWithAJsModule_escalatesToARestart() {
-        // A new class has no "before" whose imports could be compared, so this
-        // is caught by asking the running application which of the new classes
-        // declare an import it did not load at startup.
+        // A new class has no "before" whose imports could be compared. In
+        // dev-bundle mode the application reports every changed class that
+        // declares an import, and the daemon restarts for the ones it never
+        // had. The check against the generated imports, used with hot deploy,
+        // is covered by the build tools' own tests.
         patch.create(MUTABLE.resolve("NewWidget.java"), """
                 package com.vaadin.flow.devloop.test.app.mutable;
 
