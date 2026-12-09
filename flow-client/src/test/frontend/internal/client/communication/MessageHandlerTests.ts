@@ -915,9 +915,13 @@ describe('MessageHandler', () => {
           const registry = makeRegistry();
 
           handle(new MessageHandler(registry.registry), { syncId: 0, meta: { viewTransition: true } });
-          queuedUpdate!();
 
           expect(reportStacktrace.calledOnce).to.be.true;
+          expect(reportStacktrace.firstCall.args[0]).to.be.instanceOf(TypeError);
+          expect(flushes).to.equal(1);
+
+          queuedUpdate!();
+
           expect(registry.log.endRequests).to.equal(1);
           expect(registry.log.stopLoadings).to.equal(1);
           expect(getScheduler().hasWorkQueued()).to.be.false;
