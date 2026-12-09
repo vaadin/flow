@@ -969,7 +969,6 @@ public class UI extends Component
      */
     public void enableViewTransition() {
         VaadinSession session = getSessionOrThrow();
-        session.checkHasLock();
         if (!FeatureFlags.get(session.getService().getContext())
                 .isEnabled(CoreFeatureFlagProvider.VIEW_TRANSITIONS)) {
             throw new DisabledFeatureException(

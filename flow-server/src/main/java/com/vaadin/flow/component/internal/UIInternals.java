@@ -1453,6 +1453,7 @@ public class UIInternals implements Serializable {
      *            {@code false} otherwise
      */
     public void setViewTransitionRequested(boolean viewTransitionRequested) {
+        session.checkHasLock();
         this.viewTransitionRequested = viewTransitionRequested;
     }
 
