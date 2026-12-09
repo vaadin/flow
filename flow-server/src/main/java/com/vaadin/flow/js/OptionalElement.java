@@ -69,15 +69,15 @@ import com.vaadin.flow.dom.Element;
  * element itself, and an element that is not attached as <code>null</code>. If
  * the element or one of its parents has been hidden ever since it was attached,
  * the browser still receives the call with all its arguments. It runs the call
- * only once the element is made visible. Only a parameter declared as
- * {@link Element}, another {@link com.vaadin.flow.dom.Node} or a
- * {@link com.vaadin.flow.component.Component} can own a call. An element never
- * holds a call when it is passed through a parameter of another type, such as
+ * only once the element is made visible.
+ * <p>
+ * An element passed through a parameter of another type, such as
  * <code>Object</code>, <code>Serializable</code> or
- * {@link com.vaadin.flow.component.HasElement}, or in an array, a collection or
- * a variadic parameter, or is captured by a {@link JsSnippet} or
- * {@link com.vaadin.flow.dom.JsFunction} argument. It is still sent to the
- * browser, also while it is hidden.
+ * {@link com.vaadin.flow.component.HasElement}, never holds a call. Neither
+ * does an element in an array, a collection or a variadic parameter. The same
+ * goes for an element captured by a {@link JsSnippet} or
+ * {@link com.vaadin.flow.dom.JsFunction} argument. Such an element is still
+ * sent to the browser, also while it is hidden.
  *
  * <pre>
  * &#64;JsDefinition

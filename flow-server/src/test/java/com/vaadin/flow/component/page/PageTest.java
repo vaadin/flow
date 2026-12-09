@@ -31,6 +31,7 @@ import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.Direction;
+import com.vaadin.flow.component.HasElement;
 import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
@@ -116,6 +117,10 @@ class PageTest {
         void linkLegend(Element chart, @OptionalElement Element legend);
 
         void linkChart(@OptionalElement Element legend, Element chart);
+
+        void showAny(Object target);
+
+        void showHasElement(HasElement target);
 
         @OptionalElement
         void reset(Element chart, Element legend);
@@ -227,6 +232,27 @@ class PageTest {
                 new JsCall(ChartConnectorJs.class, "linkChart",
                         List.of(legend, chart))),
                 dumpJsCalls(mockUI));
+    }
+
+    @Test
+    void executeModuleJs_elementThroughOtherParameterType_doesNotHoldTheCall() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        mockUI.add(chart);
+        chart.setVisible(false);
+        ChartConnectorJs connector = mockUI.getPage()
+                .executeModuleJs(ChartConnectorJs.class);
+
+        connector.showAny(chart.getElement());
+        connector.showHasElement(chart);
+
+        assertEquals(
+                List.of(new JsCall(ChartConnectorJs.class, "showAny",
+                        List.of(chart.getElement())),
+                        new JsCall(ChartConnectorJs.class, "showHasElement",
+                                List.of(chart))),
+                dumpJsCalls(mockUI),
+                "only a parameter declared as an element type should own the call");
     }
 
     @JsDefinition
