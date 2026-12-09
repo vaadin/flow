@@ -145,40 +145,16 @@ public final class JsDefinitionProxy {
     }
 
     /**
-     * The JavaScript definitions that have been checked, with what they
-     * declare, so that an interface is checked once rather than every time an
-     * implementation of it is handed out. A definition that fails the check is
-     * not kept, so it fails again on the next attempt. Cleared before a
-     * redefined class is hotswapped, so a changed interface is checked again.
-     * Keyed by any class, since a JavaScript definition extends one of the
-     * marker interfaces rather than a common supertype.
+     * The JavaScript definitions that have been checked, with what is read from
+     * them, so that an interface is checked and read once rather than every
+     * time an implementation of it is handed out or called. A definition that
+     * fails the check is not kept, so it fails again on the next attempt.
+     * Cleared before a redefined class is hotswapped, so a changed interface is
+     * checked again. Keyed by any class, since a JavaScript definition extends
+     * one of the marker interfaces rather than a common supertype.
      */
-    private static final ReflectionCache<Object, Kind> checkedDefinitions = ReflectionCache
-            .clearedBeforeHotswap(JsDefinitionProxy::checkDefinition);
-
-    /**
-     * The type that every method of a checked JavaScript definition returning
-     * {@link JavaScriptResult} converts its value to, so that the generic
-     * return type is resolved once per definition rather than on every call.
-     * Cleared before a redefined class is hotswapped.
-     */
-    private static final ReflectionCache<Object, Map<Method, JavaType>> resultTypes = ReflectionCache
-            .clearedBeforeHotswap(JsDefinitionProxy::collectResultTypes);
-
-    /**
-     * Which parameters own the calls of each JavaScript definition, collected
-     * once per definition. Cleared before a redefined class is hotswapped.
-     */
-    private static final ReflectionCache<Object, CallOwners> callOwners = ReflectionCache
-            .clearedBeforeHotswap(JsDefinitionProxy::collectCallOwners);
-
-    /**
-     * The methods of each JavaScript definition that declare JavaScript without
-     * {@link JsExpression}, which call the method of the same name on the
-     * element the call runs on. Cleared before a redefined class is hotswapped.
-     */
-    private static final ReflectionCache<Object, List<String>> shorthandMethods = ReflectionCache
-            .clearedBeforeHotswap(JsDefinitionProxy::collectShorthandMethods);
+    private static final ReflectionCache<Object, Definition> definitions = ReflectionCache
+            .clearedBeforeHotswap(JsDefinitionProxy::describe);
 
     private static final String MORE_THAN_ONE_OWNER = "with more than one"
             + " Element, Node or Component parameter. A call through the page"
@@ -267,7 +243,7 @@ public final class JsDefinitionProxy {
         Objects.requireNonNull(role, "Role cannot be null");
         Objects.requireNonNull(runner, "Runner cannot be null");
         // Checked again here for a caller that passes a raw class
-        if (checkedDefinitions.get(definitionType) != kind) {
+        if (definitions.get(definitionType).kind() != kind) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " does not extend " + marker.getSimpleName());
         }
@@ -303,7 +279,7 @@ public final class JsDefinitionProxy {
         Objects.requireNonNull(definitionType,
                 "Definition type cannot be null");
         // Checked again here for a caller that passes a raw class
-        if (checkedDefinitions.get(definitionType) != Kind.SNIPPETS) {
+        if (definitions.get(definitionType).kind() != Kind.SNIPPETS) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " does not extend " + JsSnippets.class.getSimpleName());
         }
@@ -589,6 +565,25 @@ public final class JsDefinitionProxy {
                 || Component.class.isAssignableFrom(parameterType);
     }
 
+    /**
+     * Checks the given JavaScript definition and reads what its implementations
+     * need from it.
+     *
+     * @throws IllegalArgumentException
+     *             if the definition can not work, see
+     *             {@link #checkDefinition(Class)}
+     */
+    private static Definition describe(Class<?> definitionType) {
+        Kind kind = checkDefinition(definitionType);
+        if (kind == Kind.SNIPPETS) {
+            return new Definition(kind, Map.of(),
+                    new CallOwners(Map.of(), List.of(), List.of()), List.of());
+        }
+        return new Definition(kind, collectResultTypes(definitionType),
+                collectCallOwners(definitionType),
+                collectShorthandMethods(definitionType));
+    }
+
     private static List<String> collectShorthandMethods(
             Class<?> definitionType) {
         // Not getMethods(), whose inherited methods keep the annotations they
@@ -647,7 +642,7 @@ public final class JsDefinitionProxy {
 
     private static CallOwnership findCallOwnership(JsCall call) {
         return Objects.requireNonNull(
-                callOwners.get(call.definitionType()).byMethod()
+                definitions.get(call.definitionType()).callOwners().byMethod()
                         .get(ownershipKey(call.methodName(),
                                 call.arguments().size())),
                 () -> "No method " + call.methodName() + " in "
@@ -664,7 +659,8 @@ public final class JsDefinitionProxy {
      */
     private static void checkPageCalls(Class<?> definitionType, Kind kind) {
         if (kind == Kind.CALLS) {
-            List<String> shorthand = shorthandMethods.get(definitionType);
+            List<String> shorthand = definitions.get(definitionType)
+                    .shorthandMethods();
             if (!shorthand.isEmpty()) {
                 throw new IllegalArgumentException(definitionType.getName()
                         + " has " + String.join(", ", shorthand)
@@ -675,7 +671,7 @@ public final class JsDefinitionProxy {
                         + " through Element.executeJs(Class)");
             }
         }
-        List<String> ambiguous = callOwners.get(definitionType)
+        List<String> ambiguous = definitions.get(definitionType).callOwners()
                 .ambiguousMethods();
         if (!ambiguous.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
@@ -715,7 +711,7 @@ public final class JsDefinitionProxy {
      * element: the element always owns the call.
      */
     private static void checkElementCalls(Class<?> definitionType) {
-        List<String> optional = callOwners.get(definitionType)
+        List<String> optional = definitions.get(definitionType).callOwners()
                 .optionalMethods();
         if (!optional.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
@@ -739,6 +735,27 @@ public final class JsDefinitionProxy {
      */
     private record CallOwnership(boolean optional,
             List<Integer> owners) implements Serializable {
+    }
+
+    /**
+     * What is read from a checked JavaScript definition. The parts about calls
+     * are empty for a definition that declares snippets.
+     *
+     * @param kind
+     *            what the definition declares
+     * @param resultTypes
+     *            the type that each method returning {@link JavaScriptResult}
+     *            converts its value to
+     * @param callOwners
+     *            which parameters own the calls of the definition
+     * @param shorthandMethods
+     *            the names of the methods that declare JavaScript without
+     *            {@link JsExpression}, which call the method of the same name
+     *            on the element the call runs on, sorted
+     */
+    private record Definition(Kind kind, Map<Method, JavaType> resultTypes,
+            CallOwners callOwners,
+            List<String> shorthandMethods) implements Serializable {
     }
 
     /**
@@ -1108,8 +1125,8 @@ public final class JsDefinitionProxy {
             if (returnType == JavaScriptResult.class) {
                 // checkMethods rejects a method whose result type does not
                 // resolve, so every JavaScriptResult method has one
-                JavaType valueType = Objects.requireNonNull(
-                        resultTypes.get(definitionType).get(method));
+                JavaType valueType = Objects.requireNonNull(definitions
+                        .get(definitionType).resultTypes().get(method));
                 // Not wrapped, because the pending result already is a
                 // JavaScriptResult<JsonNode> and hands a JavaScript null over
                 // as a NullNode, like its own then(Consumer<JsonNode>).
