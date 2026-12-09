@@ -878,8 +878,8 @@ class DevLoopRedefinerTest {
                 Set.of("TaskListView"), null);
         DevLoopRedefiner.Applied applied = new DevLoopRedefiner.Applied(
                 Set.of("TaskService"), Set.of("TaskRepository"),
-                Set.of("TaskListView"), Set.of("TaskEditor"), true, false, 4,
-                7);
+                Set.of("TaskListView"), Set.of("TaskEditor"),
+                Set.of("com.example.NewWidget"), true, false, 4, 7);
 
         // hotswapAgent is read off this JVM, which has no agent on its
         // classpath.
@@ -888,7 +888,8 @@ class DevLoopRedefinerTest {
                 + " proxied=TaskRepository structural=TaskService"
                 + " ui=TaskListView frontendImports=TaskListView"
                 + " hotswapAgent=false redefineMs=4 hotswapMs=7"
-                + " stereotypes=com.example.NewBean" + " hierarchy=TaskEditor",
+                + " stereotypes=com.example.NewBean" + " hierarchy=TaskEditor"
+                + " unregisteredImports=com.example.NewWidget",
                 DevLoopRedefiner.reply(inspected, applied));
     }
 

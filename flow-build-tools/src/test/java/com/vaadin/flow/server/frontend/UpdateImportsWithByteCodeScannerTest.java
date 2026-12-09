@@ -559,6 +559,66 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         });
     }
 
+    // Added after the imports were written
+    @JsModule("./lazy-component-jsmodule.js")
+    @JsModule("./new-component.js")
+    public static class NewJsModuleComponent extends Component {
+    }
+
+    @CssImport("./new-component.css")
+    public static class NewCssImportComponent extends Component {
+    }
+
+    @JavaScript("./new-component-javascript.js")
+    public static class NewJavaScriptComponent extends Component {
+    }
+
+    // Declares only what the imports already load, eagerly or in a chunk
+    @JsModule("./lazy-component-jsmodule.js")
+    @JavaScript("./eager-component-javascript.js")
+    @CssImport("./eager-component-cssimport.css")
+    public static class ReusingComponent extends Component {
+    }
+
+    // Loaded by the page rather than bundled
+    @JavaScript("context://runtime.js")
+    @JavaScript(value = "./runtime-module.js", type = JavaScript.Type.MODULE)
+    @JsModule("https://example.com/external.js")
+    public static class RuntimeOnlyComponent extends Component {
+    }
+
+    // Inherits what the imports do not load, which is checked with the
+    // class that declares it
+    public static class InheritingComponent extends NewJsModuleComponent {
+    }
+
+    @Test
+    void frontendImports_unregisteredOnlyWhenNoGeneratedImportLoadsThem()
+            throws Exception {
+        createExpectedLazyImports();
+        Class<?>[] testClasses = { LazyRoute.class, EagerRoute.class,
+                LazyEagerAppConf.class, UI.class };
+        updater = new UpdateImports(options.withFrontendDependenciesScanner(
+                getScanner(getClassFinder(testClasses))));
+        updater.run();
+        // Read from the files, as a running application has them
+        for (Map.Entry<File, List<String>> file : updater.getOutput()
+                .entrySet()) {
+            Files.createDirectories(file.getKey().getParentFile().toPath());
+            Files.write(file.getKey().toPath(), file.getValue());
+        }
+
+        assertEquals(
+                List.of(NewJsModuleComponent.class, NewCssImportComponent.class,
+                        NewJavaScriptComponent.class),
+                TaskUpdateImports.findUnregisteredImports(options, List.of(
+                        LazyComponent.class, EagerComponent.class,
+                        NewJsModuleComponent.class, NewCssImportComponent.class,
+                        NewJavaScriptComponent.class, ReusingComponent.class,
+                        RuntimeOnlyComponent.class,
+                        InheritingComponent.class)));
+    }
+
     @Test
     void loginAndRootEagerByDefault() throws Exception {
         createExpectedLazyImports();
