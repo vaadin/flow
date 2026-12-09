@@ -918,8 +918,8 @@ describe('MessageHandler', () => {
           queuedUpdate!();
 
           expect(reportStacktrace.calledOnce).to.be.true;
-          expect(flushes).to.equal(1);
           expect(registry.log.endRequests).to.equal(1);
+          expect(registry.log.stopLoadings).to.equal(1);
           expect(getScheduler().hasWorkQueued()).to.be.false;
         } finally {
           reportStacktrace.restore();
