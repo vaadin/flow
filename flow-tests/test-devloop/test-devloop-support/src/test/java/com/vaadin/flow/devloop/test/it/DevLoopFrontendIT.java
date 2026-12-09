@@ -142,6 +142,29 @@ class DevLoopFrontendIT extends AbstractDevLoopIT {
     }
 
     @Test
+    void addingANewClassWithoutFrontendImports_stillHotSwaps() {
+        // The guard against over-restarting for a new class: only one that
+        // declares a frontend import escalates, not any class the change-set
+        // adds.
+        patch.create(MUTABLE.resolve("PlainHelper.java"), """
+                package com.vaadin.flow.devloop.test.app.mutable;
+
+                /** Created by DevLoopFrontendIT and deleted again by it. */
+                public class PlainHelper {
+                    public String greet() {
+                        return "plain";
+                    }
+                }
+                """);
+
+        VaadinDevCli.Outcome outcome = cli
+                .run("apply", "--no-restart", "--json").assertExitCode(0);
+
+        outcome.assertOutputDoesNotContain("new class with frontend imports");
+        outcome.assertOutputContains("\"classification\":\"hot-reload\"");
+    }
+
+    @Test
     void anOrdinaryJavaEdit_stillHotSwaps() {
         // The guard against over-restarting: only a change to the frontend
         // annotations escalates, not any edit to a class that has some.
