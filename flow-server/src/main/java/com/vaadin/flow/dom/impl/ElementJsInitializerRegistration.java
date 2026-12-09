@@ -161,10 +161,12 @@ public final class ElementJsInitializerRegistration implements Registration {
      */
     private InitializerJs createInitializerJs(UI ui) {
         Element element = Element.get(node);
-        return JsDefinitionProxy.create(InitializerJs.class,
-                call -> ui.getInternals().addJavaScriptInvocation(node,
-                        new JavaScriptInvocation(call, call.getExpression(),
-                                call.parametersFor(element))));
+        return JsDefinitionProxy
+                .create(InitializerJs.class, JsDefinitionProxy.Role.ELEMENT,
+                        call -> ui.getInternals().addJavaScriptInvocation(node,
+                                new JavaScriptInvocation(call,
+                                        call.getExpression(),
+                                        call.parametersFor(element))));
     }
 
     @Override
