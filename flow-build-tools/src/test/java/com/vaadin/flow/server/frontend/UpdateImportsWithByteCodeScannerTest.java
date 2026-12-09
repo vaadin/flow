@@ -597,8 +597,18 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     public static class InheritingComponent extends NewJsModuleComponent {
     }
 
-    // Inherits only what the imports already load
+    // Inherits only what the imports already load, beside a loaded module of
+    // its own
+    @JsModule("./eager-component-jsmodule-1.js")
     public static class ExtendingLazyComponent extends LazyComponent {
+    }
+
+    @JsModule("./new-mixin.js")
+    public interface NewMixin {
+    }
+
+    // Inherits through an interface what the imports do not load
+    public static class MixinComponent extends Component implements NewMixin {
     }
 
     // The app shell's CSS is written to a file of its own
@@ -628,14 +638,14 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         assertEquals(
                 List.of(NewJsModuleComponent.class, NewCssImportComponent.class,
                         NewJavaScriptComponent.class, InheritingComponent.class,
-                        NotAComponent.class),
+                        NotAComponent.class, MixinComponent.class),
                 TaskUpdateImports.findUnregisteredImports(options, List.of(
                         LazyComponent.class, EagerComponent.class,
                         NewJsModuleComponent.class, NewCssImportComponent.class,
                         NewJavaScriptComponent.class, ReusingComponent.class,
                         RuntimeOnlyComponent.class, InheritingComponent.class,
                         CssAppShell.class, NotAComponent.class,
-                        ExtendingLazyComponent.class)));
+                        ExtendingLazyComponent.class, MixinComponent.class)));
     }
 
     @Test
