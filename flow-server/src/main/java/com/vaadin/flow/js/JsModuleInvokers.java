@@ -92,8 +92,8 @@ import com.vaadin.flow.dom.Element;
  * server first calls a method that uses them. The browser loads them before it
  * handles the response, as it does for a {@link JsModule} that the response
  * needs, so a call does not wait for its modules. A call that is held for an
- * element is queued like a call made on that element, in the order the calls
- * of that element were made. To run a setup call before the other calls of the
+ * element is queued like a call made on that element, in the order the calls of
+ * that element were made. To run a setup call before the other calls of the
  * element, such as one that installs a connector, annotate its element
  * parameter with {@link OptionalElement}. The call is then queued when it is
  * made. It runs ahead of the element calls of the same round trip and of the
