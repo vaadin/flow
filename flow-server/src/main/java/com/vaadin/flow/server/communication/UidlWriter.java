@@ -161,13 +161,20 @@ public class UidlWriter implements Serializable {
 
         ObjectNode meta = new MetadataWriter().createMetadata(ui, false, async,
                 messages);
-        if (!JacksonUtils.getKeys(meta).isEmpty()) {
-            response.set("meta", meta);
-        }
 
         ArrayNode stateChanges = JacksonUtils.createArrayNode();
 
         encodeChanges(ui, stateChanges);
+
+        // Read after encodeChanges so that a request made in a
+        // beforeClientResponse callback applies to this response
+        if (uiInternals.isViewTransitionRequested()) {
+            meta.put(JsonConstants.META_VIEW_TRANSITION, true);
+            uiInternals.setViewTransitionRequested(false);
+        }
+        if (!JacksonUtils.getKeys(meta).isEmpty()) {
+            response.set("meta", meta);
+        }
 
         populateDependencies(response, uiInternals.getDependencyList(),
                 new ResolveContext(service));
