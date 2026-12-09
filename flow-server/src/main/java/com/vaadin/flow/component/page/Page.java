@@ -679,12 +679,13 @@ public class Page implements Serializable {
      * {@link com.vaadin.flow.component.Component} parameter is for the element
      * given in the first such parameter. It is held on the server while that
      * element is not attached or not visible, so a call for a hidden component
-     * does not send its data to the browser. If the element is detached before
-     * the call is sent, the call waits until the element is attached again. A
-     * call already held back from a response because the element was hidden is
-     * discarded when the element is detached. It is queued like a call made on
-     * the element with {@link Element#executeJs(Class)}, in the order the calls
-     * of the element were made, and its answer is ignored while the element is
+     * does not send its data to the browser. The call is queued when the
+     * response is written while the element is attached. If the element is
+     * detached before that, the call waits until the element is attached again.
+     * Once queued, the call is held while the element is hidden, and discarded
+     * if the element is detached. It is queued like a call made on the element
+     * with {@link Element#executeJs(Class)}, in the order the calls of the
+     * element were made, and its answer is ignored while the element is
      * disabled, as for such a call. To run a setup call before the other calls
      * of an element, such as one that installs a connector, annotate its
      * element parameter with {@link OptionalElement}. The call is then queued
