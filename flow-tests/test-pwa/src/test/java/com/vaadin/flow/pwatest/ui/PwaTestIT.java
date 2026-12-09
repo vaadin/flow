@@ -298,7 +298,10 @@ public class PwaTestIT extends ChromeDeviceTest {
 
         getDriver().switchTo().frame(findElement(By.id("dynamic-resource")));
         try {
-            waitForElementPresent(By.tagName("body"));
+            // The frame shows an empty initial page until the response
+            // arrives.
+            waitUntil(driver -> !findElement(By.tagName("body")).getText()
+                    .isEmpty());
             Assert.assertEquals(
                     "The dynamic resource should be fetched by the browser, "
                             + "not by the service worker",

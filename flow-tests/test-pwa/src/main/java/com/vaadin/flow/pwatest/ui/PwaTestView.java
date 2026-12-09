@@ -27,8 +27,9 @@ public class PwaTestView extends Div {
 
     public PwaTestView() {
         // Echoes the destination of the request: "iframe" when the browser
-        // loads the frame itself, "empty" when the service worker fetches it
-        // on the browser's behalf.
+        // loads the frame itself. Chrome sends "empty" when the service worker
+        // fetches it on the browser's behalf, and keeps "navigate" as the
+        // fetch mode, so the mode cannot tell the two apart.
         IFrame dynamicResource = new IFrame((DownloadHandler) event -> {
             event.setContentType("text/plain");
             event.getOutputStream().write(String
