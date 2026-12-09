@@ -651,22 +651,6 @@ class UIInternalsTest {
     }
 
     @Test
-    void isDirty_invocationNotHeldForHiddenOwner_returnsTrue() {
-        StateNode hidden = new StateNode(ElementData.class);
-        hidden.getFeature(ElementData.class).setVisible(false);
-        internals.getStateTree().getRootNode()
-                .getFeature(ElementChildrenList.class).add(0, hidden);
-        internals.getStateTree().collectChanges(node -> {
-        });
-
-        internals.addJavaScriptInvocation(new PendingJavaScriptInvocation(
-                hidden, new UIInternals.JavaScriptInvocation(""), false));
-
-        assertTrue(internals.isDirty(),
-                "an invocation not held for its hidden owner should make the UI dirty");
-    }
-
-    @Test
     void addUndeliveredJsInvocations_uncountingMoreThanCounted_clampedToZero() {
         internals.addUndeliveredJsInvocations(1);
 

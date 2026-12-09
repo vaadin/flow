@@ -42,7 +42,6 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
 
     private final JavaScriptInvocation invocation;
     private final StateNode owner;
-    private final boolean heldWhileOwnerHidden;
 
     private SerializableConsumer<JsonNode> successHandler;
     private SerializableConsumer<String> errorHandler;
@@ -74,31 +73,11 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
      */
     public PendingJavaScriptInvocation(StateNode owner,
             JavaScriptInvocation invocation) {
-        this(owner, invocation, true);
-    }
-
-    /**
-     * Creates a pending invocation that is optionally held while its owner is
-     * not visible.
-     *
-     * @param owner
-     *            the state node that this invocation is related to, not
-     *            <code>null</code>
-     * @param invocation
-     *            the JavaScript invocation to send, not <code>null</code>
-     * @param heldWhileOwnerHidden
-     *            <code>true</code> to keep the invocation on the server while
-     *            the owner is not visible, <code>false</code> to send it with
-     *            the next response whether the owner is visible or not
-     */
-    public PendingJavaScriptInvocation(StateNode owner,
-            JavaScriptInvocation invocation, boolean heldWhileOwnerHidden) {
         assert owner != null;
         assert invocation != null;
 
         this.owner = owner;
         this.invocation = invocation;
-        this.heldWhileOwnerHidden = heldWhileOwnerHidden;
     }
 
     /**
@@ -110,16 +89,12 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
      *            the node that owns the invocation, not <code>null</code>
      * @param invocation
      *            the JavaScript invocation to send, not <code>null</code>
-     * @param heldWhileOwnerHidden
-     *            <code>true</code> to keep the invocation on the server while
-     *            the owner is not visible, <code>false</code> to send it
-     *            whether the owner is visible or not
      * @return the scheduled invocation, not <code>null</code>
      */
     public static PendingJavaScriptInvocation schedule(StateNode owner,
-            JavaScriptInvocation invocation, boolean heldWhileOwnerHidden) {
+            JavaScriptInvocation invocation) {
         PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
-                owner, invocation, heldWhileOwnerHidden);
+                owner, invocation);
 
         owner.runWhenAttached(ui -> {
             // Counts the invocation if the node was not attached to any UI
@@ -130,17 +105,6 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
         });
 
         return pending;
-    }
-
-    /**
-     * Checks whether this invocation can be sent with the next response, which
-     * it can unless it is held while its owner is not visible.
-     *
-     * @return <code>true</code> if the invocation can be sent now,
-     *         <code>false</code> if it waits for its owner to become visible
-     */
-    public boolean isReadyToSend() {
-        return !heldWhileOwnerHidden || owner.isVisible();
     }
 
     /**

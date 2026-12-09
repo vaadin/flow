@@ -46,9 +46,11 @@ import com.vaadin.flow.dom.Element;
  * </ul>
  * Annotating a parameter keeps it from being the owner of a call through the
  * page. Annotating a method makes the call wait for no element at all, and the
- * call is sent with the next response. Through {@link Element#executeJs(Class)}
- * the call still waits for the element it runs on to be attached, but not for
- * it to be visible.
+ * call is sent with the next response. A call made with
+ * {@link Element#executeJs(Class)} is always owned by its element, so the
+ * annotation on a parameter has no effect there, and
+ * {@link Element#executeJs(Class)} refuses an interface with a method annotated
+ * with it.
  * <p>
  * A call through the page that waits for no element is queued when it is made,
  * ahead of the calls of elements made in the same round trip, which are queued

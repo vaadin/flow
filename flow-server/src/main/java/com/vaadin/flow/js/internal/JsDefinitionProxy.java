@@ -151,6 +151,15 @@ public final class JsDefinitionProxy {
      * than one parameter that can own a call through the page. Cleared before a
      * redefined class is hotswapped.
      */
+    /**
+     * The names of the methods of each JavaScript definition that are annotated
+     * with {@link OptionalElement}. Cleared before a redefined class is
+     * hotswapped.
+     */
+    private static final ReflectionCache<Object, List<String>> optionalElementMethods = ReflectionCache
+            .clearedBeforeHotswap(
+                    JsDefinitionProxy::collectOptionalElementMethods);
+
     private static final ReflectionCache<Object, List<String>> ambiguousOwnerMethods = ReflectionCache
             .clearedBeforeHotswap(
                     JsDefinitionProxy::collectAmbiguousOwnerMethods);
@@ -584,6 +593,16 @@ public final class JsDefinitionProxy {
         return List.copyOf(owners);
     }
 
+    private static List<String> collectOptionalElementMethods(
+            Class<?> definitionType) {
+        // Not getMethods(), whose inherited methods keep the annotations they
+        // had before the interface declaring them was hotswapped
+        return ReflectTools.getCurrentPublicMethods(definitionType).stream()
+                .filter(method -> method
+                        .isAnnotationPresent(OptionalElement.class))
+                .map(Method::getName).distinct().sorted().toList();
+    }
+
     private static List<String> collectAmbiguousOwnerMethods(
             Class<?> definitionType) {
         // Not getMethods(), whose inherited methods keep the annotations they
@@ -659,19 +678,27 @@ public final class JsDefinitionProxy {
     }
 
     /**
-     * Checks whether the method of the given call is annotated with
-     * {@link OptionalElement}, so that the call is sent without waiting for any
-     * element to be visible.
+     * Checks that no method of the given JavaScript definition is annotated
+     * with {@link OptionalElement}, which has no meaning for a call made on an
+     * element: the element always owns the call.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
-     * @param call
-     *            a call of a JavaScript definition, not <code>null</code>
-     * @return <code>true</code> if the method is annotated with
-     *         {@link OptionalElement}
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if a method is annotated with {@link OptionalElement}
      */
-    public static boolean isOptionalElementMethod(JsCall call) {
-        return findCallOwnership(call).optional();
+    public static void checkElementCalls(Class<?> definitionType) {
+        List<String> optional = optionalElementMethods.get(definitionType);
+        if (!optional.isEmpty()) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " has " + String.join(", ", optional)
+                    + " annotated with @OptionalElement, which only applies"
+                    + " to a call through the page. A call made on an element"
+                    + " is always owned by that element. Declare the method in"
+                    + " an interface used through the page");
+        }
     }
 
     /**

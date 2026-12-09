@@ -2121,11 +2121,9 @@ public class Element extends Node<Element> {
      * JavaScript method, with this element available as <code>this</code> and
      * the arguments of the call as <code>$0</code>, <code>$1</code>, and so on,
      * after pending DOM updates, and deferred while the element is not attached
-     * or not visible. A method annotated with {@link OptionalElement} is only
-     * deferred while the element is not attached. A method that returns
-     * {@link PendingJavaScriptResult} can be used to retrieve the
-     * <code>return</code> value the same way. A method that returns
-     * {@link JavaScriptResult} with a type argument, such as
+     * or not visible. A method that returns {@link PendingJavaScriptResult} can
+     * be used to retrieve the <code>return</code> value the same way. A method
+     * that returns {@link JavaScriptResult} with a type argument, such as
      * <code>JavaScriptResult&lt;Integer&gt;</code>, hands the value to its
      * handlers already converted to that type.
      * <p>
@@ -2174,12 +2172,16 @@ public class Element extends Node<Element> {
      *             {@link JsDefinition}, also extends another marker interface,
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, or has a method that
-     *             declares no JavaScript
+     *             <code>PendingJavaScriptResult</code>, has a method that
+     *             declares no JavaScript, or has a method annotated with
+     *             {@link OptionalElement}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
-        return JsDefinitionProxy.create(definitionType, this::scheduleJsCall);
+        T invokers = JsDefinitionProxy.create(definitionType,
+                this::scheduleJsCall);
+        JsDefinitionProxy.checkElementCalls(definitionType);
+        return invokers;
     }
 
     @SuppressForbidden
@@ -2205,8 +2207,7 @@ public class Element extends Node<Element> {
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
         return PendingJavaScriptInvocation.schedule(getNode(),
                 new JavaScriptInvocation(call, call.getExpression(),
-                        call.parametersFor(this)),
-                !JsDefinitionProxy.isOptionalElementMethod(call));
+                        call.parametersFor(this)));
     }
 
     private @Nullable Object[] withElementAsLastParameter(
@@ -2369,8 +2370,7 @@ public class Element extends Node<Element> {
 
     private PendingJavaScriptResult scheduleJavaScriptInvocation(
             JavaScriptInvocation invocation) {
-        return PendingJavaScriptInvocation.schedule(getNode(), invocation,
-                true);
+        return PendingJavaScriptInvocation.schedule(getNode(), invocation);
     }
 
     /**

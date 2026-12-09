@@ -325,9 +325,9 @@ and for declared JavaScript also the `JsCall` it came from — wrap it in a
   `@OptionalElement`, so it is owned by the root node and queued when made.
   A call without such a parameter, or of a method annotated with
   `@OptionalElement`, is owned by the root node and sent with the next
-  response. Through the element, a method annotated with
-  `@OptionalElement` is still owned by the element but not held while it
-  is invisible.
+  response. `Element.executeJs(Class)` refuses an interface with a method
+  annotated with `@OptionalElement`, since its calls are always owned by
+  the element.
 - `then(...)` subscribes to the return value and throws
   `IllegalStateException` once the invocation has been sent. When there
   is a subscriber, `UidlWriter` appends two return-channel parameters,

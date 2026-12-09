@@ -770,11 +770,9 @@ public class Page implements Serializable {
         if (owner == null) {
             return ui.getInternals().addJavaScriptInvocation(call);
         }
-        return PendingJavaScriptInvocation
-                .schedule(
-                        owner, new JavaScriptInvocation(call,
-                                call.getExpression(), call.parametersFor(null)),
-                        true);
+        return PendingJavaScriptInvocation.schedule(owner,
+                new JavaScriptInvocation(call, call.getExpression(),
+                        call.parametersFor(null)));
     }
 
     private static List<String> collectShorthandMethods(
