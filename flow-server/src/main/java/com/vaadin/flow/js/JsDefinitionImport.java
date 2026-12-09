@@ -60,10 +60,10 @@ import com.vaadin.flow.component.dependency.JsModule;
  * a {@link JsModule} of a component that those views use. In a production build
  * that optimizes the bundle, it goes into the chunk of each route that reaches
  * the definition, so a module that only some views need does not slow down the
- * others. A route that is loaded when the application starts loads it then. In
- * development mode, and in a production build that does not optimize the
- * bundle, the modules of every definition load when the application starts.
- * Their top-level code runs then.
+ * others. For a route that is loaded when the application starts, the module is
+ * also loaded at startup. In development mode, and in a production build that
+ * does not optimize the bundle, the modules of every definition load when the
+ * application starts. Their top-level code runs then.
  * <p>
  * A call made when no view that reaches the definition has been shown fails
  * with an error that names the module. A call whose result is used gets that
