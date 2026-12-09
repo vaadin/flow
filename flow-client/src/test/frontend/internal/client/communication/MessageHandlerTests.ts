@@ -506,6 +506,20 @@ describe('MessageHandler', () => {
         ).to.throw(error);
         expect(importing.events).to.deep.equal(['message parsed false', 'message end failed']);
       });
+
+      it('ends the request and handles the next message after applying a message throws', () => {
+        const registry = makeRegistry();
+        const handler = new MessageHandler(registry.registry);
+        // The tree has no node for the change to apply to.
+        expect(() => handler.handleMessage({ syncId: 0, changes: [{ node: 1, type: 'attach' }] })).to.throw();
+        expect(handler.isInitialUidlHandled()).to.be.true;
+        expect(registry.log.endRequests).to.equal(1);
+
+        registry.startRequest();
+        handler.handleMessage({ syncId: 1, 'Vaadin-Security-Key': 'next' });
+        expect(handler.getCsrfToken()).to.equal('next');
+        expect(registry.log.endRequests).to.equal(2);
+      });
     });
 
     it('runs a one-shot session-expired handler when set', () => {
