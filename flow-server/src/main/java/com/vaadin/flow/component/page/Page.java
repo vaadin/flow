@@ -674,29 +674,30 @@ public class Page implements Serializable {
      * interface that declares no methods, such as a definition that only
      * inherits them, must not have any {@link JsDefinitionImport}.
      * <p>
-     * A call of a method that has an {@link Element}, another
+     * If a method has an {@link Element}, another
      * {@link com.vaadin.flow.dom.Node} or a
-     * {@link com.vaadin.flow.component.Component} parameter is for the element
-     * given in the first such parameter. It is held on the server while that
-     * element is not attached or not visible, so a call for a hidden component
-     * does not send its data to the browser. The call is queued when the
-     * response is written while the element is attached. If the element is
-     * detached before that, the call waits until the element is attached again.
-     * Once queued, the call is held while the element is hidden, and discarded
-     * if the element is detached. It is queued like a call made on the element
-     * with {@link Element#executeJs(Class)}, in the order the calls of the
-     * element were made, and its answer is ignored while the element is
-     * disabled, as for such a call. To run a setup call before the other calls
-     * of an element, such as one that installs a connector, annotate its
-     * element parameter with {@link OptionalElement}. The call is then queued
-     * when it is made, ahead of the element calls of the same round trip, and
-     * is not held while the element is hidden, so it must not carry component
-     * data. See {@link OptionalElement} for an element parameter that does not
-     * hold the call, and for a method that waits for no element. An interface
-     * with a method that has more than one such parameter without
-     * {@link OptionalElement} is refused.
+     * {@link com.vaadin.flow.component.Component} parameter without
+     * {@link OptionalElement}, that element is the owner of the call. The call
+     * is held on the server while its owner is not attached or not visible, so
+     * a call for a hidden component does not send its data to the browser. The
+     * call is queued when the response is written while the owner is attached.
+     * If the owner is detached before that, the call waits until the owner is
+     * attached again. Once queued, the call is held while the owner is hidden,
+     * and discarded if the owner is detached. It is queued like a call made on
+     * the owner with {@link Element#executeJs(Class)}, in the order the calls
+     * of the owner were made, and its answer is ignored while the owner is
+     * disabled, as for such a call. An interface with a method that has more
+     * than one such parameter is refused, since the owner would be ambiguous.
      * <p>
-     * An {@link Element} argument that does not hold the call is sent as
+     * To run a setup call before the other calls of an element, such as one
+     * that installs a connector, annotate its element parameter with
+     * {@link OptionalElement}. The call then has no owner. It is queued when it
+     * is made, ahead of the element calls of the same round trip, and is not
+     * held while the element is hidden, so it must not carry component data.
+     * See {@link OptionalElement} for an element parameter that does not own
+     * the call, and for a method whose calls have no owner.
+     * <p>
+     * An {@link Element} argument that does not own the call is sent as
      * <code>null</code> when the element is not attached at the time the call
      * is sent. A method without {@link JsExpression} passes that
      * <code>null</code> on, so when the module function can not take it,
