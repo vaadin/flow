@@ -157,10 +157,11 @@ public final class JsDefinitionProxy {
             .clearedBeforeHotswap(JsDefinitionProxy::describe);
 
     private static final String MORE_THAN_ONE_OWNER = "with more than one"
-            + " Element, Node or Component parameter. A call through the page"
-            + " waits while the element it is for is hidden, so annotate all"
-            + " but that one with @OptionalElement, or the method to wait for"
-            + " none";
+            + " Element, Node or Component parameter without @OptionalElement,"
+            + " so the owner of a call through the page is ambiguous. A call"
+            + " through the page is held while its owner is not attached or"
+            + " hidden, so annotate all but the owner with @OptionalElement,"
+            + " or annotate the method to give its calls no owner";
 
     private static final String RETURN_TYPES = "An interface that extends"
             + " JsInvokers or JsModuleInvokers declares JavaScript to run, with"
