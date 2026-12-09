@@ -219,12 +219,13 @@ abstract class AbstractUpdateImports implements Runnable {
     }
 
     /**
-     * Collects, by chunk, the modules that the {@link JsDefinition} interfaces
-     * each chunk reaches import with {@link JsDefinitionImport}, as the
-     * generated files import them, so that the chunk registers them when it
-     * loads and a call finds them without waiting. A chunk gets them the same
-     * way as the {@code @JsModule} of a class it reaches. A file of the project
-     * or of a jar that can not be found stops the build in
+     * Collects, for each chunk, the modules that are reached from it. These are
+     * the modules that the {@link JsDefinition} interfaces the chunk reaches
+     * import with {@link JsDefinitionImport}. Each module is given by the path
+     * the generated files import it by. The chunk registers them when it loads,
+     * so that a call finds them. A chunk gets them the same way as the
+     * {@code @JsModule} of a class it reaches. A file of the project or of a
+     * jar that can not be found stops the build in
      * {@link TaskGenerateJsDefinitions}, which names the interface that imports
      * it.
      */
