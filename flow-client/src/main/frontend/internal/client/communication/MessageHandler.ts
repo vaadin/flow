@@ -463,7 +463,24 @@ export class MessageHandler {
     if ('timings' in valueMap) {
       this.#serverTimingInfo = valueMap.timings as number[];
     }
-    const apply = () => this.#applyChanges(valueMap, lock, start);
+    // Tracked as scheduled work until applied, so the client stays active
+    // (e.g. for TestBench's waitForVaadin) also while a view transition waits
+    // to run the update, which a pushed message has no request to cover.
+    const workDone = getScheduler().trackWork();
+    let applied = false;
+    const apply = () => {
+      // Runs once, also if the view transition fallback runs it after the
+      // browser has already queued it as the update callback
+      if (applied) {
+        return;
+      }
+      applied = true;
+      try {
+        this.#applyChanges(valueMap, lock, start);
+      } finally {
+        workDone();
+      }
+    };
     const meta = valueMap.meta as ValueMap | undefined;
     if (meta?.[META_VIEW_TRANSITION] && typeof document.startViewTransition === 'function') {
       this.#runInViewTransition(apply);
@@ -479,31 +496,14 @@ export class MessageHandler {
    * snapshot of the current DOM. The update applies the tree changes, not only
    * the flush, because some of them (e.g. visibility) update the DOM right
    * away. Ending the request waits for it too, so the response lock stays held
-   * until the DOM is updated. A pushed message has no request to keep open, so
-   * the pending callback is tracked as scheduled work to keep the client active
-   * (e.g. for TestBench's waitForVaadin).
+   * until the DOM is updated.
    *
    * @param update - the update to run, which finishes processing the message
-   *          itself, also when it throws
+   *          itself, also when it throws, and does nothing when run again
    */
   #runInViewTransition(update: () => void): void {
-    const workDone = getScheduler().trackWork();
-    let updated = false;
-    const trackedUpdate = () => {
-      // Runs once, also if the fallback below runs after the browser has
-      // already queued it as the transition's update callback
-      if (updated) {
-        return;
-      }
-      updated = true;
-      try {
-        update();
-      } finally {
-        workDone();
-      }
-    };
     try {
-      const transition = document.startViewTransition(trackedUpdate);
+      const transition = document.startViewTransition(update);
       // ready rejects when the browser skips the animation (e.g. hidden tab,
       // or another transition starting); the changes are still applied, so
       // that is not an error. finished only rejects when the update failed:
@@ -515,7 +515,7 @@ export class MessageHandler {
     } catch (e) {
       // Apply the changes without a transition rather than lose them
       Console.reportStacktrace(e);
-      trackedUpdate();
+      update();
     }
   }
 
