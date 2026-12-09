@@ -17,7 +17,6 @@ package com.vaadin.flow.spring;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletConfig;
-import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -118,13 +117,10 @@ public class SpringServlet extends VaadinServlet {
         // Lets the Spring Security integration find the service also when the
         // servlet is not registered through a Spring Boot registration bean.
         // The first servlet wins if an application registers more than one.
-        ServletContext servletContext = getServletContext();
         VaadinServletContext vaadinContext = new VaadinServletContext(
-                servletContext);
-        synchronized (servletContext) {
-            if (vaadinContext.getAttribute(SpringServlet.class) == null) {
-                vaadinContext.setAttribute(SpringServlet.class, this);
-            }
+                getServletContext());
+        if (vaadinContext.getAttribute(SpringServlet.class) == null) {
+            vaadinContext.setAttribute(SpringServlet.class, this);
         }
     }
 
