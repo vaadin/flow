@@ -31,7 +31,7 @@ import com.vaadin.flow.dom.Element;
  * {@link JsDefinitionImport} that sets only <code>from</code>. The interface
  * must have exactly one such import. A method without {@link JsExpression}
  * calls the function of the module with the same name, so
- * <code>void initLazy(Element grid);</code> runs
+ * <code>void initLazy(&#64;OptionalElement Element grid);</code> runs
  * <code>return this.initLazy($0);</code>. A method with {@link JsExpression}
  * runs that JavaScript, with the module as <code>this</code>. Other modules can
  * be imported with names, as for a {@link JsInvokers} interface.
@@ -41,8 +41,10 @@ import com.vaadin.flow.dom.Element;
  * &#64;JsDefinitionImport(from = "./grid-connector.js")
  * public interface GridConnectorJs extends JsModuleInvokers {
  *
- *     // Runs this.initLazy($0), where this is the module
- *     void initLazy(Element grid);
+ *     // Runs this.initLazy($0), where this is the module. The grid does not
+ *     // hold the call, so it runs before the grid calls of the same round
+ *     // trip. Call it while the grid is attached, or $0 is null.
+ *     void initLazy(&#64;OptionalElement Element grid);
  * }
  *
  * page.executeModuleJs(GridConnectorJs.class).initLazy(grid.getElement());
@@ -73,18 +75,31 @@ import com.vaadin.flow.dom.Element;
  * {@link JsInvokers}, passing it to {@link Element#executeJs(Class)} does not
  * compile.
  * <p>
- * An {@link Element} argument is <code>null</code> in the browser when the
- * element is not attached when the call is sent. If a method has to check for
- * that, declare its JavaScript with {@link JsExpression}, such as
- * <code>&#64;JsExpression("if ($0) this.initLazy($0)")</code>.
+ * If a method has an {@link Element}, another {@link com.vaadin.flow.dom.Node}
+ * or a {@link com.vaadin.flow.component.Component} parameter without
+ * {@link OptionalElement}, that element is the owner of the call, unless the
+ * method itself is annotated with {@link OptionalElement}. The call is held on
+ * the server while its owner is not attached or not visible. So a call for a
+ * hidden component does not send its data to the browser. See
+ * {@link OptionalElement} for elements that do not own a call. An
+ * {@link Element} argument that does not own the call is <code>null</code> in
+ * the browser when the element is not attached when the call is sent. If a
+ * method has to check for that, declare its JavaScript with
+ * {@link JsExpression}, such as
+ * <code>&#64;JsExpression("if ($1) this.linkLegend($0, $1)")</code>.
  * <p>
  * The modules that the interface imports are loaded with the views that use the
  * interface, like a {@link JsModule} of a component. In a production build that
  * optimizes the bundle, the build puts them into the chunk of each route that
  * reaches the interface, and a route that is loaded when the application starts
- * loads them then. So a call does not wait for its modules, and it runs before
- * the calls made after it in the same round trip. Connector code needs this: it
- * sets up an element that the calls after it use.
+ * loads them then. So a call does not wait for its modules. A call that is held
+ * for an element is queued like a call made on that element, in the order the
+ * calls of that element were made. To run a setup call before the other calls
+ * of the element, such as one that installs a connector, annotate its element
+ * parameter with {@link OptionalElement}. The call is then queued when it is
+ * made. It runs ahead of the element calls of the same round trip and of the
+ * calls that waited for the element to be attached again. It is not held while
+ * the element is hidden, so it must not carry component data.
  * <p>
  * In development mode, and in a production build that does not optimize the
  * bundle, the build does not tell the views apart. Then it loads the modules of
@@ -94,12 +109,12 @@ import com.vaadin.flow.dom.Element;
  * <p>
  * Some cases are different:
  * <ul>
- * <li>A call made with {@link Element#executeJs(Class)} before the module call,
- * in the same round trip, still runs after it. The calls of an element are
- * queued when the response is written, but a call through the page is queued
- * when it is made, as for {@link Page#executeJs(Class)}. So to reset an element
- * and then set it up with this interface, do the reset in an earlier round
- * trip, or through the page.</li>
+ * <li>A call made with {@link Element#executeJs(Class)} before a module call
+ * that is not held for an element, in the same round trip, still runs after it.
+ * The calls of an element are queued when the response is written, but such a
+ * call is queued when it is made, as for {@link Page#executeJs(Class)}. For the
+ * same reason, a call held for an element runs after the page calls for no
+ * element made in the same round trip, also those made after it.</li>
  * <li>A call made before any view that reaches the interface has been shown
  * loads the modules first. Its JavaScript then runs after the calls that follow
  * it, and the browser logs a warning the first time for each module. The calls
