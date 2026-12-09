@@ -282,7 +282,6 @@ abstract class AbstractUpdateImports implements Runnable {
         return lines;
     }
 
-    // What assigns a module to the registry, up to the value assigned
     private static String renderJsDefinitionModuleRegistration(String path) {
         return TaskGenerateJsDefinitions.MODULE_REGISTRY + "["
                 + TaskGenerateJsDefinitions.quote(path) + "] = ";
