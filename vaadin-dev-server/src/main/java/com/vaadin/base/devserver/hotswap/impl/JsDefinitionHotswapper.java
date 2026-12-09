@@ -295,7 +295,11 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      *            empty
      */
     void warnAboutUnregisteredImports(List<Class<?>> definitions) {
-        getLogger().warn(
+        Logger logger = getLogger();
+        if (!logger.isWarnEnabled()) {
+            return;
+        }
+        logger.warn(
                 "{} imports a module that the application did not load when it started. "
                         + "Modules imported with @JsDefinitionImport are loaded with the views, as a @JsModule is, so a call made through the definition fails until the application is restarted.",
                 definitions.stream().map(Class::getName)

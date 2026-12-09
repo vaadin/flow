@@ -621,6 +621,7 @@ class JsDefinitionHotswapperTest {
         ClassLoader contextClassLoader = thread.getContextClassLoader();
         thread.setContextClassLoader(parent.getClassLoader());
         Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito
                 .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
             loggerFactory.when(
