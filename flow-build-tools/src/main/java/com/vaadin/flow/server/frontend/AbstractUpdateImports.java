@@ -46,6 +46,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.FileIOUtils;
@@ -107,6 +108,7 @@ abstract class AbstractUpdateImports implements Runnable {
             + " while(ae&&ae.shadowRoot) ae = ae.shadowRoot.activeElement;\n"
             + " return !ae || ae.blur() || ae.focus() || true;\n" + "}";
     private static final String IMPORT_TEMPLATE = "import '%s';";
+    private static final String CHUNKS_FOLDER = "chunks";
     private static final Pattern VAADIN_LUMO_GLOBAL_IMPORT = Pattern
             .compile(".*@vaadin/vaadin-lumo-styles/.*-global.js.*");
     final Options options;
@@ -153,7 +155,7 @@ abstract class AbstractUpdateImports implements Runnable {
                 .getFlowGeneratedWebComponentsImports(
                         options.getFrontendDirectory());
         this.chunkFolder = new File(generatedFlowImports.getParentFile(),
-                "chunks");
+                CHUNKS_FOLDER);
 
     }
 
@@ -273,9 +275,56 @@ abstract class AbstractUpdateImports implements Runnable {
             // Quoted as the generated functions quote the key they look up
             String path = TaskGenerateJsDefinitions.quote(paths.get(i));
             lines.add(String.format("import * as %s from %s;", variable, path));
-            lines.add(String.format("%s[%s] = %s;", registry, path, variable));
+            lines.add(renderJsDefinitionModuleRegistration(paths.get(i))
+                    + variable + ";");
         }
         return lines;
+    }
+
+    // What assigns a module to the registry, up to the value assigned
+    private static String renderJsDefinitionModuleRegistration(String path) {
+        return TaskGenerateJsDefinitions.MODULE_REGISTRY + "["
+                + TaskGenerateJsDefinitions.quote(path) + "] = ";
+    }
+
+    /**
+     * Finds which of the given modules of {@link JsDefinition} interfaces the
+     * imports of the application and its chunks register, as written by the
+     * last run of this task.
+     *
+     * @param frontendDirectory
+     *            the frontend folder of the project, not <code>null</code>
+     * @param paths
+     *            the modules, by the path the generated files import them by,
+     *            not <code>null</code>
+     * @return those of the given modules that are registered
+     */
+    static Set<String> findRegisteredJsDefinitionModules(File frontendDirectory,
+            Collection<String> paths) {
+        File imports = FrontendUtils.getFlowGeneratedImports(frontendDirectory);
+        List<File> files = new ArrayList<>(List.of(imports));
+        File[] chunks = new File(imports.getParentFile(), CHUNKS_FOLDER)
+                .listFiles();
+        if (chunks != null) {
+            files.addAll(List.of(chunks));
+        }
+        StringBuilder content = new StringBuilder();
+        for (File file : files) {
+            if (!file.isFile()) {
+                continue;
+            }
+            try {
+                content.append(Files.readString(file.toPath(),
+                        StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                LoggerFactory.getLogger(AbstractUpdateImports.class)
+                        .debug("Could not read {}", file, e);
+            }
+        }
+        return paths.stream()
+                .filter(path -> content.indexOf(
+                        renderJsDefinitionModuleRegistration(path)) >= 0)
+                .collect(Collectors.toSet());
     }
 
     protected void writeOutput(Map<File, List<String>> outputFiles) {

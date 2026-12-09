@@ -445,6 +445,14 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         void run();
     }
 
+    // Reached by no route, so no chunk registers its module
+    @JsDefinition
+    @JsDefinitionImport(from = "./unreached.js", exports = "unreached")
+    public interface UnreachedJs extends JsInvokers {
+        @JsExpression("unreached(this)")
+        void run();
+    }
+
     @Route("connector")
     public static class ConnectorView extends Component {
         ConnectorJs connector;
@@ -469,7 +477,8 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         createExpectedLazyImports();
         for (String module : List.of("./connector.js", "./connector-helper.ts",
                 "./project.js", "./it's-connector.js",
-                "@vaadin/test-pkg/pkg-connector.ts", "./root-connector.js")) {
+                "@vaadin/test-pkg/pkg-connector.ts", "./root-connector.js",
+                "./unreached.js")) {
             createExpectedImport(frontendDirectory, nodeModulesPath, module);
         }
         Class<?>[] testClasses = { ConnectorJs.class, ProjectJs.class,
@@ -485,10 +494,21 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         Mockito.doReturn(copied.toURI().toURL()).when(classFinder)
                 .getResource("META-INF/resources/frontend/jar-exact.js");
 
-        updater = new UpdateImports(createOptions(classFinder));
+        Options options = createOptions(classFinder);
+        updater = new UpdateImports(options);
         updater.run();
 
         Map<File, List<String>> output = updater.getOutput();
+        // What tells a hotswapped definition whose module is not registered
+        // reads the files as they are written
+        for (Map.Entry<File, List<String>> file : output.entrySet()) {
+            Files.createDirectories(file.getKey().getParentFile().toPath());
+            Files.write(file.getKey().toPath(), file.getValue());
+        }
+        assertEquals(List.of(UnreachedJs.class),
+                TaskGenerateJsDefinitions.findUnregisteredImports(options,
+                        List.of(ConnectorJs.class, ProjectJs.class,
+                                RootConnectorJs.class, UnreachedJs.class)));
         List<String> connectorChunk = output.entrySet().stream()
                 .filter(entry -> entry.getKey().getName().contains("chunk-"))
                 .map(Map.Entry::getValue)

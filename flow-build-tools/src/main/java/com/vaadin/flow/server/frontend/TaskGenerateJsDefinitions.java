@@ -1373,44 +1373,21 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         if (imports.isEmpty()) {
             return List.of();
         }
-        String registrations = readRegistrations(options);
         ImportResolver importResolver = createImportResolver(options, false);
-        return definitions.stream()
-                .filter(definition -> imports
-                        .getOrDefault(definition.getName(), List.of()).stream()
+        Map<String, List<String>> paths = new LinkedHashMap<>();
+        imports.forEach((definition, modules) -> paths.put(definition,
+                modules.stream()
                         .filter(from -> importResolver.findUnresolvableReason()
                                 .apply(from) == null)
-                        .map(importResolver.toImport())
-                        .anyMatch(path -> !registrations.contains(
-                                MODULE_REGISTRY + "[" + quote(path) + "] = ")))
+                        .map(importResolver.toImport()).toList()));
+        Set<String> registered = AbstractUpdateImports
+                .findRegisteredJsDefinitionModules(
+                        options.getFrontendDirectory(),
+                        paths.values().stream().flatMap(List::stream).toList());
+        return definitions.stream()
+                .filter(definition -> !registered.containsAll(
+                        paths.getOrDefault(definition.getName(), List.of())))
                 .toList();
-    }
-
-    /**
-     * Reads what registers the modules of the definitions: the generated
-     * imports of the application and the chunks next to them.
-     */
-    private static String readRegistrations(Options options) {
-        File imports = FrontendUtils
-                .getFlowGeneratedImports(options.getFrontendDirectory());
-        List<File> files = new ArrayList<>(List.of(imports));
-        File[] chunks = new File(imports.getParentFile(), "chunks").listFiles();
-        if (chunks != null) {
-            files.addAll(List.of(chunks));
-        }
-        StringBuilder registrations = new StringBuilder();
-        for (File file : files) {
-            if (!file.isFile()) {
-                continue;
-            }
-            try {
-                registrations.append(Files.readString(file.toPath(),
-                        StandardCharsets.UTF_8));
-            } catch (IOException e) {
-                getLogger().debug("Could not read {}", file, e);
-            }
-        }
-        return registrations.toString();
     }
 
     // Whether a build stops on what the given functions import
