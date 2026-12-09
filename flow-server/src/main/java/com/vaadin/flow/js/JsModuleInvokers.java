@@ -78,6 +78,15 @@ import com.vaadin.flow.dom.Element;
  * that, declare its JavaScript with {@link JsExpression}, such as
  * <code>&#64;JsExpression("if ($0) this.initLazy($0)")</code>.
  * <p>
+ * A call belongs to the UI, not to the element given as an argument. A call
+ * made with {@link Element#executeJs(Class)} is kept on the server while the
+ * element it is made on is invisible. This call is sent right away, with all
+ * its arguments, even when an {@link Element} argument belongs to a component
+ * hidden with <code>setVisible(false)</code>. Pass only what may reach the
+ * browser while the component is hidden, such as the element that a connector
+ * is installed on, and send data of the component, such as its items or text,
+ * through {@link Element#executeJs(Class)} on its element.
+ * <p>
  * The modules that the interface imports are loaded with the views that use the
  * interface, like a {@link JsModule} of a component. In a production build that
  * optimizes the bundle, the build puts them into the chunk of each route that

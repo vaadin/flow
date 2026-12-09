@@ -723,7 +723,12 @@ public abstract class Component
      * <p>
      * When a component is set as invisible, all the updates of the component
      * from the server to the client are blocked until the component is set as
-     * visible again.
+     * visible again. This includes JavaScript that runs on its element, such as
+     * with {@link Element#executeJs(Class)}. JavaScript that runs through the
+     * page, with {@link com.vaadin.flow.component.page.Page#executeJs(Class)}
+     * or {@link com.vaadin.flow.component.page.Page#executeModuleJs(Class)}, is
+     * not blocked, even when the element of the component is one of its
+     * arguments. So do not send data of an invisible component that way.
      * <p>
      * Invisible components don't receive any updates from the client-side.
      * Unlike the server-side updates, client-side updates, if any, are

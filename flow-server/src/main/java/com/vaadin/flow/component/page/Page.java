@@ -575,6 +575,14 @@ public class Page implements Serializable {
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
      * in Java is not sent to a production browser either.
      * <p>
+     * A call belongs to the UI, not to an element. A call made with
+     * {@link Element#executeJs(Class)} is kept on the server while the element
+     * it is made on is invisible. This call is sent right away, with all its
+     * arguments, even when an {@link Element} argument belongs to a component
+     * hidden with <code>setVisible(false)</code>. Send data of a component,
+     * such as its items or text, through {@link Element#executeJs(Class)} on
+     * its element instead.
+     * <p>
      * To call the functions of a JavaScript module, use
      * {@link #executeModuleJs(Class)}.
      *
@@ -617,9 +625,10 @@ public class Page implements Serializable {
      * is <code>this</code>.
      * <p>
      * Use this method when the JavaScript you call is in a module, for example
-     * the connector of a component. Use {@link #executeJs(Class)} when the
-     * JavaScript works on global objects, such as <code>document</code> or
-     * <code>navigator</code>. The differences between the two methods are:
+     * to install the connector of a component. Use {@link #executeJs(Class)}
+     * when the JavaScript works on global objects, such as
+     * <code>document</code> or <code>navigator</code>. The differences between
+     * the two methods are:
      * <ul>
      * <li>Here, <code>this</code> is the module. With
      * {@link #executeJs(Class)}, <code>this</code> is not a particular
@@ -691,6 +700,19 @@ public class Page implements Serializable {
      * function can not take it, declare the method with {@link JsExpression}
      * and check the argument there, for example
      * <code>&#64;JsExpression("if ($0) this.initLazy($0)")</code>.
+     * <p>
+     * A call belongs to the UI, not to an element. A call made with
+     * {@link Element#executeJs(Class)} is kept on the server while the element
+     * it is made on is invisible. This call is sent right away, with all its
+     * arguments, even when an {@link Element} argument belongs to a component
+     * hidden with <code>setVisible(false)</code>. So send only what may reach
+     * the browser while the component is hidden, such as the element that a
+     * connector is installed on. Send data of a component, such as its items or
+     * text, through {@link Element#executeJs(Class)} on its element instead. A
+     * call made with this method is queued before those element calls, so the
+     * connector is normally installed before they run. See
+     * {@link JsModuleInvokers} for the cases where a call waits for its modules
+     * and runs after the calls made after it.
      * <p>
      * The interface can import other modules too. Each of these imports must
      * set <code>defaultExport</code>, <code>namespace</code> or
@@ -770,6 +792,14 @@ public class Page implements Serializable {
      * <code>'prefix' + $0</code> instead of <code>'prefix$0'</code> and
      * <code>value[$0]</code> instead of <code>value.$0</code> since JavaScript
      * variables aren't evaluated inside strings or property names.
+     * <p>
+     * The invocation belongs to the UI, not to an element. An invocation made
+     * with {@link Element#executeJs(String, Object...)} is kept on the server
+     * while the element it is made on is invisible. This invocation is sent
+     * right away, with all its parameters, even when an {@link Element}
+     * parameter belongs to a component hidden with
+     * <code>setVisible(false)</code>. Send data of a component through its
+     * element instead.
      * <p>
      * The expression is sent to the browser and compiled there, which a content
      * security policy without <code>unsafe-eval</code> does not allow, so the
