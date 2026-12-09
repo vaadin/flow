@@ -30,8 +30,8 @@ import com.vaadin.flow.router.Route;
  * Runs JavaScript that calls functions exported by a module of the frontend
  * folder and by a frontend resource (copied by the build like the frontend
  * files of jars), both imported through {@link JsDefinitionImport}: the modules
- * are in chunks of the bundle that are loaded the first time the definition is
- * called. Also calls an export of a module, with the module as
+ * are in chunks of the bundle that are loaded for the first response that calls
+ * the definition. Also calls an export of a module, with the module as
  * <code>this</code>, through {@link JsModuleInvokers}.
  */
 @Route("declared-js-import")

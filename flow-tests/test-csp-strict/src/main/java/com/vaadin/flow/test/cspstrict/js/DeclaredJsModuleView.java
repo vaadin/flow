@@ -28,13 +28,13 @@ import com.vaadin.flow.router.Route;
 
 /**
  * Sets up a connector on an element through {@link JsModuleInvokers} and uses
- * it from the next call of the same response: when the view is shown, whose
- * chunk registers the module, and later. The elements are already in the page
- * when the calls run, so the client runs the calls one after the other, and the
- * second one only finds the connector if the first one did not wait for its
- * module. Also calls a definition that only another view reaches, whose module
- * no chunk shown so far registered. Also sets up a connector with an
- * initializer that calls the module.
+ * it from the next call of the same response: when the view is shown, which
+ * loads the module, and later, when it is loaded. The elements are already in
+ * the page when the calls run, so the client runs the calls one after the
+ * other, and the second one only finds the connector if the first one did not
+ * wait for its module. Also calls a definition that only a view not shown
+ * reaches, whose module is not loaded before that call. Also sets up a
+ * connector with an initializer that calls a module no call has loaded yet.
  */
 @Route("declared-js-module")
 public class DeclaredJsModuleView extends Div {
@@ -42,6 +42,12 @@ public class DeclaredJsModuleView extends Div {
     @JsDefinition
     @JsDefinitionImport(from = "./js-definition-connector.js")
     interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(Element element);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./js-definition-initializer-connector.js")
+    interface InitializerConnectorJs extends JsModuleInvokers {
         void initLazy(Element element);
     }
 
@@ -60,16 +66,15 @@ public class DeclaredJsModuleView extends Div {
         NativeButton connect = new NativeButton("Connect",
                 event -> connect(later.getElement(), "connected later"));
         connect.setId("connect");
-        Span unregistered = new Span("waiting");
-        unregistered.setId("unregistered");
-        NativeButton connectUnregistered = new NativeButton(
-                "Connect unregistered",
-                event -> connectUnregistered(unregistered.getElement()));
-        connectUnregistered.setId("connect-unregistered");
+        Span otherView = new Span("waiting");
+        otherView.setId("other-view");
+        NativeButton connectOtherView = new NativeButton("Connect other view",
+                event -> connectOtherView(otherView.getElement()));
+        connectOtherView.setId("connect-other-view");
         NativeButton connectWithInitializer = new NativeButton(
                 "Connect with initializer", event -> add(createInitialized()));
         connectWithInitializer.setId("connect-initializer");
-        add(connect, later, connectUnregistered, unregistered,
+        add(connect, later, connectOtherView, otherView,
                 connectWithInitializer);
     }
 
@@ -77,19 +82,20 @@ public class DeclaredJsModuleView extends Div {
         Span initialized = new Span("waiting");
         initialized.setId("initialized");
         Element element = initialized.getElement();
-        element.addJsInitializer(ConnectorJs.class, ConnectorJs::initLazy);
         element.executeJs(ConnectedJs.class)
                 .setStatus("connected by initializer");
+        element.addJsInitializer(InitializerConnectorJs.class,
+                InitializerConnectorJs::initLazy);
         return initialized;
     }
 
-    // Through reflection, so that the build does not reach the definition
-    // from this view and its chunk does not register the module
-    private void connectUnregistered(Element element) {
+    // Through reflection, so that the build reaches the definition only from
+    // the other view, which has not been shown
+    private void connectOtherView(Element element) {
         try {
             Class<?> definition = Class.forName(DeclaredJsModuleView.class
                     .getPackageName()
-                    + ".DeclaredJsModuleOtherView$UnregisteredConnectorJs");
+                    + ".DeclaredJsModuleOtherView$OtherViewConnectorJs");
             Object connector = getUI().orElseThrow().getPage().executeModuleJs(
                     definition.asSubclass(JsModuleInvokers.class));
             definition.getMethod("initLazy", Element.class).invoke(connector,

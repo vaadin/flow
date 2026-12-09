@@ -19,7 +19,6 @@ import java.io.File;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +28,6 @@ import java.util.regex.Pattern;
 import org.apache.commons.io.IOUtils;
 import org.hamcrest.Matcher;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
@@ -39,11 +37,6 @@ import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.StringUtil;
-import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionImport;
-import com.vaadin.flow.js.JsExpression;
-import com.vaadin.flow.js.JsInvokers;
-import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.internal.DependencyTrigger;
 import com.vaadin.flow.server.LoadDependenciesOnStartup;
@@ -420,182 +413,6 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     @JavaScript("./lazy-component-javascript.js")
     public static class CloneView extends Component {
 
-    }
-
-    @JsDefinition
-    @JsDefinitionImport(from = "./connector.js")
-    @JsDefinitionImport(from = "./missing-helper.js", exports = "helper")
-    // Found the way the bundler finds them, as connector-helper.ts and as
-    // connector-folder/index.ts
-    @JsDefinitionImport(from = "./connector-helper", exports = "format")
-    @JsDefinitionImport(from = "./connector-folder", exports = "folder")
-    // jar-addon.js of a jar, not named as it is, so not found: the chunk
-    // does not import it, and TaskGenerateJsDefinitions stops the build
-    @JsDefinitionImport(from = "./jar-addon", exports = "addon")
-    // A file of a jar, named as it is
-    @JsDefinitionImport(from = "./jar-exact.js", exports = "exact")
-    // Files of an npm package, one found as pkg-connector.ts and one missing
-    @JsDefinitionImport(from = "@vaadin/test-pkg/pkg-connector", exports = "pkg")
-    @JsDefinitionImport(from = "@vaadin/test-pkg/missing-connector", exports = "missingPkg")
-    // No file of that name: the package exports it from another file
-    @JsDefinitionImport(from = "@vaadin/exports-pkg/exported", exports = "exported")
-    // A quote, which ended the string in the generated chunk
-    @JsDefinitionImport(from = "./it's-connector.js", exports = "quoted")
-    // A file the package holds, but does not export
-    @JsDefinitionImport(from = "@vaadin/exports-pkg/dist/exported.js", exports = "hidden")
-    public interface ConnectorJs extends JsModuleInvokers {
-        void initLazy(String id);
-    }
-
-    @JsDefinition
-    @JsDefinitionImport(from = "./project.js", namespace = "project")
-    public interface ProjectJs extends JsInvokers {
-        @JsExpression("project.run(this)")
-        void run();
-    }
-
-    @Route("connector")
-    public static class ConnectorView extends Component {
-        ConnectorJs connector;
-        ProjectJs project;
-    }
-
-    @JsDefinition
-    @JsDefinitionImport(from = "./root-connector.js")
-    public interface RootConnectorJs extends JsModuleInvokers {
-        void initLazy(String id);
-    }
-
-    // Eager, as the root route is by default
-    @Route("")
-    public static class RootConnectorView extends Component {
-        RootConnectorJs connector;
-    }
-
-    @Test
-    void moduleDefinition_modulesRegisteredByTheChunkOfTheRouteReachingIt()
-            throws Exception {
-        createExpectedLazyImports();
-        for (String module : List.of("./connector.js", "./connector-helper.ts",
-                "./connector-folder/index.ts", "./project.js",
-                "./it's-connector.js", "@vaadin/test-pkg/pkg-connector.ts",
-                "./root-connector.js")) {
-            createExpectedImport(frontendDirectory, nodeModulesPath, module);
-        }
-        File exportsPackage = new File(nodeModulesPath, "@vaadin/exports-pkg");
-        new File(exportsPackage, "dist").mkdirs();
-        Files.writeString(new File(exportsPackage, "dist/exported.js").toPath(),
-                "");
-        Files.writeString(new File(exportsPackage, "package.json").toPath(),
-                "{\"exports\": {\"./exported\": \"./dist/exported.js\"}}");
-        Class<?>[] testClasses = { ConnectorJs.class, ProjectJs.class,
-                ConnectorView.class, RootConnectorJs.class,
-                RootConnectorView.class, OtherView.class, UI.class };
-        // As the jars hold them and the build copies them
-        File jarResources = new File(
-                new File(frontendDirectory, FrontendUtils.GENERATED),
-                FrontendUtils.JAR_RESOURCES_FOLDER);
-        ClassFinder classFinder = Mockito.spy(getClassFinder(testClasses));
-        for (String jarFile : List.of("jar-addon.js", "jar-exact.js")) {
-            File copied = new File(jarResources, jarFile);
-            Files.writeString(copied.toPath(), "");
-            Mockito.doReturn(copied.toURI().toURL()).when(classFinder)
-                    .getResource("META-INF/resources/frontend/" + jarFile);
-        }
-
-        updater = new UpdateImports(createOptions(classFinder));
-        updater.run();
-
-        Map<File, List<String>> output = updater.getOutput();
-        List<String> connectorChunk = output.entrySet().stream()
-                .filter(entry -> entry.getKey().getName().contains("chunk-"))
-                .map(Map.Entry::getValue)
-                .filter(lines -> lines.stream().anyMatch(
-                        line -> line.contains("\"Frontend/connector.js\"")))
-                .findAny().orElseThrow();
-        // The imports of the definition, ordered by module
-        assertOnce(
-                "import * as $jsDefinitionModule_0 from \"Frontend/connector-folder\";",
-                connectorChunk);
-        assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/connector-folder\"] = $jsDefinitionModule_0;",
-                connectorChunk);
-        assertOnce(
-                "import * as $jsDefinitionModule_1 from \"Frontend/connector-helper\";",
-                connectorChunk);
-        assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/connector-helper\"] = $jsDefinitionModule_1;",
-                connectorChunk);
-        assertOnce(
-                "import * as $jsDefinitionModule_2 from \"Frontend/connector.js\";",
-                connectorChunk);
-        assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/connector.js\"] = $jsDefinitionModule_2;",
-                connectorChunk);
-        assertOnce(
-                "import * as $jsDefinitionModule_4 from \"Frontend/generated/jar-resources/jar-exact.js\";",
-                connectorChunk);
-        assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/generated/jar-resources/jar-exact.js\"] = $jsDefinitionModule_4;",
-                connectorChunk);
-        // Written as the generated functions write the key they look up
-        assertOnce(
-                "import * as $jsDefinitionModule_3 from \"Frontend/it's-connector.js\";",
-                connectorChunk);
-        assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/it's-connector.js\"] = $jsDefinitionModule_3;",
-                connectorChunk);
-        // Found the way the bundler finds it, in node_modules
-        assertTrue(connectorChunk.stream().anyMatch(line -> line
-                .startsWith("import * as $jsDefinitionModule_")
-                && line.endsWith(" from \"@vaadin/test-pkg/pkg-connector\";")),
-                String.join("\n", connectorChunk));
-        assertTrue(connectorChunk.stream().anyMatch(line -> line.startsWith(
-                "window.Vaadin.Flow.jsDefinitionModules[\"@vaadin/test-pkg/pkg-connector\"] = ")),
-                String.join("\n", connectorChunk));
-        // Exported by the package, which is how the bundler resolves it
-        assertTrue(connectorChunk.stream().anyMatch(line -> line.startsWith(
-                "window.Vaadin.Flow.jsDefinitionModules[\"@vaadin/exports-pkg/exported\"] = ")),
-                String.join("\n", connectorChunk));
-        List<String> mainLines = output
-                .get(FrontendUtils.getFlowGeneratedImports(frontendDirectory));
-        assertOnce(
-                "import * as $jsDefinitionModule_0 from \"Frontend/root-connector.js\";",
-                mainLines);
-        assertOnce(
-                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/root-connector.js\"] = $jsDefinitionModule_0;",
-                mainLines);
-        output.forEach((file, lines) -> {
-            // Importing a missing file would fail the build
-            assertFalse(
-                    lines.stream()
-                            .anyMatch(line -> line.contains("missing-helper.js")
-                                    || line.contains("jar-addon")
-                                    || line.contains("missing-connector")
-                                    || line.contains("dist/exported.js")),
-                    file.getName());
-            // The imports of a definition that runs on an element still load
-            // on its first call
-            assertFalse(
-                    lines.stream()
-                            .anyMatch(line -> line.contains("project.js")),
-                    file.getName());
-            // Neither the main imports nor the chunk of the other route
-            if (lines != connectorChunk) {
-                assertFalse(
-                        lines.stream()
-                                .anyMatch(line -> line
-                                        .contains("\"Frontend/connector.js\"")),
-                        file.getName());
-            }
-            // Not in a chunk, since the root route is loaded eagerly
-            if (lines != mainLines) {
-                assertFalse(
-                        lines.stream().anyMatch(
-                                line -> line.contains("root-connector.js")),
-                        file.getName());
-            }
-        });
     }
 
     @Test

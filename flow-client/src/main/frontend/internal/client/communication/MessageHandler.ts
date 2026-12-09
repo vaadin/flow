@@ -46,7 +46,13 @@ import type { Dependency, LoadMode } from '../DependencyLoader';
 import type { ValueMap } from '../ValueMap';
 import { getServerId, isResynchronize, PendingMessageQueue, UNDEFINED_SYNC_ID } from './MessageOrdering';
 import { ResynchronizationState } from './MessageSender';
-import { runWhenEagerDependenciesLoaded } from '../EagerDependencyTracker';
+import {
+  endEagerDependencyLoading,
+  runWhenEagerDependenciesLoaded,
+  startEagerDependencyLoading
+} from '../EagerDependencyTracker';
+import { loadModulesOf } from '../flow/util/DeclaredJavaScript';
+import { JsonConstants } from '../../flow/shared/JsonConstants';
 import { Reactive } from '../flow/reactive/Reactive';
 import { processChanges as applyTreeChanges } from '../flow/TreeChangeProcessor';
 import { UIState } from '../UILifecycle';
@@ -422,6 +428,7 @@ export class MessageHandler {
     }
 
     this.#handleDependencies(valueMap);
+    this.#loadDeclaredModules(valueMap);
 
     runWhenEagerDependenciesLoaded(() => this.#processMessage(valueMap, lock));
   }
@@ -436,6 +443,34 @@ export class MessageHandler {
     }
     if (dependencies.size > 0) {
       this.#registry.getDependencyLoader().loadDependencies(dependencies);
+    }
+  }
+
+  /**
+   * Starts loading the modules that the declared JavaScript the message calls
+   * imports and that are not loaded yet. The message is handled once they have
+   * loaded, as it is once its eager dependencies have, so a call takes its
+   * modules without waiting and runs in the order of the calls.
+   *
+   * @param valueMap - the message payload
+   */
+  #loadDeclaredModules(valueMap: ValueMap): void {
+    if (!(UIDL_KEY_EXECUTE in valueMap)) {
+      return;
+    }
+    for (const invocation of valueMap[UIDL_KEY_EXECUTE] as unknown[][]) {
+      const whatRuns = resolveWhatRuns(invocation, this.#registry.getConstantPool());
+      if (whatRuns === null || typeof whatRuns !== 'object') {
+        continue;
+      }
+      const functionId = (whatRuns as Record<string, unknown>)[JsonConstants.UIDL_KEY_JS_FUNCTION];
+      if (typeof functionId !== 'string') {
+        continue;
+      }
+      for (const loading of loadModulesOf(functionId)) {
+        startEagerDependencyLoading();
+        void loading.finally(endEagerDependencyLoading);
+      }
     }
   }
 

@@ -1,5 +1,7 @@
-// Registered only by the chunk of the view that reaches its definition, so a
-// call from another view loads it on the call.
+// Called from a view that does not use its definition, which loads it for the
+// response that makes the call.
+window.jsDefinitionOtherViewConnectorLoaded = true;
+
 export function initLazy(element) {
   element.$connector = {
     setStatus(status) {

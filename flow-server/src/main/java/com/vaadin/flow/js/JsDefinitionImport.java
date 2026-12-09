@@ -56,21 +56,13 @@ import com.vaadin.flow.component.dependency.JsModule;
  * name and can not be renamed. When two modules export the same name, import
  * one of them as a {@link #namespace()} instead.
  * <p>
- * The module is loaded the first time a method of the definition that declares
- * the import is called, not when the application starts, so a module that only
- * some views need does not slow down the others. Later calls use the loaded
- * module. A {@link JsModule} on the same interface is still loaded eagerly.
- * <p>
- * Since the call waits for its modules, even ones that are already loaded, its
- * JavaScript runs after the JavaScript of the calls that follow it in the same
- * round trip, rather than in the order of the calls, and two calls that import
- * different modules may run in either order. When a later call depends on what
- * this one does, make the later call from the result of this one, for example
- * by returning {@link com.vaadin.flow.component.page.PendingJavaScriptResult}
- * and making the next call in its handler. Code that a later call relies on,
- * like the connector that a component sets up, is called through an interface
- * that extends {@link JsModuleInvokers} instead, whose modules are loaded with
- * the view.
+ * The module is loaded when a response from the server first calls a method of
+ * the definition that declares the import, not when the application starts, so
+ * a module that only some views need does not slow down the others. The browser
+ * loads it before it handles the response, as it does for a {@link JsModule}
+ * that the response needs. So the call does not wait for the module, and it
+ * runs in the order of the calls. Later calls use the loaded module. A
+ * {@link JsModule} on the same interface is still loaded eagerly.
  * <p>
  * {@link #from()} is resolved the way {@link JsModule#value()} is: a path
  * starting with <code>./</code> names a file in the frontend folder of the

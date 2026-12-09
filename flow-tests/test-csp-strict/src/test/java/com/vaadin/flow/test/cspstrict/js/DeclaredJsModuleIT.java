@@ -51,9 +51,15 @@ public class DeclaredJsModuleIT extends AbstractCspStrictIT {
     }
 
     @BrowserTest
-    public void initializerCallingAModule_runsBeforeTheCallsOfItsElement() {
+    public void initializerCallingAModuleNotLoadedYet_runsBeforeTheCallsOfItsElement() {
         open();
+        Assertions.assertNotEquals(Boolean.TRUE,
+                executeScript(
+                        "return window.jsDefinitionInitializerConnectorLoaded"),
+                "the module should not be loaded before an initializer needs it");
 
+        // The call on the element is made before the initializer is added,
+        // and still finds the connector the initializer sets up
         $(NativeButtonElement.class).id("connect-initializer").click();
 
         waitUntil(ExpectedConditions.attributeToBe(By.id("initialized"),
@@ -62,30 +68,19 @@ public class DeclaredJsModuleIT extends AbstractCspStrictIT {
     }
 
     @BrowserTest
-    public void callOfAnUnregisteredModule_loadsItOnceAndWarns() {
+    public void callOfAModuleNotLoadedYet_runsBeforeTheCallThatFollows() {
         open();
-        executeScript("window.unregisteredWarnings = [];"
-                + " const warn = console.warn;"
-                + " console.warn = (...args) => {"
-                + " window.unregisteredWarnings.push(args.join(' '));"
-                + " warn(...args); };");
-        NativeButtonElement connect = $(NativeButtonElement.class)
-                .id("connect-unregistered");
+        Assertions.assertNotEquals(Boolean.TRUE,
+                executeScript(
+                        "return window.jsDefinitionOtherViewConnectorLoaded"),
+                "the module should not be loaded before a call needs it");
 
-        // The call loads the module, so the call after it runs first and
-        // finds no connector yet
-        connect.click();
-        waitUntil(ExpectedConditions.attributeToBe(By.id("unregistered"),
-                "data-status", "initialized"));
+        $(NativeButtonElement.class).id("connect-other-view").click();
 
-        // The module loaded by the first call is used without waiting
-        connect.click();
-        waitUntil(ExpectedConditions.attributeToBe(By.id("unregistered"),
+        // The module is loaded before the response is handled, so the call
+        // after the one that needs it finds the connector set up
+        waitUntil(ExpectedConditions.attributeToBe(By.id("other-view"),
                 "data-status", "connected"));
-
-        Assertions.assertEquals(1L, executeScript(
-                "return window.unregisteredWarnings.filter((message) =>"
-                        + " message.includes('js-definition-unregistered-connector.js')).length"));
         assertNoCspViolations();
     }
 }
