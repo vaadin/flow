@@ -566,11 +566,11 @@ public class Page implements Serializable {
      * <p>
      * A call of a method that has an {@link Element}, another
      * {@link com.vaadin.flow.dom.Node} or a
-     * {@link com.vaadin.flow.component.Component} parameter is held while the
-     * element given in the first such parameter is not attached or not visible,
-     * as described for {@link #executeModuleJs(Class)}. This method refuses an
-     * interface with a method that has more than one such parameter without
-     * {@link OptionalElement}, since the owner of a call would be ambiguous.
+     * {@link com.vaadin.flow.component.Component} parameter without
+     * {@link OptionalElement} is held while that element is not attached or not
+     * visible, as described for {@link #executeModuleJs(Class)}. This method
+     * refuses an interface with a method that has more than one such parameter,
+     * since the owner of a call would be ambiguous.
      * {@link Element#executeJs(Class)} accepts such an interface, since the
      * element always owns its calls.
      * <p>
