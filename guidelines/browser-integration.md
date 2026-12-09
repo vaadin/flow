@@ -37,8 +37,8 @@ anything else:
     `@JsDefinition` names with `@JsDefinitionImport`. Use this when the
     script is only reached through calls of that definition: the module
     sets no global and is loaded with the views that reach the definition,
-    as a `@JsModule` is. A call does not wait for it, so it runs in the
-    order of the calls.
+    as a `@JsModule` is. A call does not wait for it, so loading it does
+    not reorder calls.
 - **Globals.** Examples of state under `window.Vaadin.Flow` are
   `window.Vaadin.Flow.geolocation`, `window.Vaadin.Flow.pageVisibility` and
   `window.Vaadin.Flow.componentSizeObserver`. Use annotations on `UI.java`

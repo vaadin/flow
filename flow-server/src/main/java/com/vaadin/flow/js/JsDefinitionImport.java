@@ -65,12 +65,14 @@ import com.vaadin.flow.component.dependency.JsModule;
  * bundle, the modules of every definition load when the application starts.
  * Their top-level code runs then.
  * <p>
- * A call does not wait for its modules, so it runs in the order of the calls,
- * before the calls made after it in the same round trip. A call made when no
- * view that reaches the definition has been shown fails, and the browser logs
- * an error that names the module. This happens when only reflection reaches the
- * definition: name it in {@link com.vaadin.flow.component.dependency.Uses} on a
- * class that a view reaches, as for a component.
+ * A call does not wait for its modules, so loading them does not change the
+ * order in which calls run. For when a call is queued, see
+ * {@link JsModuleInvokers}. A call made when no view that reaches the
+ * definition has been shown fails with an error that names the module. A call
+ * whose result is used gets that error. This happens when only reflection
+ * reaches the definition: name it in
+ * {@link com.vaadin.flow.component.dependency.Uses} on a class that a view
+ * reaches, as for a component.
  * <p>
  * {@link #from()} is resolved the way {@link JsModule#value()} is: a path
  * starting with <code>./</code> names a file in the frontend folder of the

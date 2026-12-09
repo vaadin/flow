@@ -296,7 +296,8 @@ wire shape:
   chunks of the views that reach it, as a `@JsModule` of a reached class
   does. A chunk registers them in `window.Vaadin.Flow.jsDefinitionModules`
   when it loads, and a function takes them from there without awaiting
-  anything, so it runs in the order of the calls. A call whose module no
+  anything, so loading a module does not reorder calls. When a call is
+  queued is decided on the server (see Server side). A call whose module no
   loaded chunk registered fails through its error channel.
 
 ### Server side
