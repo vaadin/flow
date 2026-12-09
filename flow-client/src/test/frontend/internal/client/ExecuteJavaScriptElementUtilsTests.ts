@@ -113,10 +113,7 @@ describe('ExecuteJavaScriptElementUtils', () => {
   });
 
   describe('module call initializers', () => {
-    type Flow = {
-      jsDefinitions?: Record<string, (...args: unknown[]) => unknown>;
-      jsDefinitionModuleLoaders?: Record<string, Record<string, () => Promise<unknown>>>;
-    };
+    type Flow = { jsDefinitions?: Record<string, (...args: unknown[]) => unknown> };
     const flow = (): Flow => {
       const w = window as unknown as { Vaadin: { Flow: Flow } };
       w.Vaadin ??= { Flow: {} };
@@ -124,15 +121,12 @@ describe('ExecuteJavaScriptElementUtils', () => {
       return w.Vaadin.Flow;
     };
     let previous: Flow['jsDefinitions'];
-    let previousLoaders: Flow['jsDefinitionModuleLoaders'];
 
     beforeEach(() => {
       previous = flow().jsDefinitions;
-      previousLoaders = flow().jsDefinitionModuleLoaders;
     });
     afterEach(() => {
       flow().jsDefinitions = previous;
-      flow().jsDefinitionModuleLoaders = previousLoaders;
     });
 
     // Declares a module call whose promises the case resolves when it wants
@@ -200,14 +194,6 @@ describe('ExecuteJavaScriptElementUtils', () => {
     it('throws for a function that the bundle does not have', () => {
       flow().jsDefinitions = {};
       expect(() => runModuleInitializer(makeNode(), 1, 'missingId', [])).to.throw('missingId');
-    });
-
-    it('throws without calling the function when a module it imports is not loaded', () => {
-      const call = declareCall([]);
-      flow().jsDefinitionModuleLoaders = { ...previousLoaders, callId: { './missing.js': async () => ({}) } };
-      const node = makeNode();
-      expect(() => runModuleInitializer(node, 1, 'callId', [])).to.throw('./missing.js');
-      expect(call.calls).to.deep.equal([]);
     });
   });
 

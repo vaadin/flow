@@ -81,12 +81,19 @@ import com.vaadin.flow.dom.Element;
  * that, declare its JavaScript with {@link JsExpression}, such as
  * <code>&#64;JsExpression("if ($0) this.initLazy($0)")</code>.
  * <p>
- * The modules that the interface imports are loaded when a response from the
- * server first calls a method that uses them. The browser loads them before it
- * handles the response, as it does for a {@link JsModule} that the response
- * needs, so a call does not wait for its modules, and it runs before the calls
- * made after it in the same round trip. Connector code needs this: it sets up
- * an element that the calls after it use.
+ * The modules that the interface imports are loaded with the views that use the
+ * interface, like a {@link JsModule} of a component. In a production build that
+ * optimizes the bundle, the build puts them into the chunk of each route that
+ * reaches the interface, and a route that is loaded when the application starts
+ * loads them then. So a call does not wait for its modules, and it runs before
+ * the calls made after it in the same round trip. Connector code needs this: it
+ * sets up an element that the calls after it use.
+ * <p>
+ * In development mode, and in a production build that does not optimize the
+ * bundle, the build does not tell the views apart. Then it loads the modules of
+ * every such interface on the class path when the application starts, also
+ * those that no view uses, so their top-level code runs then. A call does not
+ * wait for its modules there either.
  * <p>
  * Some cases are different:
  * <ul>
@@ -96,11 +103,17 @@ import com.vaadin.flow.dom.Element;
  * when it is made, as for {@link Page#executeJs(Class)}. So to reset an element
  * and then set it up with this interface, do the reset in an earlier round
  * trip, or through the page.</li>
- * <li>If a module takes longer to load than the
- * <code>maxMessageSuspendTimeout</code> setting, a newer message from the
+ * <li>A call made before any view that reaches the interface has been shown
+ * loads the modules first. Its JavaScript then runs after the calls that follow
+ * it, and the browser logs a warning the first time for each module. The calls
+ * after it use the loaded module without waiting. This also happens when a
+ * definition is reached only from one route, but is called while another route
+ * is shown, for example from a listener that the first route added to the
+ * UI.</li>
+ * <li>The browser waits for the chunks it needs before it runs the calls of a
+ * response, as it waits for a {@link JsModule}. If a chunk takes longer than
+ * the <code>maxMessageSuspendTimeout</code> setting, a newer message from the
  * server can be handled before the calls of the response that waits.</li>
- * <li>If a module fails to load, a call that needs it does not run. The browser
- * logs the error, and a call whose result is used fails with it.</li>
  * </ul>
  * A {@link JsModule} on the interface only loads a module for its side effects,
  * when the application starts. The calls do not get anything from it.

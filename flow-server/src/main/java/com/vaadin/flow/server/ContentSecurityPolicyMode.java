@@ -77,11 +77,8 @@ public enum ContentSecurityPolicyMode {
      * <p>
      * When an integration with a security framework provides the nonce, as
      * described for the {@link #STRICT} mode, Vaadin puts that nonce on the
-     * scripts and sends no policy of its own in this mode either. The policy of
-     * the security framework is then the one the browser gets, so it has to be
-     * report-only in this mode. The policy configured with
-     * {@code VaadinSecurityConfigurer} in vaadin-spring is report-only in this
-     * mode.
+     * scripts and sends no policy of its own in this mode either. To get the
+     * reports, configure the policy of the security framework as report-only.
      */
     WARN,
     /**

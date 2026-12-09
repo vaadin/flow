@@ -62,7 +62,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
@@ -310,16 +309,6 @@ class UIInternalsTest {
                 "Expected no child elements for main layout after navigation");
         assertEquals(0, subLayout.getElement().getChildren().count(),
                 "Expected no child elements for sub layout after navigation");
-    }
-
-    @Test
-    void javaScriptInvocation_addModulesOfWithoutJsCall_throws() {
-        UIInternals.JavaScriptInvocation invocation = new UIInternals.JavaScriptInvocation(
-                "$0.focus()");
-
-        assertThrows(IllegalStateException.class,
-                () -> invocation.addModulesOf("function-id"),
-                "an expression names no function, so no message carries other functions for it");
     }
 
     @Test

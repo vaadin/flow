@@ -1603,22 +1603,13 @@ class TaskGenerateJsDefinitionsTest {
                 "window.Vaadin.Flow.jsDefinitions[\"" + JsCall.functionId(
                         ImportingJs.class.getMethod("init", String.class))
                         + "\"] = async function ($0) {",
-                "  const $modules = [window.Vaadin.Flow.jsDefinitionModules[\"Frontend/generated/jar-resources/addon.css?inline\"], window.Vaadin.Flow.jsDefinitionModules[\"Frontend/generated/jar-resources/addon.js\"], window.Vaadin.Flow.jsDefinitionModules[\"Frontend/project.js\"], window.Vaadin.Flow.jsDefinitionModules[\"@vaadin/tooltip\"]];",
+                "  const $modules = await Promise.all([import(\"Frontend/generated/jar-resources/addon.css?inline\"), import(\"Frontend/generated/jar-resources/addon.js\"), import(\"Frontend/project.js\"), import(\"@vaadin/tooltip\")]);",
                 "  return (async function (addonStyles, init, refresh, project, projectModule, tooltip) {",
                 "{", "init(this, project, projectModule, tooltip, $0);", "}",
                 "  }).call(this, $modules[0][\"default\"], $modules[1][\"init\"], $modules[1][\"refresh\"], $modules[2][\"default\"], $modules[2], $modules[3]);",
-                "};",
-                // What the client loads the modules with before the call
-                "window.Vaadin.Flow.jsDefinitionModuleLoaders[\""
-                        + JsCall.functionId(ImportingJs.class.getMethod("init",
-                                String.class))
-                        + "\"] = { \"Frontend/generated/jar-resources/addon.css?inline\": () => import(\"Frontend/generated/jar-resources/addon.css?inline\"), "
-                        + "\"Frontend/generated/jar-resources/addon.js\": () => import(\"Frontend/generated/jar-resources/addon.js\"), "
-                        + "\"Frontend/project.js\": () => import(\"Frontend/project.js\"), "
-                        + "\"@vaadin/tooltip\": () => import(\"@vaadin/tooltip\") };");
+                "};");
         assertTrue(content.contains(function),
-                "the function should take the modules that its loaders load: "
-                        + content);
+                "the modules should be loaded by the function: " + content);
         // Once for each definition: the inherited method keeps the imports of
         // the interface that declares it
         assertEquals(2, content.split(Pattern.quote(function), -1).length - 1,
@@ -1641,7 +1632,7 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(ImportingStopperJs.class
                                 .getMethod("stop", String.class))
                         + "\"] = async function ($executionContext, $0) {",
-                "  const $modules = [window.Vaadin.Flow.jsDefinitionModules[\"./project.js\"]];",
+                "  const $modules = await Promise.all([import(\"./project.js\")]);",
                 "  return (async function (project) {", "{",
                 "project.stop($executionContext, $0);", "}",
                 "  }).call(this, $modules[0]);", "};");
@@ -1661,7 +1652,7 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(ImportingElementMethodJs.class
                                 .getMethod("refresh", String.class))
                         + "\"] = async function ($0) {",
-                "  const $modules = [window.Vaadin.Flow.jsDefinitionModules[\"./project.js\"]];",
+                "  const $modules = await Promise.all([import(\"./project.js\")]);",
                 "  return (async function (project) {", "{",
                 "return this.refresh($0);", "}",
                 "  }).call(this, $modules[0]);", "};");
@@ -1679,7 +1670,12 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(ConnectorJs.class
                                 .getMethod("initLazy", String.class))
                         + "\"] = async function ($0) {",
-                "  const $modules = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"], window.Vaadin.Flow.jsDefinitionModules[\"./project.js\"]];",
+                // Awaits nothing when the modules are registered, so the
+                // export runs before the calls that follow
+                "  const $registered = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"], window.Vaadin.Flow.jsDefinitionModules[\"./project.js\"]];",
+                "  const $modules = $registered.every((module) => module) ? $registered : await Promise.all(["
+                        + "$registered[0] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./connector.js\", () => import(\"./connector.js\")), "
+                        + "$registered[1] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./project.js\", () => import(\"./project.js\"))]);",
                 "  return (async function (project) {", "{",
                 "return this.initLazy($0);", "}",
                 "  }).call($modules[0], $modules[1]);", "};");
@@ -1692,19 +1688,38 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(OnlyModuleConnectorJs.class
                                 .getMethod("initLazy", String.class))
                         + "\"] = async function ($0) {",
-                "  const $modules = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"]];",
+                "  const $registered = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"]];",
+                "  const $modules = $registered.every((module) => module) ? $registered : await Promise.all(["
+                        + "$registered[0] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./connector.js\", () => import(\"./connector.js\"))]);",
                 "  return (async function () {", "{",
                 "return this.initLazy($0);", "}", "  }).call($modules[0]);",
                 "};");
         assertTrue(onlyModule.contains(onlyModuleFunction), onlyModule);
-        // What the function looks up and the client loads with has to be
-        // there, or every call fails
+        // What the function looks up and loads with has to be there, or every
+        // call fails
         assertTrue(content.contains(
                 "window.Vaadin.Flow.jsDefinitionModules = window.Vaadin.Flow.jsDefinitionModules || {};"),
                 content);
         assertTrue(content.contains(
-                "window.Vaadin.Flow.jsDefinitionModuleLoaders = window.Vaadin.Flow.jsDefinitionModuleLoaders || {};"),
+                "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) {"),
                 content);
+    }
+
+    @Test
+    void importUnregisteredModule_warningSaysWhyForTheMode() {
+        String production = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(ConnectorJs.class), false);
+        assertTrue(production.contains("no view shown so far"), production);
+        assertTrue(production.contains("the build could not find the path"),
+                production);
+        assertFalse(production.contains("A restart registers it"), production);
+
+        // Development registers every module it finds when the application
+        // starts, so no view is missing it
+        String development = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(ConnectorJs.class), true);
+        assertTrue(development.contains("A restart registers it"), development);
+        assertFalse(development.contains("no view shown so far"), development);
     }
 
     @Test

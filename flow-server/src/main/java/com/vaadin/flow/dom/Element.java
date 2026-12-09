@@ -2438,13 +2438,14 @@ public class Element extends Node<Element> {
      * call made later.
      * <p>
      * The initializer is run and cleaned up at the same moments as one added
-     * with {@link #addJsInitializer(String, Object...)}. Like those, it runs
-     * before the calls of this element that have not been sent yet, and the
-     * cleanup of a removed one runs before a new one, unless the function
-     * returns it after an <code>await</code>. Such a cleanup may arrive after a
-     * later initializer of this element has run, and is called when it arrives.
-     * Only what the function does before its first <code>await</code> is done
-     * before the calls that follow.
+     * with {@link #addJsInitializer(String, Object...)}, in the same order
+     * relative to the calls of this element. The module is loaded with the
+     * views that reach the interface, as described for
+     * {@link JsModuleInvokers}, so the function runs right away. Only what it
+     * does before its first <code>await</code> is done before the calls that
+     * follow. A cleanup that it returns after an <code>await</code> may arrive
+     * after a later initializer of this element has run, and is called when it
+     * arrives.
      *
      * @param <T>
      *            the JavaScript definition type

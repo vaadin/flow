@@ -29,13 +29,7 @@ import { Reactive } from './flow/reactive/Reactive';
 import { getJsProperty } from './WidgetUtil';
 import { UpdatableModelProperties } from './flow/model/UpdatableModelProperties';
 import { Console } from './Console';
-import {
-  describeMissingFunction,
-  describeMissingModule,
-  findDeclaredFunction,
-  findMissingModule,
-  getNameOf
-} from './flow/util/DeclaredJavaScript';
+import { describeMissingFunction, findDeclaredFunction, getNameOf } from './flow/util/DeclaredJavaScript';
 
 // NodeFeatures.NodeFeatures.ELEMENT_PROPERTIES / NodeFeatures.ELEMENT_CHILDREN
 
@@ -214,9 +208,8 @@ export function disposeInitializer(node: StateNode, id: number): void {
 /**
  * Runs an initializer that is a call of a module function, registered through
  * {@link com.vaadin.flow.dom.Element#addJsInitializer}. Calls the function that
- * the bundle has for it, as `Page.executeModuleJs` does. The modules of the
- * function are loaded before the message is handled, so the function runs
- * right away. Registers the cleanup function that the call resolves to.
+ * the bundle has for it, as `Page.executeModuleJs` does, so it runs right
+ * away. Registers the cleanup function that the call resolves to.
  * Disposing of the initializer, unregistering the node or running the
  * initializer again before that only marks this run as gone, and its cleanup
  * function is then called as soon as it arrives.
@@ -225,17 +218,12 @@ export function disposeInitializer(node: StateNode, id: number): void {
  * @param id - the UI-wide initializer id
  * @param functionId - the identifier of the function of the bundle to call
  * @param args - the arguments of the call
- * @throws Error if the bundle has no function with the given identifier, or a
- *         module it imports could not be loaded
+ * @throws Error if the bundle has no function with the given identifier
  */
 export function runModuleInitializer(node: StateNode, id: number, functionId: string, args: unknown[]): void {
   const fn = findDeclaredFunction(functionId);
   if (fn === undefined) {
     throw new Error(describeMissingFunction(functionId));
-  }
-  const missingModule = findMissingModule(functionId);
-  if (missingModule !== undefined) {
-    throw new Error(describeMissingModule(functionId, missingModule));
   }
   // Stands in for the cleanup until the call resolves. Disposing of the
   // initializer, draining the node or running the initializer again removes

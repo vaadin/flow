@@ -200,13 +200,13 @@ public final class ElementJsInitializerRegistration implements Registration {
         if (initializerId == -1) {
             initializerId = ui.getInternals().nextJsInitializerId();
         }
+        InitializerJs initializerJs = createInitializerJs(ui, true);
         if (moduleCall != null) {
-            String functionId = moduleCall.getFunctionId();
-            createInitializerJs(ui, true, functionId).initModuleCall(
-                    initializerId, functionId,
+            initializerJs.initModuleCall(initializerId,
+                    moduleCall.getFunctionId(),
                     moduleCall.flattenArguments().toArray());
         } else {
-            createInitializerJs(ui, true, null).init(initializerId,
+            initializerJs.init(initializerId,
                     Objects.requireNonNull(initializer));
         }
     }
@@ -214,29 +214,24 @@ public final class ElementJsInitializerRegistration implements Registration {
     /**
      * Sends the disposal after the calls of the element that are already
      * pending, which may still use what the initializer set up. Any initializer
-     * of the element added after it takes it along ahead of those calls, so the
-     * dispose of a replaced initializer is sent before its replacement.
+     * of the element added after it takes it along ahead of those calls, so a
+     * replaced initializer is cleaned up before its replacement runs.
      */
     private void emitDispose(UI ui) {
-        createInitializerJs(ui, false, null).dispose(initializerId);
+        createInitializerJs(ui, false).dispose(initializerId);
     }
 
     /**
      * Queues the calls on the UI for this node directly rather than through
      * {@link Element#executeJs(Class)}, which waits for the node to be attached
      * and for the next response, as both are emitted while that response is
-     * being built. An invocation that calls a module function makes the client
-     * load the modules of that function before it handles the response.
+     * being built.
      */
-    private InitializerJs createInitializerJs(UI ui, boolean init,
-            @Nullable String moduleFunctionId) {
+    private InitializerJs createInitializerJs(UI ui, boolean init) {
         Element element = Element.get(node);
         return JsDefinitionProxy.create(InitializerJs.class, call -> {
             JavaScriptInvocation invocation = new JavaScriptInvocation(call,
                     call.getExpression(), call.parametersFor(element));
-            if (moduleFunctionId != null) {
-                invocation.addModulesOf(moduleFunctionId);
-            }
             return init
                     ? ui.getInternals().addJavaScriptInitializer(node,
                             invocation)

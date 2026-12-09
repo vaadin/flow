@@ -36,9 +36,9 @@ anything else:
   - `META-INF/frontend/xxx.js` as an ES module whose exports a
     `@JsDefinition` names with `@JsDefinitionImport`. Use this when the
     script is only reached through calls of that definition: the module
-    sets no global and is loaded before the first response that calls one
-    of its methods is handled, so the call runs in the order of the
-    calls.
+    sets no global and is loaded the first time one of its methods is
+    called. The call then waits for the module, so its JavaScript runs
+    after the calls that follow it in the same round trip.
 - **Globals.** Examples of state under `window.Vaadin.Flow` are
   `window.Vaadin.Flow.geolocation`, `window.Vaadin.Flow.pageVisibility` and
   `window.Vaadin.Flow.componentSizeObserver`. Use annotations on `UI.java`

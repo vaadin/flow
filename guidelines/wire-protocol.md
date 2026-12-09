@@ -356,11 +356,7 @@ parameters. The constant is one of two things:
   The parameters are `[arguments…, element, success?, error?]`, with
   `null` as the element for `Page.executeJs(Class)` and
   `Page.executeModuleJs(Class)`. For the latter the generated function,
-  not the wire, supplies the module as `this`. `m`
-  (`UIDL_KEY_JS_MODULES_OF`) is added only for a call that runs another
-  function of the bundle itself, such as an element initializer that
-  calls a module. It lists the ids of those functions, so that the client
-  loads their modules too.
+  not the wire, supplies the module as `this`.
 
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step
@@ -430,18 +426,6 @@ invocation dropped.
   marker is part of the function id, so the same JavaScript with and
   without it is two functions. It is for framework code that needs the
   callbacks of the context, such as `stopApplication`, and not an API.
-- A function whose interface imports modules with `@JsDefinitionImport`
-  takes them from `window.Vaadin.Flow.jsDefinitionModules` without
-  awaiting anything, so it runs in the order of the calls. The bundle
-  registers a loader per module for the function in
-  `window.Vaadin.Flow.jsDefinitionModuleLoaders`, each importing a literal
-  path so that Vite chunks the module. Before a message is handled,
-  `MessageHandler` calls the loaders of the modules that its declared calls
-  need and that are not registered yet. It holds the message on the eager
-  dependency gate until they have loaded, as it does for its chunks. The
-  wire carries nothing else for this: the function ids of the message,
-  with those in `m`, are enough. A call whose module failed to load is
-  reported through its error channel instead of running.
 
 **An invocation referencing a node that is not bound yet is deferred, not
 dropped**: the processor registers a DOM-node listener and retries the

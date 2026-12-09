@@ -210,7 +210,7 @@ function makeWiredRegistry() {
       requestResynchronize: () => true,
       resynchronize: () => {}
     })
-    .register('ExecuteJavaScriptProcessor', { execute: () => order.push('ExecuteJavaScriptProcessor') })
+    .register('ExecuteJavaScriptProcessor', { execute: () => {} })
     .register('SystemErrorHandler', { handleSessionExpiredError: () => {}, handleUnrecoverableError: () => {} });
   registry.register('DependencyLoader', new DependencyLoader(registry));
 
@@ -555,113 +555,6 @@ describe('MessageHandler', () => {
       expect(events[0]).to.equal('test-dependency');
       expect(wired.order).to.deep.equal(['ResourceLoader', 'StateTree']);
       delete (window as { testEvents?: string[] }).testEvents;
-    });
-
-    describe('modules of declared calls', () => {
-      type ModuleWindow = Window & {
-        Vaadin?: {
-          Flow?: {
-            jsDefinitionModules?: Record<string, unknown>;
-            jsDefinitionModuleLoaders?: Record<string, Record<string, () => Promise<unknown>>>;
-          };
-        };
-      };
-      const getFlow = () => (((window as ModuleWindow).Vaadin ??= {}).Flow ??= {});
-
-      afterEach(() => {
-        delete getFlow().jsDefinitionModuleLoaders;
-        delete getFlow().jsDefinitionModules;
-      });
-
-      it('are loaded once, before the message that calls them is applied', async () => {
-        const wired = makeWiredRegistry();
-        const module = { initLazy: () => {} };
-        let loads = 0;
-        const load = () =>
-          new Promise((resolve) => {
-            loads++;
-            setTimeout(() => {
-              wired.order.push('module');
-              resolve(module);
-            }, 0);
-          });
-        // Two functions that import the same module
-        getFlow().jsDefinitionModuleLoaders = {
-          'init-call': { './connector.js': load },
-          'update-call': { './connector.js': load }
-        };
-        const message = {
-          changes: [],
-          constants: { init: { f: 'init-call' }, update: { f: 'update-call' } },
-          execute: [['init'], ['update']]
-        };
-
-        wired.messageHandler.callHandleJSON({ syncId: 0, ...message });
-        await afterDeferred();
-
-        // The calls find their module registered, so nothing in them waits
-        expect(wired.order).to.deep.equal(['module', 'StateTree', 'ExecuteJavaScriptProcessor']);
-        expect(getFlow().jsDefinitionModules?.['./connector.js']).to.equal(module);
-
-        wired.messageHandler.callHandleJSON({ syncId: 1, ...message });
-        await afterDeferred();
-
-        expect(loads).to.equal(1);
-      });
-
-      it('named by a call that runs another function are loaded before the message is applied', async () => {
-        const wired = makeWiredRegistry();
-        const module = { initLazy: () => {} };
-        getFlow().jsDefinitionModuleLoaders = {
-          'initializer-call': {
-            './initializer-connector.js': async () =>
-              new Promise((resolve) => {
-                setTimeout(() => {
-                  wired.order.push('module');
-                  resolve(module);
-                }, 0);
-              })
-          }
-        };
-        const message = {
-          changes: [],
-          constants: { init: { f: 'run-initializer', m: ['initializer-call'] } },
-          execute: [['init']]
-        };
-
-        wired.messageHandler.callHandleJSON({ syncId: 0, ...message });
-        await afterDeferred();
-
-        expect(wired.order).to.deep.equal(['module', 'StateTree', 'ExecuteJavaScriptProcessor']);
-        expect(getFlow().jsDefinitionModules?.['./initializer-connector.js']).to.equal(module);
-      });
-
-      it('that fail to load do not hold the message, and are loaded again by the next one', async () => {
-        const wired = makeWiredRegistry();
-        const module = { initLazy: () => {} };
-        let loads = 0;
-        getFlow().jsDefinitionModuleLoaders = {
-          'init-call': {
-            './connector.js': () => {
-              loads++;
-              return loads === 1 ? Promise.reject(new Error('offline')) : Promise.resolve(module);
-            }
-          }
-        };
-        const message = { changes: [], constants: { init: { f: 'init-call' } }, execute: [['init']] };
-
-        wired.messageHandler.callHandleJSON({ syncId: 0, ...message });
-        await afterDeferred();
-
-        expect(wired.order).to.deep.equal(['StateTree', 'ExecuteJavaScriptProcessor']);
-        expect(getFlow().jsDefinitionModules).to.not.have.property('./connector.js');
-
-        wired.messageHandler.callHandleJSON({ syncId: 1, ...message });
-        await afterDeferred();
-
-        expect(loads).to.equal(2);
-        expect(getFlow().jsDefinitionModules?.['./connector.js']).to.equal(module);
-      });
     });
 
     it('requests a resync when an out-of-order message is not resolved in time', async () => {

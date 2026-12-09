@@ -46,13 +46,7 @@ import type { Dependency, LoadMode } from '../DependencyLoader';
 import type { ValueMap } from '../ValueMap';
 import { getServerId, isResynchronize, PendingMessageQueue, UNDEFINED_SYNC_ID } from './MessageOrdering';
 import { ResynchronizationState } from './MessageSender';
-import {
-  endEagerDependencyLoading,
-  runWhenEagerDependenciesLoaded,
-  startEagerDependencyLoading
-} from '../EagerDependencyTracker';
-import { loadModulesOf } from '../flow/util/DeclaredJavaScript';
-import { JsonConstants } from '../../flow/shared/JsonConstants';
+import { runWhenEagerDependenciesLoaded } from '../EagerDependencyTracker';
 import { Reactive } from '../flow/reactive/Reactive';
 import { processChanges as applyTreeChanges } from '../flow/TreeChangeProcessor';
 import { UIState } from '../UILifecycle';
@@ -428,7 +422,6 @@ export class MessageHandler {
     }
 
     this.#handleDependencies(valueMap);
-    this.#loadDeclaredModules(valueMap);
 
     runWhenEagerDependenciesLoaded(() => this.#processMessage(valueMap, lock));
   }
@@ -443,45 +436,6 @@ export class MessageHandler {
     }
     if (dependencies.size > 0) {
       this.#registry.getDependencyLoader().loadDependencies(dependencies);
-    }
-  }
-
-  /**
-   * Starts loading the modules that the declared JavaScript the message calls
-   * imports and that are not loaded yet, also those of the functions that an
-   * invocation names to run itself. The message is handled once they have
-   * loaded, as it is once its eager dependencies have, so a call takes its
-   * modules without waiting and runs in the order of the calls.
-   *
-   * @param valueMap - the message payload
-   */
-  #loadDeclaredModules(valueMap: ValueMap): void {
-    if (!(UIDL_KEY_EXECUTE in valueMap)) {
-      return;
-    }
-    for (const invocation of valueMap[UIDL_KEY_EXECUTE] as unknown[][]) {
-      const whatRuns = resolveWhatRuns(invocation, this.#registry.getConstantPool());
-      if (whatRuns === null || typeof whatRuns !== 'object') {
-        continue;
-      }
-      const reference = whatRuns as Record<string, unknown>;
-      const functionId = reference[JsonConstants.UIDL_KEY_JS_FUNCTION];
-      if (typeof functionId !== 'string') {
-        continue;
-      }
-      // An invocation that runs another function of the bundle itself, such
-      // as an element initializer calling a module, names that function too
-      const modulesOf = reference[JsonConstants.UIDL_KEY_JS_MODULES_OF];
-      const functionIds = Array.isArray(modulesOf) ? [functionId, ...modulesOf] : [functionId];
-      for (const id of functionIds) {
-        if (typeof id !== 'string') {
-          continue;
-        }
-        for (const loading of loadModulesOf(id)) {
-          startEagerDependencyLoading();
-          void loading.finally(endEagerDependencyLoading);
-        }
-      }
     }
   }
 

@@ -23,22 +23,22 @@ import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.router.Route;
 
 /**
- * The only view that reaches {@link OtherViewConnectorJs}, so an optimized
- * production build collects the definition from this route, while
- * {@link DeclaredJsModuleView} calls it without reaching it.
+ * The only view that reaches {@link UnregisteredConnectorJs}, so only its chunk
+ * registers the module, while {@link DeclaredJsModuleView} calls the definition
+ * without reaching it.
  */
 @Route("declared-js-module-other")
 public class DeclaredJsModuleOtherView extends Div {
 
     @JsDefinition
-    @JsDefinitionImport(from = "./js-definition-other-view-connector.js")
-    public interface OtherViewConnectorJs extends JsModuleInvokers {
+    @JsDefinitionImport(from = "./js-definition-unregistered-connector.js")
+    public interface UnregisteredConnectorJs extends JsModuleInvokers {
         void initLazy(Element element);
     }
 
     public DeclaredJsModuleOtherView() {
         addAttachListener(event -> event.getUI().getPage()
-                .executeModuleJs(OtherViewConnectorJs.class)
+                .executeModuleJs(UnregisteredConnectorJs.class)
                 .initLazy(getElement()));
     }
 }

@@ -95,12 +95,12 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * execution context as their first parameter, and in a third for the methods
  * that declare a {@link JsSnippet}, which the client turns into a function when
  * it decodes the snippet. A method declared by an interface with
- * {@link JsDefinitionImport imports} gets what its modules export as
- * parameters, or, for the module an interface that extends
- * {@link JsModuleInvokers} calls, as <code>this</code>. The file registers a
- * loader for each of those modules by the function, which the client calls
- * before it runs a message that calls the function for the first time, so the
- * function takes its modules from a registry without waiting for them. A
+ * {@link JsDefinitionImport imports} loads their modules the first time it is
+ * called, and its JavaScript gets what they export as parameters, or, for the
+ * module an interface that extends {@link JsModuleInvokers} calls, as
+ * <code>this</code>. The modules of such an interface are registered by the
+ * chunks of the views that reach it, see {@link AbstractUpdateImports}, so its
+ * functions take them from that registry and only load one that is not there. A
  * definition that does not pass
  * {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an error
  * in the log. A method whose imports name a file of the project or of a jar
@@ -160,24 +160,39 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     // nothing in a message can ask for the context to be given to a function
     private static final String WITH_EXECUTION_CONTEXT = "window.Vaadin.Flow.jsDefinitionsWithExecutionContext = window.Vaadin.Flow.jsDefinitionsWithExecutionContext || {};";
 
-    // The modules that the functions import, by the path the file imports
-    // each by. The client fills it before it runs a call that needs one, so
-    // the call takes its modules from here without waiting for them.
-    private static final String MODULE_REGISTRY = "window.Vaadin.Flow.jsDefinitionModules";
+    /**
+     * The registry that the chunk of a view, or the imports of the application
+     * when it loads, fills with the modules that the definitions extending
+     * {@link JsModuleInvokers} import, by the path the generated files import
+     * each by, so that a call finds its modules without waiting for them.
+     */
+    static final String MODULE_REGISTRY = "window.Vaadin.Flow.jsDefinitionModules";
 
-    // What loads the modules of a function, by the identifier of the
-    // function: a loader per module, by the path the module is registered
-    // under. Each loader imports a literal path, which is what lets the
-    // bundler put the module into a chunk of its own.
-    private static final String MODULE_LOADERS = "window.Vaadin.Flow.jsDefinitionModuleLoaders";
+    // Loads a module that no chunk that was loaded registered, which makes
+    // the call run after those that follow it, so it says so, once per
+    // module, and registers the module for the calls after it. It names the
+    // module rather than what declared the call, which a production browser
+    // is not told.
+    private static final String IMPORT_UNREGISTERED_MODULE = "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) { const warned = (window.Vaadin.Flow.jsDefinitionModuleWarnings = window.Vaadin.Flow.jsDefinitionModuleWarnings || {}); if (!Object.hasOwn(warned, key)) { warned[key] = true; console.warn(`Loading ${key} for a call, %s. That call runs after the calls that follow it.`); } return load().then((module) => ("
+            + MODULE_REGISTRY + "[key] = module)); };";
+
+    // Why a module is not registered. In production, no view that reaches
+    // its definition was shown, or the build could not find or check the
+    // path. Development registers every module it finds when the application
+    // starts, so one is missing after a class changed while it runs, which a
+    // restart picks up, or for the same paths. Those are a package that was
+    // not installed yet or a path that only an alias resolves. A ./ file that
+    // the build does not find never gets here: it stops the build.
+    private static final String UNREGISTERED_IN_PRODUCTION = "since no view shown so far loaded it, or the build could not find the path, for example one that only an alias resolves";
+
+    private static final String UNREGISTERED_IN_DEVELOPMENT = "since it was not registered when the application started. A restart registers it after a hotswap; otherwise the build could not find or check the path, for example one reached through an alias";
 
     private static final List<String> HEADER = List.of("// @ts-nocheck",
             "window.Vaadin = window.Vaadin || {};",
             "window.Vaadin.Flow = window.Vaadin.Flow || {};",
             "window.Vaadin.Flow.jsDefinitions = window.Vaadin.Flow.jsDefinitions || {};",
             SNIPPETS, WITH_EXECUTION_CONTEXT,
-            MODULE_REGISTRY + " = " + MODULE_REGISTRY + " || {};",
-            MODULE_LOADERS + " = " + MODULE_LOADERS + " || {};");
+            MODULE_REGISTRY + " = " + MODULE_REGISTRY + " || {};");
 
     // What a message about a call names it by, which is of no use to a browser
     // running the application and is left out of a production bundle
@@ -764,6 +779,43 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         annotated.addAll(classFinder
                 .getAnnotatedClasses(JsDefinitionImport.Container.class));
         return annotated.stream().filter(type -> !type.isInterface()).toList();
+    }
+
+    /**
+     * Collects the modules that the given JavaScript definitions extending
+     * {@link JsModuleInvokers} import, as declared, from every interface that
+     * declares a method of the definition, so that the chunks reaching a
+     * definition can register them. A definition that extends another marker,
+     * or that does not pass {@link JsDefinitionProxy#checkDefinition(Class)},
+     * is left out: {@link #render()} reports the latter.
+     *
+     * @param definitions
+     *            the JavaScript definitions, not <code>null</code>
+     * @return the modules of each definition that calls a module, in the order
+     *         of its imports, by the binary name of the definition
+     */
+    static Map<String, List<String>> collectModuleImports(
+            Collection<Class<?>> definitions) {
+        Map<String, List<String>> modules = new TreeMap<>();
+        for (Class<?> definition : definitions) {
+            try {
+                if (JsDefinitionProxy
+                        .checkDefinition(definition) != Kind.MODULE_CALLS) {
+                    continue;
+                }
+            } catch (IllegalArgumentException e) {
+                continue;
+            }
+            Set<String> from = new LinkedHashSet<>();
+            ReflectTools.getCurrentPublicMethods(definition).stream()
+                    .filter(method -> JsCall.declaredExpression(method) != null)
+                    .map(Method::getDeclaringClass).distinct()
+                    .flatMap(declaring -> JsDefinitionImports.collect(declaring)
+                            .stream())
+                    .map(ModuleImport::from).forEach(from::add);
+            modules.put(definition.getName(), List.copyOf(from));
+        }
+        return modules;
     }
 
     /**
@@ -1420,13 +1472,17 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * What a generated file opens with: the registries a function, the modules
-     * it imports and what loads them are assigned into, and the registry a name
-     * is assigned into when names are rendered. All of them assign only what is
+     * What a generated file opens with: the registry a function is assigned
+     * into, what loads a module that no chunk registered, with a warning that
+     * says why for the mode the file is for, and the registry a name is
+     * assigned into when names are rendered. All of them assign only what is
      * not there, so a file can carry them more than once.
      */
     private static List<String> renderHeader(boolean withNames) {
         List<String> header = new ArrayList<>(HEADER);
+        header.add(String.format(IMPORT_UNREGISTERED_MODULE,
+                withNames ? UNREGISTERED_IN_DEVELOPMENT
+                        : UNREGISTERED_IN_PRODUCTION));
         if (withNames) {
             header.add(NAMES);
         }
@@ -1579,14 +1635,11 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     importPaths = imports.stream().map(ModuleImport::from)
                             .map(importResolver.toImport()).toList();
                     function.addAll(renderImportingBody(expression, importPaths,
-                            imports));
+                            imports, kind == Kind.MODULE_CALLS));
                 } else {
                     function.add(expression);
                 }
                 function.add("};");
-                if (!importPaths.isEmpty()) {
-                    function.add(renderModuleLoaders(functionId, importPaths));
-                }
             }
             if (unresolved == null) {
                 unresolved = findUnresolvedImport(definition, method,
@@ -1709,28 +1762,37 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
     /**
      * Renders the body of a function whose JavaScript gets names from modules:
-     * it takes the modules from the {@link #MODULE_REGISTRY registry}, and runs
-     * the JavaScript in a function that gets the names as parameters, with the
-     * same <code>this</code>, or with the module that a definition calling a
-     * module imports as <code>this</code>. The arguments of the call and the
-     * execution context are seen from the outer function, since no name can be
-     * one of theirs.
+     * it loads the modules, which a browser does once and then answers from
+     * what it loaded, and runs the JavaScript in a function that gets the names
+     * as parameters, with the same <code>this</code>, or with the module that a
+     * definition calling a module imports as <code>this</code>. The arguments
+     * of the call and the execution context are seen from the outer function,
+     * since no name can be one of theirs.
      * <p>
-     * Nothing is awaited before the JavaScript runs, so it runs in the order of
-     * the calls: the client loads the modules with
-     * {@link #renderModuleLoaders(String, List)} before it runs a call that
-     * needs them.
+     * The function of a definition calling a module takes each module from the
+     * {@link #MODULE_REGISTRY registry} without waiting, so that its JavaScript
+     * runs before that of the calls that follow it, as connector code expects,
+     * and only loads a module that is not registered.
      */
     private static List<String> renderImportingBody(String expression,
-            List<String> importPaths, List<ModuleImport> imports) {
+            List<String> importPaths, List<ModuleImport> imports,
+            boolean registered) {
         List<String> modules = new ArrayList<>();
+        List<String> lookups = new ArrayList<>();
         List<String> names = new ArrayList<>();
         List<String> values = new ArrayList<>();
         String self = "this";
         for (int index = 0; index < imports.size(); index++) {
             ModuleImport module = imports.get(index);
-            modules.add(MODULE_REGISTRY + "[" + quote(importPaths.get(index))
-                    + "]");
+            String path = quote(importPaths.get(index));
+            if (registered) {
+                lookups.add(MODULE_REGISTRY + "[" + path + "]");
+                modules.add("$registered[" + index + "] ?? "
+                        + "window.Vaadin.Flow.importJsDefinitionModule(" + path
+                        + ", () => import(" + path + "))");
+            } else {
+                modules.add("import(" + path + ")");
+            }
             for (JsDefinitionImports.Binding binding : module.bindings()) {
                 if (JsDefinitionImports.THIS.equals(binding.name())) {
                     self = "$modules[" + index + "]";
@@ -1745,30 +1807,23 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         String call = "  }).call(" + self
                 + (values.isEmpty() ? "" : (", " + String.join(", ", values)))
                 + ");";
-        return List.of(
-                "  const $modules = [" + String.join(", ", modules) + "];",
+        String loading = "  const $modules = await Promise.all(["
+                + String.join(", ", modules) + "]);";
+        if (registered) {
+            // Nothing is awaited when every module is registered, so the
+            // JavaScript runs synchronously, in the order of the calls
+            loading = "  const $registered = [" + String.join(", ", lookups)
+                    + "];" + System.lineSeparator()
+                    + "  const $modules = $registered.every((module) => module)"
+                    + " ? $registered : await Promise.all(["
+                    + String.join(", ", modules) + "]);";
+        }
+        return List.of(loading,
                 "  return (async function (" + String.join(", ", names) + ") {",
                 // In a block of its own, so that a let, const or class of the
                 // expression may hide an imported name rather than clash with
                 // the parameter and stop the whole file from parsing
                 "{", expression, "}", call);
-    }
-
-    /**
-     * Renders what registers the loaders of the modules that the function with
-     * the given identifier imports, a loader per module by the path it is
-     * registered under. The client calls the loaders of the modules that are
-     * not registered yet before it runs a message that calls the function, as
-     * it waits for the chunks of the message, and registers what they load.
-     * Since each loader imports a literal path, the bundler puts the modules
-     * into chunks and the client loads only those a message needs.
-     */
-    private static String renderModuleLoaders(String functionId,
-            List<String> importPaths) {
-        String loaders = new LinkedHashSet<>(importPaths).stream().map(
-                path -> quote(path) + ": () => import(" + quote(path) + ")")
-                .collect(Collectors.joining(", "));
-        return MODULE_LOADERS + "[" + functionId + "] = { " + loaders + " };";
     }
 
     /**

@@ -14,37 +14,23 @@
  * the License.
  */
 
-import { Console } from '../../Console';
 import { hasOwnJsProperty } from '../../WidgetUtil';
 
 /**
  * Access to what the generated bundle registers for the JavaScript that
  * `@JsDefinition` interfaces declare: a function per method that runs its
- * JavaScript when called, a function per method that declares a snippet, the
- * modules that the functions import with what loads them, and, outside
- * production, what a developer wrote for each of them.
+ * JavaScript when called, a function per method that declares a snippet, and,
+ * outside production, what a developer wrote for each of them.
  */
 
 type DeclaredFunction = (this: unknown, ...args: unknown[]) => unknown;
-
-/**
- * What loads the modules of a function: a loader per module, by the path the
- * module is registered under.
- */
-type ModuleLoaders = Record<string, () => Promise<unknown>>;
 
 type DeclaredJavaScript = {
   jsDefinitions?: Record<string, DeclaredFunction>;
   jsDefinitionsWithExecutionContext?: Record<string, DeclaredFunction>;
   jsSnippets?: Record<string, DeclaredFunction>;
   jsDefinitionNames?: Record<string, string>;
-  jsDefinitionModules?: Record<string, unknown>;
-  jsDefinitionModuleLoaders?: Record<string, ModuleLoaders>;
 };
-
-// What is loading, by the path of the module, so that the calls of several
-// messages that need the same module wait for one load
-const loadingModules = new Map<string, Promise<void>>();
 
 /**
  * Reads an entry of a registry by the identifier the server sent, only when
@@ -100,77 +86,4 @@ export function getNameOf(functionId: string): string {
  */
 export function describeMissingFunction(functionId: string): string {
   return `No JavaScript in the bundle for ${getNameOf(functionId)}. The build collects the JavaScript of @JsDefinition interfaces, @EventData values and @DomEvent filters, but did not collect this one.`;
-}
-
-/**
- * Describes a call of a function whose module could not be loaded.
- *
- * @param functionId - the identifier of the function
- * @param path - the path of the module that is not loaded
- * @returns the message
- */
-export function describeMissingModule(functionId: string, path: string): string {
-  return `${getNameOf(functionId)} imports ${path}, which could not be loaded.`;
-}
-
-/**
- * Starts loading the modules that the function with the given identifier
- * imports and that are not loaded yet, and registers each one where the
- * function takes it from when it has loaded. A module that fails to load is
- * logged, and a later call loads it again.
- *
- * @param functionId - the identifier of the function
- * @returns what completes when a module that this starts or that is already
- *          loading has loaded or failed, one per module; empty when the
- *          function imports nothing or every module it imports is loaded
- */
-export function loadModulesOf(functionId: string): Array<Promise<void>> {
-  const declared = getDeclaredJavaScript();
-  const loaders = getOwnEntry(declared.jsDefinitionModuleLoaders, functionId);
-  if (loaders === undefined) {
-    return [];
-  }
-  declared.jsDefinitionModules ??= {};
-  const modules = declared.jsDefinitionModules;
-  const loading: Array<Promise<void>> = [];
-  for (const path of Object.keys(loaders)) {
-    if (hasOwnJsProperty(modules, path)) {
-      continue;
-    }
-    let load = loadingModules.get(path);
-    if (load === undefined) {
-      load = loaders[path]().then(
-        (module) => {
-          modules[path] = module;
-          loadingModules.delete(path);
-        },
-        (error: unknown) => {
-          Console.error(`Could not load ${path} for ${getNameOf(functionId)}: ${error}`);
-          loadingModules.delete(path);
-        }
-      );
-      loadingModules.set(path, load);
-    }
-    loading.push(load);
-  }
-  return loading;
-}
-
-/**
- * Finds a module that the function with the given identifier imports and that
- * is not loaded, which the function would read as `undefined`.
- *
- * @param functionId - the identifier of the function
- * @returns the path of the module, or `undefined` when every module the
- *          function imports is loaded
- */
-export function findMissingModule(functionId: string): string | undefined {
-  const declared = getDeclaredJavaScript();
-  const loaders = getOwnEntry(declared.jsDefinitionModuleLoaders, functionId);
-  if (loaders === undefined) {
-    return undefined;
-  }
-  return Object.keys(loaders).find(
-    (path) => declared.jsDefinitionModules === undefined || !hasOwnJsProperty(declared.jsDefinitionModules, path)
-  );
 }

@@ -103,8 +103,6 @@ describe('ExecuteJavaScriptProcessor', () => {
           jsDefinitions?: Record<string, DefinitionFunction>;
           jsDefinitionsWithExecutionContext?: Record<string, DefinitionFunction>;
           jsDefinitionNames?: Record<string, string>;
-          jsDefinitionModules?: Record<string, unknown>;
-          jsDefinitionModuleLoaders?: Record<string, Record<string, () => Promise<unknown>>>;
         };
       };
     };
@@ -153,7 +151,6 @@ describe('ExecuteJavaScriptProcessor', () => {
         delete flow?.jsDefinitions?.[functionId];
         delete flow?.jsDefinitionsWithExecutionContext?.[functionId];
         delete flow?.jsDefinitionNames?.[functionId];
-        delete flow?.jsDefinitionModuleLoaders?.[functionId];
       }
     });
 
@@ -434,54 +431,6 @@ describe('ExecuteJavaScriptProcessor', () => {
       expect(errors).to.have.lengthOf(1);
       // Nothing registered it, so the message has only the identifier
       expect(String(errors[0])).to.contain(VALUE);
-    });
-
-    describe('a function that imports modules', () => {
-      const CONNECTOR = './connector.js';
-
-      function registerImporting(): unknown[] {
-        const calls: unknown[] = [];
-        registerDefinition(GREETING, (module: unknown) => calls.push(module), 'GreetingJs.greet/1');
-        const flow = (window as DefinitionWindow).Vaadin!.Flow!;
-        flow.jsDefinitionModuleLoaders = flow.jsDefinitionModuleLoaders ?? {};
-        // Never called here: the message handler loads the modules
-        flow.jsDefinitionModuleLoaders[GREETING] = {
-          './helper.js': () => new Promise(() => {}),
-          [CONNECTOR]: () => new Promise(() => {})
-        };
-        flow.jsDefinitionModules = flow.jsDefinitionModules ?? {};
-        flow.jsDefinitionModules['./helper.js'] = {};
-        return calls;
-      }
-
-      afterEach(() => {
-        const flow = (window as DefinitionWindow).Vaadin?.Flow;
-        delete flow?.jsDefinitionModules?.['./helper.js'];
-        delete flow?.jsDefinitionModules?.[CONNECTOR];
-      });
-
-      it('runs when its modules are registered', () => {
-        const calls = registerImporting();
-        (window as DefinitionWindow).Vaadin!.Flow!.jsDefinitionModules![CONNECTOR] = {};
-        const errors: unknown[] = [];
-
-        run(['module', { tagName: 'div' }, () => {}, (error: unknown) => errors.push(error), greeting]);
-
-        expect(calls).to.eql(['module']);
-        expect(errors).to.be.empty;
-      });
-
-      it('is reported to the error channel instead of running when a module is not registered', () => {
-        const calls = registerImporting();
-        const errors: unknown[] = [];
-
-        run(['module', { tagName: 'div' }, () => {}, (error: unknown) => errors.push(error), greeting]);
-
-        expect(calls).to.be.empty;
-        expect(errors).to.have.lengthOf(1);
-        expect(String(errors[0])).to.contain('GreetingJs.greet/1');
-        expect(String(errors[0])).to.contain(CONNECTOR);
-      });
     });
 
     it('does not resolve a function or its name to what the registry inherits', () => {

@@ -2905,9 +2905,8 @@ class ElementTest extends AbstractNodeTest {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
         element.executeJs(TestJs.class).method("beforeInit");
-        Registration registration = element.addJsInitializer(ConnectorJs.class,
-                (connector, initialized) -> connector.initLazy(initialized,
-                        "lazy"));
+        element.addJsInitializer(ConnectorJs.class, (connector,
+                initialized) -> connector.initLazy(initialized, "lazy"));
         ui.getElement().appendChild(element);
 
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
@@ -2925,16 +2924,6 @@ class ElementTest extends AbstractNodeTest {
         assertEquals(List.of(0, functionId, element, "lazy", element),
                 invocation.getParameters(),
                 "the module function should be called with the arguments of the call, and the init call run on the element");
-        assertEquals(List.of(functionId), invocation.getModulesOf(),
-                "the client should load the modules of the module function before it runs the init call");
-
-        registration.remove();
-        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
-        JavaScriptInvocation dispose = ui.getInternals()
-                .dumpPendingJavaScriptInvocations().get(0).getInvocation();
-        assertInitializerCall("dispose", dispose);
-        assertEquals(List.of(), dispose.getModulesOf(),
-                "the dispose call runs no module function");
     }
 
     @Test
@@ -3062,8 +3051,6 @@ class ElementTest extends AbstractNodeTest {
         assertInitializerCall("init", invocation);
         assertFalse(invocation.getExpression().contains("return () => {};"),
                 "Wrapper expression must not embed user JavaScript");
-        assertEquals(List.of(), invocation.getModulesOf(),
-                "an initializer that is not a module call runs no module function");
 
         List<Object> params = invocation.getParameters();
         assertEquals(3, params.size(),
