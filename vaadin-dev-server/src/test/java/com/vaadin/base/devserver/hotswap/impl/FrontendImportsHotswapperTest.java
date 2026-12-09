@@ -103,8 +103,11 @@ class FrontendImportsHotswapperTest {
         // What only a lazy route loads
         File chunk = new File(imports.getParentFile(), "chunks/chunk-1.js");
         chunk.getParentFile().mkdirs();
-        Files.writeString(chunk.toPath(), "import 'Frontend/chunked.js';\n"
-                + "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/chunked-connector.js\"] = $jsDefinitionModule_0;\n");
+        Files.writeString(chunk.toPath(),
+                """
+                        import 'Frontend/chunked.js';
+                        window.Vaadin.Flow.jsDefinitionModules["Frontend/chunked-connector.js"] = $jsDefinitionModule_0;
+                        """);
 
         configuration = mock(ApplicationConfiguration.class);
         when(configuration.getMode())
