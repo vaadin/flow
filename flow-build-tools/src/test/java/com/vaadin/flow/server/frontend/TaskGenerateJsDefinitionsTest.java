@@ -774,6 +774,12 @@ class TaskGenerateJsDefinitionsTest {
         assertEquals(expected, rendered.functionIds());
         assertTrue(rendered.names().isEmpty(),
                 "a production file names nothing: " + rendered.names());
+        String registration = "window.Vaadin.Flow.jsDefinitions[\""
+                + JsCall.functionId(GREETING_EXPRESSION, 1, false) + "\"] =";
+        String content = rendered.content();
+        assertEquals(content.indexOf(registration),
+                content.lastIndexOf(registration),
+                "a function declared twice should be written once: " + content);
     }
 
     @Test
