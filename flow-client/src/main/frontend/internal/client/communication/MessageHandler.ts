@@ -106,6 +106,7 @@ const UIDL_PUSH_ID = 'Vaadin-Push-ID';
 const UIDL_KEY_EXECUTE = 'execute';
 const META_SESSION_EXPIRED = 'sessionExpired';
 const META_ASYNC = 'async';
+const META_VIEW_TRANSITION = 'viewTransition';
 const META_APP_ERROR = 'appError';
 
 const SESSION_EXPIRED_HANDLING_DELAY = 250;
@@ -462,7 +463,60 @@ export class MessageHandler {
     if ('timings' in valueMap) {
       this.#serverTimingInfo = valueMap.timings as number[];
     }
-    this.#applyChanges(valueMap, lock, start);
+    // Tracked as scheduled work until applied. This keeps the client active
+    // (e.g. for TestBench's waitForVaadin) while a view transition waits to
+    // run the update. A pushed message has no request that would do it.
+    const workDone = getScheduler().trackWork();
+    let applied = false;
+    const apply = () => {
+      // Runs once, also if the view transition fallback runs it after the
+      // browser has already queued it as the update callback
+      if (applied) {
+        return;
+      }
+      applied = true;
+      try {
+        this.#applyChanges(valueMap, lock, start);
+      } finally {
+        workDone();
+      }
+    };
+    const meta = valueMap.meta as ValueMap | undefined;
+    if (meta?.[META_VIEW_TRANSITION] && typeof document.startViewTransition === 'function') {
+      this.#runInViewTransition(apply);
+    } else {
+      apply();
+    }
+  }
+
+  /**
+   * Runs the update inside a view transition.
+   *
+   * The browser runs the update callback asynchronously, after taking a
+   * snapshot of the current DOM. The update applies the tree changes, not only
+   * the flush, because some of them (e.g. visibility) update the DOM right
+   * away. Ending the request waits for it too, so the response lock stays held
+   * until the DOM is updated.
+   *
+   * @param update - the update to run, which finishes processing the message
+   *          itself, also when it throws, and does nothing when run again
+   */
+  #runInViewTransition(update: () => void): void {
+    try {
+      const transition = document.startViewTransition(update);
+      // ready rejects when the browser skips the animation (e.g. hidden tab,
+      // or another transition starting); the changes are still applied, so
+      // that is not an error. finished only rejects when the update failed:
+      // the browser swallows what the update callback throws, so report it
+      // like an error thrown without a transition would be.
+      transition.ready.catch(() => {});
+      transition.updateCallbackDone.catch(() => {});
+      transition.finished.catch((e: unknown) => Console.reportStacktrace(e));
+    } catch (e) {
+      // Apply the changes without a transition rather than lose them
+      Console.reportStacktrace(e);
+      update();
+    }
   }
 
   /**
