@@ -69,8 +69,11 @@ import com.vaadin.flow.component.dependency.JsModule;
  * order in which calls run. For when a call is queued, see
  * {@link JsModuleInvokers}. A call made when no view that reaches the
  * definition has been shown fails with an error that names the module. A call
- * whose result is used gets that error. This happens when only reflection
- * reaches the definition: name it in
+ * whose result is used gets that error. The build follows the classes that the
+ * code of a view names, so it does not reach a definition that is only used
+ * through a class the view never names. That happens with reflection, or with
+ * dependency injection when the view names an interface rather than the class
+ * that uses the definition. Then name that class in
  * {@link com.vaadin.flow.component.dependency.Uses} on a class that a view
  * reaches, as for a component.
  * <p>
