@@ -118,6 +118,30 @@ public final class JsDefinitionProxy {
     }
 
     /**
+     * Where the calls of an implementation of a JavaScript definition run,
+     * which decides how an interface is checked when the implementation is
+     * handed out.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     */
+    public enum Role {
+        /**
+         * Calls run on the element the implementation was obtained from, which
+         * owns every call, as through {@link Element#executeJs(Class)}. No
+         * method may be annotated with {@link OptionalElement}.
+         */
+        ELEMENT,
+        /**
+         * Calls run through the page, as through {@link Page#executeJs(Class)}
+         * and {@link Page#executeModuleJs(Class)}, and are owned by an element
+         * argument. No method may have more than one {@link Node} or
+         * {@link Component} parameter without {@link OptionalElement}, unless
+         * it is annotated with it, so the owner is never a guess.
+         */
+        PAGE
+    }
+
+    /**
      * The JavaScript definitions that have been checked, with what they
      * declare, so that an interface is checked once rather than every time an
      * implementation of it is handed out. A definition that fails the check is
@@ -172,26 +196,33 @@ public final class JsDefinitionProxy {
      *            the JavaScript definition type
      * @param definitionType
      *            the JavaScript definition, not <code>null</code>
+     * @param role
+     *            where the calls run, which decides the checks of the
+     *            interface, not <code>null</code>
      * @param runner
      *            what runs a call of the interface, not <code>null</code>
      * @return an implementation of the interface, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
      *             {@link JsDefinition}, does not extend {@link JsInvokers}
-     *             alone, or has a method that returns something other than
+     *             alone, has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>
+     *             <code>PendingJavaScriptResult</code>, or does not fit the
+     *             given role
      */
     public static <T extends JsInvokers> T create(Class<T> definitionType,
+            Role role,
             SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
         return createInvokers(definitionType, Kind.CALLS, JsInvokers.class,
-                runner);
+                role, runner);
     }
 
     /**
      * Creates an implementation of the given JavaScript definition that calls a
      * module, which hands every call of it to the given function and answers
-     * with what the function answers, for a method that declares a result.
+     * with what the function answers, for a method that declares a result. Such
+     * an interface is only used through the page, so it is checked for
+     * {@link Role#PAGE}.
      *
      * @param <T>
      *            the JavaScript definition type
@@ -205,27 +236,33 @@ public final class JsDefinitionProxy {
      *             {@link JsDefinition}, also extends another marker interface,
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, or does not import
-     *             exactly one module as <code>this</code>
+     *             <code>PendingJavaScriptResult</code>, does not import exactly
+     *             one module as <code>this</code>, or does not fit
+     *             {@link Role#PAGE}
      */
     public static <T extends JsModuleInvokers> T createModuleInvokers(
             Class<T> definitionType,
             SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
         return createInvokers(definitionType, Kind.MODULE_CALLS,
-                JsModuleInvokers.class, runner);
+                JsModuleInvokers.class, Role.PAGE, runner);
     }
 
     @SuppressWarnings("unchecked")
     private static <T> T createInvokers(Class<T> definitionType, Kind kind,
-            Class<?> marker,
+            Class<?> marker, Role role,
             SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
         Objects.requireNonNull(definitionType,
                 "Definition type cannot be null");
+        Objects.requireNonNull(role, "Role cannot be null");
         Objects.requireNonNull(runner, "Runner cannot be null");
         // Checked again here for a caller that passes a raw class
         if (checkedDefinitions.get(definitionType) != kind) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " does not extend " + marker.getSimpleName());
+        }
+        switch (role) {
+        case ELEMENT -> checkElementCalls(definitionType);
+        case PAGE -> checkPageCalls(definitionType);
         }
         BundleUtils.checkJsFunctionsBundled(definitionType,
                 () -> collectFunctionIds(definitionType));
@@ -598,20 +635,11 @@ public final class JsDefinitionProxy {
     /**
      * Checks that no method of the given JavaScript definition has more than
      * one parameter that can own a call made through the page, so that which
-     * element a call waits for is never a guess. Called when an interface is
-     * obtained through the page. A call on an element is always owned by that
-     * element, so an interface obtained through an element is not checked.
-     * <p>
-     * For internal use only. May be renamed or removed in a future release.
-     *
-     * @param definitionType
-     *            the JavaScript definition, not <code>null</code>
-     * @throws IllegalArgumentException
-     *             if a method has more than one {@link Node} or
-     *             {@link Component} parameter without {@link OptionalElement},
-     *             and is not annotated with it either
+     * element a call waits for is never a guess. A call on an element is always
+     * owned by that element, so an interface used through an element is not
+     * checked for this.
      */
-    public static void checkCallOwners(Class<?> definitionType) {
+    private static void checkPageCalls(Class<?> definitionType) {
         List<String> ambiguous = callOwners.get(definitionType)
                 .ambiguousMethods();
         if (!ambiguous.isEmpty()) {
@@ -650,15 +678,8 @@ public final class JsDefinitionProxy {
      * Checks that no method of the given JavaScript definition is annotated
      * with {@link OptionalElement}, which has no meaning for a call made on an
      * element: the element always owns the call.
-     * <p>
-     * For internal use only. May be renamed or removed in a future release.
-     *
-     * @param definitionType
-     *            the JavaScript definition, not <code>null</code>
-     * @throws IllegalArgumentException
-     *             if a method is annotated with {@link OptionalElement}
      */
-    public static void checkElementCalls(Class<?> definitionType) {
+    private static void checkElementCalls(Class<?> definitionType) {
         List<String> optional = callOwners.get(definitionType)
                 .optionalMethods();
         if (!optional.isEmpty()) {

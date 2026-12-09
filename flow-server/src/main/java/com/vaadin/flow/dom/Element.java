@@ -2178,10 +2178,8 @@ public class Element extends Node<Element> {
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
-        T invokers = JsDefinitionProxy.create(definitionType,
-                this::scheduleJsCall);
-        JsDefinitionProxy.checkElementCalls(definitionType);
-        return invokers;
+        return JsDefinitionProxy.create(definitionType,
+                JsDefinitionProxy.Role.ELEMENT, this::scheduleJsCall);
     }
 
     @SuppressForbidden

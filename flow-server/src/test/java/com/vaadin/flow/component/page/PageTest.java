@@ -483,10 +483,11 @@ class PageTest {
             public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
                 // The details are asked for through declared JavaScript, so
                 // the stub has to answer that call rather than an expression
-                return JsDefinitionProxy.create(definitionType, call -> {
-                    super.executeJs(call.getExpression());
-                    return answerWithDetails();
-                });
+                return JsDefinitionProxy.create(definitionType,
+                        JsDefinitionProxy.Role.PAGE, call -> {
+                            super.executeJs(call.getExpression());
+                            return answerWithDetails();
+                        });
             }
 
             @Override

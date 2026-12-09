@@ -610,7 +610,7 @@ public class Page implements Serializable {
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
         T invokers = JsDefinitionProxy.create(definitionType,
-                this::scheduleJsCall);
+                JsDefinitionProxy.Role.PAGE, this::scheduleJsCall);
         List<String> shorthand = shorthandMethods.get(definitionType);
         if (!shorthand.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
@@ -621,7 +621,6 @@ public class Page implements Serializable {
                     + " them with @JsExpression, or call them through"
                     + " Element.executeJs(Class)");
         }
-        JsDefinitionProxy.checkCallOwners(definitionType);
         return invokers;
     }
 
@@ -754,10 +753,8 @@ public class Page implements Serializable {
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
             Class<T> definitionType) {
-        T invokers = JsDefinitionProxy.createModuleInvokers(definitionType,
+        return JsDefinitionProxy.createModuleInvokers(definitionType,
                 this::scheduleJsCall);
-        JsDefinitionProxy.checkCallOwners(definitionType);
-        return invokers;
     }
 
     /**

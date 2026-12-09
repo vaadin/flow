@@ -599,10 +599,11 @@ class JsDefinitionProxyTest {
     // Raw, so that a type the signature refuses can still reach the check
     @SuppressWarnings({ "unchecked", "rawtypes" })
     private <T> T proxy(Class<T> definitionType) {
-        return (T) JsDefinitionProxy.create((Class) definitionType, call -> {
-            calls.add(call);
-            return result;
-        });
+        return (T) JsDefinitionProxy.create((Class) definitionType,
+                JsDefinitionProxy.Role.ELEMENT, call -> {
+                    calls.add(call);
+                    return result;
+                });
     }
 
     @Test
@@ -907,7 +908,7 @@ class JsDefinitionProxyTest {
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
             ShorthandJs shorthand = JsDefinitionProxy.create(ShorthandJs.class,
-                    call -> {
+                    JsDefinitionProxy.Role.ELEMENT, call -> {
                         calls.add(call);
                         return result;
                     });
@@ -1195,7 +1196,8 @@ class JsDefinitionProxyTest {
             throws NoSuchMethodException {
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            JsDefinitionProxy.create(GreeterJs.class, call -> null);
+            JsDefinitionProxy.create(GreeterJs.class,
+                    JsDefinitionProxy.Role.ELEMENT, call -> null);
             JsDefinitionProxy.createSnippets(TemplateJs.class);
 
             assertEquals(
@@ -1225,7 +1227,8 @@ class JsDefinitionProxyTest {
             throws NoSuchMethodException {
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            JsDefinitionProxy.create(FocusFallbacks.class, call -> null);
+            JsDefinitionProxy.create(FocusFallbacks.class,
+                    JsDefinitionProxy.Role.ELEMENT, call -> null);
 
             // The build registers the function under the identifier of a
             // string fallback, not under that of its JavaScript
