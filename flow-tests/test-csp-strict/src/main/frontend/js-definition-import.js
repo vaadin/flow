@@ -1,5 +1,5 @@
 // Imported only through @JsDefinitionImport, so the production build puts it in
-// a chunk of its own that is loaded when a method of the definition is called.
+// the chunk of the view that reaches the definition, as for a @JsModule.
 window.jsDefinitionImportLoaded = true;
 
 export default function describe(status) {
