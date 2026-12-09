@@ -73,11 +73,12 @@ import com.vaadin.flow.dom.Element;
  * {@link JsInvokers}, passing it to {@link Element#executeJs(Class)} does not
  * compile.
  * <p>
- * A call of a method with an {@link Element} or a
+ * A call of a method with an {@link Element}, another
+ * {@link com.vaadin.flow.dom.Node} or a
  * {@link com.vaadin.flow.component.Component} parameter is held on the server
- * while the element given in the first such parameter is not attached or not
- * visible, so a call for a hidden component does not send its data to the
- * browser. See {@link OptionalElement} for elements that do not hold a call. An
+ * while the element in the first such parameter is not attached or not visible.
+ * So a call for a hidden component does not send its data to the browser. See
+ * {@link OptionalElement} for elements that do not hold a call. An
  * {@link Element} argument that does not hold the call is <code>null</code> in
  * the browser when the element is not attached when the call is sent. If a
  * method has to check for that, declare its JavaScript with

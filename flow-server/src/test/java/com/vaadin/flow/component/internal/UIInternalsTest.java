@@ -648,6 +648,11 @@ class UIInternalsTest {
 
         assertFalse(internals.isDirty(),
                 "No pending JS invocations to send to the client, expecting UI not to be dirty");
+
+        internals.addJavaScriptInvocation(new PendingJavaScriptInvocation(node2,
+                new UIInternals.JavaScriptInvocation(""), false));
+        assertTrue(internals.isDirty(),
+                "An invocation not held for its hidden owner should make the UI dirty");
     }
 
     @Test

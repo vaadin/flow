@@ -681,7 +681,7 @@ public final class JsDefinitionProxy {
      * @param optional
      *            whether the method is annotated with {@link OptionalElement}
      * @param owners
-     *            the indexes of the {@link Element} and {@link Component}
+     *            the indexes of the {@link Node} and {@link Component}
      *            parameters that are not annotated with {@link OptionalElement}
      */
     private record CallOwnership(boolean optional,
