@@ -72,11 +72,7 @@ public class RootMappedCondition implements Condition {
      * @since 23.1
      */
     public static String getUrlMapping(Environment environment) {
-        return getUrlMapping(environment, SpringUtil.isSpringBoot());
-    }
-
-    static String getUrlMapping(Environment environment, boolean springBoot) {
-        if (springBoot) {
+        if (SpringUtil.isSpringBoot()) {
             try {
                 return (String) Class.forName(
                         "com.vaadin.flow.spring.VaadinConfigurationProperties")
