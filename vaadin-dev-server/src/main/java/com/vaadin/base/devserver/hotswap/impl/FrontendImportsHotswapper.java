@@ -16,7 +16,6 @@
 package com.vaadin.base.devserver.hotswap.impl;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,7 +31,6 @@ import com.vaadin.flow.component.dependency.CssImport;
 import com.vaadin.flow.component.dependency.JavaScript;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.js.JsDefinitionImport;
-import com.vaadin.flow.server.FrontendDependencyUrlResolver;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.TaskGenerateJsDefinitions;
@@ -115,17 +113,9 @@ public class FrontendImportsHotswapper implements VaadinHotswapper {
     }
 
     private static boolean declaresImports(Class<?> type) {
-        return Arrays.stream(type.getDeclaredAnnotationsByType(JsModule.class))
-                .anyMatch(module -> !FrontendDependencyUrlResolver
-                        .isRuntimeDependencyUrl(module.value()))
-                || type.getDeclaredAnnotationsByType(CssImport.class).length > 0
+        return TaskUpdateImports.declaresBundledImports(type)
                 || type.getDeclaredAnnotationsByType(
-                        JsDefinitionImport.class).length > 0
-                || Arrays
-                        .stream(type
-                                .getDeclaredAnnotationsByType(JavaScript.class))
-                        .anyMatch(script -> !FrontendDependencyUrlResolver
-                                .isRuntimeJavaScript(script));
+                        JsDefinitionImport.class).length > 0;
     }
 
     /**

@@ -25,9 +25,11 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.dependency.CssImport;
 import com.vaadin.flow.component.dependency.JavaScript;
 import com.vaadin.flow.component.dependency.JsModule;
+import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.FrontendDependencyUrlResolver;
@@ -97,8 +99,8 @@ public class TaskUpdateImports extends NodeUpdater {
      * Only what each class declares itself is checked: what it inherits was
      * checked with the class that declares it. A module that the imports load
      * for some other class counts as imported. A value that is loaded at
-     * runtime, such as an external URL or a path starting with {@code /}, is
-     * not checked.
+     * runtime, such as an external URL, or a {@link JsModule} path starting
+     * with {@code /} on a component, is not checked.
      *
      * @param options
      *            where the generated imports are, not <code>null</code>
@@ -113,30 +115,7 @@ public class TaskUpdateImports extends NodeUpdater {
                 LoggerFactory.getLogger(TaskUpdateImports.class), () -> null);
         Map<Class<?>, List<String>> paths = new LinkedHashMap<>();
         for (Class<?> type : classes) {
-            List<String> imports = new ArrayList<>();
-            for (JsModule module : type
-                    .getDeclaredAnnotationsByType(JsModule.class)) {
-                // A runtime URL, such as one starting with /, is added to the
-                // page rather than bundled, as the scanner decides it
-                if (!FrontendDependencyUrlResolver
-                        .isRuntimeDependencyUrl(module.value())) {
-                    imports.add(module.value());
-                }
-            }
-            for (JavaScript script : type
-                    .getDeclaredAnnotationsByType(JavaScript.class)) {
-                if (!FrontendDependencyUrlResolver
-                        .isRuntimeJavaScript(script)) {
-                    imports.add(script.value());
-                }
-            }
-            for (CssImport css : type
-                    .getDeclaredAnnotationsByType(CssImport.class)) {
-                // The query the generated imports load a CSS file with
-                imports.add(css.value() + "?inline");
-            }
-            List<String> resolved = imports.stream().filter(
-                    value -> !AbstractUpdateImports.isLoadedAtRuntime(value))
+            List<String> resolved = bundledImports(type).stream()
                     .map(resolver::resolveImport).toList();
             if (!resolved.isEmpty()) {
                 paths.put(type, resolved);
@@ -151,6 +130,51 @@ public class TaskUpdateImports extends NodeUpdater {
         return paths.entrySet().stream()
                 .filter(entry -> !imported.containsAll(entry.getValue()))
                 .<Class<?>> map(Map.Entry::getKey).toList();
+    }
+
+    /**
+     * Checks whether the given class declares a {@link JsModule}, a
+     * {@link JavaScript} or a {@link CssImport} that the generated imports
+     * bundle, rather than one the page loads at runtime. Only what the class
+     * declares itself is checked.
+     *
+     * @param type
+     *            the class to check, not <code>null</code>
+     * @return whether the class declares a bundled import
+     */
+    public static boolean declaresBundledImports(Class<?> type) {
+        return !bundledImports(type).isEmpty();
+    }
+
+    // What the class declares that the generated imports bundle, as declared
+    private static List<String> bundledImports(Class<?> type) {
+        // The scanner leaves a runtime URL of a @JsModule, such as one
+        // starting with /, to the page only for these classes
+        boolean loadsRuntimeModules = type.isInterface()
+                || Component.class.isAssignableFrom(type)
+                || AppShellConfigurator.class.isAssignableFrom(type);
+        List<String> imports = new ArrayList<>();
+        for (JsModule module : type
+                .getDeclaredAnnotationsByType(JsModule.class)) {
+            if (!loadsRuntimeModules || !FrontendDependencyUrlResolver
+                    .isRuntimeDependencyUrl(module.value())) {
+                imports.add(module.value());
+            }
+        }
+        for (JavaScript script : type
+                .getDeclaredAnnotationsByType(JavaScript.class)) {
+            if (!FrontendDependencyUrlResolver.isRuntimeJavaScript(script)) {
+                imports.add(script.value());
+            }
+        }
+        for (CssImport css : type
+                .getDeclaredAnnotationsByType(CssImport.class)) {
+            // The query the generated imports load a CSS file with
+            imports.add(css.value() + "?inline");
+        }
+        return imports.stream().filter(
+                value -> !AbstractUpdateImports.isLoadedAtRuntime(value))
+                .toList();
     }
 
     private String getAbsentPackagesMessage() {
