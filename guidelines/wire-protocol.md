@@ -292,6 +292,12 @@ wire shape:
   production build collects only the definitions the bytecode scanner
   reaches, plus those in flow-server's jar and the `@JsStringFallback`
   interfaces; `@Uses` on a reached class keeps one it does not reach.
+  The modules a definition imports with `@JsDefinitionImport` go into the
+  chunks of the views that reach it, as a `@JsModule` of a reached class
+  does. A chunk registers them in `window.Vaadin.Flow.jsDefinitionModules`
+  when it loads, and a function takes them from there without awaiting
+  anything, so it runs in the order of the calls. A call whose module no
+  loaded chunk registered fails through its error channel.
 
 ### Server side
 
