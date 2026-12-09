@@ -899,6 +899,33 @@ describe('MessageHandler', () => {
         }
       });
 
+      it('applies the changes only once when handling the started view transition throws', () => {
+        let queuedUpdate: (() => void) | null = null;
+        Object.defineProperty(document, 'startViewTransition', {
+          configurable: true,
+          writable: true,
+          // e.g. a shim that returns a transition without its promises
+          value: (callback: () => void) => {
+            queuedUpdate = callback;
+            return {};
+          }
+        });
+        const reportStacktrace = sinon.stub(Console, 'reportStacktrace');
+        try {
+          const registry = makeRegistry();
+
+          handle(new MessageHandler(registry.registry), { syncId: 0, meta: { viewTransition: true } });
+          queuedUpdate!();
+
+          expect(reportStacktrace.calledOnce).to.be.true;
+          expect(flushes).to.equal(1);
+          expect(registry.log.endRequests).to.equal(1);
+          expect(getScheduler().hasWorkQueued()).to.be.false;
+        } finally {
+          reportStacktrace.restore();
+        }
+      });
+
       it('applies the changes directly when no view transition is requested', () => {
         stubStartViewTransition(true);
         const registry = makeRegistry();

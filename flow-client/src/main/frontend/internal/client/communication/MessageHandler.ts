@@ -488,7 +488,14 @@ export class MessageHandler {
    */
   #runInViewTransition(update: () => void): void {
     const workDone = getScheduler().trackWork();
+    let updated = false;
     const trackedUpdate = () => {
+      // Runs once, also if the fallback below runs after the browser has
+      // already queued it as the transition's update callback
+      if (updated) {
+        return;
+      }
+      updated = true;
       try {
         update();
       } finally {
