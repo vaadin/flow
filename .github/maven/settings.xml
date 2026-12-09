@@ -13,7 +13,9 @@
      minutes ago is missing there. An active settings profile therefore
      redefines the repository central with the mirror's URL and adds Central
      itself after it as central-direct, so Maven asks the mirror first and
-     falls back to Central when the mirror answers 404.
+     falls back to Central when the mirror answers 404. The <mirror> of
+     central below does not replace this profile: a mirror has no fallback,
+     so only central-direct reaches Central when the mirror lacks an artifact.
 
      Two more pieces keep everything else on the mirror. Maven reads some BOMs
      through other BOMs, such as the ones spring-boot-dependencies imports.
@@ -24,17 +26,20 @@
      remote-repository-filters/groupId-central-direct.txt, so the BOMs are not
      read from Central ahead of the mirror. Without both, a job with an empty
      cache reads about 60 BOMs from Central and stalls on its 429 answers.
-     Only the exact groups listed can fall back to Central, not their
-     subgroups: those are the ones released together with the code that
-     tests them.
+     Only the listed groups can fall back to Central: those are the ones
+     released together with the code that tests them. Maven 3.9 matches
+     them exactly; Maven 4 (resolver 2.0.11+) also allows their subgroups.
+     Keep the file to plain groupIds while CI runs 3.9: resolver 1.9 reads
+     a "=" or "!" prefix as part of the groupId.
 
      The resolver does not filter a repository it finds no file for, and it
      reports nothing. So the filter can stop working, and the only signs are
      slower jobs and 429 warnings in their logs. That happens when the file
      name no longer matches the id central-direct, when the directory is
      renamed or moved away from $GITHUB_WORKSPACE, or when the runner's Maven
-     stops passing settings profile properties to the resolver. Check with -X after such a change: imported
-     BOMs must resolve from central, not from central-direct.
+     stops passing settings profile properties to the resolver. Check with -X
+     after such a change: imported BOMs must resolve from central, not from
+     central-direct.
 
      The mirror keeps the id central because Maven records in
      _remote.repositories which repository id each cached file came from, and
