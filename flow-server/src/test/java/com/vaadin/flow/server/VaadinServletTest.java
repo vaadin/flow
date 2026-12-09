@@ -309,6 +309,19 @@ class VaadinServletTest {
     }
 
     @Test
+    void isServletInitialized_trueOnlyBetweenInitAndDestroy()
+            throws ServletException {
+        VaadinServlet servlet = new VaadinServlet();
+        assertFalse(servlet.isServletInitialized());
+
+        servlet.init(mockConfig());
+        assertTrue(servlet.isServletInitialized());
+
+        servlet.destroy();
+        assertFalse(servlet.isServletInitialized());
+    }
+
+    @Test
     void createStaticFileHandler_delegateToStaticFileHandlerFactory() {
         VaadinServlet servlet = new VaadinServlet();
         VaadinService service = mock(VaadinService.class);

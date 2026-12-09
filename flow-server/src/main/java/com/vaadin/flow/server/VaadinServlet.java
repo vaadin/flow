@@ -234,6 +234,21 @@ public class VaadinServlet extends HttpServlet {
         return LoggerFactory.getLogger(getClass());
     }
 
+    /**
+     * Checks whether this servlet has been initialized and not yet destroyed.
+     * <p>
+     * While this returns {@code false}, {@link #getServletConfig()} returns
+     * {@code null}, so methods that need the servlet config or the servlet
+     * context, such as {@link #getServletContext()}, cannot be used.
+     *
+     * @return {@code true} if {@link #init(ServletConfig)} has been called and
+     *         {@link #destroy()} has not been called since, {@code false}
+     *         otherwise
+     */
+    protected boolean isServletInitialized() {
+        return isServletInitialized;
+    }
+
     @Override
     public ServletConfig getServletConfig() {
         if (isServletInitialized) {

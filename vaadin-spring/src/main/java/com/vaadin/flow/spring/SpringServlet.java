@@ -129,7 +129,7 @@ public class SpringServlet extends VaadinServlet {
     public void destroy() {
         try {
             // A servlet that was never initialized has no servlet context
-            if (getServletConfig() != null) {
+            if (isServletInitialized()) {
                 VaadinServletContext vaadinContext = new VaadinServletContext(
                         getServletContext());
                 if (vaadinContext.getAttribute(SpringServlet.class) == this) {
