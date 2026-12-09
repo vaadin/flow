@@ -495,23 +495,21 @@ export class MessageHandler {
         workDone();
       }
     };
-    let transition: ViewTransition;
     try {
-      transition = document.startViewTransition(trackedUpdate);
+      const transition = document.startViewTransition(trackedUpdate);
+      // ready rejects when the browser skips the animation (e.g. hidden tab,
+      // or another transition starting); the changes are still applied, so
+      // that is not an error. finished only rejects when the update failed:
+      // the browser swallows what the update callback throws, so report it
+      // like an error thrown without a transition would be.
+      transition.ready.catch(() => {});
+      transition.updateCallbackDone.catch(() => {});
+      transition.finished.catch((e: unknown) => Console.reportStacktrace(e));
     } catch (e) {
       // Apply the changes without a transition rather than lose them
       Console.reportStacktrace(e);
       trackedUpdate();
-      return;
     }
-    // ready rejects when the browser skips the animation (e.g. hidden tab, or
-    // another transition starting); the changes are still applied, so that is
-    // not an error. finished only rejects when the update failed: the browser
-    // swallows what the update callback throws, so report it like an error
-    // thrown without a transition would be.
-    transition.ready.catch(() => {});
-    transition.updateCallbackDone.catch(() => {});
-    transition.finished.catch((e: unknown) => Console.reportStacktrace(e));
   }
 
   /**
