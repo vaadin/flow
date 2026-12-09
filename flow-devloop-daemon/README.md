@@ -704,9 +704,11 @@ also reports `unregisteredImports=<binary names>`. These are the requested
 classes with a `@JsModule`, bundled `@JavaScript`, `@CssImport` or
 `@JsDefinitionImport` that the generated imports do not load. As for a new
 bean, only the classes the app never had escalate. With hot deploy, an import
-that the generated imports already load for another class does not, and an
-import a class inherits counts as well. Without hot deploy, or when the
-connector cannot tell, every class that declares such an import is reported. A new
+the generated imports already load for another class does not escalate.
+Imports a class inherits from its supertypes are checked too. Without hot
+deploy, every class that declares such an import is reported. When the
+connector cannot tell, for example when a class fails to load, every requested
+class is reported. A new
 class with only an `@NpmPackage` is not reported, and a `@JsModule` under a
 legacy theme's base URL is always reported.
 `@StyleSheet` is excluded: those are already live through

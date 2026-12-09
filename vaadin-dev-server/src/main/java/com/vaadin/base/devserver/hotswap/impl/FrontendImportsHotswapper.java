@@ -37,9 +37,9 @@ import com.vaadin.flow.server.frontend.TaskGenerateJsDefinitions;
 import com.vaadin.flow.server.frontend.TaskUpdateImports;
 
 /**
- * Warns about a changed or new class that declares a {@link JsModule}, a
- * bundled {@link JavaScript} or a {@link CssImport} that the application did
- * not load when it started.
+ * Warns about a changed or new class that declares or inherits a
+ * {@link JsModule}, a bundled {@link JavaScript} or a {@link CssImport} that
+ * the application did not load when it started.
  * <p>
  * These annotations are read when the frontend imports of the application are
  * generated, which happens at startup. A module that a class declares only
@@ -79,23 +79,23 @@ public class FrontendImportsHotswapper implements VaadinHotswapper {
     }
 
     /**
-     * Finds the given classes that declare a frontend import that the
-     * application may not have loaded when it started: a {@link JsModule}, a
-     * bundled {@link JavaScript}, a {@link CssImport} or the
+     * Finds the given classes that declare or inherit a frontend import that
+     * the application may not have loaded when it started: a {@link JsModule},
+     * a bundled {@link JavaScript}, a {@link CssImport} or the
      * {@link JsDefinitionImport} of a {@code JsDefinition}. Only a restart
      * loads such an import.
      * <p>
      * With the frontend dev server, the imports it serves tell which modules
-     * are loaded, and only the classes declaring a module they do not load are
-     * returned. Without it, the browser runs a bundle that is not compared
-     * here, so every class that declares such an import is returned.
+     * are loaded, and only the classes that declare or inherit a module they do
+     * not load are returned. Without it, the browser runs a bundle that is not
+     * compared here, so every class that declares such an import is returned.
      *
      * @param service
      *            the service of the application, not <code>null</code>
      * @param classes
      *            the classes to check, not <code>null</code>
-     * @return those of them that declare an import that may not be loaded,
-     *         empty when there are none
+     * @return those of them that declare or inherit an import that may not be
+     *         loaded, empty when there are none
      */
     public static List<Class<?>> findUnregisteredImports(VaadinService service,
             Collection<Class<?>> classes) {

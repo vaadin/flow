@@ -99,19 +99,19 @@ public class TaskUpdateImports extends NodeUpdater {
      * the application starts, so a module that a class declares only after a
      * hotswap is not loaded in the browser until a restart.
      * <p>
-     * What a class inherits from its superclasses and interfaces is checked
-     * too: a new class can be the first one the application uses from a
-     * supertype whose imports nothing loaded before. A module that the imports
-     * load for some other class counts as imported. A value that is loaded at
-     * runtime, such as an external URL, or a {@link JsModule} path starting
-     * with {@code /} on a component, is not checked.
+     * Imports inherited from superclasses and interfaces are checked too. A new
+     * class can be the first to use a supertype whose imports were never
+     * loaded. A module that the imports load for some other class counts as
+     * imported. A value that is loaded at runtime, such as an external URL, or
+     * a {@link JsModule} path starting with {@code /} on a component, is not
+     * checked.
      *
      * @param options
      *            where the generated imports are, not <code>null</code>
      * @param classes
      *            the classes to check, not <code>null</code>
-     * @return those of them that declare a module that is not imported, empty
-     *         when there are none
+     * @return those of them that declare or inherit a module that is not
+     *         imported, empty when there are none
      */
     public static List<Class<?>> findUnregisteredImports(Options options,
             Collection<Class<?>> classes) {
@@ -141,10 +141,10 @@ public class TaskUpdateImports extends NodeUpdater {
      * Checks whether the given class declares a {@link JsModule}, a
      * {@link JavaScript} or a {@link CssImport} that the generated imports
      * bundle, rather than one the page loads at runtime. Only what the class
-     * declares itself is checked, unlike
-     * {@link #findUnregisteredImports(Options, Collection)}: without the
-     * generated imports to compare with, counting inherited imports would
-     * report every class that extends a component with a module.
+     * declares itself is checked. Inherited imports are not, unlike in
+     * {@link #findUnregisteredImports(Options, Collection)}, because without
+     * the generated imports every subclass of a component with a module would
+     * be reported.
      *
      * @param type
      *            the class to check, not <code>null</code>
