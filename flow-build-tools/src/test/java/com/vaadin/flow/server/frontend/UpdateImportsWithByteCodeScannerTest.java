@@ -592,12 +592,20 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     public static class InheritingComponent extends NewJsModuleComponent {
     }
 
+    // The app shell's CSS is written to a file of its own
+    @LoadDependenciesOnStartup(EagerRoute.class)
+    @CssImport("./app-shell.css")
+    public static class CssAppShell implements AppShellConfigurator {
+    }
+
     @Test
     void frontendImports_unregisteredOnlyWhenNoGeneratedImportLoadsThem()
             throws Exception {
         createExpectedLazyImports();
+        createExpectedImport(frontendDirectory, nodeModulesPath,
+                "./app-shell.css");
         Class<?>[] testClasses = { LazyRoute.class, EagerRoute.class,
-                LazyEagerAppConf.class, UI.class };
+                CssAppShell.class, UI.class };
         updater = new UpdateImports(options.withFrontendDependenciesScanner(
                 getScanner(getClassFinder(testClasses))));
         updater.run();
@@ -615,8 +623,8 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                         LazyComponent.class, EagerComponent.class,
                         NewJsModuleComponent.class, NewCssImportComponent.class,
                         NewJavaScriptComponent.class, ReusingComponent.class,
-                        RuntimeOnlyComponent.class,
-                        InheritingComponent.class)));
+                        RuntimeOnlyComponent.class, InheritingComponent.class,
+                        CssAppShell.class)));
     }
 
     @Test

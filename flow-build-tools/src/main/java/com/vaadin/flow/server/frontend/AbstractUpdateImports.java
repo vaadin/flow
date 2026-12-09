@@ -309,8 +309,9 @@ abstract class AbstractUpdateImports implements Runnable {
     }
 
     /**
-     * Finds which of the given modules the imports of the application and its
-     * chunks import, as written by the last run of this task.
+     * Finds which of the given modules the imports of the application, of its
+     * app shell, of its exported web components and of its chunks import, as
+     * written by the last run of this task.
      *
      * @param frontendDirectory
      *            the frontend folder of the project, not <code>null</code>
@@ -330,12 +331,21 @@ abstract class AbstractUpdateImports implements Runnable {
     }
 
     /**
-     * Reads the imports of the application and of its chunks, as written by the
-     * last run of this task. A file that can not be read is left out.
+     * Reads the imports of the application, of its app shell, of its exported
+     * web components and of its chunks, as written by the last run of this
+     * task. A file that can not be read is left out.
      */
     private static String readGeneratedImports(File frontendDirectory) {
         File imports = FrontendUtils.getFlowGeneratedImports(frontendDirectory);
-        List<File> files = new ArrayList<>(List.of(imports));
+        // The CSS of the app shell and of exported web components is written
+        // to files of their own
+        List<File> files = new ArrayList<>(List.of(imports,
+                new File(
+                        FrontendUtils
+                                .getFrontendGeneratedFolder(frontendDirectory),
+                        FrontendUtils.APP_SHELL_IMPORTS_NAME),
+                FrontendUtils.getFlowGeneratedWebComponentsImports(
+                        frontendDirectory)));
         File[] chunks = new File(imports.getParentFile(), CHUNKS_FOLDER)
                 .listFiles();
         if (chunks != null) {
