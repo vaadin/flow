@@ -45,7 +45,8 @@ import com.vaadin.flow.server.frontend.TaskUpdateImports;
  * generated, which happens at startup. A module that a class declares only
  * after a hotswap is in no import the browser loads, so the class runs without
  * it until the application is restarted. A module that the imports already load
- * for another class is not warned about.
+ * for another class is not warned about, also when only the chunk of a lazy
+ * route loads it.
  * <p>
  * Only the imports that the frontend dev server serves are checked. Without the
  * dev server, the browser runs a bundle whose imports are not compared here.
@@ -72,7 +73,7 @@ public class FrontendImportsHotswapper implements VaadinHotswapper {
         }
         List<Class<?>> unregistered = TaskUpdateImports.findUnregisteredImports(
                 JsDefinitionHotswapper.buildOptions(service),
-                event.getChangedClasses());
+                event.getChangedClasses(), true);
         if (!unregistered.isEmpty()) {
             warnAboutUnregisteredImports(unregistered);
         }
@@ -87,8 +88,10 @@ public class FrontendImportsHotswapper implements VaadinHotswapper {
      * <p>
      * With the frontend dev server, the imports it serves tell which modules
      * are loaded, and only the classes that declare or inherit a module they do
-     * not load are returned. Without it, the browser runs a bundle that is not
-     * compared here, so every class that declares such an import is returned.
+     * not load are returned. A module that only the chunk of a lazy route loads
+     * does not count: the class may be used on another route. Without it, the
+     * browser runs a bundle that is not compared here, so every class that
+     * declares such an import is returned.
      *
      * @param service
      *            the service of the application, not <code>null</code>
@@ -105,10 +108,10 @@ public class FrontendImportsHotswapper implements VaadinHotswapper {
                     .toList();
         }
         Options options = JsDefinitionHotswapper.buildOptions(service);
-        Set<Class<?>> unregistered = new LinkedHashSet<>(
-                TaskUpdateImports.findUnregisteredImports(options, classes));
+        Set<Class<?>> unregistered = new LinkedHashSet<>(TaskUpdateImports
+                .findUnregisteredImports(options, classes, false));
         unregistered.addAll(TaskGenerateJsDefinitions
-                .findUnregisteredImports(options, classes));
+                .findUnregisteredImports(options, classes, false));
         return new ArrayList<>(unregistered);
     }
 

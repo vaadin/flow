@@ -289,19 +289,22 @@ abstract class AbstractUpdateImports implements Runnable {
 
     /**
      * Finds which of the given modules of {@link JsDefinition} interfaces the
-     * imports of the application, of its app shell and of its chunks register,
-     * as written by the last run of this task.
+     * imports of the application and of its app shell, and optionally of its
+     * chunks, register, as written by the last run of this task.
      *
      * @param frontendDirectory
      *            the frontend folder of the project, not <code>null</code>
      * @param paths
      *            the modules, by the path the generated files import them by,
      *            not <code>null</code>
+     * @param withChunks
+     *            whether a module that only a chunk of a lazy route registers
+     *            counts
      * @return those of the given modules that are registered
      */
     static Set<String> findRegisteredJsDefinitionModules(File frontendDirectory,
-            Collection<String> paths) {
-        String content = readGeneratedImports(frontendDirectory);
+            Collection<String> paths, boolean withChunks) {
+        String content = readGeneratedImports(frontendDirectory, withChunks);
         return paths.stream()
                 .filter(path -> content.indexOf(
                         renderJsDefinitionModuleRegistration(path)) >= 0)
@@ -309,9 +312,9 @@ abstract class AbstractUpdateImports implements Runnable {
     }
 
     /**
-     * Finds which of the given modules the imports of the application, of its
-     * app shell and of its chunks import, as written by the last run of this
-     * task.
+     * Finds which of the given modules the imports of the application and of
+     * its app shell, and optionally of its chunks, import, as written by the
+     * last run of this task.
      *
      * @param frontendDirectory
      *            the frontend folder of the project, not <code>null</code>
@@ -319,11 +322,14 @@ abstract class AbstractUpdateImports implements Runnable {
      *            the modules, by the path the generated files import them by,
      *            with the query a CSS import is made with, not
      *            <code>null</code>
+     * @param withChunks
+     *            whether a module that only a chunk of a lazy route imports
+     *            counts
      * @return those of the given modules that are imported
      */
     static Set<String> findImportedModules(File frontendDirectory,
-            Collection<String> paths) {
-        String content = readGeneratedImports(frontendDirectory);
+            Collection<String> paths, boolean withChunks) {
+        String content = readGeneratedImports(frontendDirectory, withChunks);
         return paths.stream().filter(
                 path -> content.contains(String.format(IMPORT_TEMPLATE, path))
                         || content.contains(" from '" + path + "';"))
@@ -332,10 +338,12 @@ abstract class AbstractUpdateImports implements Runnable {
 
     /**
      * Reads the imports that the application page loads - those of the
-     * application, of its app shell and of its chunks - as written by the last
-     * run of this task. A file that can not be read is left out.
+     * application and of its app shell, and optionally of its chunks - as
+     * written by the last run of this task. A chunk is loaded only with the
+     * route it was generated for. A file that can not be read is left out.
      */
-    private static String readGeneratedImports(File frontendDirectory) {
+    private static String readGeneratedImports(File frontendDirectory,
+            boolean withChunks) {
         File imports = FrontendUtils.getFlowGeneratedImports(frontendDirectory);
         // The page also loads the app shell imports, which hold the CSS of
         // the app shell. The imports of exported web components are not
@@ -345,8 +353,9 @@ abstract class AbstractUpdateImports implements Runnable {
                         FrontendUtils
                                 .getFrontendGeneratedFolder(frontendDirectory),
                         FrontendUtils.APP_SHELL_IMPORTS_NAME)));
-        File[] chunks = new File(imports.getParentFile(), CHUNKS_FOLDER)
-                .listFiles();
+        File[] chunks = withChunks
+                ? new File(imports.getParentFile(), CHUNKS_FOLDER).listFiles()
+                : null;
         if (chunks != null) {
             files.addAll(List.of(chunks));
         }

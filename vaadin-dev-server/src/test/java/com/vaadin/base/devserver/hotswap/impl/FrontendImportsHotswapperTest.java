@@ -90,7 +90,7 @@ class FrontendImportsHotswapperTest {
         File frontendFolder = FrontendUtils
                 .getProjectFrontendDir(deploymentConfiguration);
         for (String module : List.of("new-widget.js", "registered.js",
-                "new-connector.js")) {
+                "new-connector.js", "chunked.js")) {
             File file = new File(frontendFolder, module);
             file.getParentFile().mkdirs();
             Files.writeString(file.toPath(), "");
@@ -100,6 +100,10 @@ class FrontendImportsHotswapperTest {
         imports.getParentFile().mkdirs();
         Files.writeString(imports.toPath(),
                 "import 'Frontend/registered.js';\n");
+        // What only a lazy route loads
+        File chunk = new File(imports.getParentFile(), "chunks/chunk-1.js");
+        chunk.getParentFile().mkdirs();
+        Files.writeString(chunk.toPath(), "import 'Frontend/chunked.js';\n");
 
         configuration = mock(ApplicationConfiguration.class);
         when(configuration.getMode())
@@ -114,6 +118,22 @@ class FrontendImportsHotswapperTest {
                 Set.of(NewWidget.class, RegisteredWidget.class), false));
 
         assertEquals(List.of(NewWidget.class), hotswapper.warned);
+    }
+
+    @JsModule("./chunked.js")
+    static class ChunkedWidget extends Component {
+    }
+
+    @Test
+    void moduleOnlyALazyRouteLoads_notWarnedButFound() {
+        hotswapper.onClassesChange(new HotswapClassEvent(service,
+                Set.of(ChunkedWidget.class), false));
+
+        assertEquals(List.of(), hotswapper.warned);
+        // A new class may be used on another route, which does not load it
+        assertEquals(List.of(ChunkedWidget.class),
+                FrontendImportsHotswapper.findUnregisteredImports(service,
+                        List.of(ChunkedWidget.class)));
     }
 
     static class NoImports extends Component {
