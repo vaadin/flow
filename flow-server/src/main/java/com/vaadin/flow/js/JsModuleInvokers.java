@@ -97,7 +97,9 @@ import com.vaadin.flow.dom.Element;
  * <code>maxMessageSuspendTimeout</code> setting, a newer message from the
  * server can be handled before the calls of the response that waits.</li>
  * <li>If a module fails to load, a call that needs it does not run. The browser
- * logs the error, and a call whose result is used fails with it.</li>
+ * logs the error, and a call whose result is used fails with it. The module is
+ * not loaded again until the page is reloaded, so later calls that need it fail
+ * the same way, also after a brief network error.</li>
  * </ul>
  * A {@link JsModule} on the interface only loads a module for its side effects,
  * when the application starts. The calls do not get anything from it.
