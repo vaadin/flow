@@ -58,6 +58,9 @@ export class TrackingScheduler {
       if (!done) {
         done = true;
         this.#deferredCommandTrackers--;
+        if (this.#deferredCommandTrackers === 0) {
+          notifyActivityChanged();
+        }
       }
     };
   }

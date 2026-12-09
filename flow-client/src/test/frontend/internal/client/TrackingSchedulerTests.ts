@@ -58,17 +58,28 @@ describe('TrackingScheduler', () => {
     }
   });
 
-  it('tracks work outside the scheduler until it is marked done once', () => {
+  it('tracks work outside the scheduler until it is marked done once', async () => {
     const scheduler = new TrackingScheduler();
-    const first = scheduler.trackWork();
-    const second = scheduler.trackWork();
-    expect(scheduler.hasWorkQueued()).to.be.true;
+    const queuedWhenNotified: boolean[] = [];
+    const listener = () => queuedWhenNotified.push(scheduler.hasWorkQueued());
+    window.addEventListener(ACTIVITY_CHANGED_EVENT, listener);
+    try {
+      const first = scheduler.trackWork();
+      const second = scheduler.trackWork();
+      expect(scheduler.hasWorkQueued()).to.be.true;
 
-    first();
-    first();
-    expect(scheduler.hasWorkQueued()).to.be.true;
+      first();
+      first();
+      expect(scheduler.hasWorkQueued()).to.be.true;
+      await settle();
+      expect(queuedWhenNotified).to.be.empty;
 
-    second();
-    expect(scheduler.hasWorkQueued()).to.be.false;
+      second();
+      expect(scheduler.hasWorkQueued()).to.be.false;
+      await settle();
+      expect(queuedWhenNotified).to.deep.equal([false]);
+    } finally {
+      window.removeEventListener(ACTIVITY_CHANGED_EVENT, listener);
+    }
   });
 });
