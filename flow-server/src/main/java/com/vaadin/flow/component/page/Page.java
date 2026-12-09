@@ -51,12 +51,12 @@ import com.vaadin.flow.internal.UrlUtil;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.ContentSecurityPolicyViolationException;
@@ -462,7 +462,12 @@ public class Page implements Serializable {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare a {@link JsFunction} that returns the
+     *             <code>Promise</code> in a {@link JsSnippets} interface and
+     *             add it with {@link #addDynamicImport(JsFunction)}.
      */
+    @Deprecated(since = "25.4")
     public void addDynamicImport(String expression) {
         JsCall fallback = JsStringFallbacks.findDeclaredFunction(expression,
                 new Object[0]);
@@ -490,7 +495,7 @@ public class Page implements Serializable {
      * <pre>
      * &#64;JsDefinition
      * public interface ReportEditorJs extends JsSnippets {
-     *     &#64;JsExpression("return import('Frontend/report-editor/report-editor.js');")
+     *     &#64;JsExpression("return import('./report-editor/report-editor.js');")
      *     JsFunction loadEditor();
      * }
      *
@@ -501,7 +506,9 @@ public class Page implements Serializable {
      *
      * The build puts the expression into the bundle, where the bundler can
      * split a module imported with a literal path into a file of its own that
-     * is loaded only when the import runs.
+     * is loaded only when the import runs. A path starting with {@code ./}
+     * names a file in the frontend folder or in {@code META-INF/frontend} of a
+     * jar, as for {@link com.vaadin.flow.component.dependency.JsModule}.
      * <p>
      * A function that is added again with the same captured values is loaded
      * only once. The function cannot capture an element or a component,
@@ -705,6 +712,7 @@ public class Page implements Serializable {
      *             method returns something other than <code>void</code>,
      *             <code>JavaScriptResult</code> or
      *             <code>PendingJavaScriptResult</code>
+     * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
             Class<T> definitionType) {
@@ -783,7 +791,11 @@ public class Page implements Serializable {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the JavaScript in a {@link JsInvokers}
+     *             interface and call it through {@link #executeJs(Class)}.
      */
+    @Deprecated(since = "25.4")
     @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
             Object... parameters) {
@@ -802,7 +814,9 @@ public class Page implements Serializable {
     /**
      * Executes the given JavaScript expression in the browser.
      *
-     * @deprecated Use {@link #executeJs(String, Object...)} instead. This
+     * @deprecated JavaScript that is sent as a string is compiled by the
+     *             browser. Declare the JavaScript in a {@link JsInvokers}
+     *             interface and call it through {@link #executeJs(Class)}. This
      *             method exists only for binary compatibility.
      * @param expression
      *            the JavaScript expression to execute

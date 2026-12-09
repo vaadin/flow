@@ -57,4 +57,18 @@ describe('TrackingScheduler', () => {
       window.removeEventListener(ACTIVITY_CHANGED_EVENT, listener);
     }
   });
+
+  it('tracks work outside the scheduler until it is marked done once', () => {
+    const scheduler = new TrackingScheduler();
+    const first = scheduler.trackWork();
+    const second = scheduler.trackWork();
+    expect(scheduler.hasWorkQueued()).to.be.true;
+
+    first();
+    first();
+    expect(scheduler.hasWorkQueued()).to.be.true;
+
+    second();
+    expect(scheduler.hasWorkQueued()).to.be.false;
+  });
 });

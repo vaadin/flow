@@ -45,6 +45,24 @@ export class TrackingScheduler {
   }
 
   /**
+   * Tracks work that runs outside the scheduler, such as a browser callback,
+   * as queued until the returned function is called. Calling the returned
+   * function more than once has no further effect.
+   *
+   * @returns a function to call when the work has run
+   */
+  trackWork(): () => void {
+    this.#deferredCommandTrackers++;
+    let done = false;
+    return () => {
+      if (!done) {
+        done = true;
+        this.#deferredCommandTrackers--;
+      }
+    };
+  }
+
+  /**
    * Checks if there is work queued or currently being executed.
    *
    * @returns true if there is work queued or if work is currently being
