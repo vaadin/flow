@@ -46,6 +46,12 @@ type DeclaredJavaScript = {
 // messages that need the same module wait for one load
 const loadingModules = new Map<string, Promise<void>>();
 
+// The paths of the modules that failed to load. They are not loaded again, so
+// that a module that can not load, for instance after the application was
+// deployed again, does not hold every message that calls it until the page is
+// reloaded.
+const failedModules = new Set<string>();
+
 /**
  * Reads an entry of a registry by the identifier the server sent, only when
  * the registry has it as its own property, so that an identifier such as
@@ -106,12 +112,13 @@ export function describeMissingFunction(functionId: string): string {
  * Starts loading the modules that the function with the given identifier
  * imports and that are not loaded yet, and registers each one where the
  * function takes it from when it has loaded. A module that fails to load is
- * logged, and a later call loads it again.
+ * logged and not loaded again until the page is reloaded.
  *
  * @param functionId - the identifier of the function
  * @returns what completes when a module that this starts or that is already
  *          loading has loaded or failed, one per module; empty when the
- *          function imports nothing or every module it imports is loaded
+ *          function imports nothing or every module it imports is loaded or
+ *          has failed to load
  */
 export function loadModulesOf(functionId: string): Array<Promise<void>> {
   const declared = getDeclaredJavaScript();
@@ -123,7 +130,7 @@ export function loadModulesOf(functionId: string): Array<Promise<void>> {
   const modules = declared.jsDefinitionModules;
   const loading: Array<Promise<void>> = [];
   for (const path of Object.keys(loaders)) {
-    if (hasOwnJsProperty(modules, path)) {
+    if (hasOwnJsProperty(modules, path) || failedModules.has(path)) {
       continue;
     }
     let load = loadingModules.get(path);
@@ -135,6 +142,7 @@ export function loadModulesOf(functionId: string): Array<Promise<void>> {
         },
         (error: unknown) => {
           Console.error(`Could not load ${path} for ${getNameOf(functionId)}: ${error}`);
+          failedModules.add(path);
           loadingModules.delete(path);
         }
       );

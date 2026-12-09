@@ -627,15 +627,15 @@ describe('MessageHandler', () => {
         expect(loads).to.equal(1);
       });
 
-      it('that fail to load do not hold the message, and are loaded again by the next one', async () => {
+      it('that fail to load do not hold the message, and are not loaded again', async () => {
         const wired = makeWiredRegistry();
-        const module = { initLazy: () => {} };
         let loads = 0;
+        // A path of its own, as what failed is remembered for the page
         getFlow().jsDefinitionModuleLoaders = {
           'init-call': {
-            './connector.js': () => {
+            './offline-connector.js': () => {
               loads++;
-              return loads === 1 ? Promise.reject(new Error('offline')) : Promise.resolve(module);
+              return Promise.reject(new Error('offline'));
             }
           }
         };
@@ -645,13 +645,18 @@ describe('MessageHandler', () => {
         await afterDeferred();
 
         expect(wired.order).to.deep.equal(['StateTree', 'ExecuteJavaScriptProcessor']);
-        expect(getFlow().jsDefinitionModules).to.not.have.property('./connector.js');
+        expect(getFlow().jsDefinitionModules).to.not.have.property('./offline-connector.js');
 
         wired.messageHandler.callHandleJSON({ syncId: 1, ...message });
         await afterDeferred();
 
-        expect(loads).to.equal(2);
-        expect(getFlow().jsDefinitionModules?.['./connector.js']).to.equal(module);
+        expect(loads).to.equal(1);
+        expect(wired.order).to.deep.equal([
+          'StateTree',
+          'ExecuteJavaScriptProcessor',
+          'StateTree',
+          'ExecuteJavaScriptProcessor'
+        ]);
       });
     });
 

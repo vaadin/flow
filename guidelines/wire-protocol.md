@@ -435,7 +435,8 @@ invocation dropped.
   dependency gate until they have loaded, as it does for its chunks. The
   wire carries nothing for this: the function ids of the message are
   enough. A call whose module failed to load is reported through its error
-  channel instead of running.
+  channel instead of running. A module that failed is not loaded again
+  until the page is reloaded, so it does not hold later messages.
 
 **An invocation referencing a node that is not bound yet is deferred, not
 dropped**: the processor registers a DOM-node listener and retries the
