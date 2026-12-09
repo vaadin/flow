@@ -90,14 +90,14 @@ import com.vaadin.flow.dom.Element;
  * <p>
  * The modules that the interface imports are loaded with the views that use the
  * interface, like a {@link JsModule} of a component; see
- * {@link JsDefinitionImport}. So a call does not wait for its modules. A call
- * that is held for an element is queued like a call made on that element, in
- * the order the calls of that element were made. To run a setup call before the
- * other calls of the element, such as one that installs a connector, annotate
- * its element parameter with {@link OptionalElement}. The call is then queued
- * when it is made. It runs ahead of the element calls of the same round trip
- * and of the calls that waited for the element to be attached again. It is not
- * held while the element is hidden, so it must not carry component data.
+ * {@link JsDefinitionImport}. A call that is held for an element is queued like
+ * a call made on that element, in the order the calls of that element were
+ * made. To run a setup call before the other calls of the element, such as one
+ * that installs a connector, annotate its element parameter with
+ * {@link OptionalElement}. The call is then queued when it is made. It runs
+ * ahead of the element calls of the same round trip and of the calls that
+ * waited for the element to be attached again. It is not held while the element
+ * is hidden, so it must not carry component data.
  * <p>
  * Some cases are different:
  * <ul>
@@ -107,9 +107,10 @@ import com.vaadin.flow.dom.Element;
  * call is queued when it is made, as for {@link Page#executeJs(Class)}. For the
  * same reason, a call held for an element runs after the page calls for no
  * element made in the same round trip, also those made after it.</li>
- * <li>A call made when no view that reaches the interface has been shown fails,
- * as a component whose {@link JsModule} no shown view loaded does not work. See
- * {@link JsDefinitionImport} for how the build finds the views.</li>
+ * <li>A call fails when no view that reaches the interface has been shown. A
+ * component has the same problem when no shown view loaded its
+ * {@link JsModule}. See {@link JsDefinitionImport} for how the build finds the
+ * views.</li>
  * <li>The browser waits for the chunks it needs before it runs the calls of a
  * response, as it waits for a {@link JsModule}. If a chunk takes longer than
  * the <code>maxMessageSuspendTimeout</code> setting, a newer message from the

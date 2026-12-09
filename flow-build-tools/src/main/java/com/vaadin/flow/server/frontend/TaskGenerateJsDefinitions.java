@@ -798,10 +798,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         Map<String, List<String>> modules = new TreeMap<>();
         for (Class<?> definition : definitions) {
             try {
-                if (JsDefinitionProxy
-                        .checkDefinition(definition) == Kind.SNIPPETS) {
-                    continue;
-                }
+                JsDefinitionProxy.checkDefinition(definition);
             } catch (IllegalArgumentException e) {
                 continue;
             }
