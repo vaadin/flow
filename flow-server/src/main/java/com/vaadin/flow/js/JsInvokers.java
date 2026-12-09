@@ -38,6 +38,20 @@ import com.vaadin.flow.dom.Element;
  * {@link JsCall#declaredExpression(java.lang.reflect.Method)} for which methods
  * call the element method.
  * <p>
+ * A call through {@link Element#executeJs(Class)} is owned by its element. A
+ * call through {@link Page#executeJs(Class)} is owned by its {@link Element},
+ * other {@link com.vaadin.flow.dom.Node} or
+ * {@link com.vaadin.flow.component.Component} parameter without
+ * {@link OptionalElement}, unless the method itself is annotated with
+ * {@link OptionalElement}. Either way, the call is held on the server while its
+ * owner is not attached or not visible, so a call for a hidden component does
+ * not send its data to the browser. {@link Page#executeJs(Class)} throws an
+ * {@link IllegalArgumentException} for an interface with a method that has more
+ * than one such parameter, since the owner would be ambiguous.
+ * {@link Element#executeJs(Class)} throws one for an interface with a method
+ * annotated with {@link OptionalElement}. See {@link OptionalElement} and
+ * {@link Page#executeModuleJs(Class)} for the details.
+ * <p>
  * An interface that is passed to {@link Element#executeJs(Class)} or
  * {@link Page#executeJs(Class)} must itself be annotated with
  * {@link JsDefinition}, since annotations on interfaces are not inherited. The
