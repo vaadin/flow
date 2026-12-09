@@ -463,9 +463,9 @@ export class MessageHandler {
     if ('timings' in valueMap) {
       this.#serverTimingInfo = valueMap.timings as number[];
     }
-    // Tracked as scheduled work until applied, so the client stays active
-    // (e.g. for TestBench's waitForVaadin) also while a view transition waits
-    // to run the update, which a pushed message has no request to cover.
+    // Tracked as scheduled work until applied. This keeps the client active
+    // (e.g. for TestBench's waitForVaadin) while a view transition waits to
+    // run the update. A pushed message has no request that would do it.
     const workDone = getScheduler().trackWork();
     let applied = false;
     const apply = () => {
