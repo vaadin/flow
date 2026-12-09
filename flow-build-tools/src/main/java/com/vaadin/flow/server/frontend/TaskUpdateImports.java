@@ -102,19 +102,24 @@ public class TaskUpdateImports extends NodeUpdater {
      * Imports inherited from superclasses and interfaces are checked too. A new
      * class can be the first to use a supertype whose imports were never
      * loaded. A module that the imports load for some other class counts as
-     * imported. A value that is loaded at runtime, such as an external URL, or
-     * a {@link JsModule} path starting with {@code /} on a component, is not
-     * checked.
+     * imported. A module that only the chunk of a lazy route loads counts only
+     * when {@code withChunks} is set. A value that is loaded at runtime, such
+     * as an external URL, or a {@link JsModule} path starting with {@code /} on
+     * a component, is not checked.
      *
      * @param options
      *            where the generated imports are, not <code>null</code>
      * @param classes
      *            the classes to check, not <code>null</code>
+     * @param withChunks
+     *            whether a module that only the chunk of a lazy route imports
+     *            counts as imported. A chunk is loaded only with its route, so
+     *            a new class used on another route does not get it.
      * @return those of them that declare or inherit a module that is not
      *         imported, empty when there are none
      */
     public static List<Class<?>> findUnregisteredImports(Options options,
-            Collection<Class<?>> classes) {
+            Collection<Class<?>> classes, boolean withChunks) {
         FrontendModuleResolver resolver = new FrontendModuleResolver(options,
                 LoggerFactory.getLogger(TaskUpdateImports.class), () -> null);
         Map<Class<?>, List<String>> paths = new LinkedHashMap<>();
@@ -131,7 +136,8 @@ public class TaskUpdateImports extends NodeUpdater {
         }
         Set<String> imported = AbstractUpdateImports.findImportedModules(
                 options.getFrontendDirectory(),
-                paths.values().stream().flatMap(List::stream).toList());
+                paths.values().stream().flatMap(List::stream).toList(),
+                withChunks);
         return paths.entrySet().stream()
                 .filter(entry -> !imported.containsAll(entry.getValue()))
                 .<Class<?>> map(Map.Entry::getKey).toList();
@@ -142,9 +148,9 @@ public class TaskUpdateImports extends NodeUpdater {
      * {@link JavaScript} or a {@link CssImport} that the generated imports
      * bundle, rather than one the page loads at runtime. Only what the class
      * declares itself is checked. Inherited imports are not, unlike in
-     * {@link #findUnregisteredImports(Options, Collection)}, because without
-     * the generated imports every subclass of a component with a module would
-     * be reported.
+     * {@link #findUnregisteredImports(Options, Collection, boolean)}, because
+     * without the generated imports every subclass of a component with a module
+     * would be reported.
      *
      * @param type
      *            the class to check, not <code>null</code>

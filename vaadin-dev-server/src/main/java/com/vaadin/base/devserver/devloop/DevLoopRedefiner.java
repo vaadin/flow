@@ -449,14 +449,14 @@ final class DevLoopRedefiner {
      * The comparison above only sees a class that was loaded before the
      * redefine, so it misses a class the change-set adds, which has no "before"
      * to compare with. This asks the generated imports instead, which answers
-     * for a new class as well. Every requested class is reported, for the same
-     * reason as a stereotype: whether the application ever had the class is the
-     * daemon's question, and a class the application had since startup had its
-     * imports loaded then.
+     * for a new class as well. Every requested class is checked, not only the
+     * new ones, for the same reason as a stereotype: whether the application
+     * ever had the class is the daemon's question, and a class the application
+     * had since startup had its imports loaded then.
      * <p>
-     * When this cannot tell - no service, a class that does not load, or a
-     * check that fails - the classes are reported, so that the daemon restarts
-     * rather than claim a change live that may not be.
+     * When this cannot tell, it reports rather than claim a change live that
+     * may not be. A class that does not load is reported. Without a service, or
+     * when the check fails, every requested class is reported.
      * <p>
      * Asked after the refresh, which loads a class the change-set adds.
      *

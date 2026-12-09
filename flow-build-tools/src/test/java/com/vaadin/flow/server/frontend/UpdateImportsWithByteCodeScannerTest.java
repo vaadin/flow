@@ -509,6 +509,13 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 TaskGenerateJsDefinitions.findUnregisteredImports(options,
                         List.of(ConnectorJs.class, ProjectJs.class,
                                 RootConnectorJs.class, UnreachedJs.class)));
+        // Without the chunks, only what the main imports register counts
+        assertEquals(
+                List.of(ConnectorJs.class, ProjectJs.class, UnreachedJs.class),
+                TaskGenerateJsDefinitions.findUnregisteredImports(options,
+                        List.of(ConnectorJs.class, ProjectJs.class,
+                                RootConnectorJs.class, UnreachedJs.class),
+                        false));
         List<String> connectorChunk = output.entrySet().stream()
                 .filter(entry -> entry.getKey().getName().contains("chunk-"))
                 .map(Map.Entry::getValue)
@@ -573,7 +580,8 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     public static class NewJavaScriptComponent extends Component {
     }
 
-    // Declares only what the imports already load, eagerly or in a chunk
+    // Declares only what the imports already load, eagerly or in the chunk
+    // of the lazy route
     @JsModule("./lazy-component-jsmodule.js")
     @JavaScript("./eager-component-javascript.js")
     @CssImport("./eager-component-cssimport.css")
@@ -635,17 +643,29 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
             Files.write(file.getKey().toPath(), file.getValue());
         }
 
+        List<Class<?>> classes = List.of(LazyComponent.class,
+                EagerComponent.class, NewJsModuleComponent.class,
+                NewCssImportComponent.class, NewJavaScriptComponent.class,
+                ReusingComponent.class, RuntimeOnlyComponent.class,
+                InheritingComponent.class, CssAppShell.class,
+                NotAComponent.class, ExtendingLazyComponent.class,
+                MixinComponent.class);
         assertEquals(
                 List.of(NewJsModuleComponent.class, NewCssImportComponent.class,
                         NewJavaScriptComponent.class, InheritingComponent.class,
                         NotAComponent.class, MixinComponent.class),
-                TaskUpdateImports.findUnregisteredImports(options, List.of(
-                        LazyComponent.class, EagerComponent.class,
-                        NewJsModuleComponent.class, NewCssImportComponent.class,
+                TaskUpdateImports.findUnregisteredImports(options, classes,
+                        true));
+        // A chunk is loaded only with its route, so what only the chunk of
+        // the lazy route loads does not count without it
+        assertEquals(
+                List.of(LazyComponent.class, NewJsModuleComponent.class,
+                        NewCssImportComponent.class,
                         NewJavaScriptComponent.class, ReusingComponent.class,
-                        RuntimeOnlyComponent.class, InheritingComponent.class,
-                        CssAppShell.class, NotAComponent.class,
-                        ExtendingLazyComponent.class, MixinComponent.class)));
+                        InheritingComponent.class, NotAComponent.class,
+                        ExtendingLazyComponent.class, MixinComponent.class),
+                TaskUpdateImports.findUnregisteredImports(options, classes,
+                        false));
     }
 
     @Test
