@@ -118,9 +118,8 @@ public final class JsDefinitionProxy {
     }
 
     /**
-     * Where the calls of an implementation of a JavaScript definition run,
-     * which decides how an interface is checked when the implementation is
-     * handed out.
+     * Where the calls of a JavaScript definition run. The role decides which
+     * checks the interface must pass.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      */
@@ -134,9 +133,13 @@ public final class JsDefinitionProxy {
         /**
          * Calls run through the page, as through {@link Page#executeJs(Class)}
          * and {@link Page#executeModuleJs(Class)}, and are owned by an element
-         * argument. No method may have more than one {@link Node} or
+         * argument. A method may have at most one {@link Node} or
          * {@link Component} parameter without {@link OptionalElement}, unless
-         * it is annotated with it, so the owner is never a guess.
+         * the method itself is annotated with {@link OptionalElement}. This way
+         * the owner of a call is never a guess. A method of an interface that
+         * extends {@link JsInvokers} must declare its JavaScript with
+         * {@link JsExpression}, since there is no element to call a method of
+         * the same name on.
          */
         PAGE
     }
@@ -168,6 +171,14 @@ public final class JsDefinitionProxy {
      */
     private static final ReflectionCache<Object, CallOwners> callOwners = ReflectionCache
             .clearedBeforeHotswap(JsDefinitionProxy::collectCallOwners);
+
+    /**
+     * The methods of each JavaScript definition that declare JavaScript without
+     * {@link JsExpression}, which call the method of the same name on the
+     * element the call runs on. Cleared before a redefined class is hotswapped.
+     */
+    private static final ReflectionCache<Object, List<String>> shorthandMethods = ReflectionCache
+            .clearedBeforeHotswap(JsDefinitionProxy::collectShorthandMethods);
 
     private static final String MORE_THAN_ONE_OWNER = "with more than one"
             + " Element, Node or Component parameter. A call through the page"
@@ -262,7 +273,7 @@ public final class JsDefinitionProxy {
         }
         switch (role) {
         case ELEMENT -> checkElementCalls(definitionType);
-        case PAGE -> checkPageCalls(definitionType);
+        case PAGE -> checkPageCalls(definitionType, kind);
         }
         BundleUtils.checkJsFunctionsBundled(definitionType,
                 () -> collectFunctionIds(definitionType));
@@ -578,6 +589,17 @@ public final class JsDefinitionProxy {
                 || Component.class.isAssignableFrom(parameterType);
     }
 
+    private static List<String> collectShorthandMethods(
+            Class<?> definitionType) {
+        // Not getMethods(), whose inherited methods keep the annotations they
+        // had before the interface declaring them was hotswapped
+        return ReflectTools.getCurrentPublicMethods(definitionType).stream()
+                .filter(method -> !method
+                        .isAnnotationPresent(JsExpression.class)
+                        && JsCall.declaredExpression(method) != null)
+                .map(Method::getName).distinct().sorted().toList();
+    }
+
     private static CallOwners collectCallOwners(Class<?> definitionType) {
         Map<String, CallOwnership> byMethod = new HashMap<>();
         Set<String> optional = new TreeSet<>();
@@ -637,9 +659,22 @@ public final class JsDefinitionProxy {
      * one parameter that can own a call made through the page, so that which
      * element a call waits for is never a guess. A call on an element is always
      * owned by that element, so an interface used through an element is not
-     * checked for this.
+     * checked for this. Also checks that a method of an interface that does not
+     * call a module declares its JavaScript with {@link JsExpression}.
      */
-    private static void checkPageCalls(Class<?> definitionType) {
+    private static void checkPageCalls(Class<?> definitionType, Kind kind) {
+        if (kind == Kind.CALLS) {
+            List<String> shorthand = shorthandMethods.get(definitionType);
+            if (!shorthand.isEmpty()) {
+                throw new IllegalArgumentException(definitionType.getName()
+                        + " has " + String.join(", ", shorthand)
+                        + " without @JsExpression, which calls the method of"
+                        + " the same name on the element the call runs on. A"
+                        + " call through the page runs on no element, so"
+                        + " annotate them with @JsExpression, or call them"
+                        + " through Element.executeJs(Class)");
+            }
+        }
         List<String> ambiguous = callOwners.get(definitionType)
                 .ambiguousMethods();
         if (!ambiguous.isEmpty()) {
