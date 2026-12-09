@@ -172,14 +172,14 @@ public final class ElementJsInitializerRegistration implements Registration {
      * and for the next response, as both are emitted while that response is
      * being built.
      */
-    private InitializerJs createInitializerJs(UI ui, boolean first) {
+    private InitializerJs createInitializerJs(UI ui, boolean ahead) {
         Element element = Element.get(node);
         return JsDefinitionProxy.create(InitializerJs.class,
                 JsDefinitionProxy.Role.ELEMENT, call -> {
                     JavaScriptInvocation invocation = new JavaScriptInvocation(
                             call, call.getExpression(),
                             call.parametersFor(element));
-                    return first
+                    return ahead
                             ? ui.getInternals().addJavaScriptInitializer(node,
                                     invocation)
                             : ui.getInternals().addJavaScriptInvocation(node,

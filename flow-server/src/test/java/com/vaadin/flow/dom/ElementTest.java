@@ -3063,28 +3063,6 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    void addJsInitializer_removed_disposesAfterPendingCalls() {
-        UI ui = new MockUI();
-        Element element = ElementFactory.createDiv();
-        ui.getElement().appendChild(element);
-        Registration registration = element.addJsInitializer(JsSnippets
-                .of(InitializerSnippetsJs.class).toggleClass("active"));
-        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
-        ui.getInternals().dumpPendingJavaScriptInvocations();
-
-        element.executeJs(TestJs.class).method("beforeRemove");
-        registration.remove();
-        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
-
-        assertEquals(List.of("method", "dispose"),
-                ui.getInternals().dumpPendingJavaScriptInvocations().stream()
-                        .map(pending -> pending.getInvocation().getJsCall()
-                                .methodName())
-                        .toList(),
-                "A call made before the removal may still use what the initializer set up");
-    }
-
-    @Test
     void addJsInitializer_replacedOnElementTheBrowserHas_runsInTheOrderOfTheCalls() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();

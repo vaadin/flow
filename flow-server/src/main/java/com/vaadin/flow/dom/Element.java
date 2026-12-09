@@ -2264,12 +2264,11 @@ public class Element extends Node<Element> {
      * discarded its DOM.
      * <p>
      * On a new DOM node, the initializer runs before the calls of this element
-     * that have not been sent yet, also those made before it was added, such as
-     * in the component's constructor. Those calls then run on an element that
-     * the initializer has set up, so the initializer must not depend on them.
-     * This order is guaranteed for an initializer added before the element is
-     * first sent to the browser, such as in the constructor, and for every
-     * re-run after a real re-attach. An initializer added to an element that
+     * that have not been sent yet. This includes calls made before it was
+     * added, so the initializer must not depend on them. This order is
+     * guaranteed for an initializer added before the element is first sent to
+     * the browser, such as in the component's constructor, and for every re-run
+     * after a real re-attach. An initializer added to an element whose DOM node
      * the browser already has runs in the order it was added, after the calls
      * made before it. Removing the registration runs the cleanup in the order
      * it was removed, after the calls made before that.
