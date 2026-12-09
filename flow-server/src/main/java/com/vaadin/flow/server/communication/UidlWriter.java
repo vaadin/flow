@@ -453,7 +453,8 @@ public class UidlWriter implements Serializable {
      * the channels, if any. A function that collects a variable number of
      * arguments into a rest parameter does not report them in its length, so
      * such a call carries how many arguments it has for the client to split the
-     * parameters by.
+     * parameters by. An invocation that runs another function of the bundle
+     * names it, so that the client loads the modules of that function as well.
      */
     private static ArrayNode encodeJsCall(
             PendingJavaScriptInvocation invocation, JsCall call,
@@ -474,9 +475,13 @@ public class UidlWriter implements Serializable {
                     Stream.of(successChannel, errorChannel));
         }
 
-        return Stream.concat(parameters.map(JacksonCodec::encodeWithTypeInfo),
-                Stream.of(constantOf(encodeFunctionReference(call),
-                        constantPool)))
+        return Stream
+                .concat(parameters.map(JacksonCodec::encodeWithTypeInfo),
+                        Stream.of(constantOf(
+                                encodeFunctionReference(call,
+                                        invocation.getInvocation()
+                                                .getModulesOf()),
+                                constantPool)))
                 .collect(JacksonUtils.asArray());
     }
 
@@ -496,11 +501,21 @@ public class UidlWriter implements Serializable {
      * @return the reference, not <code>null</code>
      */
     static ObjectNode encodeFunctionReference(JsCall call) {
+        return encodeFunctionReference(call, List.of());
+    }
+
+    private static ObjectNode encodeFunctionReference(JsCall call,
+            List<String> modulesOf) {
         ObjectNode reference = JacksonUtils.createObjectNode();
         reference.put(JsonConstants.UIDL_KEY_JS_FUNCTION, call.getFunctionId());
         if (call.isVariadic()) {
             reference.put(JsonConstants.UIDL_KEY_JS_ARGUMENT_COUNT,
                     call.flattenArguments().size());
+        }
+        if (!modulesOf.isEmpty()) {
+            ArrayNode functions = reference
+                    .putArray(JsonConstants.UIDL_KEY_JS_MODULES_OF);
+            modulesOf.forEach(functions::add);
         }
         return reference;
     }

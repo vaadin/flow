@@ -356,7 +356,11 @@ parameters. The constant is one of two things:
   The parameters are `[arguments…, element, success?, error?]`, with
   `null` as the element for `Page.executeJs(Class)` and
   `Page.executeModuleJs(Class)`. For the latter the generated function,
-  not the wire, supplies the module as `this`.
+  not the wire, supplies the module as `this`. `m`
+  (`UIDL_KEY_JS_MODULES_OF`) is added only for a call that runs another
+  function of the bundle itself, such as an element initializer that
+  calls a module. It lists the ids of those functions, so that the client
+  loads their modules too.
 
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step
@@ -435,8 +439,8 @@ invocation dropped.
   `MessageHandler` calls the loaders of the modules that its declared calls
   need and that are not registered yet. It holds the message on the eager
   dependency gate until they have loaded, as it does for its chunks. The
-  wire carries nothing for this: the function ids of the message are
-  enough. A call whose module failed to load is reported through its error
+  wire carries nothing else for this: the function ids of the message,
+  with those in `m`, are enough. A call whose module failed to load is reported through its error
   channel instead of running.
 
 **An invocation referencing a node that is not bound yet is deferred, not

@@ -147,6 +147,7 @@ public class UIInternals implements Serializable {
         private final String expression;
         private final List<Object> parameters = new ArrayList<>();
         private final @Nullable JsCall jsCall;
+        private final List<String> modulesOf = new ArrayList<>();
 
         /**
          * Creates a new invocation.
@@ -230,6 +231,42 @@ public class UIInternals implements Serializable {
          */
         public @Nullable JsCall getJsCall() {
             return jsCall;
+        }
+
+        /**
+         * Makes the client load the modules that the function of the bundle
+         * with the given identifier imports before it handles the message
+         * carrying this invocation. For an invocation of declared JavaScript
+         * that runs that function itself, such as an element initializer that
+         * calls a module, whose modules the client cannot tell from the call
+         * alone.
+         *
+         * @param functionId
+         *            the identifier of the function, as
+         *            {@link JsCall#getFunctionId()} gives, not
+         *            <code>null</code>
+         * @throws IllegalStateException
+         *             if this invocation is not one of declared JavaScript
+         */
+        public void addModulesOf(String functionId) {
+            if (jsCall == null) {
+                throw new IllegalStateException(
+                        "Only an invocation of declared JavaScript can load"
+                                + " the modules of another function");
+            }
+            modulesOf.add(Objects.requireNonNull(functionId, "functionId"));
+        }
+
+        /**
+         * Gets the functions whose modules the client loads before it handles
+         * the message carrying this invocation, besides those of the function
+         * of {@link #getJsCall()}.
+         *
+         * @return the identifiers of the functions, not <code>null</code>
+         * @see #addModulesOf(String)
+         */
+        public List<String> getModulesOf() {
+            return Collections.unmodifiableList(modulesOf);
         }
     }
 

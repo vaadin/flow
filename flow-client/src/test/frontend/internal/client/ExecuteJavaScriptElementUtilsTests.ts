@@ -113,7 +113,10 @@ describe('ExecuteJavaScriptElementUtils', () => {
   });
 
   describe('module call initializers', () => {
-    type Flow = { jsDefinitions?: Record<string, (...args: unknown[]) => unknown> };
+    type Flow = {
+      jsDefinitions?: Record<string, (...args: unknown[]) => unknown>;
+      jsDefinitionModuleLoaders?: Record<string, Record<string, () => Promise<unknown>>>;
+    };
     const flow = (): Flow => {
       const w = window as unknown as { Vaadin: { Flow: Flow } };
       w.Vaadin ??= { Flow: {} };
@@ -121,12 +124,15 @@ describe('ExecuteJavaScriptElementUtils', () => {
       return w.Vaadin.Flow;
     };
     let previous: Flow['jsDefinitions'];
+    let previousLoaders: Flow['jsDefinitionModuleLoaders'];
 
     beforeEach(() => {
       previous = flow().jsDefinitions;
+      previousLoaders = flow().jsDefinitionModuleLoaders;
     });
     afterEach(() => {
       flow().jsDefinitions = previous;
+      flow().jsDefinitionModuleLoaders = previousLoaders;
     });
 
     // Declares a module call whose promises the case resolves when it wants
@@ -183,64 +189,25 @@ describe('ExecuteJavaScriptElementUtils', () => {
       const call = declareCall(cleaned);
       runModuleInitializer(node, 1, 'callId', ['replaced']);
       runModuleInitializer(node, 1, 'callId', ['rerun']);
-      await settle();
-      expect(call.calls).to.deep.equal([['replaced']]);
-      call.resolvers[0]();
+      expect(call.calls).to.deep.equal([['replaced'], ['rerun']]);
+      call.resolvers.forEach((resolve) => resolve());
       await settle();
       expect(cleaned).to.deep.equal(['cleanup replaced']);
-      expect(call.calls).to.deep.equal([['replaced'], ['rerun']], 'the rerun waits for the replaced cleanup');
-      call.resolvers[1]();
-      await settle();
       disposeInitializer(node, 1);
       expect(cleaned).to.deep.equal(['cleanup replaced', 'cleanup rerun']);
-    });
-
-    it('runs a replacement only after the cleanup of the run it replaces', async () => {
-      const node = makeNode();
-      const cleaned: string[] = [];
-      const call = declareCall(cleaned);
-      runModuleInitializer(node, 1, 'callId', ['old']);
-      disposeInitializer(node, 1);
-      runModuleInitializer(node, 2, 'callId', ['new']);
-      await settle();
-      expect(call.calls).to.deep.equal([['old']], 'the replacement waits for the old cleanup');
-
-      call.resolvers[0]();
-      await settle();
-      expect(cleaned).to.deep.equal(['cleanup old']);
-      expect(call.calls).to.deep.equal([['old'], ['new']]);
-
-      call.resolvers[1]();
-      await settle();
-      disposeInitializer(node, 2);
-      expect(cleaned).to.deep.equal(['cleanup old', 'cleanup new']);
-    });
-
-    it('runs an initializer of the same node right away while another one is pending', () => {
-      const node = makeNode();
-      const call = declareCall([]);
-      runModuleInitializer(node, 1, 'callId', ['first']);
-      runModuleInitializer(node, 2, 'callId', ['second']);
-      expect(call.calls).to.deep.equal([['first'], ['second']]);
-    });
-
-    it('does not call a waiting replacement that is disposed of before it runs', async () => {
-      const node = makeNode();
-      const cleaned: string[] = [];
-      const call = declareCall(cleaned);
-      runModuleInitializer(node, 1, 'callId', ['old']);
-      disposeInitializer(node, 1);
-      runModuleInitializer(node, 2, 'callId', ['new']);
-      disposeInitializer(node, 2);
-      call.resolvers[0]();
-      await settle();
-      expect(call.calls).to.deep.equal([['old']]);
-      expect(cleaned).to.deep.equal(['cleanup old']);
     });
 
     it('throws for a function that the bundle does not have', () => {
       flow().jsDefinitions = {};
       expect(() => runModuleInitializer(makeNode(), 1, 'missingId', [])).to.throw('missingId');
+    });
+
+    it('throws without calling the function when a module it imports is not loaded', () => {
+      const call = declareCall([]);
+      flow().jsDefinitionModuleLoaders = { ...previousLoaders, callId: { './missing.js': async () => ({}) } };
+      const node = makeNode();
+      expect(() => runModuleInitializer(node, 1, 'callId', [])).to.throw('./missing.js');
+      expect(call.calls).to.deep.equal([]);
     });
   });
 

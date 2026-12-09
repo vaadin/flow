@@ -163,6 +163,15 @@ export const JsonConstants = {
   UIDL_KEY_JS_ARGUMENT_COUNT: 'n',
 
   /**
+   * Key of the functions, besides the one to run, whose modules the client
+   * loads before it handles the message, in the constant that an invocation of
+   * declared JavaScript names. Present only for an invocation that runs
+   * another function of the bundle itself, such as an element initializer
+   * that calls a module.
+   */
+  UIDL_KEY_JS_MODULES_OF: 'm',
+
+  /**
    * Key used to hold the feature id when synchronizing node values.
    */
   RPC_FEATURE: 'feature',

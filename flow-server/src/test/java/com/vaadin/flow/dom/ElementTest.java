@@ -2924,6 +2924,8 @@ class ElementTest extends AbstractNodeTest {
         assertEquals(List.of(0, functionId, element, "lazy", element),
                 invocation.getParameters(),
                 "the module function should be called with the arguments of the call, and the init call run on the element");
+        assertEquals(List.of(functionId), invocation.getModulesOf(),
+                "the client should load the modules of the module function before it runs the init call");
     }
 
     @Test

@@ -29,7 +29,12 @@ import { Reactive } from './flow/reactive/Reactive';
 import { getJsProperty } from './WidgetUtil';
 import { UpdatableModelProperties } from './flow/model/UpdatableModelProperties';
 import { Console } from './Console';
-import { describeMissingFunction, findDeclaredFunction, getNameOf } from './flow/util/DeclaredJavaScript';
+import {
+  describeMissingFunction,
+  findDeclaredFunction,
+  findMissingModule,
+  getNameOf
+} from './flow/util/DeclaredJavaScript';
 
 // NodeFeatures.NodeFeatures.ELEMENT_PROPERTIES / NodeFeatures.ELEMENT_CHILDREN
 
@@ -205,35 +210,31 @@ export function disposeInitializer(node: StateNode, id: number): void {
   invokeSafely(fn);
 }
 
-// Module initializer runs per node whose call has not settled yet, keyed by
-// their placeholder. `done` settles once the run is over, including calling a
-// cleanup that arrived after the run was disposed of.
-const pendingModuleRuns = new Map<StateNode, Map<JsCallback, { id: number; done: Promise<void> }>>();
-
 /**
  * Runs an initializer that is a call of a module function, registered through
  * {@link com.vaadin.flow.dom.Element#addJsInitializer}. Calls the function that
- * the bundle has for it, as `Page.executeModuleJs` does. Registers the cleanup
- * function that the call resolves to. Disposing of the initializer,
- * unregistering the node or running the initializer again before that only
- * marks this run as gone, and its cleanup function is then called as soon as it
- * arrives.
- *
- * A run waits until the cleanups of earlier runs on the same node, which were
- * disposed of before their call resolved, have been called. So a replaced
- * initializer is always cleaned up before its replacement runs. Without such a
- * run, the function is called right away.
+ * the bundle has for it, as `Page.executeModuleJs` does. The modules of the
+ * function are loaded before the message is handled, so the function runs
+ * right away. Registers the cleanup function that the call resolves to.
+ * Disposing of the initializer, unregistering the node or running the
+ * initializer again before that only marks this run as gone, and its cleanup
+ * function is then called as soon as it arrives.
  *
  * @param node - the state node owning the initializer, not `null`
  * @param id - the UI-wide initializer id
  * @param functionId - the identifier of the function of the bundle to call
  * @param args - the arguments of the call
- * @throws Error if the bundle has no function with the given identifier
+ * @throws Error if the bundle has no function with the given identifier, or a
+ *         module it imports could not be loaded
  */
 export function runModuleInitializer(node: StateNode, id: number, functionId: string, args: unknown[]): void {
   const fn = findDeclaredFunction(functionId);
   if (fn === undefined) {
     throw new Error(describeMissingFunction(functionId));
+  }
+  const missingModule = findMissingModule(functionId);
+  if (missingModule !== undefined) {
+    throw new Error(`${getNameOf(functionId)} imports ${missingModule}, which could not be loaded.`);
   }
   // Stands in for the cleanup until the call resolves. Disposing of the
   // initializer, draining the node or running the initializer again removes
@@ -241,21 +242,7 @@ export function runModuleInitializer(node: StateNode, id: number, functionId: st
   // no longer wanted.
   const placeholder: JsCallback = () => {};
   registerInitializer(node, id, placeholder);
-  const isCurrent = (run: JsCallback, runId: number): boolean => initializerCleanups.get(node)?.get(runId) === run;
-
-  let runs = pendingModuleRuns.get(node);
-  if (runs === undefined) {
-    runs = new Map();
-    pendingModuleRuns.set(node, runs);
-  }
-  // Earlier runs that are gone but whose cleanup has not arrived yet
-  const disposed = [...runs].filter(([run, { id: runId }]) => !isCurrent(run, runId)).map(([, { done }]) => done);
-  const result =
-    disposed.length === 0
-      ? Promise.resolve(fn.apply(null, args))
-      : Promise.all(disposed).then(() => (isCurrent(placeholder, id) ? fn.apply(null, args) : undefined));
-
-  const done = result.then(
+  Promise.resolve(fn.apply(null, args)).then(
     (cleanup: unknown) => {
       const entry = initializerCleanups.get(node);
       const current = entry?.get(id) === placeholder;
@@ -287,13 +274,6 @@ export function runModuleInitializer(node: StateNode, id: number, functionId: st
       );
     }
   );
-  runs.set(placeholder, { id, done });
-  void done.then(() => {
-    runs.delete(placeholder);
-    if (runs.size === 0 && pendingModuleRuns.get(node) === runs) {
-      pendingModuleRuns.delete(node);
-    }
-  });
 }
 
 function drainInitializers(node: StateNode): void {

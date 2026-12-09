@@ -2421,13 +2421,8 @@ public class Element extends Node<Element> {
      * checked when the initializer is added. A value added later that cannot be
      * sent to the client fails when the initializer runs again. To apply a
      * changed argument to the current DOM element, remove the registration and
-     * add a new initializer. The cleanup of the old one runs before the new
-     * one. An earlier module initializer of this element may be removed before
-     * its call resolves. The function of a new one then waits until the late
-     * cleanup has run, and calls of this element made in the meantime may run
-     * before it. A string or {@link JsFunction} initializer does not wait.
-     * Element arguments and serializability work as for the parameters of
-     * {@link #addJsInitializer(String, Object...)}.
+     * add a new initializer. Element arguments and serializability work as for
+     * the parameters of {@link #addJsInitializer(String, Object...)}.
      * <p>
      * What the call returns, or the promise it returns resolves to, is the
      * cleanup function, <code>null</code> or <code>undefined</code>. When the
@@ -2443,11 +2438,15 @@ public class Element extends Node<Element> {
      * call made later.
      * <p>
      * The initializer is run and cleaned up at the same moments as one added
-     * with {@link #addJsInitializer(String, Object...)}. Like those, it is sent
-     * before the calls of this element that have not been sent yet. While the
-     * module is loaded with a view that uses the interface, the function also
-     * runs before them, as described for {@link JsModuleInvokers}, unless it
-     * waits for a late cleanup as described above.
+     * with {@link #addJsInitializer(String, Object...)}. Like those, it runs
+     * before the calls of this element that have not been sent yet, and the
+     * cleanup of a removed one runs before a new one. The browser loads the
+     * module before it handles the response that runs the initializer, as
+     * described for {@link JsModuleInvokers}, so the function does not wait for
+     * it. Only what the function does before its first <code>await</code> is
+     * done before the calls that follow. A cleanup that a function returns
+     * after an <code>await</code> may arrive after a later initializer of this
+     * element has run.
      *
      * @param <T>
      *            the JavaScript definition type

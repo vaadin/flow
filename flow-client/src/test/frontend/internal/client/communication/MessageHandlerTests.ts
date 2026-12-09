@@ -609,6 +609,33 @@ describe('MessageHandler', () => {
         expect(loads).to.equal(1);
       });
 
+      it('named by a call that runs another function are loaded before the message is applied', async () => {
+        const wired = makeWiredRegistry();
+        const module = { initLazy: () => {} };
+        getFlow().jsDefinitionModuleLoaders = {
+          'initializer-call': {
+            './initializer-connector.js': async () =>
+              new Promise((resolve) => {
+                setTimeout(() => {
+                  wired.order.push('module');
+                  resolve(module);
+                }, 0);
+              })
+          }
+        };
+        const message = {
+          changes: [],
+          constants: { init: { f: 'run-initializer', m: ['initializer-call'] } },
+          execute: [['init']]
+        };
+
+        wired.messageHandler.callHandleJSON({ syncId: 0, ...message });
+        await afterDeferred();
+
+        expect(wired.order).to.deep.equal(['module', 'StateTree', 'ExecuteJavaScriptProcessor']);
+        expect(getFlow().jsDefinitionModules?.['./initializer-connector.js']).to.equal(module);
+      });
+
       it('that fail to load do not hold the message, and are loaded again by the next one', async () => {
         const wired = makeWiredRegistry();
         const module = { initLazy: () => {} };

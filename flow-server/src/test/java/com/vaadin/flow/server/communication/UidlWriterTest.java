@@ -346,6 +346,28 @@ class UidlWriterTest {
     }
 
     @Test
+    void encodeExecuteJavaScript_jsCallRunningAnotherFunction_namesThatFunctionsModules() {
+        Element element = ElementFactory.createDiv();
+
+        JsCall call = new JsCall(TestJs.class, "method", List.of("foo"));
+        JavaScriptInvocation invocation = new JavaScriptInvocation(call,
+                call.getExpression(), "foo", element);
+        invocation.addModulesOf("other-function");
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(List.of(
+                new PendingJavaScriptInvocation(element.getNode(), invocation)),
+                constantPool);
+        ObjectNode constants = constantPool.dumpConstants();
+
+        ObjectNode expected = functionConstant("this.method($0)", 1);
+        expected.putArray("m").add("other-function");
+        assertEquals(nameOfWhatRuns(expected, constants), nameOfWhatRuns(json),
+                "the constant should name the function to run and the one whose modules the client loads first: "
+                        + constants);
+    }
+
+    @Test
     void encodeExecuteJavaScript_subscribedDefinitionCall_addsTheReturnChannels() {
         Element element = ElementFactory.createDiv();
 

@@ -448,7 +448,8 @@ export class MessageHandler {
 
   /**
    * Starts loading the modules that the declared JavaScript the message calls
-   * imports and that are not loaded yet. The message is handled once they have
+   * imports and that are not loaded yet, also those of the functions that an
+   * invocation names to run itself. The message is handled once they have
    * loaded, as it is once its eager dependencies have, so a call takes its
    * modules without waiting and runs in the order of the calls.
    *
@@ -463,13 +464,23 @@ export class MessageHandler {
       if (whatRuns === null || typeof whatRuns !== 'object') {
         continue;
       }
-      const functionId = (whatRuns as Record<string, unknown>)[JsonConstants.UIDL_KEY_JS_FUNCTION];
+      const reference = whatRuns as Record<string, unknown>;
+      const functionId = reference[JsonConstants.UIDL_KEY_JS_FUNCTION];
       if (typeof functionId !== 'string') {
         continue;
       }
-      for (const loading of loadModulesOf(functionId)) {
-        startEagerDependencyLoading();
-        void loading.finally(endEagerDependencyLoading);
+      // An invocation that runs another function of the bundle itself, such
+      // as an element initializer calling a module, names that function too
+      const modulesOf = reference[JsonConstants.UIDL_KEY_JS_MODULES_OF];
+      const functionIds = Array.isArray(modulesOf) ? [functionId, ...modulesOf] : [functionId];
+      for (const id of functionIds) {
+        if (typeof id !== 'string') {
+          continue;
+        }
+        for (const loading of loadModulesOf(id)) {
+          startEagerDependencyLoading();
+          void loading.finally(endEagerDependencyLoading);
+        }
       }
     }
   }

@@ -200,13 +200,13 @@ public final class ElementJsInitializerRegistration implements Registration {
         if (initializerId == -1) {
             initializerId = ui.getInternals().nextJsInitializerId();
         }
-        InitializerJs initializerJs = createInitializerJs(ui, true);
         if (moduleCall != null) {
-            initializerJs.initModuleCall(initializerId,
-                    moduleCall.getFunctionId(),
+            String functionId = moduleCall.getFunctionId();
+            createInitializerJs(ui, true, functionId).initModuleCall(
+                    initializerId, functionId,
                     moduleCall.flattenArguments().toArray());
         } else {
-            initializerJs.init(initializerId,
+            createInitializerJs(ui, true, null).init(initializerId,
                     Objects.requireNonNull(initializer));
         }
     }
@@ -218,20 +218,25 @@ public final class ElementJsInitializerRegistration implements Registration {
      * replaced initializer is cleaned up before its replacement runs.
      */
     private void emitDispose(UI ui) {
-        createInitializerJs(ui, false).dispose(initializerId);
+        createInitializerJs(ui, false, null).dispose(initializerId);
     }
 
     /**
      * Queues the calls on the UI for this node directly rather than through
      * {@link Element#executeJs(Class)}, which waits for the node to be attached
      * and for the next response, as both are emitted while that response is
-     * being built.
+     * being built. An invocation that calls a module function makes the client
+     * load the modules of that function before it handles the response.
      */
-    private InitializerJs createInitializerJs(UI ui, boolean init) {
+    private InitializerJs createInitializerJs(UI ui, boolean init,
+            @Nullable String moduleFunctionId) {
         Element element = Element.get(node);
         return JsDefinitionProxy.create(InitializerJs.class, call -> {
             JavaScriptInvocation invocation = new JavaScriptInvocation(call,
                     call.getExpression(), call.parametersFor(element));
+            if (moduleFunctionId != null) {
+                invocation.addModulesOf(moduleFunctionId);
+            }
             return init
                     ? ui.getInternals().addJavaScriptInitializer(node,
                             invocation)
