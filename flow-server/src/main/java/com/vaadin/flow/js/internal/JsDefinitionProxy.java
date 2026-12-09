@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
@@ -138,31 +139,11 @@ public final class JsDefinitionProxy {
             .clearedBeforeHotswap(JsDefinitionProxy::collectResultTypes);
 
     /**
-     * The parameters of each method of a checked JavaScript definition that can
-     * own a call made through the page, keyed by the name and the parameter
-     * count of the method, which is how a {@link JsCall} identifies it. Cleared
-     * before a redefined class is hotswapped.
+     * Which parameters own the calls of each JavaScript definition, collected
+     * once per definition. Cleared before a redefined class is hotswapped.
      */
-    private static final ReflectionCache<Object, Map<String, CallOwnership>> callOwnerships = ReflectionCache
-            .clearedBeforeHotswap(JsDefinitionProxy::collectCallOwnerships);
-
-    /**
-     * The names of the methods of each JavaScript definition that are annotated
-     * with {@link OptionalElement}. Cleared before a redefined class is
-     * hotswapped.
-     */
-    private static final ReflectionCache<Object, List<String>> optionalElementMethods = ReflectionCache
-            .clearedBeforeHotswap(
-                    JsDefinitionProxy::collectOptionalElementMethods);
-
-    /**
-     * The names of the methods of each JavaScript definition that have more
-     * than one parameter that can own a call through the page. Cleared before a
-     * redefined class is hotswapped.
-     */
-    private static final ReflectionCache<Object, List<String>> ambiguousOwnerMethods = ReflectionCache
-            .clearedBeforeHotswap(
-                    JsDefinitionProxy::collectAmbiguousOwnerMethods);
+    private static final ReflectionCache<Object, CallOwners> callOwners = ReflectionCache
+            .clearedBeforeHotswap(JsDefinitionProxy::collectCallOwners);
 
     private static final String MORE_THAN_ONE_OWNER = "with more than one"
             + " Element, Node or Component parameter. A call through the page"
@@ -560,20 +541,28 @@ public final class JsDefinitionProxy {
                 || Component.class.isAssignableFrom(parameterType);
     }
 
-    private static Map<String, CallOwnership> collectCallOwnerships(
-            Class<?> definitionType) {
-        Map<String, CallOwnership> ownerships = new HashMap<>();
+    private static CallOwners collectCallOwners(Class<?> definitionType) {
+        Map<String, CallOwnership> byMethod = new HashMap<>();
+        Set<String> optional = new TreeSet<>();
+        Set<String> ambiguous = new TreeSet<>();
         // Not getMethods(), whose inherited methods keep the annotations they
         // had before the interface declaring them was hotswapped
         for (Method method : ReflectTools
                 .getCurrentPublicMethods(definitionType)) {
-            ownerships.put(
+            boolean optionalMethod = method
+                    .isAnnotationPresent(OptionalElement.class);
+            List<Integer> owners = collectOwnerParameters(method);
+            byMethod.put(
                     ownershipKey(method.getName(), method.getParameterCount()),
-                    new CallOwnership(
-                            method.isAnnotationPresent(OptionalElement.class),
-                            collectOwnerParameters(method)));
+                    new CallOwnership(optionalMethod, owners));
+            if (optionalMethod) {
+                optional.add(method.getName());
+            } else if (owners.size() > 1) {
+                ambiguous.add(method.getName());
+            }
         }
-        return Map.copyOf(ownerships);
+        return new CallOwners(Map.copyOf(byMethod), List.copyOf(optional),
+                List.copyOf(ambiguous));
     }
 
     /**
@@ -593,34 +582,13 @@ public final class JsDefinitionProxy {
         return List.copyOf(owners);
     }
 
-    private static List<String> collectOptionalElementMethods(
-            Class<?> definitionType) {
-        // Not getMethods(), whose inherited methods keep the annotations they
-        // had before the interface declaring them was hotswapped
-        return ReflectTools.getCurrentPublicMethods(definitionType).stream()
-                .filter(method -> method
-                        .isAnnotationPresent(OptionalElement.class))
-                .map(Method::getName).distinct().sorted().toList();
-    }
-
-    private static List<String> collectAmbiguousOwnerMethods(
-            Class<?> definitionType) {
-        // Not getMethods(), whose inherited methods keep the annotations they
-        // had before the interface declaring them was hotswapped
-        return ReflectTools.getCurrentPublicMethods(definitionType).stream()
-                .filter(method -> !method
-                        .isAnnotationPresent(OptionalElement.class)
-                        && collectOwnerParameters(method).size() > 1)
-                .map(Method::getName).distinct().sorted().toList();
-    }
-
     private static String ownershipKey(String methodName, int parameterCount) {
         return methodName + "/" + parameterCount;
     }
 
     private static CallOwnership findCallOwnership(JsCall call) {
         return Objects.requireNonNull(
-                callOwnerships.get(call.definitionType())
+                callOwners.get(call.definitionType()).byMethod()
                         .get(ownershipKey(call.methodName(),
                                 call.arguments().size())),
                 () -> "No method " + call.methodName() + " in "
@@ -644,7 +612,8 @@ public final class JsDefinitionProxy {
      *             and is not annotated with it either
      */
     public static void checkCallOwners(Class<?> definitionType) {
-        List<String> ambiguous = ambiguousOwnerMethods.get(definitionType);
+        List<String> ambiguous = callOwners.get(definitionType)
+                .ambiguousMethods();
         if (!ambiguous.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " has " + String.join(", ", ambiguous) + " "
@@ -690,7 +659,8 @@ public final class JsDefinitionProxy {
      *             if a method is annotated with {@link OptionalElement}
      */
     public static void checkElementCalls(Class<?> definitionType) {
-        List<String> optional = optionalElementMethods.get(definitionType);
+        List<String> optional = callOwners.get(definitionType)
+                .optionalMethods();
         if (!optional.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " has " + String.join(", ", optional)
@@ -713,6 +683,25 @@ public final class JsDefinitionProxy {
      */
     private record CallOwnership(boolean optional,
             List<Integer> owners) implements Serializable {
+    }
+
+    /**
+     * Which parameters own the calls of a JavaScript definition.
+     *
+     * @param byMethod
+     *            the ownership of each method, keyed by the name and the
+     *            parameter count of the method, which is how a {@link JsCall}
+     *            identifies it
+     * @param optionalMethods
+     *            the names of the methods annotated with
+     *            {@link OptionalElement}, sorted
+     * @param ambiguousMethods
+     *            the names of the other methods with more than one parameter
+     *            that can own a call through the page, sorted
+     */
+    private record CallOwners(Map<String, CallOwnership> byMethod,
+            List<String> optionalMethods,
+            List<String> ambiguousMethods) implements Serializable {
     }
 
     /**
