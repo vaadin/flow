@@ -116,12 +116,13 @@ public class SpringServlet extends VaadinServlet {
         super.init(servletConfig);
         // Lets the Spring Security integration find the service also when the
         // servlet is not registered through a Spring Boot registration bean.
-        // The first servlet wins if an application registers more than one.
-        VaadinServletContext vaadinContext = new VaadinServletContext(
-                getServletContext());
-        if (vaadinContext.getAttribute(SpringServlet.class) == null) {
-            vaadinContext.setAttribute(SpringServlet.class, this);
-        }
+        // If an application registers more than one, the first servlet to
+        // start is kept: the supplier only runs, and its value is only
+        // stored, when no servlet is registered yet. The check and the store
+        // happen under the servlet context lock, so servlets started lazily
+        // on concurrent requests can't overwrite each other.
+        new VaadinServletContext(getServletContext())
+                .getAttribute(SpringServlet.class, () -> this);
     }
 
     @Override
