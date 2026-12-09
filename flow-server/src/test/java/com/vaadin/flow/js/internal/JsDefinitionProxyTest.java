@@ -68,6 +68,7 @@ import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.OptionalElement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -731,6 +732,35 @@ class JsDefinitionProxyTest {
         JavaScriptResult<Integer> answer = proxy(TypedJs.class).readAnswer();
 
         assertThrows(IllegalArgumentException.class, () -> answer.then(null));
+    }
+
+    @JsDefinition
+    interface OptionalStringJs extends JsInvokers {
+        @JsExpression("window.alert($0)")
+        void showGreeting(@OptionalElement String greeting);
+    }
+
+    @JsDefinition
+    interface OptionalSnippetJs extends JsSnippets {
+        @OptionalElement
+        @JsExpression("return 1")
+        JsFunction one();
+    }
+
+    @Test
+    void checkDefinition_optionalElementWhereItHoldsNothing_throws() {
+        String onString = assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy.checkDefinition(OptionalStringJs.class))
+                .getMessage();
+        assertTrue(onString.contains("showGreeting")
+                && onString.contains("parameter 0"), onString);
+
+        String onSnippet = assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy
+                        .checkDefinition(OptionalSnippetJs.class))
+                .getMessage();
+        assertTrue(onSnippet.contains("one")
+                && onSnippet.contains("@OptionalElement"), onSnippet);
     }
 
     @Test

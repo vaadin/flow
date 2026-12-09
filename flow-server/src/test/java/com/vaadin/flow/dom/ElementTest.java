@@ -86,6 +86,7 @@ import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.server.ErrorEvent;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.StreamResource;
@@ -2808,6 +2809,37 @@ class ElementTest extends AbstractNodeTest {
 
         @JsExpression("this.method($0, ...$1)")
         void methodWithMany(String value, Object... rest);
+
+        @OptionalElement
+        @JsExpression("this.method($0)")
+        void methodWhileHidden(String value);
+    }
+
+    @Test
+    void executeJsWithDefinition_hiddenElement_onlyOptionalElementMethodSentOnceAttached() {
+        MockUI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        element.setVisible(false);
+
+        element.executeJs(TestJs.class).method("held");
+        element.executeJs(TestJs.class).methodWhileHidden("sent");
+        assertEquals(List.of(), dumpJsCalls(ui),
+                "both calls should wait for the element to be attached");
+
+        ui.getElement().appendChild(element);
+        assertEquals(List.of(
+                new JsCall(TestJs.class, "methodWhileHidden", List.of("sent"))),
+                dumpJsCalls(ui));
+
+        element.setVisible(true);
+        assertEquals(
+                List.of(new JsCall(TestJs.class, "method", List.of("held"))),
+                dumpJsCalls(ui));
+    }
+
+    private static List<JsCall> dumpJsCalls(MockUI ui) {
+        return ui.dumpPendingJsInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()).toList();
     }
 
     @Test

@@ -35,6 +35,7 @@ import com.vaadin.flow.component.dependency.JavaScript;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.dependency.StyleSheet;
 import com.vaadin.flow.component.internal.DependencyList;
+import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.dom.DomListenerRegistration;
 import com.vaadin.flow.dom.Element;
@@ -46,6 +47,7 @@ import com.vaadin.flow.internal.CssBundler;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
+import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.internal.UrlUtil;
 import com.vaadin.flow.js.JsCall;
@@ -56,6 +58,7 @@ import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
@@ -575,6 +578,16 @@ public class Page implements Serializable {
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
      * in Java is not sent to a production browser either.
      * <p>
+     * A call of a method that has an {@link Element}, another
+     * {@link com.vaadin.flow.dom.Node} or a
+     * {@link com.vaadin.flow.component.Component} parameter is held while the
+     * element given in the first such parameter is not attached or not visible,
+     * as described for {@link #executeModuleJs(Class)}. This method refuses an
+     * interface with a method that has more than one such parameter without
+     * {@link OptionalElement}, since the owner of a call would be ambiguous.
+     * {@link Element#executeJs(Class)} accepts such an interface, since the
+     * element always owns its calls.
+     * <p>
      * To call the functions of a JavaScript module, use
      * {@link #executeModuleJs(Class)}.
      *
@@ -589,15 +602,15 @@ public class Page implements Serializable {
      *             {@link JsDefinition}, also extends another marker interface,
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, or has a method that is
-     *             not annotated with {@link JsExpression}
+     *             <code>PendingJavaScriptResult</code>, has a method that is
+     *             not annotated with {@link JsExpression}, or has a method with
+     *             more than one element parameter without
+     *             {@link OptionalElement}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
-        // Queued the way an expression given to the page is, so that the two
-        // reach the client in the order they were made
         T invokers = JsDefinitionProxy.create(definitionType,
-                ui.getInternals()::addJavaScriptInvocation);
+                this::scheduleJsCall);
         List<String> shorthand = shorthandMethods.get(definitionType);
         if (!shorthand.isEmpty()) {
             throw new IllegalArgumentException(definitionType.getName()
@@ -608,6 +621,7 @@ public class Page implements Serializable {
                     + " them with @JsExpression, or call them through"
                     + " Element.executeJs(Class)");
         }
+        JsDefinitionProxy.checkCallOwners(definitionType);
         return invokers;
     }
 
@@ -626,9 +640,9 @@ public class Page implements Serializable {
      * object.</li>
      * <li>Here, the modules that the interface imports are loaded with the
      * views that use the interface, like a {@link JsModule} of a component. So
-     * a call runs at once, before the calls made after it. With
-     * {@link #executeJs(Class)}, the modules are loaded by the first call,
-     * which then runs after the calls made after it.</li>
+     * a call does not wait for them to load. With {@link #executeJs(Class)},
+     * the modules are loaded by the first call, which then runs after the calls
+     * made after it.</li>
      * <li>Here, a method without {@link JsExpression} calls the function of the
      * module with the same name. {@link #executeJs(Class)} refuses such a
      * method.</li>
@@ -642,12 +656,13 @@ public class Page implements Serializable {
      * <p>
      * Calling a method of the instance adds a call to the queue. The queued
      * calls are sent to the browser with the response to the current request,
-     * and run there. In the JavaScript, <code>this</code> is the module, and
-     * the arguments of the method are <code>$0</code>, <code>$1</code> and so
-     * on. A method without {@link JsExpression} calls the function of the
-     * module that has the same name, as <code>this.name(...)</code>. A method
-     * with {@link JsExpression} runs that JavaScript instead, for example to
-     * call a function with other arguments, or more than one function.
+     * and run there, unless they are held for a hidden element as described
+     * below. In the JavaScript, <code>this</code> is the module, and the
+     * arguments of the method are <code>$0</code>, <code>$1</code> and so on. A
+     * method without {@link JsExpression} calls the function of the module that
+     * has the same name, as <code>this.name(...)</code>. A method with
+     * {@link JsExpression} runs that JavaScript instead, for example to call a
+     * function with other arguments, or more than one function.
      *
      * <pre>
      * &#64;JsDefinition
@@ -684,13 +699,32 @@ public class Page implements Serializable {
      * interface that declares no methods, such as a definition that only
      * inherits them, must not have any {@link JsDefinitionImport}.
      * <p>
-     * An {@link Element} argument is sent as <code>null</code> when the element
-     * is not attached at the time the call is sent, for example when it is
-     * detached again in the same round trip. A method without
-     * {@link JsExpression} passes that <code>null</code> on, so when the module
-     * function can not take it, declare the method with {@link JsExpression}
-     * and check the argument there, for example
-     * <code>&#64;JsExpression("if ($0) this.initLazy($0)")</code>.
+     * A call of a method that has an {@link Element}, another
+     * {@link com.vaadin.flow.dom.Node} or a
+     * {@link com.vaadin.flow.component.Component} parameter is for the element
+     * given in the first such parameter. It is held on the server while that
+     * element is not attached or not visible. It is discarded if the element is
+     * detached before it is sent. So a call for a hidden component does not
+     * send its data to the browser. It is queued like a call made on the
+     * element with {@link Element#executeJs(Class)}, in the order the calls of
+     * the element were made, and its answer is ignored while the element is
+     * disabled, as for such a call. To run a setup call before the other calls
+     * of an element, such as one that installs a connector, annotate its
+     * element parameter with {@link OptionalElement}. The call is then queued
+     * when it is made, ahead of the element calls of the same round trip, and
+     * is not held while the element is hidden, so it must not carry component
+     * data. See {@link OptionalElement} for an element parameter that does not
+     * hold the call, and for a method that waits for no element. An interface
+     * with a method that has more than one such parameter without
+     * {@link OptionalElement} is refused.
+     * <p>
+     * An {@link Element} argument that does not hold the call is sent as
+     * <code>null</code> when the element is not attached at the time the call
+     * is sent. A method without {@link JsExpression} passes that
+     * <code>null</code> on, so when the module function can not take it,
+     * declare the method with {@link JsExpression} and check the argument
+     * there, for example
+     * <code>&#64;JsExpression("if ($1) this.linkLegend($0, $1)")</code>.
      * <p>
      * The interface can import other modules too. Each of these imports must
      * set <code>defaultExport</code>, <code>namespace</code> or
@@ -708,18 +742,38 @@ public class Page implements Serializable {
      *            the interface that describes the module, not <code>null</code>
      * @return an instance of the interface, not <code>null</code>
      * @throws IllegalArgumentException
-     *             if the interface does not follow the rules above, or if a
-     *             method returns something other than <code>void</code>,
+     *             if the interface does not follow the rules above, if a method
+     *             returns something other than <code>void</code>,
      *             <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>
+     *             <code>PendingJavaScriptResult</code>, or if a method has more
+     *             than one element parameter without {@link OptionalElement}
      * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
             Class<T> definitionType) {
-        // Queued the way an expression given to the page is, so that the
-        // calls reach the client in the order they were made
-        return JsDefinitionProxy.createModuleInvokers(definitionType,
-                ui.getInternals()::addJavaScriptInvocation);
+        T invokers = JsDefinitionProxy.createModuleInvokers(definitionType,
+                this::scheduleJsCall);
+        JsDefinitionProxy.checkCallOwners(definitionType);
+        return invokers;
+    }
+
+    /**
+     * Schedules a call made through a JavaScript definition. A call that has an
+     * owner element is scheduled the way a call made on that element is, so it
+     * is held while the element is not attached or not visible. Any other call
+     * is queued the way an expression given to the page is, so that the two
+     * reach the client in the order they were made.
+     */
+    private PendingJavaScriptResult scheduleJsCall(JsCall call) {
+        StateNode owner = JsDefinitionProxy.findCallOwner(call);
+        if (owner == null) {
+            return ui.getInternals().addJavaScriptInvocation(call);
+        }
+        return PendingJavaScriptInvocation
+                .schedule(
+                        owner, new JavaScriptInvocation(call,
+                                call.getExpression(), call.parametersFor(null)),
+                        true);
     }
 
     private static List<String> collectShorthandMethods(

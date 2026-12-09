@@ -61,8 +61,6 @@ import com.vaadin.flow.dom.impl.ThemeListImpl;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
-import com.vaadin.flow.internal.DiscardAwareExecution;
-import com.vaadin.flow.internal.ExecutionContext;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JavaScriptSemantics;
 import com.vaadin.flow.internal.JsStringFallbacks;
@@ -76,6 +74,7 @@ import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractStreamResource;
 import com.vaadin.flow.server.Command;
@@ -2122,9 +2121,11 @@ public class Element extends Node<Element> {
      * JavaScript method, with this element available as <code>this</code> and
      * the arguments of the call as <code>$0</code>, <code>$1</code>, and so on,
      * after pending DOM updates, and deferred while the element is not attached
-     * or not visible. A method that returns {@link PendingJavaScriptResult} can
-     * be used to retrieve the <code>return</code> value the same way. A method
-     * that returns {@link JavaScriptResult} with a type argument, such as
+     * or not visible. A method annotated with {@link OptionalElement} is only
+     * deferred while the element is not attached. A method that returns
+     * {@link PendingJavaScriptResult} can be used to retrieve the
+     * <code>return</code> value the same way. A method that returns
+     * {@link JavaScriptResult} with a type argument, such as
      * <code>JavaScriptResult&lt;Integer&gt;</code>, hands the value to its
      * handlers already converted to that type.
      * <p>
@@ -2202,8 +2203,10 @@ public class Element extends Node<Element> {
      * expression.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
-        return scheduleJavaScriptInvocation(new JavaScriptInvocation(call,
-                call.getExpression(), call.parametersFor(this)));
+        return PendingJavaScriptInvocation.schedule(getNode(),
+                new JavaScriptInvocation(call, call.getExpression(),
+                        call.parametersFor(this)),
+                !JsDefinitionProxy.isOptionalElementMethod(call));
     }
 
     private @Nullable Object[] withElementAsLastParameter(
@@ -2366,53 +2369,8 @@ public class Element extends Node<Element> {
 
     private PendingJavaScriptResult scheduleJavaScriptInvocation(
             JavaScriptInvocation invocation) {
-        StateNode node = getNode();
-
-        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
-                node, invocation);
-
-        node.runWhenAttached(ui -> {
-            // Counts the invocation if the node was not attached to any UI
-            // when it was scheduled, and there was no count to add it to
-            pending.countWhenAttached();
-            ui.getInternals().getStateTree().beforeClientResponse(node,
-                    new QueueJavaScriptInvocation(pending));
-        });
-
-        return pending;
-    }
-
-    /**
-     * Queues a scheduled invocation for the client when a response is written
-     * for the tree of its owner, and keeps the invocation out of the count of
-     * undelivered invocations while no response is coming for it.
-     */
-    private static class QueueJavaScriptInvocation
-            implements DiscardAwareExecution {
-        private final PendingJavaScriptInvocation invocation;
-
-        private QueueJavaScriptInvocation(
-                PendingJavaScriptInvocation invocation) {
-            this.invocation = invocation;
-        }
-
-        @Override
-        public void accept(ExecutionContext context) {
-            if (invocation.isCanceled()) {
-                return;
-            }
-            context.getUI().getInternals().addJavaScriptInvocation(invocation);
-        }
-
-        @Override
-        public void executionDiscarded() {
-            invocation.stopCounting();
-        }
-
-        @Override
-        public void executionRestored() {
-            invocation.countWhenAttached();
-        }
+        return PendingJavaScriptInvocation.schedule(getNode(), invocation,
+                true);
     }
 
     /**

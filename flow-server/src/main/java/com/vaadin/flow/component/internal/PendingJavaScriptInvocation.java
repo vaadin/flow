@@ -25,6 +25,8 @@ import tools.jackson.databind.JsonNode;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.function.SerializableConsumer;
+import com.vaadin.flow.internal.DiscardAwareExecution;
+import com.vaadin.flow.internal.ExecutionContext;
 import com.vaadin.flow.internal.StateNode;
 
 /**
@@ -40,6 +42,7 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
 
     private final JavaScriptInvocation invocation;
     private final StateNode owner;
+    private final boolean heldWhileOwnerHidden;
 
     private SerializableConsumer<JsonNode> successHandler;
     private SerializableConsumer<String> errorHandler;
@@ -71,11 +74,73 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
      */
     public PendingJavaScriptInvocation(StateNode owner,
             JavaScriptInvocation invocation) {
+        this(owner, invocation, true);
+    }
+
+    /**
+     * Creates a pending invocation that is optionally held while its owner is
+     * not visible.
+     *
+     * @param owner
+     *            the state node that this invocation is related to, not
+     *            <code>null</code>
+     * @param invocation
+     *            the JavaScript invocation to send, not <code>null</code>
+     * @param heldWhileOwnerHidden
+     *            <code>true</code> to keep the invocation on the server while
+     *            the owner is not visible, <code>false</code> to send it with
+     *            the next response whether the owner is visible or not
+     */
+    public PendingJavaScriptInvocation(StateNode owner,
+            JavaScriptInvocation invocation, boolean heldWhileOwnerHidden) {
         assert owner != null;
         assert invocation != null;
 
         this.owner = owner;
         this.invocation = invocation;
+        this.heldWhileOwnerHidden = heldWhileOwnerHidden;
+    }
+
+    /**
+     * Schedules an invocation owned by the given node. The invocation is added
+     * to the queue of the UI before the next response once the owner is
+     * attached, and is discarded if the owner is detached before that.
+     *
+     * @param owner
+     *            the node that owns the invocation, not <code>null</code>
+     * @param invocation
+     *            the JavaScript invocation to send, not <code>null</code>
+     * @param heldWhileOwnerHidden
+     *            <code>true</code> to keep the invocation on the server while
+     *            the owner is not visible, <code>false</code> to send it
+     *            whether the owner is visible or not
+     * @return the scheduled invocation, not <code>null</code>
+     */
+    public static PendingJavaScriptInvocation schedule(StateNode owner,
+            JavaScriptInvocation invocation, boolean heldWhileOwnerHidden) {
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, invocation, heldWhileOwnerHidden);
+
+        owner.runWhenAttached(ui -> {
+            // Counts the invocation if the node was not attached to any UI
+            // when it was scheduled, and there was no count to add it to
+            pending.countWhenAttached();
+            ui.getInternals().getStateTree().beforeClientResponse(owner,
+                    new QueueJavaScriptInvocation(pending));
+        });
+
+        return pending;
+    }
+
+    /**
+     * Checks whether this invocation can be sent with the next response, which
+     * it can unless it is held while its owner is not visible.
+     *
+     * @return <code>true</code> if the invocation can be sent now,
+     *         <code>false</code> if it waits for its owner to become visible
+     */
+    public boolean isReadyToSend() {
+        return !heldWhileOwnerHidden || owner.isVisible();
     }
 
     /**
@@ -391,4 +456,36 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
                 .getLogger(PendingJavaScriptInvocation.class.getName());
     }
 
+    /**
+     * Queues a scheduled invocation for the client when a response is written
+     * for the tree of its owner, and keeps the invocation out of the count of
+     * undelivered invocations while no response is coming for it.
+     */
+    private static final class QueueJavaScriptInvocation
+            implements DiscardAwareExecution {
+        private final PendingJavaScriptInvocation invocation;
+
+        private QueueJavaScriptInvocation(
+                PendingJavaScriptInvocation invocation) {
+            this.invocation = invocation;
+        }
+
+        @Override
+        public void accept(ExecutionContext context) {
+            if (invocation.isCanceled()) {
+                return;
+            }
+            context.getUI().getInternals().addJavaScriptInvocation(invocation);
+        }
+
+        @Override
+        public void executionDiscarded() {
+            invocation.stopCounting();
+        }
+
+        @Override
+        public void executionRestored() {
+            invocation.countWhenAttached();
+        }
+    }
 }
