@@ -46,6 +46,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.FileIOUtils;
@@ -53,7 +54,7 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.internal.UrlUtil;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.scanner.ChunkInfo;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
@@ -107,9 +108,7 @@ abstract class AbstractUpdateImports implements Runnable {
             + " while(ae&&ae.shadowRoot) ae = ae.shadowRoot.activeElement;\n"
             + " return !ae || ae.blur() || ae.focus() || true;\n" + "}";
     private static final String IMPORT_TEMPLATE = "import '%s';";
-    // What Vite tries, by default, for an import path without an extension
-    private static final List<String> BUNDLER_EXTENSIONS = List.of(".mjs",
-            ".js", ".mts", ".ts", ".jsx", ".tsx", ".json");
+    private static final String CHUNKS_FOLDER = "chunks";
     private static final Pattern VAADIN_LUMO_GLOBAL_IMPORT = Pattern
             .compile(".*@vaadin/vaadin-lumo-styles/.*-global.js.*");
     final Options options;
@@ -156,7 +155,7 @@ abstract class AbstractUpdateImports implements Runnable {
                 .getFlowGeneratedWebComponentsImports(
                         options.getFrontendDirectory());
         this.chunkFolder = new File(generatedFlowImports.getParentFile(),
-                "chunks");
+                CHUNKS_FOLDER);
 
     }
 
@@ -220,14 +219,15 @@ abstract class AbstractUpdateImports implements Runnable {
     }
 
     /**
-     * Collects, by chunk, the modules that the {@link JsModuleInvokers}
-     * definitions each chunk reaches import, as the generated files import
-     * them, so that the chunk registers them when it loads and a call finds
-     * them without waiting. A module that can not be found is left out, since
-     * importing it would fail the build here rather than where the build says
-     * which interface imports it. A file of the project or of a jar that can
-     * not be found stops the build in {@link TaskGenerateJsDefinitions}; for
-     * anything else, a call loads it.
+     * Collects, for each chunk, the modules that are reached from it. These are
+     * the modules that the {@link JsDefinition} interfaces the chunk reaches
+     * import with {@link JsDefinitionImport}. Each module is given by the path
+     * the generated files import it by. The chunk registers them when it loads,
+     * so that a call finds them. A chunk gets them the same way as the
+     * {@code @JsModule} of a class it reaches. A file of the project or of a
+     * jar that can not be found stops the build in
+     * {@link TaskGenerateJsDefinitions}, which names the interface that imports
+     * it.
      */
     private Map<ChunkInfo, List<String>> collectJsDefinitionModules() {
         ClassFinder classFinder = options.getClassFinder();
@@ -238,8 +238,6 @@ abstract class AbstractUpdateImports implements Runnable {
                 .collectModuleImports(
                         classFinder.getAnnotatedClasses(JsDefinition.class));
         Map<ChunkInfo, List<String>> modules = new LinkedHashMap<>();
-        // The same modules are reached from many routes
-        Map<String, Boolean> found = new HashMap<>();
         options.getFrontendDependenciesScanner()
                 .groupByChunk(importsByDefinition.keySet())
                 .forEach((chunk, definitions) -> {
@@ -247,17 +245,7 @@ abstract class AbstractUpdateImports implements Runnable {
                     for (String definition : definitions) {
                         for (String from : importsByDefinition
                                 .get(definition)) {
-                            if (found.computeIfAbsent(from,
-                                    this::jsDefinitionModuleExists)) {
-                                paths.add(getModuleResolver()
-                                        .resolveImport(from));
-                            } else {
-                                getLogger().debug(
-                                        "Not loading {} with the views that"
-                                                + " call it, since it can not"
-                                                + " be found",
-                                        from);
-                            }
+                            paths.add(getModuleResolver().resolveImport(from));
                         }
                     }
                     if (!paths.isEmpty()) {
@@ -268,34 +256,8 @@ abstract class AbstractUpdateImports implements Runnable {
     }
 
     /**
-     * Checks whether the build can find a module that a JavaScript definition
-     * imports. A file of the project or of a jar is checked the way
-     * {@link TaskGenerateJsDefinitions} checks it, which stops the build for a
-     * file it does not find, so the two agree on which files exist. Any other
-     * path is looked for as the bundler resolves it: a subpath of an installed
-     * package whose package.json has an <code>exports</code> field only through
-     * that field, and otherwise as it is, with one of the extensions the
-     * bundler tries, or as the index file of a folder. A path that only a
-     * bundler alias resolves is not found, so a call loads its module.
-     */
-    private boolean jsDefinitionModuleExists(String from) {
-        String path = FrontendModuleResolver.stripQuery(from);
-        if (path.startsWith("./")) {
-            return getModuleResolver().findUnresolvableReason(from) == null;
-        }
-        Boolean exported = FrontendModuleResolver
-                .findSubpathExport(options.getNodeModulesFolder(), path);
-        if (exported != null) {
-            return exported;
-        }
-        return importedFileExists(path) || BUNDLER_EXTENSIONS.stream()
-                .anyMatch(extension -> importedFileExists(path + extension)
-                        || importedFileExists(path + "/index" + extension));
-    }
-
-    /**
-     * Renders what registers the given modules of {@link JsModuleInvokers}
-     * definitions when the file that holds the lines loads: an import of each
+     * Renders what registers the given modules of {@link JsDefinition}
+     * interfaces when the file that holds the lines loads: an import of each
      * module and its assignment to the registry the generated functions look it
      * up in.
      */
@@ -314,9 +276,55 @@ abstract class AbstractUpdateImports implements Runnable {
             // Quoted as the generated functions quote the key they look up
             String path = TaskGenerateJsDefinitions.quote(paths.get(i));
             lines.add(String.format("import * as %s from %s;", variable, path));
-            lines.add(String.format("%s[%s] = %s;", registry, path, variable));
+            lines.add(renderJsDefinitionModuleRegistration(paths.get(i))
+                    + variable + ";");
         }
         return lines;
+    }
+
+    private static String renderJsDefinitionModuleRegistration(String path) {
+        return TaskGenerateJsDefinitions.MODULE_REGISTRY + "["
+                + TaskGenerateJsDefinitions.quote(path) + "] = ";
+    }
+
+    /**
+     * Finds which of the given modules of {@link JsDefinition} interfaces the
+     * imports of the application and its chunks register, as written by the
+     * last run of this task.
+     *
+     * @param frontendDirectory
+     *            the frontend folder of the project, not <code>null</code>
+     * @param paths
+     *            the modules, by the path the generated files import them by,
+     *            not <code>null</code>
+     * @return those of the given modules that are registered
+     */
+    static Set<String> findRegisteredJsDefinitionModules(File frontendDirectory,
+            Collection<String> paths) {
+        File imports = FrontendUtils.getFlowGeneratedImports(frontendDirectory);
+        List<File> files = new ArrayList<>(List.of(imports));
+        File[] chunks = new File(imports.getParentFile(), CHUNKS_FOLDER)
+                .listFiles();
+        if (chunks != null) {
+            files.addAll(List.of(chunks));
+        }
+        StringBuilder content = new StringBuilder();
+        for (File file : files) {
+            if (!file.isFile()) {
+                continue;
+            }
+            try {
+                content.append(Files.readString(file.toPath(),
+                        StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                LoggerFactory.getLogger(AbstractUpdateImports.class)
+                        .debug("Could not read {}", file, e);
+            }
+        }
+        return paths.stream()
+                .filter(path -> content.indexOf(
+                        renderJsDefinitionModuleRegistration(path)) >= 0)
+                .collect(Collectors.toSet());
     }
 
     protected void writeOutput(Map<File, List<String>> outputFiles) {
@@ -474,8 +482,8 @@ abstract class AbstractUpdateImports implements Runnable {
      * @param javascript
      *            the javascript imports found by the scanner
      * @param definitionModules
-     *            the modules of the {@link JsModuleInvokers} definitions that
-     *            each chunk registers
+     *            the modules of the {@link JsDefinition} interfaces that each
+     *            chunk registers
      * @return a map from file nane to the lines for that file
      */
     private Map<File, List<String>> process(Map<ChunkInfo, List<CssData>> css,
