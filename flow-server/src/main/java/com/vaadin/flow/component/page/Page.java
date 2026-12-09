@@ -691,11 +691,12 @@ public class Page implements Serializable {
      * <p>
      * To run a setup call before the other calls of an element, such as one
      * that installs a connector, annotate its element parameter with
-     * {@link OptionalElement}. The call then has no owner. It is queued when it
-     * is made, ahead of the element calls of the same round trip, and is not
-     * held while the element is hidden, so it must not carry component data.
-     * See {@link OptionalElement} for an element parameter that does not own
-     * the call, and for a method whose calls have no owner.
+     * {@link OptionalElement}. If no other parameter owns it, the call has no
+     * owner. It is then queued when it is made, ahead of the element calls of
+     * the same round trip, and is not held while the element is hidden, so it
+     * must not carry component data. See {@link OptionalElement} for an element
+     * parameter that does not own the call, and for a method whose calls have
+     * no owner.
      * <p>
      * An {@link Element} argument that does not own the call is sent as
      * <code>null</code> when the element is not attached at the time the call
