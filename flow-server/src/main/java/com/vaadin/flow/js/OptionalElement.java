@@ -54,7 +54,8 @@ import com.vaadin.flow.dom.Element;
  * <p>
  * A call through the page that waits for no element is queued when it is made,
  * ahead of the calls of elements made in the same round trip, which are queued
- * when the response is written. So to install a connector before the other
+ * when the response is written. It also runs ahead of the calls that waited for
+ * the element to be attached again. So to install a connector before the other
  * calls of its element, annotate the element parameter of the setup method:
  *
  * <pre>

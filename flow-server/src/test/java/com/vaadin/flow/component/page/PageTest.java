@@ -294,6 +294,21 @@ class PageTest {
                 new JsCall(TestPageJs.class, "showGreeting", List.of("after"))),
                 dumpJsCalls(mockUI),
                 "a setup call that waits for no element should run before the calls of the element");
+
+        // Removed in the round trip of the call, so the call waits for the
+        // chart to be attached again
+        mockUI.getPage().executeModuleJs(ChartConnectorJs.class).setData(chart,
+                "data");
+        mockUI.remove(chart);
+        assertEquals(List.of(), dumpJsCalls(mockUI));
+        mockUI.add(chart);
+
+        assertEquals(List.of(
+                new JsCall(ChartConnectorJs.class, "init", List.of(chart)),
+                new JsCall(ChartConnectorJs.class, "setData",
+                        List.of(chart, "data"))),
+                dumpJsCalls(mockUI),
+                "a setup call that waits for no element should also run before a call that waited for the element to be attached again");
     }
 
     @Test

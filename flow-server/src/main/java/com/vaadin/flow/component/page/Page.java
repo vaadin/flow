@@ -689,12 +689,22 @@ public class Page implements Serializable {
      * disabled, as for such a call. An interface with a method that has more
      * than one such parameter is refused, since the owner would be ambiguous.
      * <p>
+     * Whether a call survives a detach of its owner thus depends on whether a
+     * response was written between the call and the detach, which the
+     * application can not tell. So after the owner is attached again, do not
+     * rely on the calls made before it was detached: set the element up again
+     * on attach. A call that waited for the owner to be attached again is
+     * queued ahead of the owner calls made by attach listeners. A setup call
+     * made on attach and owned by the element therefore runs after it, and a
+     * call that needs that setup can fail in the browser.
+     * <p>
      * To run a setup call before the other calls of an element, such as one
      * that installs a connector, annotate its element parameter with
      * {@link OptionalElement}. If no other parameter owns it, the call has no
      * owner. It is then queued when it is made, ahead of the element calls of
-     * the same round trip, and is not held while the element is hidden, so it
-     * must not carry component data. See {@link OptionalElement} for an element
+     * the same round trip and of the calls that waited for the element to be
+     * attached again, and is not held while the element is hidden, so it must
+     * not carry component data. See {@link OptionalElement} for an element
      * parameter that does not own the call, and for a method whose calls have
      * no owner.
      * <p>
