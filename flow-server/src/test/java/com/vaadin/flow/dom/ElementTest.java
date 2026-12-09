@@ -2994,7 +2994,7 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    void addJsInitializer_firstRun_comesBeforeCallsMadeBeforeIt() {
+    void addJsInitializer_newDomElement_comesBeforeCallsMadeBeforeIt() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
         ui.getElement().appendChild(element);
@@ -3050,13 +3050,13 @@ class ElementTest extends AbstractNodeTest {
         // The disposal of the removed initializer is held as well, and must
         // not keep the re-run behind the held call
         assertEquals(4, calls.size(), calls::toString);
-        assertEquals("dispose", calls.get(0).methodName());
-        assertEquals(InitializerJs.class, calls.get(1).definitionType(),
+        assertEquals(InitializerJs.class, calls.get(0).definitionType(),
                 "The initializer should run on the new DOM element before the calls held for it");
-        assertEquals("init", calls.get(1).methodName());
+        assertEquals("init", calls.get(0).methodName());
         assertEquals(
                 new JsCall(TestJs.class, "method", List.of("beforeDetach")),
-                calls.get(2));
+                calls.get(1));
+        assertEquals("dispose", calls.get(2).methodName());
         assertEquals(
                 new JsCall(TestJs.class, "method", List.of("whileDetached")),
                 calls.get(3));
@@ -3085,7 +3085,7 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    void addJsInitializer_replacedInOneRoundTrip_disposesBeforeReplacementAndPendingCalls() {
+    void addJsInitializer_replacedOnElementTheBrowserHas_runsInTheOrderOfTheCalls() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
         ui.getElement().appendChild(element);
@@ -3093,6 +3093,8 @@ class ElementTest extends AbstractNodeTest {
                 .of(InitializerSnippetsJs.class).toggleClass("replaced"));
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
         ui.getInternals().dumpPendingJavaScriptInvocations();
+        ui.getInternals().getStateTree().collectChanges(change -> {
+        });
 
         element.executeJs(TestJs.class).method("beforeRemove");
         replaced.remove();
@@ -3105,8 +3107,8 @@ class ElementTest extends AbstractNodeTest {
                 .map(pending -> pending.getInvocation().getJsCall()
                         .methodName())
                 .toList();
-        assertEquals(List.of("dispose", "init", "method"), methods,
-                "The replaced initializer should be cleaned up before its replacement runs, and both before the other calls of the element");
+        assertEquals(List.of("method", "dispose", "init"), methods,
+                "On an element the browser already has, the calls, the removal and the replacement should run in the order they were made");
     }
 
     @Test

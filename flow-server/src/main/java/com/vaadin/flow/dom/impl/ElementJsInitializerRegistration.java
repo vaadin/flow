@@ -137,29 +137,30 @@ public final class ElementJsInitializerRegistration implements Registration {
             if (sent && context.isClientSideInitialized()) {
                 return;
             }
-            emitInit(context.getUI());
+            emitInit(context.getUI(), !context.isClientSideInitialized());
             sent = true;
         });
     }
 
     /**
-     * Sends the initializer ahead of the calls of the element that have not
-     * been sent yet, since those calls may expect the initializer to have set
-     * up the element. This also covers a call held while the element was
-     * detached, which then runs on a new DOM element.
+     * Sends the initializer. On a new DOM element, it goes ahead of the calls
+     * of the element that have not been sent yet, since those calls may expect
+     * the initializer to have set up the element. This also covers a call held
+     * while the element was detached. On a DOM element the client already has,
+     * it is queued in the order it was added, like the other calls of the
+     * element.
      */
-    private void emitInit(UI ui) {
+    private void emitInit(UI ui, boolean newDomElement) {
         if (initializerId == -1) {
             initializerId = ui.getInternals().nextJsInitializerId();
         }
-        createInitializerJs(ui, true).init(initializerId, initializer);
+        createInitializerJs(ui, newDomElement).init(initializerId, initializer);
     }
 
     /**
-     * Sends the disposal after the calls of the element that are already
-     * pending, which may still use what the initializer set up. Any initializer
-     * of the element added after it takes it along ahead of those calls, so a
-     * replaced initializer is cleaned up before its replacement runs.
+     * Sends the disposal in the order the registration was removed, after the
+     * calls of the element made before that, which may still use what the
+     * initializer set up.
      */
     private void emitDispose(UI ui) {
         createInitializerJs(ui, false).dispose(initializerId);
@@ -171,19 +172,18 @@ public final class ElementJsInitializerRegistration implements Registration {
      * and for the next response, as both are emitted while that response is
      * being built.
      */
-    private InitializerJs createInitializerJs(UI ui, boolean init) {
+    private InitializerJs createInitializerJs(UI ui, boolean first) {
         Element element = Element.get(node);
         return JsDefinitionProxy.create(InitializerJs.class,
                 JsDefinitionProxy.Role.ELEMENT, call -> {
                     JavaScriptInvocation invocation = new JavaScriptInvocation(
                             call, call.getExpression(),
                             call.parametersFor(element));
-                    return init
+                    return first
                             ? ui.getInternals().addJavaScriptInitializer(node,
                                     invocation)
-                            : ui.getInternals()
-                                    .addJavaScriptInitializerDisposal(node,
-                                            invocation);
+                            : ui.getInternals().addJavaScriptInvocation(node,
+                                    invocation);
                 });
     }
 
