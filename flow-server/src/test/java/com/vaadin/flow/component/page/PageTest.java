@@ -235,7 +235,10 @@ class PageTest {
             String message = assertThrows(IllegalArgumentException.class,
                     () -> obtain(uiPage, definition)).getMessage();
             assertTrue(message.contains(definition.getName() + method)
-                    && message.contains("@OptionalElement"), message);
+                    && message.contains("@OptionalElement")
+                    && message.contains("owner of a call through the page is"
+                            + " ambiguous"),
+                    message);
         });
 
         Element chart = new Element("div");
