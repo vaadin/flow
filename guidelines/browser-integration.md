@@ -35,9 +35,8 @@ anything else:
   - `META-INF/frontend/xxx.js` as an ES module whose exports a
     `@JsDefinition` names with `@JsDefinitionImport`. Use this when the
     script is only reached through calls of that definition: the module
-    sets no global and is loaded the first time one of its methods is
-    called. The call then waits for the module, so its JavaScript runs
-    after the calls that follow it in the same round trip.
+    sets no global and is loaded with the views that reach the definition,
+    as a `@JsModule` is.
 - **Global state and helper functions live under `window.Vaadin.Flow`**
   unless only a `@JsDefinitionImport` definition calls them
   (e.g. `window.Vaadin.Flow.geolocation`,
