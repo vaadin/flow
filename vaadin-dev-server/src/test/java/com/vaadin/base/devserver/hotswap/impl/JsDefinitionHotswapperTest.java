@@ -36,6 +36,10 @@ import net.bytebuddy.dynamic.loading.ClassReloadingStrategy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.flow.di.Lookup;
@@ -65,7 +69,10 @@ import com.vaadin.tests.util.MockDeploymentConfiguration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class JsDefinitionHotswapperTest {
@@ -177,7 +184,9 @@ class JsDefinitionHotswapperTest {
     static class NotADefinition {
     }
 
-    // Records what a change is warned about instead of logging it.
+    // Records what a change is warned about. A missing definition is not
+    // logged; an import the application did not load still is, so that a
+    // case can check what the developer is told.
     private static class TestHotswapper extends JsDefinitionHotswapper {
         private final List<String> reported = new ArrayList<>();
         private final List<String> unregistered = new ArrayList<>();
@@ -190,6 +199,7 @@ class JsDefinitionHotswapperTest {
         @Override
         void warnAboutUnregisteredImports(List<Class<?>> definitions) {
             definitions.stream().map(Class::getName).forEach(unregistered::add);
+            super.warnAboutUnregisteredImports(definitions);
         }
     }
 
@@ -610,7 +620,12 @@ class JsDefinitionHotswapperTest {
         Thread thread = Thread.currentThread();
         ClassLoader contextClassLoader = thread.getContextClassLoader();
         thread.setContextClassLoader(parent.getClassLoader());
-        try {
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
+                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(JsDefinitionHotswapper.class))
+                    .thenReturn(logger);
             classesChanged(parent);
         } finally {
             thread.setContextClassLoader(contextClassLoader);
@@ -618,6 +633,9 @@ class JsDefinitionHotswapperTest {
 
         assertTrue(hotswapper.reported.isEmpty(),
                 hotswapper.reported::toString);
+        // The developer is told which definition needs a restart
+        verify(logger).warn(contains("until the application is restarted"),
+                eq(definition.getName()));
         assertTrue(
                 readGeneratedDefinitions()
                         .contains("\"Frontend/smooth-scroll.js\""),
