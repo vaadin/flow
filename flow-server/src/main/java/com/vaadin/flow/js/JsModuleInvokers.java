@@ -96,9 +96,9 @@ import com.vaadin.flow.dom.Element;
  * calls of that element were made. To run a setup call before the other calls
  * of the element, such as one that installs a connector, annotate its element
  * parameter with {@link OptionalElement}. The call is then queued when it is
- * made, ahead of the element calls of the same round trip and of the calls that
- * waited for the element to be attached again, and is not held while the
- * element is hidden, so it must not carry component data.
+ * made. It runs ahead of the element calls of the same round trip and of the
+ * calls that waited for the element to be attached again. It is not held while
+ * the element is hidden, so it must not carry component data.
  * <p>
  * In development mode, and in a production build that does not optimize the
  * bundle, the build does not tell the views apart. Then it loads the modules of

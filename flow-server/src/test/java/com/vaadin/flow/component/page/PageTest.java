@@ -312,6 +312,31 @@ class PageTest {
     }
 
     @Test
+    void executeModuleJs_ownerReattached_waitingCallRunsBeforeOwnedSetupInOnAttach() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        mockUI.add(chart);
+        dumpJsCalls(mockUI);
+        chart.addAttachListener(event -> chart.getElement()
+                .executeJs(TestPageJs.class).showGreeting("setup"));
+
+        // Removed in the round trip of the call, so the call waits for the
+        // chart to be attached again
+        mockUI.getPage().executeModuleJs(ChartConnectorJs.class).setData(chart,
+                "data");
+        mockUI.remove(chart);
+        assertEquals(List.of(), dumpJsCalls(mockUI));
+        mockUI.add(chart);
+
+        assertEquals(List.of(
+                new JsCall(ChartConnectorJs.class, "setData",
+                        List.of(chart, "data")),
+                new JsCall(TestPageJs.class, "showGreeting", List.of("setup"))),
+                dumpJsCalls(mockUI),
+                "a call that waited for its owner should run before a setup call of the owner made on attach");
+    }
+
+    @Test
     void executeModuleJs_ownerMovedBeforeResponse_callKept() {
         MockUI mockUI = new MockUI();
         ChartComponent chart = new ChartComponent();
