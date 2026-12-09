@@ -18,6 +18,7 @@ package com.vaadin.flow.test.cspstrict.js;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
@@ -77,9 +78,11 @@ public class DeclaredJsModuleView extends Div {
         Span initialized = new Span("waiting");
         initialized.setId("initialized");
         Element element = initialized.getElement();
-        element.addJsInitializer(ConnectorJs.class, ConnectorJs::initLazy);
+        // Made before the initializer is added, but the element is new to
+        // the browser, so the initializer still runs first
         element.executeJs(ConnectedJs.class)
                 .setStatus("connected by initializer");
+        element.addJsInitializer(ConnectorJs.class, ConnectorJs::initLazy);
         return initialized;
     }
 
@@ -92,12 +95,14 @@ public class DeclaredJsModuleView extends Div {
                     + ".DeclaredJsModuleOtherView$UnregisteredConnectorJs");
             Object connector = getUI().orElseThrow().getPage().executeModuleJs(
                     definition.asSubclass(JsModuleInvokers.class));
-            definition.getMethod("initLazy", Element.class).invoke(connector,
-                    element);
+            PendingJavaScriptResult result = (PendingJavaScriptResult) definition
+                    .getMethod("initLazy", Element.class)
+                    .invoke(connector, element);
+            result.then(value -> element.setAttribute("data-status", "ran"),
+                    error -> element.setAttribute("data-error", error));
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
-        element.executeJs(ConnectedJs.class).setStatus("connected");
     }
 
     private void connect(Element element, String status) {

@@ -51,7 +51,7 @@ public class DeclaredJsModuleIT extends AbstractCspStrictIT {
     }
 
     @BrowserTest
-    public void initializerCallingAModule_runsBeforeTheCallsOfItsElement() {
+    public void initializerCallingAModule_runsBeforeTheCallsOfItsNewElement() {
         open();
 
         $(NativeButtonElement.class).id("connect-initializer").click();
@@ -62,30 +62,19 @@ public class DeclaredJsModuleIT extends AbstractCspStrictIT {
     }
 
     @BrowserTest
-    public void callOfAnUnregisteredModule_loadsItOnceAndWarns() {
+    public void callOfAModuleNoShownViewLoaded_failsNamingTheModule() {
         open();
-        executeScript("window.unregisteredWarnings = [];"
-                + " const warn = console.warn;"
-                + " console.warn = (...args) => {"
-                + " window.unregisteredWarnings.push(args.join(' '));"
-                + " warn(...args); };");
-        NativeButtonElement connect = $(NativeButtonElement.class)
-                .id("connect-unregistered");
 
-        // The call loads the module, so the call after it runs first and
-        // finds no connector yet
-        connect.click();
-        waitUntil(ExpectedConditions.attributeToBe(By.id("unregistered"),
-                "data-status", "initialized"));
+        // Only another view reaches the definition, so no loaded chunk has
+        // its module, as for a @JsModule of a component that view uses
+        $(NativeButtonElement.class).id("connect-unregistered").click();
 
-        // The module loaded by the first call is used without waiting
-        connect.click();
-        waitUntil(ExpectedConditions.attributeToBe(By.id("unregistered"),
-                "data-status", "connected"));
-
-        Assertions.assertEquals(1L, executeScript(
-                "return window.unregisteredWarnings.filter((message) =>"
-                        + " message.includes('js-definition-unregistered-connector.js')).length"));
+        waitUntil(ExpectedConditions.attributeContains(By.id("unregistered"),
+                "data-error",
+                "js-definition-unregistered-connector.js is not loaded"));
+        Assertions.assertNull(
+                findElement(By.id("unregistered")).getAttribute("data-status"),
+                "the call should not run");
         assertNoCspViolations();
     }
 }
