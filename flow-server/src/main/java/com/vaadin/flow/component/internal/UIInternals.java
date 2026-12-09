@@ -388,6 +388,8 @@ public class UIInternals implements Serializable {
 
     private Element wrapperElement;
 
+    private boolean viewTransitionRequested;
+
     /*
      * Unlike the rest of the UI state, this is not protected by the session
      * lock: an upload or download request is served without holding the lock,
@@ -911,14 +913,10 @@ public class UIInternals implements Serializable {
     }
 
     /**
-     * Adds an invocation that runs an initializer of the DOM element of the
+     * Adds an invocation that runs an initializer on a new DOM element of the
      * owner node. It is sent ahead of the other pending invocations of the
      * node, which expect the element to be initialized. Initializers of the
-     * same node keep the order they were added in. A pending disposal of an
-     * initializer of the node, added with
-     * {@link #addJavaScriptInitializerDisposal(StateNode, JavaScriptInvocation)},
-     * is moved ahead with it, so a replaced initializer is cleaned up before
-     * its replacement runs.
+     * same node keep the order they were added in.
      *
      * @param owner
      *            the node the invocation belongs to, not <code>null</code>
@@ -936,49 +934,16 @@ public class UIInternals implements Serializable {
             addJavaScriptInvocation(pending);
             return pending;
         }
-        List<PendingJavaScriptInvocation> ahead = new ArrayList<>();
-        List<PendingJavaScriptInvocation> behind = new ArrayList<>();
-        boolean passedOwnerCall = false;
-        for (PendingJavaScriptInvocation queued : pendingJsInvocations) {
-            if (queued.getOwner() == owner && !queued.isInitializer()) {
-                passedOwnerCall = true;
-            }
-            // Disposals queued after a call of the owner move ahead of it,
-            // together with this initializer
-            if (!passedOwnerCall
-                    || (queued.getOwner() == owner && queued.isInitializer())) {
-                ahead.add(queued);
-            } else {
-                behind.add(queued);
-            }
+        List<PendingJavaScriptInvocation> queue = new ArrayList<>(
+                pendingJsInvocations);
+        int index = 0;
+        while (index < queue.size() && (queue.get(index).getOwner() != owner
+                || queue.get(index).isInitializer())) {
+            index++;
         }
-        ahead.add(pending);
-        ahead.addAll(behind);
-        pendingJsInvocations = new LinkedHashSet<>(ahead);
+        queue.add(index, pending);
+        pendingJsInvocations = new LinkedHashSet<>(queue);
         pending.countWhenAttached();
-        return pending;
-    }
-
-    /**
-     * Adds an invocation that disposes of an initializer of the DOM element of
-     * the owner node. It is queued after the invocations that are already
-     * pending, which may still use what the initializer set up. When an
-     * initializer of the same node is added after it, it moves ahead together
-     * with that initializer, as described for
-     * {@link #addJavaScriptInitializer(StateNode, JavaScriptInvocation)}.
-     *
-     * @param owner
-     *            the node the invocation belongs to, not <code>null</code>
-     * @param invocation
-     *            the invocation to add, not <code>null</code>
-     * @return the invocation, which answers with what the client returns
-     */
-    public PendingJavaScriptResult addJavaScriptInitializerDisposal(
-            StateNode owner, JavaScriptInvocation invocation) {
-        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
-                owner, invocation);
-        pending.markInitializer();
-        addJavaScriptInvocation(pending);
         return pending;
     }
 
@@ -1498,6 +1463,33 @@ public class UIInternals implements Serializable {
      */
     public void clearPendingStyleSheetRemovals() {
         pendingStyleSheetRemovals.clear();
+    }
+
+    /**
+     * Checks whether the changes sent to the client in the response currently
+     * being built should be applied within a view transition.
+     *
+     * @return {@code true} if the changes should be applied within a view
+     *         transition, {@code false} otherwise
+     */
+    public boolean isViewTransitionRequested() {
+        return viewTransitionRequested;
+    }
+
+    /**
+     * Sets whether the changes sent to the client in the response currently
+     * being built should be applied within a view transition.
+     * <p>
+     * The flag is reset once the response has been written, so it only affects
+     * a single response.
+     *
+     * @param viewTransitionRequested
+     *            {@code true} to apply the changes within a view transition,
+     *            {@code false} otherwise
+     */
+    public void setViewTransitionRequested(boolean viewTransitionRequested) {
+        session.checkHasLock();
+        this.viewTransitionRequested = viewTransitionRequested;
     }
 
     /**

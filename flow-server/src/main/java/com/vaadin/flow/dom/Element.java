@@ -64,8 +64,6 @@ import com.vaadin.flow.function.SerializableBiConsumer;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
-import com.vaadin.flow.internal.DiscardAwareExecution;
-import com.vaadin.flow.internal.ExecutionContext;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JavaScriptSemantics;
 import com.vaadin.flow.internal.JsStringFallbacks;
@@ -80,6 +78,7 @@ import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractStreamResource;
 import com.vaadin.flow.server.Command;
@@ -2177,12 +2176,14 @@ public class Element extends Node<Element> {
      *             {@link JsDefinition}, also extends another marker interface,
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, or has a method that
-     *             declares no JavaScript
+     *             <code>PendingJavaScriptResult</code>, has a method that
+     *             declares no JavaScript, or has a method annotated with
+     *             {@link OptionalElement}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
-        return JsDefinitionProxy.create(definitionType, this::scheduleJsCall);
+        return JsDefinitionProxy.create(definitionType,
+                JsDefinitionProxy.Role.ELEMENT, this::scheduleJsCall);
     }
 
     @SuppressForbidden
@@ -2206,8 +2207,9 @@ public class Element extends Node<Element> {
      * expression.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
-        return scheduleJavaScriptInvocation(new JavaScriptInvocation(call,
-                call.getExpression(), call.parametersFor(this)));
+        return PendingJavaScriptInvocation.schedule(getNode(),
+                new JavaScriptInvocation(call, call.getExpression(),
+                        call.parametersFor(this)));
     }
 
     private @Nullable Object[] withElementAsLastParameter(
@@ -2265,13 +2267,15 @@ public class Element extends Node<Element> {
      * detach + re-attach inside a single round trip, since the client never
      * discarded its DOM.
      * <p>
-     * Each run of the initializer comes before the calls of this element that
-     * have not been sent yet, also those made before the initializer was added.
-     * Those calls then run on an element that the initializer has set up. An
-     * initializer must therefore not depend on such a call having run. Removing
-     * the registration runs the cleanup after the calls already made on this
-     * element. If another initializer is added after the removal in the same
-     * round trip, the cleanup runs before it and before those calls.
+     * On a new DOM node, the initializer runs before the calls of this element
+     * that have not been sent yet. This includes calls made before it was
+     * added, so the initializer must not depend on them. This order is
+     * guaranteed for an initializer added before the element is first sent to
+     * the browser, such as in the component's constructor, and for every re-run
+     * after a real re-attach. An initializer added to an element whose DOM node
+     * the browser already has runs in the order it was added, after the calls
+     * made before it. Removing the registration runs the cleanup in the order
+     * it was removed, after the calls made before that.
      * <p>
      * An element parameter that is not attached when the initializer runs is
      * sent as <code>null</code>, and the initializer does not run again when
@@ -2528,53 +2532,7 @@ public class Element extends Node<Element> {
 
     private PendingJavaScriptResult scheduleJavaScriptInvocation(
             JavaScriptInvocation invocation) {
-        StateNode node = getNode();
-
-        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
-                node, invocation);
-
-        node.runWhenAttached(ui -> {
-            // Counts the invocation if the node was not attached to any UI
-            // when it was scheduled, and there was no count to add it to
-            pending.countWhenAttached();
-            ui.getInternals().getStateTree().beforeClientResponse(node,
-                    new QueueJavaScriptInvocation(pending));
-        });
-
-        return pending;
-    }
-
-    /**
-     * Queues a scheduled invocation for the client when a response is written
-     * for the tree of its owner, and keeps the invocation out of the count of
-     * undelivered invocations while no response is coming for it.
-     */
-    private static class QueueJavaScriptInvocation
-            implements DiscardAwareExecution {
-        private final PendingJavaScriptInvocation invocation;
-
-        private QueueJavaScriptInvocation(
-                PendingJavaScriptInvocation invocation) {
-            this.invocation = invocation;
-        }
-
-        @Override
-        public void accept(ExecutionContext context) {
-            if (invocation.isCanceled()) {
-                return;
-            }
-            context.getUI().getInternals().addJavaScriptInvocation(invocation);
-        }
-
-        @Override
-        public void executionDiscarded() {
-            invocation.stopCounting();
-        }
-
-        @Override
-        public void executionRestored() {
-            invocation.countWhenAttached();
-        }
+        return PendingJavaScriptInvocation.schedule(getNode(), invocation);
     }
 
     /**
