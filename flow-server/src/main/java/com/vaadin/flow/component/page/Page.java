@@ -570,7 +570,8 @@ public class Page implements Serializable {
      * {@link OptionalElement} is held while that element is not attached or not
      * visible, as described for {@link #executeModuleJs(Class)}. This method
      * refuses an interface with a method that has more than one such parameter,
-     * since the owner of a call would be ambiguous.
+     * since the owner of a call would be ambiguous. Neither applies to a method
+     * annotated with {@link OptionalElement}, whose calls have no owner.
      * {@link Element#executeJs(Class)} accepts such an interface, since the
      * element always owns its calls.
      * <p>
@@ -589,9 +590,9 @@ public class Page implements Serializable {
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
      *             <code>PendingJavaScriptResult</code>, has a method that is
-     *             not annotated with {@link JsExpression}, or has a method with
-     *             more than one element parameter without
-     *             {@link OptionalElement}
+     *             not annotated with {@link JsExpression}, or has a method that
+     *             is not annotated with {@link OptionalElement} and has more
+     *             than one element parameter without it
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -736,8 +737,9 @@ public class Page implements Serializable {
      *             if the interface does not follow the rules above, if a method
      *             returns something other than <code>void</code>,
      *             <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, or if a method has more
-     *             than one element parameter without {@link OptionalElement}
+     *             <code>PendingJavaScriptResult</code>, or if a method that is
+     *             not annotated with {@link OptionalElement} has more than one
+     *             element parameter without it
      * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
