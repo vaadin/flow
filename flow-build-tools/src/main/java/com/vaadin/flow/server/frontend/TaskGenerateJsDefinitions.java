@@ -1021,12 +1021,19 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         Map<String, String> functionIds = new LinkedHashMap<>();
         Map<String, List<String>> names = new LinkedHashMap<>();
         Set<String> imports = new TreeSet<>();
+        Set<String> written = new HashSet<>();
         for (RenderedFunction function : functions) {
             // Without a query, such as ?inline, as the file names it
             function.imports().stream().map(FrontendModuleResolver::stripQuery)
                     .forEach(imports::add);
-            lines.addAll(Arrays
-                    .asList(function.text().split(System.lineSeparator())));
+            // A function an interface inherits, or that another interface
+            // declares too, is the same text again, which only adds to the
+            // bundle. With names, the text of each also names what declares
+            // it, so it differs.
+            if (written.add(function.text())) {
+                lines.addAll(Arrays
+                        .asList(function.text().split(System.lineSeparator())));
+            }
             // The identifier is a hash of the JavaScript, so a function
             // declared twice is one function, which the first one names
             functionIds.putIfAbsent(function.id(), function.declaredBy());
