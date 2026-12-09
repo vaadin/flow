@@ -114,16 +114,24 @@ class FrontendImportsHotswapperTest {
         assertEquals(List.of(NewWidget.class), hotswapper.warned);
     }
 
+    static class NoImports extends Component {
+    }
+
     @Test
-    void withoutFrontendDevServer_notWarned() {
+    void withoutFrontendDevServer_notWarnedButEveryDeclaringClassFound() {
         when(configuration.getMode()).thenReturn(Mode.DEVELOPMENT_BUNDLE);
 
         hotswapper.onClassesChange(
                 new HotswapClassEvent(service, Set.of(NewWidget.class), false));
 
         assertEquals(List.of(), hotswapper.warned);
-        assertEquals(List.of(), FrontendImportsHotswapper
-                .findUnregisteredImports(service, List.of(NewWidget.class)));
+        // The bundle is not compared, so what can not be told is found
+        assertEquals(
+                List.of(NewWidget.class, RegisteredWidget.class,
+                        NewConnectorJs.class),
+                FrontendImportsHotswapper.findUnregisteredImports(service,
+                        List.of(NewWidget.class, RegisteredWidget.class,
+                                NewConnectorJs.class, NoImports.class)));
     }
 
     @Test
