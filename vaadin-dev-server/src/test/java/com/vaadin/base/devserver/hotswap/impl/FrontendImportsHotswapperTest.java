@@ -28,6 +28,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.dependency.CssImport;
+import com.vaadin.flow.component.dependency.JavaScript;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.js.JsDefinition;
@@ -117,6 +119,20 @@ class FrontendImportsHotswapperTest {
     static class NoImports extends Component {
     }
 
+    @CssImport("./new-styles.css")
+    static class CssOnly extends Component {
+    }
+
+    @JavaScript("./new-script.js")
+    static class BundledScriptOnly extends Component {
+    }
+
+    // Loaded by the page rather than bundled
+    @JavaScript("context://runtime.js")
+    @JavaScript(value = "./runtime-module.js", type = JavaScript.Type.MODULE)
+    static class RuntimeScriptOnly extends Component {
+    }
+
     @Test
     void withoutFrontendDevServer_notWarnedButEveryDeclaringClassFound() {
         when(configuration.getMode()).thenReturn(Mode.DEVELOPMENT_BUNDLE);
@@ -126,12 +142,13 @@ class FrontendImportsHotswapperTest {
 
         assertEquals(List.of(), hotswapper.warned);
         // The bundle is not compared, so what can not be told is found
-        assertEquals(
-                List.of(NewWidget.class, RegisteredWidget.class,
-                        NewConnectorJs.class),
+        assertEquals(List.of(NewWidget.class, RegisteredWidget.class,
+                NewConnectorJs.class, CssOnly.class, BundledScriptOnly.class),
                 FrontendImportsHotswapper.findUnregisteredImports(service,
                         List.of(NewWidget.class, RegisteredWidget.class,
-                                NewConnectorJs.class, NoImports.class)));
+                                NewConnectorJs.class, NoImports.class,
+                                CssOnly.class, BundledScriptOnly.class,
+                                RuntimeScriptOnly.class)));
     }
 
     @Test
