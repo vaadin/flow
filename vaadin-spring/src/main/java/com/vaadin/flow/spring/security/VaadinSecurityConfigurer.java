@@ -28,6 +28,7 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationContext;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.Customizer;
@@ -75,9 +76,12 @@ import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.internal.RouteUtil;
 import com.vaadin.flow.server.ContentSecurityPolicy;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.HandlerHelper;
+import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
+import com.vaadin.flow.server.startup.ApplicationConfiguration;
 
 /**
  * A {@link SecurityConfigurer} specifically designed for Vaadin applications.
@@ -684,11 +688,17 @@ public final class VaadinSecurityConfigurer
      * headers of Spring Security are disabled for the filter chain, only the
      * policy is added and the default headers stay off.
      * <p>
-     * Only use it when the strict mode is enabled: in the other modes Vaadin
-     * runs JavaScript in ways that the policy blocks. In the
-     * {@code vaadin.contentSecurityPolicy=warn} mode, send the policy as
-     * report-only instead, see
-     * {@link #contentSecurityPolicy(Consumer, Customizer)}.
+     * Spring Security only enforces the policy, with a
+     * {@code Content-Security-Policy} header, in production mode with
+     * {@code vaadin.contentSecurityPolicy=strict}. In development mode and with
+     * {@code vaadin.contentSecurityPolicy=warn}, it is sent as a
+     * {@code Content-Security-Policy-Report-Only} header. Vaadin then runs
+     * JavaScript in ways the policy blocks, so the browser only reports them.
+     * With {@code vaadin.contentSecurityPolicy=off}, which is the default, the
+     * policy is report-only too, and a warning is logged when the filter chain
+     * is built. When the filter chain is built before Vaadin knows whether it
+     * runs in production mode, as in a war deployment, the policy of the strict
+     * mode is enforced.
      *
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)
@@ -736,8 +746,8 @@ public final class VaadinSecurityConfigurer
      * Configures Spring Security to send the Content Security Policy that a
      * Vaadin page needs when the application runs with
      * {@code vaadin.contentSecurityPolicy=strict}, with the changes of the
-     * given customizers. With {@code vaadin.contentSecurityPolicy=warn}, use
-     * the second customizer to send the policy as report-only.
+     * given customizers. The policy is enforced or report-only as described in
+     * {@link #contentSecurityPolicy()}.
      * <p>
      * The second customizer sets the other options of the Content Security
      * Policy of Spring Security, such as the requests the policy is sent for:
@@ -748,17 +758,9 @@ public final class VaadinSecurityConfigurer
      * </pre>
      *
      * It runs after the policy directives are set, so directives it sets
-     * replace the policy.
-     * <p>
-     * The configurer does not read the Content Security Policy mode of Vaadin,
-     * so with {@code vaadin.contentSecurityPolicy=warn} the application asks
-     * for a report-only policy itself. The browser then reports what the policy
-     * would block in the strict mode without blocking it:
-     *
-     * <pre>
-     * http.with(vaadin(), vaadin -&gt; vaadin.contentSecurityPolicy(policy -&gt; {
-     * }, config -&gt; config.reportOnly()));
-     * </pre>
+     * replace the policy. It can make an enforced policy report-only with
+     * {@code config.reportOnly()}, but it cannot enforce a policy that is sent
+     * as report-only.
      * <p>
      * These options can leave Vaadin pages without the protection of the strict
      * mode, and nothing reports it: a Vaadin page of a request that the request
@@ -863,6 +865,7 @@ public final class VaadinSecurityConfigurer
             ContentSecurityPolicy policy = StrictContentSecurityPolicy
                     .create("{nonce}");
             contentSecurityPolicyCustomizer.accept(policy);
+            boolean reportOnly = isContentSecurityPolicyReportOnly();
             // HttpSecurity.headers() adds the configurer again when the
             // application has disabled it, which would bring back the default
             // headers: only the policy is asked for here
@@ -874,6 +877,9 @@ public final class VaadinSecurityConfigurer
                 }
                 headers.contentSecurityPolicy(config -> {
                     config.policyDirectives(policy.toHeaderValue());
+                    if (reportOnly) {
+                        config.reportOnly();
+                    }
                     contentSecurityPolicyConfigCustomizer.customize(config);
                 });
             });
@@ -1041,6 +1047,74 @@ public final class VaadinSecurityConfigurer
         }
         throw new IllegalStateException("VaadinSecurityConfigurer cannot be "
                 + "used without WebApplicationContext.");
+    }
+
+    /**
+     * Tells whether the Content Security Policy is sent as report-only, as
+     * Vaadin sends its own policy: it is only enforced in production mode with
+     * {@code vaadin.contentSecurityPolicy=strict}.
+     */
+    private boolean isContentSecurityPolicyReportOnly() {
+        ApplicationConfiguration config = getApplicationConfiguration();
+        String value = getContentSecurityPolicyModeValue(config);
+        ContentSecurityPolicyMode mode = value == null
+                ? ContentSecurityPolicyMode.OFF
+                : Stream.of(ContentSecurityPolicyMode.values()).filter(
+                        constant -> constant.name().equalsIgnoreCase(value))
+                        .findFirst().orElse(null);
+        if (mode == null) {
+            // Vaadin refuses to start with an unknown mode, and says why
+            return false;
+        }
+        if (mode == ContentSecurityPolicyMode.OFF) {
+            LOGGER.warn("VaadinSecurityConfigurer.contentSecurityPolicy() is "
+                    + "used while vaadin.contentSecurityPolicy is 'off', so "
+                    + "the policy is sent as report-only. Set "
+                    + "vaadin.contentSecurityPolicy to 'warn' to find what "
+                    + "the policy would block, and to 'strict' to enforce "
+                    + "it in production mode.");
+            return true;
+        }
+        if (mode == ContentSecurityPolicyMode.WARN) {
+            return true;
+        }
+        // Production mode is set by the production build in the build info
+        // file, which is read with the Vaadin configuration. Without that
+        // configuration the strict mode is enforced. That happens in a war
+        // deployment, which is meant for production.
+        return config != null && !config.isProductionMode();
+    }
+
+    private String getContentSecurityPolicyModeValue(
+            ApplicationConfiguration config) {
+        String name = InitParameters.CONTENT_SECURITY_POLICY;
+        if (config != null) {
+            return config.getStringProperty(name, null);
+        }
+        // Read what the configuration reads, as it is not created yet
+        Environment env = getApplicationContext().getEnvironment();
+        // Both spellings of the Spring property, as SpringUtil reads them
+        String value = env.getProperty("vaadin.content-security-policy");
+        if (value == null) {
+            value = env.getProperty("vaadin." + name);
+        }
+        // A context parameter of the servlet context has no prefix
+        return value != null ? value : env.getProperty(name);
+    }
+
+    /**
+     * Gets the Vaadin configuration, which is created when the servlet context
+     * starts. In a war deployment, that happens after the filter chain is
+     * built.
+     */
+    private ApplicationConfiguration getApplicationConfiguration() {
+        try {
+            return ApplicationConfiguration.get(new VaadinServletContext(
+                    getSharedObjectOrBean(ServletContext.class)));
+        } catch (IllegalStateException e) {
+            LOGGER.debug("The Vaadin configuration is not created yet", e);
+            return null;
+        }
     }
 
     private String getServletContextPath() {
