@@ -15,9 +15,12 @@
  */
 package com.vaadin.flow.server.frontend;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -90,15 +93,16 @@ public class TaskUpdateImports extends NodeUpdater {
     }
 
     /**
-     * Finds the given classes that declare a {@link JsModule}, a bundled
-     * {@link JavaScript} or a {@link CssImport} that the generated imports of
-     * the application do not import. The imports are written when the
-     * application starts, so a module that a class declares only after a
+     * Finds the given classes that declare or inherit a {@link JsModule}, a
+     * bundled {@link JavaScript} or a {@link CssImport} that the generated
+     * imports of the application do not import. The imports are written when
+     * the application starts, so a module that a class declares only after a
      * hotswap is not loaded in the browser until a restart.
      * <p>
-     * Only what each class declares itself is checked: what it inherits was
-     * checked with the class that declares it. A module that the imports load
-     * for some other class counts as imported. A value that is loaded at
+     * What a class inherits from its superclasses and interfaces is checked
+     * too: a new class can be the first one the application uses from a
+     * supertype whose imports nothing loaded before. A module that the imports
+     * load for some other class counts as imported. A value that is loaded at
      * runtime, such as an external URL, or a {@link JsModule} path starting
      * with {@code /} on a component, is not checked.
      *
@@ -115,8 +119,9 @@ public class TaskUpdateImports extends NodeUpdater {
                 LoggerFactory.getLogger(TaskUpdateImports.class), () -> null);
         Map<Class<?>, List<String>> paths = new LinkedHashMap<>();
         for (Class<?> type : classes) {
-            List<String> resolved = bundledImports(type).stream()
-                    .map(resolver::resolveImport).toList();
+            List<String> resolved = withSupertypes(type).stream()
+                    .flatMap(declaring -> bundledImports(declaring).stream())
+                    .map(resolver::resolveImport).distinct().toList();
             if (!resolved.isEmpty()) {
                 paths.put(type, resolved);
             }
@@ -136,7 +141,10 @@ public class TaskUpdateImports extends NodeUpdater {
      * Checks whether the given class declares a {@link JsModule}, a
      * {@link JavaScript} or a {@link CssImport} that the generated imports
      * bundle, rather than one the page loads at runtime. Only what the class
-     * declares itself is checked.
+     * declares itself is checked, unlike
+     * {@link #findUnregisteredImports(Options, Collection)}: without the
+     * generated imports to compare with, counting inherited imports would
+     * report every class that extends a component with a module.
      *
      * @param type
      *            the class to check, not <code>null</code>
@@ -144,6 +152,23 @@ public class TaskUpdateImports extends NodeUpdater {
      */
     public static boolean declaresBundledImports(Class<?> type) {
         return !bundledImports(type).isEmpty();
+    }
+
+    // The class with every superclass and interface it has, each once
+    private static Set<Class<?>> withSupertypes(Class<?> type) {
+        Set<Class<?>> types = new LinkedHashSet<>();
+        Deque<Class<?>> pending = new ArrayDeque<>(List.of(type));
+        while (!pending.isEmpty()) {
+            Class<?> next = pending.poll();
+            if (next == Object.class || !types.add(next)) {
+                continue;
+            }
+            if (next.getSuperclass() != null) {
+                pending.add(next.getSuperclass());
+            }
+            pending.addAll(List.of(next.getInterfaces()));
+        }
+        return types;
     }
 
     // What the class declares that the generated imports bundle, as declared
