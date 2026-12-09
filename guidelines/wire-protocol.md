@@ -430,8 +430,8 @@ invocation dropped.
   registers a loader per module for the function in
   `window.Vaadin.Flow.jsDefinitionModuleLoaders`, each importing a literal
   path so that Vite chunks the module. Before a message is handled,
-  `MessageHandler` calls the loaders of the modules its declared calls need
-  and that are not registered yet, and holds the message on the eager
+  `MessageHandler` calls the loaders of the modules that its declared calls
+  need and that are not registered yet. It holds the message on the eager
   dependency gate until they have loaded, as it does for its chunks. The
   wire carries nothing for this: the function ids of the message are
   enough. A call whose module failed to load is reported through its error

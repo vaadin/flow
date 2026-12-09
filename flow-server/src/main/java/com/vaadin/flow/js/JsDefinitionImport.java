@@ -60,9 +60,9 @@ import com.vaadin.flow.component.dependency.JsModule;
  * the definition that declares the import, not when the application starts, so
  * a module that only some views need does not slow down the others. The browser
  * loads it before it handles the response, as it does for a {@link JsModule}
- * that the response needs, so the call does not wait for the module and runs in
- * the order of the calls. Later calls use the loaded module. A {@link JsModule}
- * on the same interface is still loaded eagerly.
+ * that the response needs. So the call does not wait for the module, and it
+ * runs in the order of the calls. Later calls use the loaded module. A
+ * {@link JsModule} on the same interface is still loaded eagerly.
  * <p>
  * {@link #from()} is resolved the way {@link JsModule#value()} is: a path
  * starting with <code>./</code> names a file in the frontend folder of the

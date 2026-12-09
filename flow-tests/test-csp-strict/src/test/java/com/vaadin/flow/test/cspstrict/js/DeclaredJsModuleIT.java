@@ -51,7 +51,7 @@ public class DeclaredJsModuleIT extends AbstractCspStrictIT {
     }
 
     @BrowserTest
-    public void callOfAModuleOfAViewNotShown_runsBeforeTheCallThatFollows() {
+    public void callOfAModuleNotLoadedYet_runsBeforeTheCallThatFollows() {
         open();
         Assertions.assertNotEquals(Boolean.TRUE,
                 executeScript(

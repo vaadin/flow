@@ -83,8 +83,7 @@ import com.vaadin.flow.dom.Element;
  * handles the response, as it does for a {@link JsModule} that the response
  * needs, so a call does not wait for its modules, and it runs before the calls
  * made after it in the same round trip. Connector code needs this: it sets up
- * an element that the calls after it use. The top-level code of a module runs
- * when it is loaded.
+ * an element that the calls after it use.
  * <p>
  * Some cases are different:
  * <ul>

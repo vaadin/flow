@@ -23,9 +23,9 @@ import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.router.Route;
 
 /**
- * The only view that reaches {@link OtherViewConnectorJs}, so only its chunk
- * registers the module, while {@link DeclaredJsModuleView} calls the definition
- * without reaching it.
+ * The only view that reaches {@link OtherViewConnectorJs}, so an optimized
+ * production build collects the definition from this route, while
+ * {@link DeclaredJsModuleView} calls it without reaching it.
  */
 @Route("declared-js-module-other")
 public class DeclaredJsModuleOtherView extends Div {

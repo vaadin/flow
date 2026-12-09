@@ -28,12 +28,12 @@ import com.vaadin.flow.router.Route;
 
 /**
  * Sets up a connector on an element through {@link JsModuleInvokers} and uses
- * it from the next call of the same response: when the view is shown, whose
- * chunk registers the module, and later. The elements are already in the page
- * when the calls run, so the client runs the calls one after the other, and the
- * second one only finds the connector if the first one did not wait for its
- * module. Also calls a definition that only another view reaches, whose module
- * no chunk shown so far registered.
+ * it from the next call of the same response: when the view is shown, which
+ * loads the module, and later, when it is loaded. The elements are already in
+ * the page when the calls run, so the client runs the calls one after the
+ * other, and the second one only finds the connector if the first one did not
+ * wait for its module. Also calls a definition that only a view not shown
+ * reaches, whose module is not loaded before that call.
  */
 @Route("declared-js-module")
 public class DeclaredJsModuleView extends Div {
