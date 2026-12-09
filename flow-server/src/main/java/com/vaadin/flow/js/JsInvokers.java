@@ -41,13 +41,14 @@ import com.vaadin.flow.dom.Element;
  * A call through {@link Element#executeJs(Class)} is owned by its element. A
  * call through {@link Page#executeJs(Class)} is owned by its {@link Element},
  * other {@link com.vaadin.flow.dom.Node} or
- * {@link com.vaadin.flow.component.Component} parameter without
- * {@link OptionalElement}, unless the method itself is annotated with
- * {@link OptionalElement}. Either way, the call is held on the server while its
- * owner is not attached or not visible, so a call for a hidden component does
- * not send its data to the browser. {@link Page#executeJs(Class)} throws an
+ * {@link com.vaadin.flow.component.Component} parameter that has no
+ * {@link OptionalElement}. A method annotated with {@link OptionalElement} has
+ * no owner. A call is held on the server while its owner is not attached or not
+ * visible. So a call for a hidden component does not send its data to the
+ * browser. A call through the page that has no owner is sent with the next
+ * response. {@link Page#executeJs(Class)} throws an
  * {@link IllegalArgumentException} for an interface with a method that has more
- * than one such parameter, since the owner would be ambiguous.
+ * than one owner parameter, since the owner would be ambiguous.
  * {@link Element#executeJs(Class)} throws one for an interface with a method
  * annotated with {@link OptionalElement}. See {@link OptionalElement} and
  * {@link Page#executeModuleJs(Class)} for the details.
