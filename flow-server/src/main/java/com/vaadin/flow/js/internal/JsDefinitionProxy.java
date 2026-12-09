@@ -147,11 +147,6 @@ public final class JsDefinitionProxy {
             .clearedBeforeHotswap(JsDefinitionProxy::collectCallOwnerships);
 
     /**
-     * The names of the methods of each JavaScript definition that have more
-     * than one parameter that can own a call through the page. Cleared before a
-     * redefined class is hotswapped.
-     */
-    /**
      * The names of the methods of each JavaScript definition that are annotated
      * with {@link OptionalElement}. Cleared before a redefined class is
      * hotswapped.
@@ -160,6 +155,11 @@ public final class JsDefinitionProxy {
             .clearedBeforeHotswap(
                     JsDefinitionProxy::collectOptionalElementMethods);
 
+    /**
+     * The names of the methods of each JavaScript definition that have more
+     * than one parameter that can own a call through the page. Cleared before a
+     * redefined class is hotswapped.
+     */
     private static final ReflectionCache<Object, List<String>> ambiguousOwnerMethods = ReflectionCache
             .clearedBeforeHotswap(
                     JsDefinitionProxy::collectAmbiguousOwnerMethods);

@@ -2818,14 +2818,28 @@ class ElementTest extends AbstractNodeTest {
         void methodWhileHidden(String value);
     }
 
+    @JsDefinition
+    interface OptionalParameterJs extends JsInvokers {
+        @JsExpression("this.append($0)")
+        void adopt(@OptionalElement Element other);
+    }
+
     @Test
-    void executeJsWithDefinition_optionalElementMethod_refused() {
+    void executeJsWithDefinition_optionalElementMethodRefused_parameterAccepted() {
+        MockUI ui = new MockUI();
         Element element = ElementFactory.createDiv();
+        Element other = ElementFactory.createSpan();
+        ui.getElement().appendChild(element, other);
+        element.setVisible(false);
 
         String message = assertThrows(IllegalArgumentException.class,
                 () -> element.executeJs(OptionalMethodJs.class)).getMessage();
         assertTrue(message.contains("methodWhileHidden")
                 && message.contains("@OptionalElement"), message);
+
+        element.executeJs(OptionalParameterJs.class).adopt(other);
+        assertEquals(List.of(), ui.dumpPendingJsInvocations(),
+                "the element owns the call, so it should be held while hidden");
     }
 
     @Test
