@@ -62,8 +62,8 @@ import com.vaadin.flow.component.dependency.JsModule;
  * the definition, so a module that only some views need does not slow down the
  * others. A route that is loaded when the application starts loads it then. In
  * development mode, and in a production build that does not optimize the
- * bundle, the modules of every definition on the class path are loaded when the
- * application starts, so their top-level code runs then.
+ * bundle, the modules of every definition load when the application starts.
+ * Their top-level code runs then.
  * <p>
  * A call does not wait for its modules, so it runs in the order of the calls,
  * before the calls made after it in the same round trip. A call made when no

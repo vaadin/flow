@@ -428,8 +428,10 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     @JsDefinitionImport(from = "./connector-helper", exports = "format")
     // A file of a jar
     @JsDefinitionImport(from = "./jar-exact.js", exports = "exact")
-    // A file of an npm package
+    // Files of an npm package, one found as pkg-connector.ts and one not
+    // installed, which is imported anyway, as a @JsModule is
     @JsDefinitionImport(from = "@vaadin/test-pkg/pkg-connector", exports = "pkg")
+    @JsDefinitionImport(from = "@vaadin/test-pkg/missing-connector", exports = "missingPkg")
     // A quote, which ended the string in the generated chunk
     @JsDefinitionImport(from = "./it's-connector.js", exports = "quoted")
     public interface ConnectorJs extends JsModuleInvokers {
@@ -499,6 +501,7 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         List<String> registrations = List.of("Frontend/connector-helper",
                 "Frontend/connector.js", "Frontend/it's-connector.js",
                 "Frontend/generated/jar-resources/jar-exact.js",
+                "@vaadin/test-pkg/missing-connector",
                 "@vaadin/test-pkg/pkg-connector", "Frontend/project.js");
         for (int i = 0; i < registrations.size(); i++) {
             // Written as the generated functions write the key they look up

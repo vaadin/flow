@@ -1354,6 +1354,68 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         return List.of();
     }
 
+    /**
+     * Finds the given definitions that import a module which the generated
+     * imports of the application do not register. The imports register the
+     * modules of every definition when the application starts, the same way as
+     * a {@code @JsModule}, so a module that a definition imports only after a
+     * hotswap is not there until a restart, and the calls of the definition
+     * fail. A module that can not be found is left to
+     * {@link #updateJsDefinitions(Options, Collection)}, which logs it.
+     *
+     * @param options
+     *            where the generated imports are, not <code>null</code>
+     * @param definitions
+     *            the JavaScript definitions to check, not <code>null</code>
+     * @return those of them that import a module that is not registered, empty
+     *         when there are none
+     */
+    public static List<Class<?>> findUnregisteredImports(Options options,
+            Collection<Class<?>> definitions) {
+        Map<String, List<String>> imports = collectModuleImports(definitions);
+        if (imports.isEmpty()) {
+            return List.of();
+        }
+        String registrations = readRegistrations(options);
+        ImportResolver importResolver = createImportResolver(options, false);
+        return definitions.stream()
+                .filter(definition -> imports
+                        .getOrDefault(definition.getName(), List.of()).stream()
+                        .filter(from -> importResolver.findUnresolvableReason()
+                                .apply(from) == null)
+                        .map(importResolver.toImport())
+                        .anyMatch(path -> !registrations.contains(
+                                MODULE_REGISTRY + "[" + quote(path) + "] = ")))
+                .toList();
+    }
+
+    /**
+     * Reads what registers the modules of the definitions: the generated
+     * imports of the application and the chunks next to them.
+     */
+    private static String readRegistrations(Options options) {
+        File imports = FrontendUtils
+                .getFlowGeneratedImports(options.getFrontendDirectory());
+        List<File> files = new ArrayList<>(List.of(imports));
+        File[] chunks = new File(imports.getParentFile(), "chunks").listFiles();
+        if (chunks != null) {
+            files.addAll(List.of(chunks));
+        }
+        StringBuilder registrations = new StringBuilder();
+        for (File file : files) {
+            if (!file.isFile()) {
+                continue;
+            }
+            try {
+                registrations.append(Files.readString(file.toPath(),
+                        StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                getLogger().debug("Could not read {}", file, e);
+            }
+        }
+        return registrations.toString();
+    }
+
     // Whether a build stops on what the given functions import
     private static boolean importsMissingModule(
             List<RenderedFunction> functions) {

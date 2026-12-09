@@ -510,9 +510,8 @@ public final class JsDefinitionProxy {
             throw new IllegalArgumentException(declarer
                     + " is annotated with @JsDefinitionImport, which only"
                     + " applies to an interface that extends JsInvokers or"
-                    + " JsModuleInvokers. The"
-                    + " function of a snippet is not asynchronous, so it can"
-                    + " not wait for a module to load");
+                    + " JsModuleInvokers. The function of a snippet does not"
+                    + " get imports");
         }
         if (definitionType.isAnnotationPresent(JsStringFallback.class)) {
             throw new IllegalArgumentException(declarer
