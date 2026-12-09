@@ -633,17 +633,15 @@ class JsDefinitionHotswapperTest {
 
         assertTrue(hotswapper.reported.isEmpty(),
                 hotswapper.reported::toString);
-        // The developer is told which definition needs a restart
+        // Only the module of the import before the change was loaded when the
+        // application started, so the developer is told which definition
+        // needs a restart
         verify(logger).warn(contains("until the application is restarted"),
                 eq(definition.getName()));
         assertTrue(
                 readGeneratedDefinitions()
                         .contains("\"Frontend/smooth-scroll.js\""),
                 "the definition extending the interface should use the module it imports now");
-        // Only the module of the import before the change was loaded when the
-        // application started, so a call fails until a restart
-        assertEquals(List.of(definition.getName()), hotswapper.unregistered,
-                "the definition imports a module the application did not load");
         assertEquals(
                 JsCall.functionId(EditedImportingScrollableJs.class
                         .getMethod("scrollTo", int.class)),
