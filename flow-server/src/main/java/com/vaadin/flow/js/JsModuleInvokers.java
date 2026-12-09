@@ -31,7 +31,7 @@ import com.vaadin.flow.dom.Element;
  * {@link JsDefinitionImport} that sets only <code>from</code>. The interface
  * must have exactly one such import. A method without {@link JsExpression}
  * calls the function of the module with the same name, so
- * <code>void initLazy(Element grid);</code> runs
+ * <code>void initLazy(&#64;OptionalElement Element grid);</code> runs
  * <code>return this.initLazy($0);</code>. A method with {@link JsExpression}
  * runs that JavaScript, with the module as <code>this</code>. Other modules can
  * be imported with names, as for a {@link JsInvokers} interface.
@@ -41,8 +41,9 @@ import com.vaadin.flow.dom.Element;
  * &#64;JsDefinitionImport(from = "./grid-connector.js")
  * public interface GridConnectorJs extends JsModuleInvokers {
  *
- *     // Runs this.initLazy($0), where this is the module
- *     void initLazy(Element grid);
+ *     // Runs this.initLazy($0), where this is the module. The grid does not
+ *     // hold the call, so it runs before the grid's own calls.
+ *     void initLazy(&#64;OptionalElement Element grid);
  * }
  *
  * page.executeModuleJs(GridConnectorJs.class).initLazy(grid.getElement());

@@ -672,8 +672,8 @@ public class Page implements Serializable {
      * &#64;JsDefinitionImport(from = "./grid-format.js", exports = "formatRow")
      * public interface GridConnectorJs extends JsModuleInvokers {
      *
-     *     // runs this.initLazy($0)
-     *     void initLazy(Element grid);
+     *     // runs this.initLazy($0), before the grid's own calls
+     *     void initLazy(&#64;OptionalElement Element grid);
      *
      *     &#64;JsExpression("this.setRowFormatter($0, formatRow)")
      *     void useRowFormatter(Element grid);
