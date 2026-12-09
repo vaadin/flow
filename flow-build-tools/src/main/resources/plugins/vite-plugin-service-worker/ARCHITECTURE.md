@@ -86,7 +86,8 @@ knows everything:
 - **Install.** Workbox fetches and caches every entry. `skipWaiting()` and
   `clientsClaim()` make a new worker take over at once, without waiting for
   the open tabs to close.
-- **Navigation requests** go through a `NavigationRoute`:
+- **Navigation requests** go through a `NavigationRoute`, except the ones
+  for dynamic resources (`VAADIN/dynamic/*`, see below):
   - The network is always tried first (`NetworkOnly`), so the server stays the
     source of truth for every page.
   - When the browser is offline, or the fetch fails, the route serves the
@@ -101,7 +102,7 @@ knows everything:
     `X-Frame-Options: DENY` to everything (#25504).
 - **Other requests** are served by the precache (cache-first), or
   network-first for `additionalNetworkFirstUrls`. In development mode, the
-  same applies to `/VAADIN/*` on the server port.
+  same applies to `/VAADIN/*` on the server port, except `VAADIN/dynamic/*`.
 - **Connection state.** A workbox plugin records whether the last network
   request failed. The page's `ConnectionStateStore` asks for it once with the
   `Vaadin.ServiceWorker.isConnectionLost` message, so a page served from the
@@ -141,13 +142,20 @@ knows everything:
   once per deployment.
 - **Precached icons are served `no-cache`.** The service worker owns their
   caching, so the browser's HTTP cache must not serve stale copies.
+- **Dynamic resources bypass the worker.** Downloads and other resources
+  from a `DownloadHandler` or `StreamResource` (`VAADIN/dynamic/*`) are left
+  to the browser. Firefox stops a worker that streams a response for too
+  long, which aborted long downloads (#27811). They are never cached, and
+  the offline page is no use for a download. Offline, the browser shows its
+  own error page for them.
 - **Spring Security** needs to permit the PWA resources without login.
   `PwaResourcesRequestMatcher` in `vaadin-spring` lists them.
 
 ## Working on it
 
 - Integration tests: `flow-tests/test-pwa` (`PwaTestIT`: the PWA resources
-  online and offline, `offlinePath`, and the compressed `sw.js`) and
+  online and offline, `offlinePath`, dynamic resources loaded without the
+  worker, and the compressed `sw.js`) and
   `flow-tests/test-pwa-disabled-offline` (`MainIT`: no registration, and an
   existing registration is removed).
 - `index.ts` here is copied into the application's build folder by
