@@ -42,7 +42,8 @@ import com.vaadin.flow.dom.Element;
  * public interface GridConnectorJs extends JsModuleInvokers {
  *
  *     // Runs this.initLazy($0), where this is the module. The grid does not
- *     // hold the call, so it runs before the grid's own calls.
+ *     // hold the call, so it runs before the grid calls of the same round
+ *     // trip. Call it while the grid is attached, or $0 is null.
  *     void initLazy(&#64;OptionalElement Element grid);
  * }
  *
