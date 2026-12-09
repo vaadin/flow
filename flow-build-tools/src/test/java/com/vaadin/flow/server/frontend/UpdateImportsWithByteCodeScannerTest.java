@@ -588,6 +588,11 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     public static class RuntimeOnlyComponent extends Component {
     }
 
+    // Not a component, so the scanner bundles even a runtime URL
+    @JsModule("/root-relative.js")
+    public static class NotAComponent {
+    }
+
     // Inherits what the imports do not load, which is checked with the
     // class that declares it
     public static class InheritingComponent extends NewJsModuleComponent {
@@ -619,13 +624,13 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
 
         assertEquals(
                 List.of(NewJsModuleComponent.class, NewCssImportComponent.class,
-                        NewJavaScriptComponent.class),
+                        NewJavaScriptComponent.class, NotAComponent.class),
                 TaskUpdateImports.findUnregisteredImports(options, List.of(
                         LazyComponent.class, EagerComponent.class,
                         NewJsModuleComponent.class, NewCssImportComponent.class,
                         NewJavaScriptComponent.class, ReusingComponent.class,
                         RuntimeOnlyComponent.class, InheritingComponent.class,
-                        CssAppShell.class)));
+                        CssAppShell.class, NotAComponent.class)));
     }
 
     @Test
