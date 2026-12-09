@@ -138,6 +138,10 @@ class TaskGenerateJsDefinitionsTest {
         void greet(String greeting);
     }
 
+    @JsDefinition
+    public interface InheritingGreeterJs extends GreeterJs {
+    }
+
     // Only extended, so it does not need the annotation
     public interface ScrollableJs extends JsInvokers {
         @JsExpression(SCROLL_EXPRESSION)
@@ -774,12 +778,28 @@ class TaskGenerateJsDefinitionsTest {
         assertEquals(expected, rendered.functionIds());
         assertTrue(rendered.names().isEmpty(),
                 "a production file names nothing: " + rendered.names());
+    }
+
+    @Test
+    void render_productionMode_writesAFunctionDeclaredTwiceOnce() {
+        String content = TaskGenerateJsDefinitions
+                .render(List.of(GreeterTwinJs.class, GreeterJs.class,
+                        InheritingGreeterJs.class), List.of(), false)
+                .content();
+
         String registration = "window.Vaadin.Flow.jsDefinitions[\""
-                + JsCall.functionId(GREETING_EXPRESSION, 1, false) + "\"] =";
-        String content = rendered.content();
-        assertEquals(content.indexOf(registration),
-                content.lastIndexOf(registration),
-                "a function declared twice should be written once: " + content);
+                + JsCall.functionId(GREETING_EXPRESSION, 1, false)
+                + "\"] = async function ($0) {";
+        assertEquals(1,
+                content.split(Pattern.quote(registration), -1).length - 1,
+                "a function another definition declares too should be written once: "
+                        + content);
+        String inherited = "window.Vaadin.Flow.jsDefinitions[\""
+                + JsCall.functionId("window.alert('Hello')", 0, false)
+                + "\"] = async function () {";
+        assertEquals(1, content.split(Pattern.quote(inherited), -1).length - 1,
+                "a function a definition inherits from another one should be written once: "
+                        + content);
     }
 
     @Test
