@@ -97,7 +97,8 @@ public class TaskUpdateImports extends NodeUpdater {
      * Only what each class declares itself is checked: what it inherits was
      * checked with the class that declares it. A module that the imports load
      * for some other class counts as imported. A value that is loaded at
-     * runtime, such as an external URL, is not checked.
+     * runtime, such as an external URL or a path starting with {@code /}, is
+     * not checked.
      *
      * @param options
      *            where the generated imports are, not <code>null</code>
@@ -115,7 +116,12 @@ public class TaskUpdateImports extends NodeUpdater {
             List<String> imports = new ArrayList<>();
             for (JsModule module : type
                     .getDeclaredAnnotationsByType(JsModule.class)) {
-                imports.add(module.value());
+                // A runtime URL, such as one starting with /, is added to the
+                // page rather than bundled, as the scanner decides it
+                if (!FrontendDependencyUrlResolver
+                        .isRuntimeDependencyUrl(module.value())) {
+                    imports.add(module.value());
+                }
             }
             for (JavaScript script : type
                     .getDeclaredAnnotationsByType(JavaScript.class)) {

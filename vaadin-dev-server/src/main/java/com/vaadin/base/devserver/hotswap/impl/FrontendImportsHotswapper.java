@@ -115,7 +115,9 @@ public class FrontendImportsHotswapper implements VaadinHotswapper {
     }
 
     private static boolean declaresImports(Class<?> type) {
-        return type.getDeclaredAnnotationsByType(JsModule.class).length > 0
+        return Arrays.stream(type.getDeclaredAnnotationsByType(JsModule.class))
+                .anyMatch(module -> !FrontendDependencyUrlResolver
+                        .isRuntimeDependencyUrl(module.value()))
                 || type.getDeclaredAnnotationsByType(CssImport.class).length > 0
                 || type.getDeclaredAnnotationsByType(
                         JsDefinitionImport.class).length > 0

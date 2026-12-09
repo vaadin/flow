@@ -132,6 +132,7 @@ class FrontendImportsHotswapperTest {
     // Loaded by the page rather than bundled
     @JavaScript("context://runtime.js")
     @JavaScript(value = "./runtime-module.js", type = JavaScript.Type.MODULE)
+    @JsModule("/root-relative.js")
     static class RuntimeScriptOnly extends Component {
     }
 
