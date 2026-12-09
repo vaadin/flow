@@ -463,55 +463,55 @@ export class MessageHandler {
     if ('timings' in valueMap) {
       this.#serverTimingInfo = valueMap.timings as number[];
     }
-    let finishDelegated = false;
-    try {
-      const meta = valueMap.meta as ValueMap | undefined;
-      if (meta?.[META_VIEW_TRANSITION] && typeof document.startViewTransition === 'function') {
-        // The browser runs the update callback asynchronously, after taking a
-        // snapshot of the current DOM. The callback applies the tree changes,
-        // not only the flush, because some of them (e.g. visibility) update the
-        // DOM right away. Ending the request waits for it too, so the response
-        // lock stays held until the DOM is updated. A pushed message has no
-        // request to keep open, so the pending callback is tracked as scheduled
-        // work to keep the client active (e.g. for TestBench's waitForVaadin).
-        const workDone = getScheduler().trackWork();
-        let transition: ViewTransition;
-        try {
-          transition = document.startViewTransition(() => {
-            try {
-              this.#applyChanges(valueMap, lock, start);
-            } finally {
-              workDone();
-            }
-          });
-        } catch (e) {
-          workDone();
-          Console.reportStacktrace(e);
-          // Apply the changes without a transition rather than lose them
-          finishDelegated = true;
-          this.#applyChanges(valueMap, lock, start);
-          return;
-        }
-        finishDelegated = true;
-        // ready rejects when the browser skips the animation (e.g. hidden
-        // tab, or another transition starting); the changes are still
-        // applied, so that is not an error. finished only rejects when
-        // applying the changes failed: the browser swallows what the update
-        // callback throws, so report it like an error thrown without a
-        // transition would be.
-        transition.ready.catch(() => {});
-        transition.updateCallbackDone.catch(() => {});
-        transition.finished.catch((e: unknown) => Console.reportStacktrace(e));
-      } else {
-        // #applyChanges finishes processing itself, also when it throws
-        finishDelegated = true;
-        this.#applyChanges(valueMap, lock, start);
-      }
-    } finally {
-      if (!finishDelegated) {
-        this.#finishProcessing(valueMap, lock, start, false);
-      }
+    const apply = () => this.#applyChanges(valueMap, lock, start);
+    const meta = valueMap.meta as ValueMap | undefined;
+    if (meta?.[META_VIEW_TRANSITION] && typeof document.startViewTransition === 'function') {
+      this.#runInViewTransition(apply);
+    } else {
+      apply();
     }
+  }
+
+  /**
+   * Runs the update inside a view transition.
+   *
+   * The browser runs the update callback asynchronously, after taking a
+   * snapshot of the current DOM. The update applies the tree changes, not only
+   * the flush, because some of them (e.g. visibility) update the DOM right
+   * away. Ending the request waits for it too, so the response lock stays held
+   * until the DOM is updated. A pushed message has no request to keep open, so
+   * the pending callback is tracked as scheduled work to keep the client active
+   * (e.g. for TestBench's waitForVaadin).
+   *
+   * @param update - the update to run, which finishes processing the message
+   *          itself, also when it throws
+   */
+  #runInViewTransition(update: () => void): void {
+    const workDone = getScheduler().trackWork();
+    const trackedUpdate = () => {
+      try {
+        update();
+      } finally {
+        workDone();
+      }
+    };
+    let transition: ViewTransition;
+    try {
+      transition = document.startViewTransition(trackedUpdate);
+    } catch (e) {
+      // Apply the changes without a transition rather than lose them
+      Console.reportStacktrace(e);
+      trackedUpdate();
+      return;
+    }
+    // ready rejects when the browser skips the animation (e.g. hidden tab, or
+    // another transition starting); the changes are still applied, so that is
+    // not an error. finished only rejects when the update failed: the browser
+    // swallows what the update callback throws, so report it like an error
+    // thrown without a transition would be.
+    transition.ready.catch(() => {});
+    transition.updateCallbackDone.catch(() => {});
+    transition.finished.catch((e: unknown) => Console.reportStacktrace(e));
   }
 
   /**
