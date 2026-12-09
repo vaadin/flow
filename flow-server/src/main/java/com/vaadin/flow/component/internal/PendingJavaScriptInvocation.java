@@ -81,11 +81,10 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
     }
 
     /**
-     * Schedules an invocation owned by the given node. The invocation is added
-     * to the queue of the UI before the next response written while the owner
-     * is attached. If the owner is detached before that, the invocation waits
-     * until it is attached again. Once queued, it is held while the owner is
-     * not visible, and is discarded if the owner is detached.
+     * Schedules an invocation owned by the given node. If the owner is detached
+     * before the invocation is sent, the invocation waits until the owner is
+     * attached again. An invocation already held back from a response because
+     * the owner was hidden is discarded when the owner is detached.
      *
      * @param owner
      *            the node that owns the invocation, not <code>null</code>
