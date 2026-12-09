@@ -584,6 +584,7 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     @JavaScript("context://runtime.js")
     @JavaScript(value = "./runtime-module.js", type = JavaScript.Type.MODULE)
     @JsModule("https://example.com/external.js")
+    @JsModule("/root-relative.js")
     public static class RuntimeOnlyComponent extends Component {
     }
 

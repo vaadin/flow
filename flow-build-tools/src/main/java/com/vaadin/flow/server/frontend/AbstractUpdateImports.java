@@ -737,8 +737,9 @@ abstract class AbstractUpdateImports implements Runnable {
     }
 
     /**
-     * Whether the given module is left out of the generated imports, as the
-     * browser loads it from where it is when the page needs it.
+     * Whether the given module is left out of the generated imports because of
+     * its protocol, as the browser loads it from where it is when the page
+     * needs it.
      */
     static boolean isLoadedAtRuntime(String module) {
         return module.startsWith(ApplicationConstants.CONTEXT_PROTOCOL_PREFIX)
