@@ -115,6 +115,8 @@ class PageTest {
 
         void linkLegend(Element chart, @OptionalElement Element legend);
 
+        void linkChart(@OptionalElement Element legend, Element chart);
+
         @OptionalElement
         void reset(Element chart, Element legend);
 
@@ -199,6 +201,13 @@ class PageTest {
                 dumpJsCalls(mockUI),
                 "a hidden optional element should not hold the call");
 
+        connector.linkChart(legend, chart);
+        assertEquals(
+                List.of(new JsCall(ChartConnectorJs.class, "linkChart",
+                        List.of(legend, chart))),
+                dumpJsCalls(mockUI),
+                "an optional element listed first should not own the call");
+
         chart.setVisible(false);
         connector.linkLegend(chart, legend);
         connector.reset(chart, legend);
@@ -207,6 +216,17 @@ class PageTest {
                         List.of(chart, legend))),
                 dumpJsCalls(mockUI),
                 "the first required element should own the call, and a method annotated with @OptionalElement should wait for none");
+
+        connector.linkChart(legend, chart);
+        assertEquals(List.of(), dumpJsCalls(mockUI),
+                "a required element after an optional one should own the call");
+        chart.setVisible(true);
+        assertEquals(List.of(
+                new JsCall(ChartConnectorJs.class, "linkLegend",
+                        List.of(chart, legend)),
+                new JsCall(ChartConnectorJs.class, "linkChart",
+                        List.of(legend, chart))),
+                dumpJsCalls(mockUI));
     }
 
     @JsDefinition

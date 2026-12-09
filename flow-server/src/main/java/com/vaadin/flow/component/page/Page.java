@@ -677,9 +677,10 @@ public class Page implements Serializable {
      * If a method has an {@link Element}, another
      * {@link com.vaadin.flow.dom.Node} or a
      * {@link com.vaadin.flow.component.Component} parameter without
-     * {@link OptionalElement}, that element is the owner of the call. The call
-     * is held on the server while its owner is not attached or not visible, so
-     * a call for a hidden component does not send its data to the browser. The
+     * {@link OptionalElement}, that element is the owner of the call, unless
+     * the method itself is annotated with {@link OptionalElement}. The call is
+     * held on the server while its owner is not attached or not visible, so a
+     * call for a hidden component does not send its data to the browser. The
      * call is queued when the response is written while the owner is attached.
      * If the owner is detached before that, the call waits until the owner is
      * attached again. Once queued, the call is held while the owner is hidden,

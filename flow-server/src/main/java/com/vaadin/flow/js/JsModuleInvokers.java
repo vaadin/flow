@@ -77,9 +77,10 @@ import com.vaadin.flow.dom.Element;
  * <p>
  * If a method has an {@link Element}, another {@link com.vaadin.flow.dom.Node}
  * or a {@link com.vaadin.flow.component.Component} parameter without
- * {@link OptionalElement}, that element is the owner of the call. The call is
- * held on the server while its owner is not attached or not visible. So a call
- * for a hidden component does not send its data to the browser. See
+ * {@link OptionalElement}, that element is the owner of the call, unless the
+ * method itself is annotated with {@link OptionalElement}. The call is held on
+ * the server while its owner is not attached or not visible. So a call for a
+ * hidden component does not send its data to the browser. See
  * {@link OptionalElement} for elements that do not own a call. An
  * {@link Element} argument that does not own the call is <code>null</code> in
  * the browser when the element is not attached when the call is sent. If a
