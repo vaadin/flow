@@ -445,19 +445,14 @@ public class Page implements Serializable {
      *
      * @param expression
      *            the JavaScript expression which return a Promise
+     * @see #addDynamicImport(JsFunction)
      * @since 2.1
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
-     * @deprecated Use {@link #addDynamicImport(JsFunction)} with a function
-     *             that returns the <code>Promise</code>, created with
-     *             {@link JsFunction#of(String, Object...)}. A function declared
-     *             in a {@link JsSnippets} interface also works with a strict
-     *             Content Security Policy.
      */
-    @Deprecated(since = "25.4")
     public void addDynamicImport(String expression) {
         JsCall fallback = JsStringFallbacks.findDeclaredFunction(expression,
                 new Object[0]);
