@@ -191,14 +191,21 @@ class MenuConfigurationTest {
     }
 
     @Test
-    void getMenuEntries_withoutCurrentRequest_returnsServerRoutes() {
+    void getMenuEntries_inUiAccessWithoutRequest_returnsServerRoutes() {
         RouteConfiguration routeConfiguration = RouteConfiguration
                 .forRegistry(registry);
         Arrays.asList(MenuRegistryTest.MyRoute.class,
                 MenuRegistryTest.MyInfo.class)
                 .forEach(routeConfiguration::setAnnotatedRoute);
-        // as in UI.access from a background thread
         CurrentInstance.set(VaadinRequest.class, null);
+
+        assertTrue(MenuConfiguration.getMenuEntries().isEmpty(),
+                "Without a UI or a request the access controls are unknown");
+
+        // as in UI.access from a background thread
+        UI ui = mock(UI.class);
+        when(ui.getInternals()).thenReturn(mock(UIInternals.class));
+        UI.setCurrent(ui);
 
         List<MenuEntry> menuEntries = MenuConfiguration.getMenuEntries();
         assertEquals(2, menuEntries.size());

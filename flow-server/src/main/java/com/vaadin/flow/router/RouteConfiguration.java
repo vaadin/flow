@@ -652,7 +652,9 @@ public class RouteConfiguration implements Serializable {
      * targets with a menu information. Access checking depends on the active
      * {@link VaadinService} and {@link VaadinRequest}.
      * <p>
-     * Automatically adds access controls from UI if available.
+     * Automatically adds access controls from UI if available. Returns an empty
+     * list if there is neither a current UI nor a current request, as the
+     * access controls are then unknown.
      *
      * @return list of accessible menu routes available for handled registry
      * @since 24.5
@@ -665,6 +667,9 @@ public class RouteConfiguration implements Serializable {
                     .filter(BeforeEnterListener.class::isInstance)
                     .map(BeforeEnterListener.class::cast).toList();
             return getRegisteredAccessibleMenuRoutes(accessControls);
+        }
+        if (VaadinRequest.getCurrent() == null) {
+            return Collections.emptyList();
         }
 
         return getRegisteredAccessibleMenuRoutes(Collections.emptyList());
