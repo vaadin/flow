@@ -926,6 +926,47 @@ class JsDefinitionProxyTest {
         }
     }
 
+    // Refused on an element for its @OptionalElement method and through the
+    // page for its method without @JsExpression
+    @JsDefinition
+    public interface EitherRoleJs extends JsInvokers {
+        @OptionalElement
+        @JsExpression("window.alert($0)")
+        void alert(String message);
+
+        void showPopover(String source);
+    }
+
+    @Test
+    void create_testRole_skipsTheChecksOfWhereCallsRun() {
+        assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy.create(EitherRoleJs.class,
+                        JsDefinitionProxy.Role.ELEMENT, call -> null));
+        assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy.create(EitherRoleJs.class,
+                        JsDefinitionProxy.Role.PAGE, call -> null));
+
+        EitherRoleJs recorder = JsDefinitionProxy.create(EitherRoleJs.class,
+                JsDefinitionProxy.Role.TEST, call -> {
+                    calls.add(call);
+                    return null;
+                });
+        recorder.alert("Hello");
+        recorder.showPopover("menu");
+
+        assertEquals(List.of(
+                new JsCall(EitherRoleJs.class, "alert", List.of("Hello")),
+                new JsCall(EitherRoleJs.class, "showPopover", List.of("menu"))),
+                calls);
+    }
+
+    @Test
+    void create_testRole_stillChecksTheDefinition() {
+        assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy.create(UnannotatedJs.class,
+                        JsDefinitionProxy.Role.TEST, call -> null));
+    }
+
     @Test
     void create_stringFallbackMethodWithoutExpression_throws() {
         // A string is matched by the text of the declared expression
