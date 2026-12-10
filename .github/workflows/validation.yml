@@ -850,6 +850,14 @@ jobs:
           path: ~/.m2/repository
           key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
           restore-keys: ${{ runner.os }}-maven-
+      - name: Route Gradle through the Central mirror
+        # -Drelease keeps flow-gradle-plugin in the reactor, which
+        # exec-maven-plugin builds with Gradle, as in the unit-tests job above.
+        # Without this, its plugin resolution goes to Central via the Plugin
+        # Portal and fails with 429.
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
       - name: Build the snapshot
         # -Drelease leaves the never published flow-tests modules out of the
         # reactor and maven.javadoc.skip=false adds the javadoc jars, so the
