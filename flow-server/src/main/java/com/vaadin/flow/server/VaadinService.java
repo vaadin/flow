@@ -1886,29 +1886,40 @@ public abstract class VaadinService implements Serializable {
             closeInactiveUIs(session);
             removeClosedUIs(session);
         } else {
-            if (session.getState() == VaadinSessionState.OPEN) {
-                closeSession(session);
-                if (session.getSession() != null) {
-                    getLogger().debug(
-                            "Closing inactive Vaadin session bound to HTTP session {}",
-                            session.getSession().getId());
-                }
-            }
-            if (session.getSession() != null) {
-                /*
-                 * If the VaadinSession has no WrappedSession then it has
-                 * already been removed from the HttpSession and we do not have
-                 * to do it again
-                 */
-                removeSession(session.getSession());
-            }
-
-            /*
-             * The session was destroyed during this request and therefore no
-             * destroy event has yet been sent
-             */
-            fireSessionDestroy(session);
+            destroyInactiveSession(session);
         }
+    }
+
+    /**
+     * Closes the given session, removes it from its HTTP session and fires the
+     * session destroy event. The HTTP session itself stays valid.
+     *
+     * @param session
+     *            the locked session to destroy
+     */
+    private void destroyInactiveSession(VaadinSession session) {
+        if (session.getState() == VaadinSessionState.OPEN) {
+            closeSession(session);
+            if (session.getSession() != null) {
+                getLogger().debug(
+                        "Closing inactive Vaadin session bound to HTTP session {}",
+                        session.getSession().getId());
+            }
+        }
+        if (session.getSession() != null) {
+            /*
+             * If the VaadinSession has no WrappedSession then it has already
+             * been removed from the HttpSession and we do not have to do it
+             * again
+             */
+            removeSession(session.getSession());
+        }
+
+        /*
+         * The session was destroyed without the container invalidating the HTTP
+         * session, and therefore no destroy event has yet been sent
+         */
+        fireSessionDestroy(session);
     }
 
     /**
@@ -2000,7 +2011,8 @@ public abstract class VaadinService implements Serializable {
 
     /**
      * Closes and removes the UIs of sessions where every UI has missed its
-     * heartbeats, without waiting for a request to the session.
+     * heartbeats, without waiting for a request to the session, and then closes
+     * those sessions too.
      * <p>
      * Inactive UIs are otherwise only closed at the end of a request to their
      * session. When the user closes the whole browser and the browser does not
@@ -2014,6 +2026,13 @@ public abstract class VaadinService implements Serializable {
      * every UI active. The UIs are closed with the session locked and the
      * session and UI current, as when a session expires, but without a current
      * request.
+     * <p>
+     * Once all its UIs are removed, the session is closed and removed from its
+     * HTTP session, and its destroy listeners are called, as for an idle
+     * session with {@link DeploymentConfiguration#isCloseIdleSessions()}. The
+     * HTTP session itself, with any other state stored in it, is left to the
+     * container. A UI with an ongoing upload or download keeps its session
+     * open.
      */
     void closeAbandonedUIs() {
         List<VaadinSession> sessions;
@@ -2040,6 +2059,9 @@ public abstract class VaadinService implements Serializable {
                                 .noneMatch(this::isUIActive)) {
                     closeInactiveUIs(session);
                     removeClosedUIs(session);
+                    if (session.getUIs().isEmpty()) {
+                        destroyInactiveSession(session);
+                    }
                 }
             } catch (Exception e) {
                 session.getErrorHandler().error(new ErrorEvent(e));

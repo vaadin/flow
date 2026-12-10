@@ -1280,7 +1280,7 @@ class VaadinServiceTest {
     }
 
     @Test
-    void closeAbandonedUIs_allUIsMissedHeartbeats_uisDetachedWithoutRequest()
+    void closeAbandonedUIs_allUIsMissedHeartbeats_uisDetachedAndSessionDestroyedWithoutRequest()
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
         configuration.setHeartbeatInterval(1);
@@ -1291,6 +1291,8 @@ class VaadinServiceTest {
             List<Throwable> errors = Collections
                     .synchronizedList(new ArrayList<>());
             CountDownLatch detached = new CountDownLatch(2);
+            CountDownLatch destroyed = new CountDownLatch(1);
+            service.addSessionDestroyListener(event -> destroyed.countDown());
             List<String> detachContexts = Collections
                     .synchronizedList(new ArrayList<>());
             session.lock();
@@ -1321,19 +1323,18 @@ class VaadinServiceTest {
             assertEquals(List.of(), errors);
             assertEquals(List.of("true,true,true", "true,true,true"),
                     detachContexts);
-            session.lock();
-            try {
-                assertTrue(session.getUIs().isEmpty());
-            } finally {
-                session.unlock();
-            }
+            assertTrue(destroyed.await(10, TimeUnit.SECONDS),
+                    "The session should be destroyed once its UIs are gone");
+            assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+            verify(session.getSession())
+                    .removeAttribute(service.getSessionAttributeName());
         } finally {
             service.destroy();
         }
     }
 
     @Test
-    void closeAbandonedUIs_oneUIStillSendsHeartbeats_noUIDetachedUntilItStops() {
+    void closeAbandonedUIs_oneUIStillSendsHeartbeats_nothingClosedUntilItStops() {
         MockVaadinServletService service = createService();
         MockVaadinSession session = createSessionServedByRequest(service);
         List<UI> detached = new ArrayList<>();
@@ -1355,6 +1356,7 @@ class VaadinServiceTest {
 
         service.closeAbandonedUIs();
         assertEquals(List.of(), detached);
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
 
         session.lock();
         try {
@@ -1365,6 +1367,7 @@ class VaadinServiceTest {
         }
         service.closeAbandonedUIs();
         assertEquals(2, detached.size());
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
     }
 
     @Test
@@ -1414,12 +1417,24 @@ class VaadinServiceTest {
             VaadinService service) {
         WrappedSession wrappedSession = mock(WrappedSession.class);
         when(wrappedSession.getId()).thenReturn("abandoned-session");
-        return new MockVaadinSession(service) {
+        MockVaadinSession session = new MockVaadinSession(service) {
             @Override
             public WrappedSession getSession() {
                 return wrappedSession;
             }
         };
+        when(wrappedSession.getAttribute(service.getServiceName() + ".lock"))
+                .thenReturn(session.getLockInstance());
+        return session;
+    }
+
+    private static VaadinSessionState getStateLocked(VaadinSession session) {
+        session.lock();
+        try {
+            return session.getState();
+        } finally {
+            session.unlock();
+        }
     }
 
     private static UI addUI(VaadinSession session) {
