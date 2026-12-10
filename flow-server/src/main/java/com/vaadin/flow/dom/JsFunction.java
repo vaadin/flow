@@ -133,12 +133,7 @@ public final class JsFunction implements JsSnippet {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare the function in a {@link JsSnippets}
-     *             interface, as the class documentation shows, and get it with
-     *             {@link JsSnippets#of(Class)}.
      */
-    @Deprecated(since = "25.4")
     public static JsFunction of(String body, @Nullable Object... captures) {
         Objects.requireNonNull(body, "body");
         Objects.requireNonNull(captures, "captures");
