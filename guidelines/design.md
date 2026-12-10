@@ -217,9 +217,9 @@ annotating existing classes in the Nullability section of
   `addJsInitializer(String, Object...)` all take a varargs array of JavaScript
   arguments, and all treat a `null` array as no arguments. The strict Content
   Security Policy mode rejects the two string-based ones unless the string is
-  declared in an interface marked `@JsStringFallback`, and
-  `addJsInitializer(String, Object...)` is deprecated, but they keep the same
-  contract. A caller should not find that `null` is accepted by one and throws
+  declared in an interface marked `@JsStringFallback`.
+  `addJsInitializer(String, Object...)` is also deprecated. Both still keep the
+  same contract. A caller should not find that `null` is accepted by one and throws
   a `NullPointerException` in another.
 - **Package-level `@NullMarked` covers every class.** With NullAway's
   `OnlyNullMarked`, `@NullMarked` in `package-info.java` makes every class in
