@@ -45,6 +45,13 @@ public final class MenuConfiguration {
     /**
      * Collect ordered list of menu entries for menu population. All client
      * views are collected and any accessible server views.
+     * <p>
+     * Can be called without a current request, e.g. in {@code UI.access}, as
+     * long as there is a current UI. The access controls then check access
+     * without a request: the default {@code NavigationAccessControl} treats the
+     * user as anonymous, so only views that allow anonymous access are
+     * included. The Spring integration finds the logged-in user through the
+     * session. Without a current UI and request, no server views are included.
      *
      * @return ordered list of {@link MenuEntry} instances
      */

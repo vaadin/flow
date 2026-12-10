@@ -654,7 +654,9 @@ public class RouteConfiguration implements Serializable {
      * <p>
      * Automatically adds access controls from UI if available. Returns an empty
      * list if there is neither a current UI nor a current request, as the
-     * access controls are then unknown.
+     * access controls are then unknown. With a current UI but no request, e.g.
+     * in {@code UI.access}, the default {@code NavigationAccessControl} treats
+     * the user as anonymous.
      *
      * @return list of accessible menu routes available for handled registry
      * @since 24.5
