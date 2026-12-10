@@ -405,6 +405,22 @@ class ServerRpcHandlerTest {
     }
 
     @Test
+    void handleRpc_unloadBeacon_pushNotConnected_closesUIWithoutDisconnect()
+            throws InvalidUIDLSecurityKeyException, IOException,
+            ServerRpcHandler.MessageIdSyncException {
+        PushConnection pushConnection = mock(PushConnection.class);
+        when(pushConnection.isConnected()).thenReturn(false);
+        when(uiInternals.getPushConnection()).thenReturn(pushConnection);
+
+        StringReader reader = new StringReader("{\"csrfToken\": \"" + csrfToken
+                + "\", \"rpc\":[], \"UNLOAD\": true, \"clientId\":0}");
+        serverRpcHandler.handleRpc(ui, reader, request);
+
+        verify(pushConnection, never()).disconnect();
+        verify(ui).close();
+    }
+
+    @Test
     void handleRpc_unloadBeacon_preserveOnRefresh_doesNotDisconnectPush()
             throws InvalidUIDLSecurityKeyException, IOException,
             ServerRpcHandler.MessageIdSyncException {
