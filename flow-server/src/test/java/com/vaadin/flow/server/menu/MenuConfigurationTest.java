@@ -191,6 +191,21 @@ class MenuConfigurationTest {
     }
 
     @Test
+    void getMenuEntries_withoutCurrentRequest_returnsServerRoutes() {
+        RouteConfiguration routeConfiguration = RouteConfiguration
+                .forRegistry(registry);
+        Arrays.asList(MenuRegistryTest.MyRoute.class,
+                MenuRegistryTest.MyInfo.class)
+                .forEach(routeConfiguration::setAnnotatedRoute);
+        // as in UI.access from a background thread
+        CurrentInstance.set(VaadinRequest.class, null);
+
+        List<MenuEntry> menuEntries = MenuConfiguration.getMenuEntries();
+        assertEquals(2, menuEntries.size());
+        assertOrder(menuEntries, new String[] { "/home", "/info" });
+    }
+
+    @Test
     void getMenuItemsList_assertOrder() {
         RouteConfiguration routeConfiguration = RouteConfiguration
                 .forRegistry(registry);

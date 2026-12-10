@@ -22,8 +22,10 @@ import jakarta.servlet.ServletContext;
 import java.security.Principal;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -32,6 +34,8 @@ import org.mockito.Mockito;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.di.Instantiator;
+import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.router.BeforeEnterListener;
 import com.vaadin.flow.router.Menu;
 import com.vaadin.flow.router.Route;
@@ -61,8 +65,13 @@ class RouteRegistryMenuAccessTest {
         this.vaadinRequest = mock(VaadinRequest.class);
     }
 
+    @AfterEach
+    void cleanup() {
+        CurrentInstance.clearAll();
+    }
+
     @Test
-    void getRegisteredAccessibleMenuRoutes_withoutRequest_returnEmpty() {
+    void getRegisteredAccessibleMenuRoutes_withoutRequestAndVaadinService_returnEmpty() {
         assertEquals(0,
                 registry.getRegisteredAccessibleMenuRoutes(null, null).size(),
                 "No accessible menu routes should be available without VaadinService.");
@@ -150,7 +159,36 @@ class RouteRegistryMenuAccessTest {
 
     @Test
     void getRegisteredAccessibleMenuRoutes_withNavAccessControl_anonymous() {
-        testAsAnonymous(new NavigationAccessControl());
+        testAsAnonymous(vaadinRequest, new NavigationAccessControl());
+    }
+
+    @Test
+    void getRegisteredAccessibleMenuRoutes_withNavAccessControlWithoutRequest_checksAccessAsAnonymous() {
+        testAsAnonymous(null, new NavigationAccessControl());
+    }
+
+    @Test
+    void getRegisteredAccessibleMenuRoutes_withoutRequest_accessControlResolvesUser() {
+        mockInstantiator(MenuAccessControl.PopulateClientMenu.ALWAYS);
+        NavigationAccessControl accessControl = new NavigationAccessControl() {
+            @Override
+            protected Principal getPrincipal(VaadinRequest request) {
+                return () -> "vaadin_user";
+            }
+
+            @Override
+            protected Predicate<String> getRolesChecker(VaadinRequest request) {
+                return "admin"::equals;
+            }
+        };
+
+        registry.clean();
+        registry.setRoute("hasmenu", MyMenuRouteRolesAllowedAdmin.class,
+                Collections.emptyList());
+        assertEquals(1,
+                registry.getRegisteredAccessibleMenuRoutes(null,
+                        List.of(accessControl)).size(),
+                "Admin menu route should be available to a user resolved without a request.");
     }
 
     @Test
@@ -162,7 +200,8 @@ class RouteRegistryMenuAccessTest {
         mockInstantiator(MenuAccessControl.PopulateClientMenu.ALWAYS);
     }
 
-    private void testAsAnonymous(BeforeEnterListener... withAccessControls) {
+    private void testAsAnonymous(VaadinRequest vaadinRequest,
+            BeforeEnterListener... withAccessControls) {
         setupForAnonymous();
 
         List<BeforeEnterListener> accessControls = Stream.of(withAccessControls)
@@ -259,6 +298,9 @@ class RouteRegistryMenuAccessTest {
             MenuAccessControl.PopulateClientMenu populateClientSideMenu) {
         var vaadinService = mock(VaadinService.class);
         when(vaadinRequest.getService()).thenReturn(vaadinService);
+        when(vaadinService.getDeploymentConfiguration())
+                .thenReturn(mock(DeploymentConfiguration.class));
+        VaadinService.setCurrent(vaadinService);
         var instantiator = mock(Instantiator.class);
         when(vaadinService.getInstantiator()).thenReturn(instantiator);
         Router router = mock(Router.class);
