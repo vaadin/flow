@@ -204,7 +204,8 @@ class MenuConfigurationTest {
 
         // as in UI.access from a background thread
         UI ui = mock(UI.class);
-        when(ui.getInternals()).thenReturn(mock(UIInternals.class));
+        UIInternals uiInternals = mock(UIInternals.class);
+        when(ui.getInternals()).thenReturn(uiInternals);
         UI.setCurrent(ui);
 
         List<MenuEntry> menuEntries = MenuConfiguration.getMenuEntries();

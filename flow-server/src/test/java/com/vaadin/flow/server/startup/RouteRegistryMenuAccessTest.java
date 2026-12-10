@@ -188,8 +188,10 @@ class RouteRegistryMenuAccessTest {
     }
 
     private static void setCurrentService(VaadinService vaadinService) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
         when(vaadinService.getDeploymentConfiguration())
-                .thenReturn(mock(DeploymentConfiguration.class));
+                .thenReturn(configuration);
         VaadinService.setCurrent(vaadinService);
     }
 
