@@ -36,7 +36,6 @@ public class ShortcutLocatorView extends Div {
 
     private int count;
 
-    @SuppressWarnings("deprecation")
     public ShortcutLocatorView() {
         Div result = new Div("0");
         result.setId(RESULT_ID);
