@@ -118,8 +118,8 @@ public final class JsDefinitionProxy {
     }
 
     /**
-     * Where the calls of a JavaScript definition run. The role decides which
-     * checks the interface must pass.
+     * Where the calls of a JavaScript definition run, or that a test only
+     * records them. The role decides which checks the interface must pass.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      */
@@ -193,8 +193,8 @@ public final class JsDefinitionProxy {
      * @param definitionType
      *            the JavaScript definition, not <code>null</code>
      * @param role
-     *            where the calls run, which decides the checks of the
-     *            interface, not <code>null</code>
+     *            where the calls run, or that a test only records them, which
+     *            decides the checks of the interface, not <code>null</code>
      * @param runner
      *            what runs a call of the interface, not <code>null</code>
      * @return an implementation of the interface, not <code>null</code>

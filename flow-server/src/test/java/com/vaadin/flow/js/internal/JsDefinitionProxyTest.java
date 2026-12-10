@@ -961,6 +961,13 @@ class JsDefinitionProxyTest {
     }
 
     @Test
+    void create_testRole_stillChecksTheDefinition() {
+        assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy.create(UnannotatedJs.class,
+                        JsDefinitionProxy.Role.TEST, call -> null));
+    }
+
+    @Test
     void create_stringFallbackMethodWithoutExpression_throws() {
         // A string is matched by the text of the declared expression
         IllegalArgumentException exception = assertThrows(
