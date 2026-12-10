@@ -334,6 +334,23 @@ class DefaultDeploymentConfigurationTest {
     }
 
     @Test
+    void closeSessionsAfterHeartbeatTimeout_defaultsToFalse() {
+        DefaultDeploymentConfiguration config = createDeploymentConfig(
+                new Properties());
+
+        assertFalse(config.isCloseSessionsAfterHeartbeatTimeout());
+    }
+
+    @Test
+    void closeSessionsAfterHeartbeatTimeout_configurableViaPropertyParameter() {
+        Properties init = new Properties();
+        init.put("closeSessionsAfterHeartbeatTimeout", "true");
+        DefaultDeploymentConfiguration config = createDeploymentConfig(init);
+
+        assertTrue(config.isCloseSessionsAfterHeartbeatTimeout());
+    }
+
+    @Test
     void checkLockStrategy_unrecognizedValue_fallsBackToAssert() {
         Properties init = new Properties();
         init.put(InitParameters.SERVLET_PARAMETER_SESSION_LOCK_CHECK_STRATEGY,

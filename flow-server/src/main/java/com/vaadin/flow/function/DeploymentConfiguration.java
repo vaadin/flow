@@ -145,11 +145,11 @@ public interface DeploymentConfiguration
      * browser.
      * <p>
      * UIs that miss their heartbeats are closed in any case. When this is
-     * {@code true}, the session is then closed too: its destroy listeners are
-     * called, and its attributes and session-scoped beans are dropped, without
-     * waiting for the HTTP session to expire. The HTTP session itself is left
-     * valid. A tab whose timers were suspended for longer than the heartbeat
-     * timeout, such as on a sleeping laptop, also loses its session.
+     * {@code true}, the session is then closed too, without waiting for the
+     * HTTP session to expire. Its destroy listeners are called, and its
+     * attributes and session-scoped beans are dropped. The HTTP session itself
+     * is left valid. A tab whose timers were suspended for longer than the
+     * heartbeat timeout, such as on a sleeping laptop, also loses its session.
      * <p>
      * A session is not closed while any of its UIs is still active, and not
      * when the application closed its UIs with
