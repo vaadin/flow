@@ -1383,8 +1383,11 @@ class VaadinServiceTest {
                 configuration, false);
         // An executor that destroy() does not shut down, as an application
         // can provide
-        service.init(new MockInstantiator(
-                event -> event.setExecutor(Runnable::run)));
+        CountDownLatch scheduledCleanupRan = new CountDownLatch(1);
+        service.init(new MockInstantiator(event -> event.setExecutor(task -> {
+            task.run();
+            scheduledCleanupRan.countDown();
+        })));
         MockVaadinSession session = createSessionServedByRequest(service);
         AtomicInteger detachCount = new AtomicInteger();
 
@@ -1401,9 +1404,8 @@ class VaadinServiceTest {
             session.unlock();
             CurrentInstance.clearAll();
         }
-        // Waits on purpose, as nothing happening cannot be polled for: long
-        // enough for two cleanups had the service not been destroyed
-        Thread.sleep(2_500);
+        // The cleanup scheduled before destroy() still fires
+        assertTrue(scheduledCleanupRan.await(10, TimeUnit.SECONDS));
 
         assertEquals(0, detachCount.get());
     }
