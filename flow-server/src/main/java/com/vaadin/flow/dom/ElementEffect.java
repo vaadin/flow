@@ -132,8 +132,9 @@ public final class ElementEffect implements Serializable {
      * active while the element is attached and inactive while it is detached.
      * <p>
      * The effect runs once right away. If the element is not attached yet, that
-     * run has no UI to use, and an exception thrown by it is thrown from this
-     * method. While the element is attached, the effect runs again whenever a
+     * run has no UI to use, and an exception thrown by it goes to the uncaught
+     * exception handler of the current thread instead of the session error
+     * handler. While the element is attached, the effect runs again whenever a
      * signal it read has changed. When the element is attached again after a
      * detach, the effect runs if a signal it read has changed in the meantime.
      * <p>
@@ -173,8 +174,9 @@ public final class ElementEffect implements Serializable {
      * background thread or another user modifying a shared signal).
      * <p>
      * The effect runs once right away. If the element is not attached yet, that
-     * run has no UI to use, and an exception thrown by it is thrown from this
-     * method. While the element is attached, the effect runs again whenever a
+     * run has no UI to use, and an exception thrown by it goes to the uncaught
+     * exception handler of the current thread instead of the session error
+     * handler. While the element is attached, the effect runs again whenever a
      * signal it read has changed. When the element is attached again after a
      * detach, the effect runs if a signal it read has changed in the meantime.
      * <p>

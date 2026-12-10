@@ -146,7 +146,8 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      * <p>
      * An effect created in a constructor therefore first runs before the
      * component is attached: {@link Component#getUI()} is empty, and an
-     * exception thrown by that run is thrown from this method. To use the UI in
+     * exception thrown by that run goes to the uncaught exception handler of
+     * the current thread instead of the session error handler. To use the UI in
      * the effect, create the effect on attach and close it on detach:
      *
      * <pre>
@@ -154,9 +155,9 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      *         () -&gt; label.setText(ui.localeSignal().get().toString())));
      * </pre>
      * <p>
-     * Otherwise, it is recommended to create an effect once in a component
-     * constructor and rely on the automatic enabling and disabling of the
-     * effect as the owner component is attached and detached.
+     * Otherwise, create the effect once in the component constructor. It then
+     * becomes active and inactive as the owner component is attached and
+     * detached.
      *
      * @param owner
      *            the owner component for which the effect is applied, must not
@@ -198,7 +199,8 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      * <p>
      * An effect created in a constructor therefore first runs before the
      * component is attached: {@link Component#getUI()} is empty, and an
-     * exception thrown by that run is thrown from this method. To use the UI in
+     * exception thrown by that run goes to the uncaught exception handler of
+     * the current thread instead of the session error handler. To use the UI in
      * the effect, create the effect on attach and close it on detach:
      *
      * <pre>
@@ -206,9 +208,9 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      *         () -&gt; label.setText(ui.localeSignal().get().toString())));
      * </pre>
      * <p>
-     * Otherwise, it is recommended to create an effect once in a component
-     * constructor and rely on the automatic enabling and disabling of the
-     * effect as the owner component is attached and detached.
+     * Otherwise, create the effect once in the component constructor. It then
+     * becomes active and inactive as the owner component is attached and
+     * detached.
      *
      * @param owner
      *            the owner component for which the effect is applied, must not
