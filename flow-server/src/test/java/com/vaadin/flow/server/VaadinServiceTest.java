@@ -65,6 +65,7 @@ import com.vaadin.flow.i18n.TranslationFileRequestHandler;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.UsageStatistics;
 import com.vaadin.flow.internal.menu.MenuRegistry;
+import com.vaadin.flow.internal.streams.ActiveTransfer;
 import com.vaadin.flow.router.Layout;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouteConfiguration;
@@ -1368,6 +1369,35 @@ class VaadinServiceTest {
         service.closeAbandonedUIs();
         assertEquals(2, detached.size());
         assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
+    void closeAbandonedUIs_abandonedUIHasActiveTransfer_sessionStaysOpen() {
+        MockVaadinServletService service = createService();
+        MockVaadinSession session = createSessionServedByRequest(service);
+        UI abandoned;
+        session.lock();
+        try {
+            abandoned = addUI(session);
+            service.cleanupSession(session);
+            abandoned.getInternals()
+                    .registerActiveTransfer(mock(ActiveTransfer.class));
+            abandoned.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        service.closeAbandonedUIs();
+
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+        session.lock();
+        try {
+            assertEquals(List.of(abandoned), List.copyOf(session.getUIs()));
+        } finally {
+            session.unlock();
+        }
     }
 
     @Test

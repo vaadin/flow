@@ -234,9 +234,9 @@ public abstract class VaadinService implements Serializable {
 
     /**
      * The sessions that have served a request through this service and have not
-     * been destroyed, so that their UIs can be closed when no request comes
-     * anymore. Weak, so that a session the container has dropped or swapped out
-     * to disk can still be garbage collected.
+     * been destroyed, so that their UIs, and then the sessions, can be closed
+     * when no request comes anymore. Weak, so that a session the container has
+     * dropped or swapped out to disk can still be garbage collected.
      * <p>
      * Transient for the same reason as {@link #initCompleted}.
      */
@@ -1916,8 +1916,9 @@ public abstract class VaadinService implements Serializable {
         }
 
         /*
-         * The session was destroyed without the container invalidating the HTTP
-         * session, and therefore no destroy event has yet been sent
+         * The container did not invalidate the HTTP session, so it sends no
+         * destroy event. Removing the attribute outside a request may already
+         * have fired one; a second call does nothing for a closed session.
          */
         fireSessionDestroy(session);
     }
@@ -2028,11 +2029,11 @@ public abstract class VaadinService implements Serializable {
      * request.
      * <p>
      * Once all its UIs are removed, the session is closed and removed from its
-     * HTTP session, and its destroy listeners are called, as for an idle
-     * session with {@link DeploymentConfiguration#isCloseIdleSessions()}. The
-     * HTTP session itself, with any other state stored in it, is left to the
-     * container. A UI with an ongoing upload or download keeps its session
-     * open.
+     * HTTP session, and its destroy listeners are called. This happens whatever
+     * {@link DeploymentConfiguration#isCloseIdleSessions()} says, as no UI is
+     * left to use the session. The HTTP session itself, with any other state
+     * stored in it, is left to the container. A UI with an ongoing upload or
+     * download keeps its session open.
      */
     void closeAbandonedUIs() {
         List<VaadinSession> sessions;
