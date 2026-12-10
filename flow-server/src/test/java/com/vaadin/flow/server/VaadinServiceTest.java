@@ -1279,6 +1279,98 @@ class VaadinServiceTest {
                 "An action registered to run once the service is initialized should have run");
     }
 
+    @Test
+    void closeAbandonedUIs_allUIsMissedHeartbeats_uisDetachedWithoutRequest()
+            throws InterruptedException {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setHeartbeatInterval(1);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration);
+        try {
+            MockVaadinSession session = createSessionServedByRequest(service);
+            CountDownLatch detached = new CountDownLatch(2);
+            List<String> detachContexts = Collections
+                    .synchronizedList(new ArrayList<>());
+            session.lock();
+            try {
+                List<UI> uis = List.of(addUI(session), addUI(session));
+                // The end of the last request this session gets
+                service.cleanupSession(session);
+                for (UI ui : uis) {
+                    ui.addDetachListener(event -> {
+                        detachContexts.add((UI.getCurrent() == ui) + ","
+                                + (VaadinSession.getCurrent() == session) + ","
+                                + (VaadinRequest.getCurrent() == null));
+                        detached.countDown();
+                    });
+                    ui.getInternals().setLastHeartbeatTimestamp(
+                            System.currentTimeMillis() - 10_000);
+                }
+            } finally {
+                session.unlock();
+                CurrentInstance.clearAll();
+            }
+
+            assertTrue(detached.await(10, TimeUnit.SECONDS),
+                    "UIs that missed their heartbeats should be detached without waiting for a request");
+            assertEquals(List.of("true,true,true", "true,true,true"),
+                    detachContexts);
+            session.lock();
+            try {
+                assertTrue(session.getUIs().isEmpty());
+            } finally {
+                session.unlock();
+            }
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @Test
+    void closeAbandonedUIs_oneUIStillSendsHeartbeats_noUIDetached() {
+        MockVaadinServletService service = createService();
+        MockVaadinSession session = createSessionServedByRequest(service);
+        AtomicInteger detachCount = new AtomicInteger();
+        session.lock();
+        try {
+            UI alive = addUI(session);
+            UI abandoned = addUI(session);
+            alive.addDetachListener(event -> detachCount.incrementAndGet());
+            abandoned.addDetachListener(event -> detachCount.incrementAndGet());
+            // The end of the last request so far
+            service.cleanupSession(session);
+            abandoned.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        service.closeAbandonedUIs();
+
+        assertEquals(0, detachCount.get());
+    }
+
+    private static MockVaadinSession createSessionServedByRequest(
+            VaadinService service) {
+        WrappedSession wrappedSession = mock(WrappedSession.class);
+        when(wrappedSession.getId()).thenReturn("abandoned-session");
+        return new MockVaadinSession(service) {
+            @Override
+            public WrappedSession getSession() {
+                return wrappedSession;
+            }
+        };
+    }
+
+    private static UI addUI(VaadinSession session) {
+        UI ui = new UI();
+        ui.getInternals().setSession(session);
+        ui.doInit(mock(VaadinRequest.class), session.getNextUIid(), "app");
+        session.addUI(ui);
+        return ui;
+    }
+
     private InstantiatorFactory createInstantiatorFactory() {
         InstantiatorFactory factory = mock(InstantiatorFactory.class);
 

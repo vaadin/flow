@@ -16,6 +16,7 @@
 package com.vaadin.flow.internal;
 
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import com.vaadin.flow.component.UI;
@@ -61,6 +62,35 @@ public final class SessionLockScope implements AutoCloseable {
         Map<Class<?>, CurrentInstance> instances = CurrentInstance
                 .getInstances();
         session.lock();
+        VaadinSession.setCurrent(session);
+        return new SessionLockScope(session, instances);
+    }
+
+    /**
+     * Locks the given session and makes it the current session, like
+     * {@link #lock(VaadinSession)}, but only if the lock is free right now.
+     * <p>
+     * Use this for work that can be skipped while someone else holds the lock
+     * or waits for it, such as periodic cleanup that the lock holder will also
+     * do when it is done.
+     *
+     * @param session
+     *            the session to lock, not <code>null</code>
+     * @return the scope that unlocks the session when closed, or
+     *         <code>null</code> if the lock was not free
+     */
+    public static SessionLockScope tryLock(VaadinSession session) {
+        Map<Class<?>, CurrentInstance> instances = CurrentInstance
+                .getInstances();
+        try {
+            // tryLock() would be shorter, but it does not guarantee fairness
+            if (!session.getLockInstance().tryLock(0, TimeUnit.SECONDS)) {
+                return null;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
         VaadinSession.setCurrent(session);
         return new SessionLockScope(session, instances);
     }

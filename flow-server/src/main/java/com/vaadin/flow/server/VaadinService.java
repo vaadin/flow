@@ -23,6 +23,7 @@ import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.io.Serializable;
 import java.lang.Thread.Builder.OfVirtual;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -40,6 +41,7 @@ import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -230,6 +232,19 @@ public abstract class VaadinService implements Serializable {
      */
     private static final long INIT_NOTIFICATION_DELAY_MS = 50;
 
+    /**
+     * The sessions that have served a request through this service and have not
+     * been destroyed, so that their UIs can be closed when no request comes
+     * anymore. Weak, so that a session the container has dropped or swapped out
+     * to disk can still be garbage collected.
+     * <p>
+     * Transient for the same reason as {@link #initCompleted}.
+     */
+    private final transient Set<VaadinSession> sessionsServed = Collections
+            .synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+    private volatile boolean destroyed;
+
     private Router router;
 
     private Instantiator instantiator;
@@ -403,6 +418,7 @@ public abstract class VaadinService implements Serializable {
         }
 
         initialized = true;
+        scheduleAbandonedUICleanup();
     }
 
     /**
@@ -1142,6 +1158,7 @@ public abstract class VaadinService implements Serializable {
      */
     public void fireSessionDestroy(VaadinSession vaadinSession) {
         final VaadinSession session = vaadinSession;
+        sessionsServed.remove(session);
         session.access(() -> {
             if (session.getState() == VaadinSessionState.CLOSED) {
                 return;
@@ -1856,11 +1873,16 @@ public abstract class VaadinService implements Serializable {
      * Called at the end of a request, after sending the response. Closes
      * inactive UIs in the given session, removes closed UIs from the session,
      * and closes the session if it is itself inactive.
+     * <p>
+     * A session that stays active is remembered, so that
+     * {@link #closeAbandonedUIs()} can close its UIs if no request comes
+     * anymore.
      *
      * @param session
      */
     void cleanupSession(VaadinSession session) {
         if (isSessionActive(session)) {
+            sessionsServed.add(session);
             closeInactiveUIs(session);
             removeClosedUIs(session);
         } else {
@@ -1937,6 +1959,91 @@ public abstract class VaadinService implements Serializable {
             }
         }
 
+    }
+
+    /**
+     * Schedules the next {@link #closeAbandonedUIs()} one heartbeat interval
+     * from now, on the service executor. Nothing is scheduled when heartbeats
+     * are disabled or the service has been destroyed.
+     * <p>
+     * The scheduled task refers to the service weakly, so that a service that
+     * is no longer used, such as one that was not destroyed when its
+     * application was undeployed, can be garbage collected without waiting for
+     * the task.
+     */
+    private void scheduleAbandonedUICleanup() {
+        int interval = getDeploymentConfiguration().getHeartbeatInterval();
+        Executor serviceExecutor = getExecutor();
+        if (interval <= 0 || destroyed || serviceExecutor == null) {
+            return;
+        }
+        WeakReference<VaadinService> serviceRef = new WeakReference<>(this);
+        CompletableFuture.runAsync(() -> runAbandonedUICleanup(serviceRef),
+                CompletableFuture.delayedExecutor(interval, TimeUnit.SECONDS,
+                        serviceExecutor));
+    }
+
+    private static void runAbandonedUICleanup(
+            WeakReference<VaadinService> serviceRef) {
+        VaadinService service = serviceRef.get();
+        if (service == null) {
+            return;
+        }
+        try {
+            service.runWithServiceContext(service::closeAbandonedUIs);
+        } catch (Exception e) {
+            getLogger().error("Closing abandoned UIs failed", e);
+        } finally {
+            service.scheduleAbandonedUICleanup();
+        }
+    }
+
+    /**
+     * Closes and removes the UIs of sessions where every UI has missed its
+     * heartbeats, without waiting for a request to the session.
+     * <p>
+     * Inactive UIs are otherwise only closed at the end of a request to their
+     * session. When the user closes the whole browser and the browser does not
+     * report it, no such request comes, and the UIs stay attached until the
+     * session expires. This runs periodically for that case.
+     * <p>
+     * A session where at least one UI is still active is skipped: that UI's
+     * next heartbeat ends with the same cleanup, with the request context in
+     * place. A session whose lock is held or waited for is skipped too, as its
+     * current lock holder may be about to handle a request. The UIs are closed
+     * with the session locked and the session and UI current, as when a session
+     * expires, but without a current request.
+     */
+    void closeAbandonedUIs() {
+        List<VaadinSession> sessions;
+        synchronized (sessionsServed) {
+            sessions = new ArrayList<>(sessionsServed);
+        }
+        for (VaadinSession session : sessions) {
+            closeAbandonedUIs(session);
+        }
+    }
+
+    private void closeAbandonedUIs(VaadinSession session) {
+        SessionLockScope lock = SessionLockScope.tryLock(session);
+        if (lock == null) {
+            return;
+        }
+        lock.onUnlockFailure(e -> getLogger().error(
+                "Unlocking a session after closing its abandoned UIs failed",
+                e));
+        try (lock) {
+            try {
+                if (isSessionActive(session) && !session.getUIs().isEmpty()
+                        && session.getUIs().stream()
+                                .noneMatch(this::isUIActive)) {
+                    closeInactiveUIs(session);
+                    removeClosedUIs(session);
+                }
+            } catch (Exception e) {
+                session.getErrorHandler().error(new ErrorEvent(e));
+            }
+        }
     }
 
     /**
@@ -2836,6 +2943,7 @@ public abstract class VaadinService implements Serializable {
      * @see jakarta.servlet.Servlet#destroy()
      */
     public void destroy() {
+        destroyed = true;
         ServiceDestroyEvent event = new ServiceDestroyEvent(this);
         if (defaultExecutorInUse && executor instanceof ExecutorService cast) {
             cast.shutdownNow();
