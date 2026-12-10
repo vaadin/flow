@@ -135,13 +135,13 @@ public final class ElementEffect implements Serializable {
      * The effect runs once right away. If the element is not attached yet, that
      * run has no UI to use, and an exception thrown by it goes to the uncaught
      * exception handler of the current thread instead of the session error
-     * handler. Two exceptions are still thrown from this method:
-     * {@link MissingSignalUsageException} if that run reads no signal, also
-     * when it failed before reading one, and {@link DeniedSignalUsageException}
-     * if it reads a signal where that is not allowed. While the element is
-     * attached, the effect runs again whenever a signal it read has changed.
-     * When the element is attached again after a detach, the effect runs if a
-     * signal it read has changed in the meantime.
+     * handler. This method still throws {@link MissingSignalUsageException} if
+     * the first run reads no signal, even if it failed before reading one. It
+     * throws {@link DeniedSignalUsageException} if the first run reads a signal
+     * where that is not allowed. While the element is attached, the effect runs
+     * again whenever a signal it read has changed. When the element is attached
+     * again after a detach, the effect runs if a signal it read has changed in
+     * the meantime.
      * <p>
      * Example of usage:
      *
@@ -181,13 +181,13 @@ public final class ElementEffect implements Serializable {
      * The effect runs once right away. If the element is not attached yet, that
      * run has no UI to use, and an exception thrown by it goes to the uncaught
      * exception handler of the current thread instead of the session error
-     * handler. Two exceptions are still thrown from this method:
-     * {@link MissingSignalUsageException} if that run reads no signal, also
-     * when it failed before reading one, and {@link DeniedSignalUsageException}
-     * if it reads a signal where that is not allowed. While the element is
-     * attached, the effect runs again whenever a signal it read has changed.
-     * When the element is attached again after a detach, the effect runs if a
-     * signal it read has changed in the meantime.
+     * handler. This method still throws {@link MissingSignalUsageException} if
+     * the first run reads no signal, even if it failed before reading one. It
+     * throws {@link DeniedSignalUsageException} if the first run reads a signal
+     * where that is not allowed. While the element is attached, the effect runs
+     * again whenever a signal it read has changed. When the element is attached
+     * again after a detach, the effect runs if a signal it read has changed in
+     * the meantime.
      * <p>
      * Example of usage:
      *

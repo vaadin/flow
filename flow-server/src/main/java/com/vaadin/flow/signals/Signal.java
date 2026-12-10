@@ -147,12 +147,12 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      * An effect created in a constructor therefore first runs before the
      * component is attached: {@link Component#getUI()} is empty, and an
      * exception thrown by that run goes to the uncaught exception handler of
-     * the current thread instead of the session error handler. Two exceptions
-     * are still thrown from this method: {@link MissingSignalUsageException} if
-     * that run reads no signal, also when it failed before reading one, and
-     * {@link DeniedSignalUsageException} if it reads a signal where that is not
-     * allowed. To use the UI in the effect, create the effect on attach and
-     * close it on detach:
+     * the current thread instead of the session error handler. This method
+     * still throws {@link MissingSignalUsageException} if the first run reads
+     * no signal, even if it failed before reading one. It throws
+     * {@link DeniedSignalUsageException} if the first run reads a signal where
+     * that is not allowed. To use the UI in the effect, create the effect on
+     * attach and close it on detach:
      *
      * <pre>
      * whenAttached(ui -&gt; Signal.effect(this,
@@ -204,12 +204,12 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      * An effect created in a constructor therefore first runs before the
      * component is attached: {@link Component#getUI()} is empty, and an
      * exception thrown by that run goes to the uncaught exception handler of
-     * the current thread instead of the session error handler. Two exceptions
-     * are still thrown from this method: {@link MissingSignalUsageException} if
-     * that run reads no signal, also when it failed before reading one, and
-     * {@link DeniedSignalUsageException} if it reads a signal where that is not
-     * allowed. To use the UI in the effect, create the effect on attach and
-     * close it on detach:
+     * the current thread instead of the session error handler. This method
+     * still throws {@link MissingSignalUsageException} if the first run reads
+     * no signal, even if it failed before reading one. It throws
+     * {@link DeniedSignalUsageException} if the first run reads a signal where
+     * that is not allowed. To use the UI in the effect, create the effect on
+     * attach and close it on detach:
      *
      * <pre>
      * whenAttached(ui -&gt; Signal.effect(this,
