@@ -1372,6 +1372,38 @@ class VaadinServiceTest {
     }
 
     @Test
+    void destroy_abandonedUIOfServedSession_staysAttached()
+            throws InterruptedException {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setHeartbeatInterval(1);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration, false);
+        // An executor that destroy() does not shut down, as an application
+        // can provide
+        service.init(new MockInstantiator(
+                event -> event.setExecutor(Runnable::run)));
+        MockVaadinSession session = createSessionServedByRequest(service);
+        AtomicInteger detachCount = new AtomicInteger();
+        session.lock();
+        try {
+            UI abandoned = addUI(session);
+            abandoned.addDetachListener(event -> detachCount.incrementAndGet());
+            service.cleanupSession(session);
+            abandoned.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        service.destroy();
+        // Long enough for two cleanups had the service not been destroyed
+        Thread.sleep(2_500);
+
+        assertEquals(0, detachCount.get());
+    }
+
+    @Test
     void closeAbandonedUIs_abandonedUIHasActiveTransfer_sessionStaysOpen() {
         MockVaadinServletService service = createService();
         MockVaadinSession session = createSessionServedByRequest(service);
