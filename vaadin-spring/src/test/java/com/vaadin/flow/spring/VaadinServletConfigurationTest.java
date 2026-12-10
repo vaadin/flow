@@ -18,6 +18,8 @@ package com.vaadin.flow.spring;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.slf4j.Logger;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockRequestDispatcher;
 import org.springframework.mock.web.MockServletContext;
@@ -55,6 +57,20 @@ class VaadinServletConfigurationTest {
     }
 
     @Test
+    void noVaadinServletRegistered_missingServletLoggedOnce() throws Exception {
+        Logger logger = Mockito.mock(Logger.class);
+        RootExcludeHandler mapping = createRootMapping(forwardingController,
+                logger);
+
+        mapping.getHandler(createRequest());
+        mapping.getHandler(createRequest());
+
+        Mockito.verify(logger).debug(
+                "No servlet named '{}' is registered, so requests are not forwarded to Vaadin",
+                "springServlet");
+    }
+
+    @Test
     void customForwardingController_noVaadinServletRegistered_requestStillHandled()
             throws Exception {
         Controller customController = (request, response) -> null;
@@ -70,11 +86,21 @@ class VaadinServletConfigurationTest {
     }
 
     private RootExcludeHandler createRootMapping(Controller controller) {
+        return createRootMapping(controller, null);
+    }
+
+    private RootExcludeHandler createRootMapping(Controller controller,
+            Logger testLogger) {
         StaticWebApplicationContext context = new StaticWebApplicationContext();
         context.setServletContext(servletContext);
         context.refresh();
         RootExcludeHandler mapping = new RootExcludeHandler(List.of(),
-                controller, null);
+                controller, null) {
+            @Override
+            protected Logger getLogger() {
+                return testLogger != null ? testLogger : super.getLogger();
+            }
+        };
         mapping.setApplicationContext(context);
         return mapping;
     }

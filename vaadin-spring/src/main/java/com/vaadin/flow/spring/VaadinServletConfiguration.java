@@ -126,6 +126,7 @@ public class VaadinServletConfiguration {
         private final UrlPathHelper urlPathHelper = new UrlPathHelper();
         private final HandlerMapping resourceHandlerMapping;
         private final String forwardingServletName;
+        private volatile boolean missingServletLogged;
 
         /**
          * Creates the handler mapping.
@@ -165,6 +166,12 @@ public class VaadinServletConfiguration {
             if (forwardingServletName != null && request.getServletContext()
                     .getNamedDispatcher(forwardingServletName) == null) {
                 // Forwarding would fail with a server error
+                if (!missingServletLogged) {
+                    missingServletLogged = true;
+                    getLogger().debug(
+                            "No servlet named '{}' is registered, so requests are not forwarded to Vaadin",
+                            forwardingServletName);
+                }
                 return null;
             }
             if (excludeUrls != null && !excludeUrls.isEmpty()) {
