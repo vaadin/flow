@@ -32,6 +32,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -78,6 +79,7 @@ import com.vaadin.flow.server.communication.WebComponentBootstrapHandler;
 import com.vaadin.flow.server.communication.WebComponentProvider;
 import com.vaadin.flow.server.menu.AvailableViewInfo;
 import com.vaadin.flow.server.startup.ApplicationRouteRegistry;
+import com.vaadin.flow.shared.Registration;
 import com.vaadin.flow.theme.Theme;
 import com.vaadin.tests.util.MockDeploymentConfiguration;
 
@@ -1406,15 +1408,16 @@ class VaadinServiceTest {
     }
 
     @Test
-    void closeAbandonedUIs_abandonedUIHasActiveTransfer_sessionStaysOpen() {
+    void closeAbandonedUIs_abandonedUIHasActiveTransfer_sessionClosedOnceTransferEnds() {
         MockVaadinServletService service = createService();
         MockVaadinSession session = createSessionServedByRequest(service);
         UI abandoned;
+        Registration transfer;
         session.lock();
         try {
             abandoned = addUI(session);
             service.cleanupSession(session);
-            abandoned.getInternals()
+            transfer = abandoned.getInternals()
                     .registerActiveTransfer(mock(ActiveTransfer.class));
             abandoned.getInternals().setLastHeartbeatTimestamp(
                     System.currentTimeMillis() - 3_600_000);
@@ -1429,8 +1432,82 @@ class VaadinServiceTest {
         session.lock();
         try {
             assertEquals(List.of(abandoned), List.copyOf(session.getUIs()));
+            // The end of the request that served the last of the transfer
+            transfer.remove();
+            service.cleanupSession(session);
         } finally {
             session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        service.closeAbandonedUIs();
+
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
+    void closeAbandonedUIs_closeIdleSessionsTimeoutExpired_uisClosedAndSessionDestroyed() {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setCloseIdleSessions(true);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration);
+        MockVaadinSession session = createSessionServedByRequest(service);
+        when(session.getSession().getMaxInactiveInterval()).thenReturn(1800);
+        AtomicInteger detachCount = new AtomicInteger();
+        session.lock();
+        try {
+            UI abandoned = addUI(session);
+            abandoned.addDetachListener(event -> detachCount.incrementAndGet());
+            service.cleanupSession(session);
+            abandoned.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+            session.setLastRequestTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        service.closeAbandonedUIs();
+
+        assertEquals(1, detachCount.get());
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
+    void closeAbandonedUIs_executorRejectsOnce_cleanupStillRuns()
+            throws InterruptedException {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setHeartbeatInterval(1);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration, false);
+        AtomicBoolean rejected = new AtomicBoolean();
+        service.init(new MockInstantiator(event -> event.setExecutor(task -> {
+            if (rejected.compareAndSet(false, true)) {
+                throw new RejectedExecutionException("Queue full");
+            }
+            task.run();
+        })));
+        try {
+            MockVaadinSession session = createSessionServedByRequest(service);
+            CountDownLatch detached = new CountDownLatch(1);
+            session.lock();
+            try {
+                UI abandoned = addUI(session);
+                abandoned.addDetachListener(event -> detached.countDown());
+                service.cleanupSession(session);
+                abandoned.getInternals().setLastHeartbeatTimestamp(
+                        System.currentTimeMillis() - 3_600_000);
+            } finally {
+                session.unlock();
+                CurrentInstance.clearAll();
+            }
+
+            assertTrue(detached.await(10, TimeUnit.SECONDS),
+                    "Cleanups should continue after the executor rejected one");
+            assertTrue(rejected.get());
+        } finally {
+            service.destroy();
         }
     }
 
