@@ -49,6 +49,12 @@ public class InitParameters implements Serializable {
     public static final String SERVLET_PARAMETER_HEARTBEAT_INTERVAL = "heartbeatInterval";
     public static final String SERVLET_PARAMETER_WEB_COMPONENT_DISCONNECT = "webComponentDisconnect";
     public static final String SERVLET_PARAMETER_CLOSE_IDLE_SESSIONS = "closeIdleSessions";
+    /**
+     * Configuration parameter name for closing a Vaadin session once all of its
+     * UIs have missed their heartbeats, see
+     * {@link com.vaadin.flow.function.DeploymentConfiguration#isCloseSessionsAfterHeartbeatTimeout()}.
+     */
+    public static final String SERVLET_PARAMETER_CLOSE_SESSIONS_AFTER_HEARTBEAT_TIMEOUT = "closeSessionsAfterHeartbeatTimeout";
     public static final String SERVLET_PARAMETER_PUSH_MODE = "pushMode";
     public static final String SERVLET_PARAMETER_SESSION_LOCK_CHECK_STRATEGY = "sessionLockCheckStrategy";
     public static final String SERVLET_PARAMETER_PUSH_SERVLET_MAPPING = "pushServletMapping";

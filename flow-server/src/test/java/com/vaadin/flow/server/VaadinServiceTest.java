@@ -1286,6 +1286,7 @@ class VaadinServiceTest {
     void closeAbandonedUIs_allUIsMissedHeartbeats_uisDetachedAndSessionDestroyedWithoutRequest()
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setCloseSessionsAfterHeartbeatTimeout(true);
         configuration.setHeartbeatInterval(1);
         MockVaadinServletService service = new MockVaadinServletService(
                 configuration);
@@ -1338,7 +1339,7 @@ class VaadinServiceTest {
 
     @Test
     void closeAbandonedUIs_oneUIStillSendsHeartbeats_nothingClosedUntilItStops() {
-        MockVaadinServletService service = createService();
+        MockVaadinServletService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         List<UI> detached = new ArrayList<>();
         UI alive;
@@ -1409,7 +1410,7 @@ class VaadinServiceTest {
 
     @Test
     void closeAbandonedUIs_abandonedUIHasActiveTransfer_sessionClosedOnceTransferEnds() {
-        MockVaadinServletService service = createService();
+        MockVaadinServletService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         UI abandoned;
         Registration transfer;
@@ -1445,7 +1446,7 @@ class VaadinServiceTest {
 
     @Test
     void closeAbandonedUIs_userReturnsBeforeTransferEnds_sessionStaysOpenAfterLastUIRemoved() {
-        MockVaadinServletService service = createService();
+        MockVaadinServletService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         Registration transfer;
         session.lock();
@@ -1491,7 +1492,7 @@ class VaadinServiceTest {
 
     @Test
     void closeAbandonedUIs_uiClosedByApplication_uiRemovedAndSessionStaysOpen() {
-        MockVaadinServletService service = createService();
+        MockVaadinServletService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         session.lock();
         try {
@@ -1517,6 +1518,7 @@ class VaadinServiceTest {
     @Test
     void closeAbandonedUIs_closeIdleSessionsTimeoutExpired_uisClosedAndSessionDestroyed() {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setCloseSessionsAfterHeartbeatTimeout(true);
         configuration.setCloseIdleSessions(true);
         MockVaadinServletService service = new MockVaadinServletService(
                 configuration);
@@ -1616,6 +1618,29 @@ class VaadinServiceTest {
     }
 
     @Test
+    void closeAbandonedUIs_closingSessionsNotEnabled_uisDetachedAndSessionStaysOpen() {
+        MockVaadinServletService service = createService();
+        MockVaadinSession session = createSessionServedByRequest(service);
+        AtomicInteger detachCount = new AtomicInteger();
+        session.lock();
+        try {
+            UI abandoned = addUI(session);
+            abandoned.addDetachListener(event -> detachCount.incrementAndGet());
+            service.cleanupSession(session);
+            abandoned.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        service.closeAbandonedUIs();
+
+        assertEquals(1, detachCount.get());
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+    }
+
+    @Test
     void closeAbandonedUIs_sessionLockedByOtherThread_noUIDetached()
             throws InterruptedException {
         MockVaadinServletService service = createService();
@@ -1656,6 +1681,12 @@ class VaadinServiceTest {
             release.countDown();
             holder.join();
         }
+    }
+
+    private static MockVaadinServletService createServiceClosingAbandonedSessions() {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setCloseSessionsAfterHeartbeatTimeout(true);
+        return new MockVaadinServletService(configuration);
     }
 
     private static MockVaadinSession createSessionServedByRequest(

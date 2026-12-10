@@ -44,6 +44,7 @@ public class MockDeploymentConfiguration
     private Map<String, String> applicationOrSystemProperty = new HashMap<>();
     private boolean syncIdCheckEnabled = true;
     private boolean sendUrlsAsParameters = true;
+    private boolean closeSessionsAfterHeartbeatTimeout;
     private boolean brotli = false;
     private boolean eagerServerLoad = false;
     private boolean devModeLiveReloadEnabled = false;
@@ -149,6 +150,16 @@ public class MockDeploymentConfiguration
 
     public void setCloseIdleSessions(boolean closeIdleSessions) {
         this.closeIdleSessions = closeIdleSessions;
+    }
+
+    @Override
+    public boolean isCloseSessionsAfterHeartbeatTimeout() {
+        return closeSessionsAfterHeartbeatTimeout;
+    }
+
+    public void setCloseSessionsAfterHeartbeatTimeout(
+            boolean closeSessionsAfterHeartbeatTimeout) {
+        this.closeSessionsAfterHeartbeatTimeout = closeSessionsAfterHeartbeatTimeout;
     }
 
     @Override

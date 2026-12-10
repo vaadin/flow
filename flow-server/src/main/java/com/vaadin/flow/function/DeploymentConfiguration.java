@@ -140,6 +140,31 @@ public interface DeploymentConfiguration
     boolean isCloseIdleSessions();
 
     /**
+     * Returns whether a Vaadin session should be closed once every one of its
+     * UIs has missed its heartbeats, for example because the user closed the
+     * browser.
+     * <p>
+     * UIs that miss their heartbeats are closed in any case. When this is
+     * {@code true}, the session is then closed too: its destroy listeners are
+     * called, and its attributes and session-scoped beans are dropped, without
+     * waiting for the HTTP session to expire. The HTTP session itself is left
+     * valid. A tab whose timers were suspended for longer than the heartbeat
+     * timeout, such as on a sleeping laptop, also loses its session.
+     * <p>
+     * A session is not closed while any of its UIs is still active, and not
+     * when the application closed its UIs with
+     * {@link com.vaadin.flow.component.UI#close()}.
+     *
+     * @return {@code true} to close a session whose UIs have all missed their
+     *         heartbeats, {@code false} to keep it until the HTTP session
+     *         expires
+     * @see #getHeartbeatInterval()
+     */
+    default boolean isCloseSessionsAfterHeartbeatTimeout() {
+        return false;
+    }
+
+    /**
      * Returns the mode of bidirectional ("push") client-server communication
      * that should be used.
      *

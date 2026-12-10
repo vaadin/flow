@@ -30,6 +30,7 @@ import com.vaadin.flow.shared.communication.PushMode;
 
 import static com.vaadin.flow.server.InitParameters.BUILD_FOLDER;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_CLOSE_IDLE_SESSIONS;
+import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_AFTER_HEARTBEAT_TIMEOUT;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_DEVMODE_ENABLE_DEV_TOOLS;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_DEVMODE_ENABLE_LIVE_RELOAD;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_DISABLE_XSRF_PROTECTION;
@@ -273,6 +274,13 @@ public class PropertyDeploymentConfiguration
     @Override
     public boolean isCloseIdleSessions() {
         return getBooleanProperty(SERVLET_PARAMETER_CLOSE_IDLE_SESSIONS, false);
+    }
+
+    @Override
+    public boolean isCloseSessionsAfterHeartbeatTimeout() {
+        return getBooleanProperty(
+                SERVLET_PARAMETER_CLOSE_SESSIONS_AFTER_HEARTBEAT_TIMEOUT,
+                false);
     }
 
     @Override

@@ -100,6 +100,12 @@ public class DefaultDeploymentConfiguration
     public static final boolean DEFAULT_CLOSE_IDLE_SESSIONS = false;
 
     /**
+     * Default value for {@link #isCloseSessionsAfterHeartbeatTimeout()} =
+     * {@value} .
+     */
+    public static final boolean DEFAULT_CLOSE_SESSIONS_AFTER_HEARTBEAT_TIMEOUT = false;
+
+    /**
      * Default value for {@link #isSyncIdCheckEnabled()} = {@value} .
      */
     public static final boolean DEFAULT_SYNC_ID_CHECK = true;
@@ -113,6 +119,7 @@ public class DefaultDeploymentConfiguration
     private int maxMessageSuspendTimeout;
     private int webComponentDisconnect;
     private boolean closeIdleSessions;
+    private boolean closeSessionsAfterHeartbeatTimeout;
     private PushMode pushMode;
     private String pushServletMapping;
     private boolean syncIdCheck;
@@ -154,6 +161,7 @@ public class DefaultDeploymentConfiguration
         checkMaxMessageSuspendTimeout();
         checkWebComponentDisconnectTimeout();
         checkCloseIdleSessions();
+        checkCloseSessionsAfterHeartbeatTimeout();
         checkPushMode();
         checkPushServletMapping();
         checkSyncIdCheck();
@@ -260,6 +268,16 @@ public class DefaultDeploymentConfiguration
     @Override
     public boolean isCloseIdleSessions() {
         return closeIdleSessions;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The default value is false.
+     */
+    @Override
+    public boolean isCloseSessionsAfterHeartbeatTimeout() {
+        return closeSessionsAfterHeartbeatTimeout;
     }
 
     /**
@@ -438,6 +456,12 @@ public class DefaultDeploymentConfiguration
         closeIdleSessions = getBooleanProperty(
                 InitParameters.SERVLET_PARAMETER_CLOSE_IDLE_SESSIONS,
                 DEFAULT_CLOSE_IDLE_SESSIONS);
+    }
+
+    private void checkCloseSessionsAfterHeartbeatTimeout() {
+        closeSessionsAfterHeartbeatTimeout = getBooleanProperty(
+                InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_AFTER_HEARTBEAT_TIMEOUT,
+                DEFAULT_CLOSE_SESSIONS_AFTER_HEARTBEAT_TIMEOUT);
     }
 
     private void checkPushMode() {

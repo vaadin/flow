@@ -2064,7 +2064,9 @@ public abstract class VaadinService implements Serializable {
     /**
      * Closes and removes the UIs of sessions where every UI has missed its
      * heartbeats, without waiting for a request to the session, and then closes
-     * those sessions too.
+     * those sessions too if
+     * {@link DeploymentConfiguration#isCloseSessionsAfterHeartbeatTimeout()} is
+     * enabled.
      * <p>
      * Inactive UIs are otherwise only closed at the end of a request to their
      * session. When the user closes the whole browser and the browser does not
@@ -2079,8 +2081,9 @@ public abstract class VaadinService implements Serializable {
      * session and UI current, as when a session expires, but without a current
      * request.
      * <p>
-     * Once all its UIs are removed, the session is closed and removed from its
-     * HTTP session, and its destroy listeners are called. This happens whatever
+     * With that setting enabled, once all its UIs are removed, the session is
+     * closed and removed from its HTTP session, and its destroy listeners are
+     * called. This happens whatever
      * {@link DeploymentConfiguration#isCloseIdleSessions()} says, as no UI is
      * left to use the session. The HTTP session itself, with any other state
      * stored in it, is left to the container. A UI with an ongoing upload or
@@ -2137,7 +2140,8 @@ public abstract class VaadinService implements Serializable {
                 && !sessionsAbandoned.contains(session);
         closeInactiveUIs(session);
         removeClosedUIs(session);
-        if (closedByApplication) {
+        if (closedByApplication || !getDeploymentConfiguration()
+                .isCloseSessionsAfterHeartbeatTimeout()) {
             return;
         }
         if (session.getUIs().isEmpty()) {
