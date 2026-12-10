@@ -26,13 +26,17 @@
       <classifier>shaded</classifier>
     </dependency>
     <dependency>
+      <groupId>commons-io</groupId>
+      <artifactId>commons-io</artifactId>
+    </dependency>
+    <dependency>
       <groupId>com.vaadin</groupId>
       <artifactId>license-checker</artifactId>
     </dependency>
     <dependency>
       <groupId>io.github.classgraph</groupId>
       <artifactId>classgraph</artifactId>
-      <version>4.8.200</version>
+      <version>5.0.3</version>
     </dependency>
     <dependency>
       <groupId>jakarta.servlet</groupId>

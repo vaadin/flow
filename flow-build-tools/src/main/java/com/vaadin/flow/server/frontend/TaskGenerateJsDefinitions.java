@@ -64,11 +64,10 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
+import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
-import com.vaadin.flow.js.JsDefinitionProxy;
-import com.vaadin.flow.js.JsDefinitionProxy.Kind;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
@@ -76,6 +75,8 @@ import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.js.internal.JsDefinitionImports;
 import com.vaadin.flow.js.internal.JsDefinitionImports.ModuleImport;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
+import com.vaadin.flow.js.internal.JsDefinitionProxy.Kind;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
@@ -94,19 +95,22 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * execution context as their first parameter, and in a third for the methods
  * that declare a {@link JsSnippet}, which the client turns into a function when
  * it decodes the snippet. A method declared by an interface with
- * {@link JsDefinitionImport imports} loads their modules the first time it is
- * called, and its JavaScript gets what they export as parameters, or, for the
- * module an interface that extends {@link JsModuleInvokers} calls, as
- * <code>this</code>. The modules of such an interface are registered by the
- * chunks of the views that reach it, see {@link AbstractUpdateImports}, so its
- * functions take them from that registry and only load one that is not there. A
- * definition that does not pass
- * {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an error
- * in the log. A method whose imports name a file of the project or of a jar
- * that can not be found stops the build, as a missing {@code @JsModule} file
- * does, see {@link FrontendModuleResolver#findUnresolvableReason(String)}: it
- * is looked for before the frontend build runs, which would stop on it too but
- * without saying which interface declared the import.
+ * {@link JsDefinitionImport imports} gets what its modules export as
+ * parameters, or, for the module an interface that extends
+ * {@link JsModuleInvokers} calls, as <code>this</code>. The modules are
+ * registered by the chunks of the views that reach the definition, the same way
+ * as a {@code @JsModule} of a class that those views reach, see
+ * {@link AbstractUpdateImports}. The functions take them from that registry
+ * without waiting, and fail when a module is not there. A definition that does
+ * not pass {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with
+ * an error in the log. A method whose imports name a file of the project or of
+ * a jar that can not be found stops the build, as a missing {@code @JsModule}
+ * file does, see {@link FrontendModuleResolver#findUnresolvableReason(String)}:
+ * it is looked for before the frontend build runs, which would stop on it too
+ * but without saying which interface declared the import. A dynamic import of a
+ * literal {@code ./} path in the JavaScript of a method is resolved and checked
+ * the same way. Otherwise it would resolve against the folder of the generated
+ * file.
  * <p>
  * A production build that uses the bytecode scanner renders only the
  * definitions and event types that the scanner reaches from the entry points of
@@ -158,30 +162,29 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
     /**
      * The registry that the chunk of a view, or the imports of the application
-     * when it loads, fills with the modules that the definitions extending
-     * {@link JsModuleInvokers} import, by the path the generated files import
-     * each by, so that a call finds its modules without waiting for them.
+     * when it loads, fills with the modules that the definitions import, by the
+     * path the generated files import each by, so that a call finds its modules
+     * without waiting for them.
      */
     static final String MODULE_REGISTRY = "window.Vaadin.Flow.jsDefinitionModules";
 
-    // Loads a module that no chunk that was loaded registered, which makes
-    // the call run after those that follow it, so it says so, once per
-    // module, and registers the module for the calls after it. It names the
-    // module rather than what declared the call, which a production browser
-    // is not told.
-    private static final String IMPORT_UNREGISTERED_MODULE = "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) { const warned = (window.Vaadin.Flow.jsDefinitionModuleWarnings = window.Vaadin.Flow.jsDefinitionModuleWarnings || {}); if (!Object.hasOwn(warned, key)) { warned[key] = true; console.warn(`Loading ${key} for a call, %s. That call runs after the calls that follow it.`); } return load().then((module) => ("
-            + MODULE_REGISTRY + "[key] = module)); };";
+    // Takes the modules of a call from the registry. A module that no loaded
+    // chunk registered fails the call, as a @JsModule that no loaded chunk
+    // imports leaves its component without its JavaScript. The message names
+    // the module rather than what declared the call, which a production
+    // browser is not told.
+    private static final String GET_REGISTERED_MODULES = "window.Vaadin.Flow.getJsDefinitionModules = window.Vaadin.Flow.getJsDefinitionModules || function (keys) { return keys.map((key) => { if (!Object.hasOwn("
+            + MODULE_REGISTRY
+            + ", key)) { throw new Error(`${key} is not loaded, %s.`); } return "
+            + MODULE_REGISTRY + "[key]; }); };";
 
     // Why a module is not registered. In production, no view that reaches
-    // its definition was shown, or the build could not find or check the
-    // path. Development registers every module it finds when the application
-    // starts, so one is missing after a class changed while it runs, which a
-    // restart picks up, or for the same paths. Those are a package that was
-    // not installed yet or a path that only an alias resolves. A ./ file that
-    // the build does not find never gets here: it stops the build.
-    private static final String UNREGISTERED_IN_PRODUCTION = "since no view shown so far loaded it, or the build could not find the path, for example one that only an alias resolves";
+    // its definition was shown. Development registers every module it finds
+    // when the application starts, so one is missing after a class changed
+    // while it runs, which a restart picks up.
+    private static final String UNREGISTERED_IN_PRODUCTION = "since no view shown so far loaded it. A module is loaded with the views that reach the @JsDefinition that imports it, as a @JsModule is";
 
-    private static final String UNREGISTERED_IN_DEVELOPMENT = "since it was not registered when the application started. A restart registers it after a hotswap; otherwise the build could not find or check the path, for example one reached through an alias";
+    private static final String UNREGISTERED_IN_DEVELOPMENT = "since it was not registered when the application started. A restart registers it after a hotswap";
 
     private static final List<String> HEADER = List.of("// @ts-nocheck",
             "window.Vaadin = window.Vaadin || {};",
@@ -211,6 +214,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final String MISSING_MODULE_BUILD_ADVICE = "After you"
             + " add the module, restart the application, so that the bundle"
             + " is built with its JavaScript.";
+
+    // A dynamic import of a string or template literal, matched against code
+    // whose comments and literal contents are blanked, so the literal is the
+    // quotes with blanks between them. Not a method named import.
+    private static final Pattern DYNAMIC_IMPORT = Pattern.compile(
+            "(?<![\\w$.])import\\s*\\(\\s*(['\"`])[^'\"`]*\\1(?=\\s*[),])");
 
     // A name as nameOf renders it, with the interface it names in the group
     private static final Pattern DEFINITION_NAME = Pattern.compile(
@@ -323,11 +332,40 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     /**
      * Something to tell about a module that a method of a definition imports:
      * the definition, the method, the interface that declares the import, the
-     * module as it is declared, and why the module can not be found or the npm
-     * package it names that the project does not declare.
+     * module as it is declared, why the module can not be found or the npm
+     * package it names that the project does not declare, and what declares the
+     * import, such as {@code @JsDefinitionImport}.
      */
     record ImportIssue(String definition, String method, String importedBy,
-            String module, String detail) {
+            String module, String detail, ImportKind declaredWith) {
+    }
+
+    /**
+     * What declares that a function imports a module, with how a message names
+     * it.
+     */
+    enum ImportKind {
+        ANNOTATION("@JsDefinitionImport"),
+        EXPRESSION("import() in @JsExpression");
+
+        private final String description;
+
+        ImportKind(String description) {
+            this.description = description;
+        }
+
+        @Override
+        public String toString() {
+            return description;
+        }
+    }
+
+    /**
+     * A dynamic import in JavaScript whose module is a literal path starting
+     * with {@code ./}: the path as written, and the index of the opening and
+     * after the closing quote of the literal.
+     */
+    record DynamicImport(String path, int start, int end) {
     }
 
     /**
@@ -457,15 +495,14 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                         ImportIssue issue = entry.getKey();
                         return String.format(
                                 "%s (%s): the module '%s' that %s imports with"
-                                        + " @JsDefinitionImport can not be"
-                                        + " found, as %s",
+                                        + " %s can not be found, as %s",
                                 issue.definition(),
                                 describeMethods(entry.getValue()),
                                 issue.module(),
                                 issue.importedBy().equals(issue.definition())
                                         ? "it"
                                         : issue.importedBy(),
-                                issue.detail());
+                                issue.declaredWith(), issue.detail());
                     }).toList();
             return describeList(items.size() == 1
                     ? "Can not find the module that this JavaScript definition"
@@ -509,10 +546,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         private static Map<ImportIssue, Set<String>> groupByMethods(
                 List<ImportIssue> issues) {
             Map<ImportIssue, Set<String>> grouped = new LinkedHashMap<>();
-            issues.forEach(issue -> grouped.computeIfAbsent(
-                    new ImportIssue(issue.definition(), "", issue.importedBy(),
-                            issue.module(), issue.detail()),
-                    key -> new TreeSet<>()).add(issue.method()));
+            issues.forEach(
+                    issue -> grouped.computeIfAbsent(
+                            new ImportIssue(issue.definition(), "",
+                                    issue.importedBy(), issue.module(),
+                                    issue.detail(), issue.declaredWith()),
+                            key -> new TreeSet<>()).add(issue.method()));
             return grouped;
         }
 
@@ -742,27 +781,24 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * Collects the modules that the given JavaScript definitions extending
-     * {@link JsModuleInvokers} import, as declared, from every interface that
-     * declares a method of the definition, so that the chunks reaching a
-     * definition can register them. A definition that extends another marker,
-     * or that does not pass {@link JsDefinitionProxy#checkDefinition(Class)},
-     * is left out: {@link #render()} reports the latter.
+     * Collects the modules that the given JavaScript definitions import, as
+     * declared, from every interface that declares a method of the definition,
+     * so that the chunks reaching a definition can register them. A definition
+     * that imports nothing, or that does not pass
+     * {@link JsDefinitionProxy#checkDefinition(Class)}, is left out:
+     * {@link #render()} reports the latter.
      *
      * @param definitions
      *            the JavaScript definitions, not <code>null</code>
-     * @return the modules of each definition that calls a module, in the order
-     *         of its imports, by the binary name of the definition
+     * @return the modules of each definition that imports any, in the order of
+     *         its imports, by the binary name of the definition
      */
     static Map<String, List<String>> collectModuleImports(
             Collection<Class<?>> definitions) {
         Map<String, List<String>> modules = new TreeMap<>();
         for (Class<?> definition : definitions) {
             try {
-                if (JsDefinitionProxy
-                        .checkDefinition(definition) != Kind.MODULE_CALLS) {
-                    continue;
-                }
+                JsDefinitionProxy.checkDefinition(definition);
             } catch (IllegalArgumentException e) {
                 continue;
             }
@@ -773,7 +809,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     .flatMap(declaring -> JsDefinitionImports.collect(declaring)
                             .stream())
                     .map(ModuleImport::from).forEach(from::add);
-            modules.put(definition.getName(), List.copyOf(from));
+            if (!from.isEmpty()) {
+                modules.put(definition.getName(), List.copyOf(from));
+            }
         }
         return modules;
     }
@@ -983,12 +1021,19 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         Map<String, String> functionIds = new LinkedHashMap<>();
         Map<String, List<String>> names = new LinkedHashMap<>();
         Set<String> imports = new TreeSet<>();
+        Set<String> written = new HashSet<>();
         for (RenderedFunction function : functions) {
             // Without a query, such as ?inline, as the file names it
             function.imports().stream().map(FrontendModuleResolver::stripQuery)
                     .forEach(imports::add);
-            lines.addAll(Arrays
-                    .asList(function.text().split(System.lineSeparator())));
+            // A function an interface inherits, or that another interface
+            // declares too, is the same text again, which only adds to the
+            // bundle. With names, the text of each also names what declares
+            // it, so it differs.
+            if (written.add(function.text())) {
+                lines.addAll(Arrays
+                        .asList(function.text().split(System.lineSeparator())));
+            }
             // The identifier is a hash of the JavaScript, so a function
             // declared twice is one function, which the first one names
             functionIds.putIfAbsent(function.id(), function.declaredBy());
@@ -1313,6 +1358,45 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         return List.of();
     }
 
+    /**
+     * Finds the given definitions that import a module which the generated
+     * imports of the application do not register. The imports register the
+     * modules of every definition when the application starts, the same way as
+     * a {@code @JsModule}, so a module that a definition imports only after a
+     * hotswap is not there until a restart, and the calls of the definition
+     * fail. A module that can not be found is left to
+     * {@link #updateJsDefinitions(Options, Collection)}, which logs it.
+     *
+     * @param options
+     *            where the generated imports are, not <code>null</code>
+     * @param definitions
+     *            the JavaScript definitions to check, not <code>null</code>
+     * @return those of them that import a module that is not registered, empty
+     *         when there are none
+     */
+    public static List<Class<?>> findUnregisteredImports(Options options,
+            Collection<Class<?>> definitions) {
+        Map<String, List<String>> imports = collectModuleImports(definitions);
+        if (imports.isEmpty()) {
+            return List.of();
+        }
+        ImportResolver importResolver = createImportResolver(options, false);
+        Map<String, List<String>> paths = new LinkedHashMap<>();
+        imports.forEach((definition, modules) -> paths.put(definition,
+                modules.stream()
+                        .filter(from -> importResolver.findUnresolvableReason()
+                                .apply(from) == null)
+                        .map(importResolver.toImport()).toList()));
+        Set<String> registered = AbstractUpdateImports
+                .findRegisteredJsDefinitionModules(
+                        options.getFrontendDirectory(),
+                        paths.values().stream().flatMap(List::stream).toList());
+        return definitions.stream()
+                .filter(definition -> !registered.containsAll(
+                        paths.getOrDefault(definition.getName(), List.of())))
+                .toList();
+    }
+
     // Whether a build stops on what the given functions import
     private static boolean importsMissingModule(
             List<RenderedFunction> functions) {
@@ -1433,14 +1517,14 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
     /**
      * What a generated file opens with: the registry a function is assigned
-     * into, what loads a module that no chunk registered, with a warning that
-     * says why for the mode the file is for, and the registry a name is
-     * assigned into when names are rendered. All of them assign only what is
-     * not there, so a file can carry them more than once.
+     * into, what takes the modules of a call from their registry, with an error
+     * that says why one is missing for the mode the file is for, and the
+     * registry a name is assigned into when names are rendered. All of them
+     * assign only what is not there, so a file can carry them more than once.
      */
     private static List<String> renderHeader(boolean withNames) {
         List<String> header = new ArrayList<>(HEADER);
-        header.add(String.format(IMPORT_UNREGISTERED_MODULE,
+        header.add(String.format(GET_REGISTERED_MODULES,
                 withNames ? UNREGISTERED_IN_DEVELOPMENT
                         : UNREGISTERED_IN_PRODUCTION));
         if (withNames) {
@@ -1537,7 +1621,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                             : "$" + index)
                     .reduce((first, second) -> first + ", " + second)
                     .orElse("");
-            String expression = JsCall.declaredExpression(method);
+            String declared = JsCall.declaredExpression(method);
+            List<DynamicImport> fileImports = findDynamicImports(declared);
+            String expression = resolveDynamicImports(declared, fileImports,
+                    importResolver.toImport());
+            List<String> dynamicImports = fileImports.stream()
+                    .map(DynamicImport::path).toList();
             List<String> function = new ArrayList<>();
             List<String> importPaths = List.of();
             List<ImportIssue> undeclaredPackages = List.of();
@@ -1583,17 +1672,29 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                             expression, method.getParameterCount()));
                 } else if (!imports.isEmpty()) {
                     unresolved = findUnresolvedImport(definition, method,
-                            imports, importResolver);
+                            imports.stream().map(ModuleImport::from).toList(),
+                            ImportKind.ANNOTATION, importResolver);
                     undeclaredPackages = findUndeclaredPackages(definition,
                             method, imports, importResolver);
                     importPaths = imports.stream().map(ModuleImport::from)
                             .map(importResolver.toImport()).toList();
                     function.addAll(renderImportingBody(expression, importPaths,
-                            imports, kind == Kind.MODULE_CALLS));
+                            imports));
                 } else {
                     function.add(expression);
                 }
                 function.add("};");
+            }
+            if (unresolved == null) {
+                unresolved = findUnresolvedImport(definition, method,
+                        dynamicImports, ImportKind.EXPRESSION, importResolver);
+            }
+            if (!dynamicImports.isEmpty()) {
+                importPaths = Stream
+                        .concat(importPaths.stream(),
+                                dynamicImports.stream()
+                                        .map(importResolver.toImport()))
+                        .toList();
             }
             if (withNames) {
                 function.add(String.format(
@@ -1614,18 +1715,73 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * can.
      */
     private static @Nullable ImportIssue findUnresolvedImport(
-            Class<?> definition, Method method, List<ModuleImport> imports,
-            ImportResolver importResolver) {
-        for (ModuleImport module : imports) {
+            Class<?> definition, Method method, List<String> modules,
+            ImportKind declaredWith, ImportResolver importResolver) {
+        for (String module : modules) {
             String reason = importResolver.findUnresolvableReason()
-                    .apply(module.from());
+                    .apply(module);
             if (reason != null) {
                 return new ImportIssue(definition.getName(), method.getName(),
-                        method.getDeclaringClass().getName(), module.from(),
-                        reason);
+                        method.getDeclaringClass().getName(), module, reason,
+                        declaredWith);
             }
         }
         return null;
+    }
+
+    /**
+     * Finds the dynamic imports in the given JavaScript whose module is a
+     * literal path starting with {@code ./}, which names a file of the frontend
+     * folder or of a jar. One in a comment or a string is not an import, and a
+     * path with an escape or a substitution is not a literal one.
+     *
+     * @param expression
+     *            the JavaScript, not <code>null</code>
+     * @return the imports, in the order of the JavaScript
+     */
+    static List<DynamicImport> findDynamicImports(String expression) {
+        String code = StringUtil.blankCommentsAndStrings(expression);
+        List<DynamicImport> imports = new ArrayList<>();
+        Matcher matcher = DYNAMIC_IMPORT.matcher(code);
+        while (matcher.find()) {
+            int start = matcher.start(1);
+            int end = matcher.end();
+            String path = expression.substring(start + 1, end - 1);
+            if (path.startsWith("./") && path.indexOf('\\') < 0
+                    && path.indexOf('\n') < 0 && !path.contains("${")) {
+                imports.add(new DynamicImport(path, start, end));
+            }
+        }
+        return imports;
+    }
+
+    /**
+     * Replaces the path of each of the given imports with the path the
+     * generated file imports the module by, as for a
+     * {@link JsDefinitionImport}. Otherwise the path would resolve against the
+     * folder of the generated file. The quotes and everything else are kept as
+     * written.
+     *
+     * @param expression
+     *            the JavaScript, not <code>null</code>
+     * @param imports
+     *            the imports {@link #findDynamicImports(String)} finds in it,
+     *            not <code>null</code>
+     * @param toImport
+     *            gives the path to import a module by, not <code>null</code>
+     * @return the JavaScript with the paths replaced
+     */
+    static String resolveDynamicImports(String expression,
+            List<DynamicImport> imports, UnaryOperator<String> toImport) {
+        StringBuilder resolved = new StringBuilder();
+        int written = 0;
+        for (DynamicImport dynamicImport : imports) {
+            resolved.append(expression, written, dynamicImport.start() + 1)
+                    .append(toImport.apply(dynamicImport.path()));
+            written = dynamicImport.end() - 1;
+        }
+        return resolved.append(expression, written, expression.length())
+                .toString();
     }
 
     /**
@@ -1642,7 +1798,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             if (packageName != null) {
                 undeclared.add(new ImportIssue(definition.getName(),
                         method.getName(), method.getDeclaringClass().getName(),
-                        module.from(), packageName));
+                        module.from(), packageName, ImportKind.ANNOTATION));
             }
         }
         return undeclared;
@@ -1650,37 +1806,27 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
     /**
      * Renders the body of a function whose JavaScript gets names from modules:
-     * it loads the modules, which a browser does once and then answers from
-     * what it loaded, and runs the JavaScript in a function that gets the names
-     * as parameters, with the same <code>this</code>, or with the module that a
-     * definition calling a module imports as <code>this</code>. The arguments
-     * of the call and the execution context are seen from the outer function,
-     * since no name can be one of theirs.
+     * it takes the modules from the {@link #MODULE_REGISTRY registry} that the
+     * chunks of the views reaching the definition fill, and runs the JavaScript
+     * in a function that gets the names as parameters, with the same
+     * <code>this</code>, or with the module that a definition calling a module
+     * imports as <code>this</code>. The arguments of the call and the execution
+     * context are seen from the outer function, since no name can be one of
+     * theirs.
      * <p>
-     * The function of a definition calling a module takes each module from the
-     * {@link #MODULE_REGISTRY registry} without waiting, so that its JavaScript
-     * runs before that of the calls that follow it, as connector code expects,
-     * and only loads a module that is not registered.
+     * Nothing is awaited before the JavaScript runs, so it runs in the order of
+     * the calls, as connector code expects. A module that is not registered
+     * fails the call.
      */
     private static List<String> renderImportingBody(String expression,
-            List<String> importPaths, List<ModuleImport> imports,
-            boolean registered) {
-        List<String> modules = new ArrayList<>();
-        List<String> lookups = new ArrayList<>();
+            List<String> importPaths, List<ModuleImport> imports) {
+        List<String> paths = new ArrayList<>();
         List<String> names = new ArrayList<>();
         List<String> values = new ArrayList<>();
         String self = "this";
         for (int index = 0; index < imports.size(); index++) {
             ModuleImport module = imports.get(index);
-            String path = quote(importPaths.get(index));
-            if (registered) {
-                lookups.add(MODULE_REGISTRY + "[" + path + "]");
-                modules.add("$registered[" + index + "] ?? "
-                        + "window.Vaadin.Flow.importJsDefinitionModule(" + path
-                        + ", () => import(" + path + "))");
-            } else {
-                modules.add("import(" + path + ")");
-            }
+            paths.add(quote(importPaths.get(index)));
             for (JsDefinitionImports.Binding binding : module.bindings()) {
                 if (JsDefinitionImports.THIS.equals(binding.name())) {
                     self = "$modules[" + index + "]";
@@ -1695,18 +1841,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         String call = "  }).call(" + self
                 + (values.isEmpty() ? "" : (", " + String.join(", ", values)))
                 + ");";
-        String loading = "  const $modules = await Promise.all(["
-                + String.join(", ", modules) + "]);";
-        if (registered) {
-            // Nothing is awaited when every module is registered, so the
-            // JavaScript runs synchronously, in the order of the calls
-            loading = "  const $registered = [" + String.join(", ", lookups)
-                    + "];" + System.lineSeparator()
-                    + "  const $modules = $registered.every((module) => module)"
-                    + " ? $registered : await Promise.all(["
-                    + String.join(", ", modules) + "]);";
-        }
-        return List.of(loading,
+        return List.of(
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules(["
+                        + String.join(", ", paths) + "]);",
                 "  return (async function (" + String.join(", ", names) + ") {",
                 // In a block of its own, so that a let, const or class of the
                 // expression may hide an imported name rather than clash with

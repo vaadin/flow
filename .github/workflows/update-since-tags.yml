@@ -35,7 +35,7 @@ jobs:
       matrix:
         # Scheduled runs cover main and the newest maintenance branch; bump the
         # latter when a new minor branch is cut.
-        branch: ${{ fromJSON(github.event_name == 'schedule' && '["main", "25.3"]' || format('["{0}"]', inputs.branch)) }}
+        branch: ${{ fromJSON(github.event_name == 'schedule' && '["main", "25.4"]' || format('["{0}"]', inputs.branch)) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:

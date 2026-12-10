@@ -52,7 +52,7 @@ import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.internal.StateTree;
 import com.vaadin.flow.internal.menu.MenuRegistry;
 import com.vaadin.flow.js.JsCall;
-import com.vaadin.flow.js.JsDefinitionProxy;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.BeforeLeaveEvent;
@@ -824,7 +824,8 @@ class JavaScriptBootstrapUITest {
         // mock hands out an implementation that records the call
         when(page.executeJs(any(Class.class)))
                 .thenAnswer(invocation -> JsDefinitionProxy.create(
-                        invocation.getArgument(0, Class.class), call -> {
+                        invocation.getArgument(0, Class.class),
+                        JsDefinitionProxy.Role.PAGE, call -> {
                             pageCalls.add(call);
                             return null;
                         }));

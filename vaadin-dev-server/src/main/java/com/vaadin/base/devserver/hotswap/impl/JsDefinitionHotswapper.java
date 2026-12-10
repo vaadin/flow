@@ -35,10 +35,11 @@ import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
+import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractConfiguration;
 import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
@@ -64,6 +65,12 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * compiled from a string in the browser, since the dev server serves the file
  * it just read. Without the dev server, a bundle is what the browser runs and
  * only a build produces a new one, so the change is reported instead.
+ * <p>
+ * A module that a definition now imports with {@link JsDefinitionImport} is
+ * different. The imports of the application load such modules, as they load a
+ * {@code @JsModule}, and only a restart writes them again. So a definition that
+ * imports a module the application did not load when it started is reported as
+ * needing a restart, also with the dev server.
  * <p>
  * The comparison is against the generated file the bundle was built from, which
  * is what the browser can run, and it uses the same rendering the build wrote,
@@ -136,6 +143,11 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             // so what comes back is what could not be applied
             missing = TaskGenerateJsDefinitions.updateJsDefinitions(options,
                     definitions);
+            List<Class<?>> unregistered = TaskGenerateJsDefinitions
+                    .findUnregisteredImports(options, definitions);
+            if (!unregistered.isEmpty()) {
+                warnAboutUnregisteredImports(unregistered);
+            }
         } else {
             // What a browser has without the dev server is a bundle, which
             // only a build produces, so a change can only be reported
@@ -268,6 +280,28 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
         getLogger().warn(
                 "The JavaScript declared by {} is not the JavaScript the frontend bundle carries. "
                         + "It is collected into the bundle when the frontend is built, so a call made through the definition keeps running the previous version, or finds no function at all, until the application is restarted.",
+                definitions.stream().map(Class::getName)
+                        .collect(Collectors.joining(", ")));
+    }
+
+    /**
+     * Warns that the given interfaces import modules that the application did
+     * not load when it started.
+     * <p>
+     * Package-private so that what a change is warned about can be asserted.
+     *
+     * @param definitions
+     *            the JavaScript definitions whose modules are not loaded, never
+     *            empty
+     */
+    void warnAboutUnregisteredImports(List<Class<?>> definitions) {
+        Logger logger = getLogger();
+        if (!logger.isWarnEnabled()) {
+            return;
+        }
+        logger.warn(
+                "{} imports a module that the application did not load when it started. "
+                        + "Modules imported with @JsDefinitionImport are loaded with the views, as a @JsModule is, so a call made through the definition fails until the application is restarted.",
                 definitions.stream().map(Class::getName)
                         .collect(Collectors.joining(", ")));
     }

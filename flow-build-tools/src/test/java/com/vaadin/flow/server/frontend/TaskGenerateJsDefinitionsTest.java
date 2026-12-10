@@ -34,6 +34,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -134,6 +136,10 @@ class TaskGenerateJsDefinitionsTest {
     public interface GreeterTwinJs extends JsInvokers {
         @JsExpression(GREETING_EXPRESSION)
         void greet(String greeting);
+    }
+
+    @JsDefinition
+    public interface InheritingGreeterJs extends GreeterJs {
     }
 
     // Only extended, so it does not need the annotation
@@ -362,6 +368,40 @@ class TaskGenerateJsDefinitionsTest {
 
         @JsExpression("missing.start(this)")
         void start();
+    }
+
+    @JsDefinition
+    public interface DynamicImportJs extends JsSnippets {
+        @JsExpression("return import('./addon/dyn.js');")
+        JsFunction loadAddon();
+
+        @JsExpression("return import(\"./project.js\");")
+        JsFunction loadProject();
+    }
+
+    @JsDefinition
+    public interface DynamicImportInvokerJs extends JsInvokers {
+        @JsExpression("await import('./addon/dyn.js'); this.ready = true;")
+        void load();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./addon.js", namespace = "addon")
+    public interface AnnotatedAndDynamicImportJs extends JsInvokers {
+        @JsExpression("addon.run(await import('./addon/dyn.js'));")
+        void run();
+    }
+
+    @JsDefinition
+    public interface CommentedOrQuotedDynamicImportJs extends JsSnippets {
+        @JsExpression("// import('./removed.js')\nreturn \"import('./removed.js')\";")
+        JsFunction load();
+    }
+
+    @JsDefinition
+    public interface MissingDynamicImportJs extends JsSnippets {
+        @JsExpression("return import('./missing/dyn.js');")
+        JsFunction load();
     }
 
     // A default of Flow and one declared with @NpmPackage, which the build
@@ -738,6 +778,28 @@ class TaskGenerateJsDefinitionsTest {
         assertEquals(expected, rendered.functionIds());
         assertTrue(rendered.names().isEmpty(),
                 "a production file names nothing: " + rendered.names());
+    }
+
+    @Test
+    void render_productionMode_writesAFunctionDeclaredTwiceOnce() {
+        String content = TaskGenerateJsDefinitions
+                .render(List.of(GreeterTwinJs.class, GreeterJs.class,
+                        InheritingGreeterJs.class), List.of(), false)
+                .content();
+
+        String registration = "window.Vaadin.Flow.jsDefinitions[\""
+                + JsCall.functionId(GREETING_EXPRESSION, 1, false)
+                + "\"] = async function ($0) {";
+        assertEquals(1,
+                content.split(Pattern.quote(registration), -1).length - 1,
+                "a function another definition declares too should be written once: "
+                        + content);
+        String inherited = "window.Vaadin.Flow.jsDefinitions[\""
+                + JsCall.functionId("window.alert('Hello')", 0, false)
+                + "\"] = async function () {";
+        assertEquals(1, content.split(Pattern.quote(inherited), -1).length - 1,
+                "a function a definition inherits from another one should be written once: "
+                        + content);
     }
 
     @Test
@@ -1560,29 +1622,32 @@ class TaskGenerateJsDefinitionsTest {
                 .render().content();
 
         // Files of a jar, one with a query, a file of the project and an npm
-        // package, each
-        // loaded once however many annotations name it, and every name given
-        // as a parameter in the order of the modules
+        // package, each taken from the registry once however many annotations
+        // name it, and every name given as a parameter in the order of the
+        // modules
         String function = String.join(System.lineSeparator(),
                 "window.Vaadin.Flow.jsDefinitions[\"" + JsCall.functionId(
                         ImportingJs.class.getMethod("init", String.class))
                         + "\"] = async function ($0) {",
-                "  const $modules = await Promise.all([import(\"Frontend/generated/jar-resources/addon.css?inline\"), import(\"Frontend/generated/jar-resources/addon.js\"), import(\"Frontend/project.js\"), import(\"@vaadin/tooltip\")]);",
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules([\"Frontend/generated/jar-resources/addon.css?inline\", \"Frontend/generated/jar-resources/addon.js\", \"Frontend/project.js\", \"@vaadin/tooltip\"]);",
                 "  return (async function (addonStyles, init, refresh, project, projectModule, tooltip) {",
                 "{", "init(this, project, projectModule, tooltip, $0);", "}",
                 "  }).call(this, $modules[0][\"default\"], $modules[1][\"init\"], $modules[1][\"refresh\"], $modules[2][\"default\"], $modules[2], $modules[3]);",
                 "};");
         assertTrue(content.contains(function),
-                "the modules should be loaded by the function: " + content);
+                "the modules should be taken from the registry: " + content);
         // Once for each definition: the inherited method keeps the imports of
         // the interface that declares it
         assertEquals(2, content.split(Pattern.quote(function), -1).length - 1,
                 "the inherited method is the function of the interface that declares it: "
                         + content);
+        // The chunks of the views load the modules, as for @JsModule
         assertFalse(
                 Pattern.compile("^import ", Pattern.MULTILINE).matcher(content)
                         .find(),
-                "nothing should be loaded before a call: " + content);
+                "the definitions should load no module themselves: " + content);
+        assertFalse(content.contains("import("),
+                "a call should load no module: " + content);
     }
 
     @Test
@@ -1596,7 +1661,7 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(ImportingStopperJs.class
                                 .getMethod("stop", String.class))
                         + "\"] = async function ($executionContext, $0) {",
-                "  const $modules = await Promise.all([import(\"./project.js\")]);",
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules([\"./project.js\"]);",
                 "  return (async function (project) {", "{",
                 "project.stop($executionContext, $0);", "}",
                 "  }).call(this, $modules[0]);", "};");
@@ -1616,7 +1681,7 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(ImportingElementMethodJs.class
                                 .getMethod("refresh", String.class))
                         + "\"] = async function ($0) {",
-                "  const $modules = await Promise.all([import(\"./project.js\")]);",
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules([\"./project.js\"]);",
                 "  return (async function (project) {", "{",
                 "return this.refresh($0);", "}",
                 "  }).call(this, $modules[0]);", "};");
@@ -1634,12 +1699,9 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(ConnectorJs.class
                                 .getMethod("initLazy", String.class))
                         + "\"] = async function ($0) {",
-                // Awaits nothing when the modules are registered, so the
-                // export runs before the calls that follow
-                "  const $registered = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"], window.Vaadin.Flow.jsDefinitionModules[\"./project.js\"]];",
-                "  const $modules = $registered.every((module) => module) ? $registered : await Promise.all(["
-                        + "$registered[0] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./connector.js\", () => import(\"./connector.js\")), "
-                        + "$registered[1] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./project.js\", () => import(\"./project.js\"))]);",
+                // Awaits nothing, so the export runs before the calls that
+                // follow
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules([\"./connector.js\", \"./project.js\"]);",
                 "  return (async function (project) {", "{",
                 "return this.initLazy($0);", "}",
                 "  }).call($modules[0], $modules[1]);", "};");
@@ -1652,30 +1714,26 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(OnlyModuleConnectorJs.class
                                 .getMethod("initLazy", String.class))
                         + "\"] = async function ($0) {",
-                "  const $registered = [window.Vaadin.Flow.jsDefinitionModules[\"./connector.js\"]];",
-                "  const $modules = $registered.every((module) => module) ? $registered : await Promise.all(["
-                        + "$registered[0] ?? window.Vaadin.Flow.importJsDefinitionModule(\"./connector.js\", () => import(\"./connector.js\"))]);",
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules([\"./connector.js\"]);",
                 "  return (async function () {", "{",
                 "return this.initLazy($0);", "}", "  }).call($modules[0]);",
                 "};");
         assertTrue(onlyModule.contains(onlyModuleFunction), onlyModule);
-        // What the function looks up and loads with has to be there, or every
-        // call fails
+        // What the function looks its modules up with has to be there, or
+        // every call fails
         assertTrue(content.contains(
                 "window.Vaadin.Flow.jsDefinitionModules = window.Vaadin.Flow.jsDefinitionModules || {};"),
                 content);
         assertTrue(content.contains(
-                "window.Vaadin.Flow.importJsDefinitionModule = window.Vaadin.Flow.importJsDefinitionModule || function (key, load) {"),
+                "window.Vaadin.Flow.getJsDefinitionModules = window.Vaadin.Flow.getJsDefinitionModules || function (keys) {"),
                 content);
     }
 
     @Test
-    void importUnregisteredModule_warningSaysWhyForTheMode() {
+    void unregisteredModule_errorSaysWhyForTheMode() {
         String production = TaskGenerateJsDefinitions
                 .renderFileContent(List.of(ConnectorJs.class), false);
         assertTrue(production.contains("no view shown so far"), production);
-        assertTrue(production.contains("the build could not find the path"),
-                production);
         assertFalse(production.contains("A restart registers it"), production);
 
         // Development registers every module it finds when the application
@@ -1708,6 +1766,172 @@ class TaskGenerateJsDefinitionsTest {
                         .<JsonNode> stream((ArrayNode) written
                                 .get(TaskGenerateJsDefinitions.IMPORTS_KEY))
                         .map(JsonNode::asString).toList());
+    }
+
+    @Test
+    void dynamicImportOfAFile_resolvedLikeJsDefinitionImport()
+            throws ExecutionFailedException, IOException,
+            NoSuchMethodException {
+        ClassFinder classFinder = mock(ClassFinder.class);
+        when(classFinder.getAnnotatedClasses(JsDefinition.class)).thenReturn(
+                Set.of(DynamicImportJs.class, DynamicImportInvokerJs.class,
+                        AnnotatedAndDynamicImportJs.class));
+        when(classFinder.getResource(
+                Constants.RESOURCES_FRONTEND_DEFAULT + "/addon/dyn.js"))
+                .thenReturn(TaskGenerateJsDefinitionsTest.class
+                        .getResource("TaskGenerateJsDefinitionsTest.class"));
+        Options importingOptions = new Options(mock(Lookup.class), classFinder,
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(false);
+
+        new TaskGenerateJsDefinitions(importingOptions).execute();
+
+        String content = Files
+                .readString(new File(new File(frontendFolder, GENERATED),
+                        JS_DEFINITIONS_FILE_NAME).toPath());
+        // A file of a jar, from where the build copies it
+        assertTrue(content.contains(String.join(
+                System.lineSeparator(),
+                "window.Vaadin.Flow.jsSnippets[\""
+                        + JsCall.functionId(DynamicImportJs.class
+                                .getMethod("loadAddon"))
+                        + "\"] = function () {",
+                "  return function () {",
+                "return import('Frontend/generated/jar-resources/addon/dyn.js');")),
+                content);
+        assertTrue(content.contains(
+                "await import('Frontend/generated/jar-resources/addon/dyn.js'); this.ready = true;"),
+                content);
+        // A file of the project
+        assertTrue(content.contains("return import(\"Frontend/project.js\");"),
+                content);
+        assertTrue(content.contains(
+                "addon.run(await import('Frontend/generated/jar-resources/addon/dyn.js'));"),
+                content);
+
+        // Hashed as the modules of @JsDefinitionImport are, with them
+        JsonNode ids = JacksonUtils.getMapper().readTree(
+                Files.readString(new File(new File(frontendFolder, GENERATED),
+                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME)
+                        .toPath()));
+        assertEquals(
+                List.of("Frontend/addon.js",
+                        "Frontend/generated/jar-resources/addon/dyn.js",
+                        "Frontend/project.js"),
+                JacksonUtils
+                        .<JsonNode> stream((ArrayNode) ids
+                                .get(TaskGenerateJsDefinitions.IMPORTS_KEY))
+                        .map(JsonNode::asString).toList());
+    }
+
+    @Test
+    void dynamicImportOfAFileNotFound_failsTheBuildNamingTheInterfaceAndMethod() {
+        Options importingOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(Set.of(MissingDynamicImportJs.class)),
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(true);
+
+        ExecutionFailedException exception = assertThrows(
+                ExecutionFailedException.class,
+                new TaskGenerateJsDefinitions(importingOptions)::execute);
+
+        String message = exception.getMessage();
+        assertTrue(message.contains(MissingDynamicImportJs.class.getName()
+                + " (method load): the module './missing/dyn.js' that it"
+                + " imports with import() in @JsExpression can not be found"),
+                message);
+        assertTrue(message.contains(Constants.RESOURCES_FRONTEND_DEFAULT),
+                message);
+        assertFalse(new File(new File(frontendFolder, GENERATED),
+                JS_DEFINITIONS_FILE_NAME).exists());
+    }
+
+    @Test
+    void dynamicImportInACommentOrString_leftAsWrittenAndNotChecked()
+            throws ExecutionFailedException, IOException {
+        Options importingOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(
+                        Set.of(CommentedOrQuotedDynamicImportJs.class)),
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(true);
+
+        new TaskGenerateJsDefinitions(importingOptions).execute();
+
+        File generatedFolder = new File(frontendFolder, GENERATED);
+        String content = Files.readString(
+                new File(generatedFolder, JS_DEFINITIONS_FILE_NAME).toPath());
+        assertTrue(content.contains("// import('./removed.js')"), content);
+        assertTrue(content.contains("return \"import('./removed.js')\";"),
+                content);
+        JsonNode ids = JacksonUtils.getMapper()
+                .readTree(Files.readString(new File(generatedFolder,
+                        TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME)
+                        .toPath()));
+        assertFalse(ids.has(TaskGenerateJsDefinitions.IMPORTS_KEY),
+                ids.toString());
+    }
+
+    static Stream<Arguments> dynamicImports() {
+        return Stream.of(
+                Arguments.of("return import('./a.js');",
+                        "return import('Frontend/a.js');"),
+                Arguments.of("return import(\"./a.js\");",
+                        "return import(\"Frontend/a.js\");"),
+                Arguments.of("return import(`./a.js`);",
+                        "return import(`Frontend/a.js`);"),
+                Arguments.of("return import ( './a.js' , { with: {} });",
+                        "return import ( 'Frontend/a.js' , { with: {} });"),
+                Arguments.of("return import(/* @vite-ignore */ './a.js');",
+                        "return import(/* @vite-ignore */ 'Frontend/a.js');"),
+                Arguments.of("return `${await import('./a.js')}`;",
+                        "return `${await import('Frontend/a.js')}`;"),
+                // Each, in order
+                Arguments.of("import('./a.js'); import('./b.js');",
+                        "import('Frontend/a.js'); import('Frontend/b.js');"),
+                // What looks like a comment in a literal hides nothing
+                Arguments.of(
+                        "const url = `https://host`; return import('./a.js');",
+                        "const url = `https://host`; return import('Frontend/a.js');"),
+                // Not a literal ./ path
+                Arguments.of("return import('Frontend/a.js');",
+                        "return import('Frontend/a.js');"),
+                Arguments.of("return import('lit');", "return import('lit');"),
+                Arguments.of("return import(`./${$0}.js`);",
+                        "return import(`./${$0}.js`);"),
+                Arguments.of("return import(`./a\n.js`);",
+                        "return import(`./a\n.js`);"),
+                Arguments.of("return import('./a' + $0);",
+                        "return import('./a' + $0);"),
+                Arguments.of("return import('./a\\x2ejs');",
+                        "return import('./a\\x2ejs');"),
+                // Not an import
+                Arguments.of("return loader.import('./a.js');",
+                        "return loader.import('./a.js');"),
+                Arguments.of("return reimport('./a.js');",
+                        "return reimport('./a.js');"),
+                Arguments.of("// return import('./a.js');\nreturn null;",
+                        "// return import('./a.js');\nreturn null;"),
+                // A quote in a comment opens no string
+                Arguments.of("// don't\nreturn import('./a.js');",
+                        "// don't\nreturn import('Frontend/a.js');"),
+                Arguments.of("/* import('./a.js') */ return null;",
+                        "/* import('./a.js') */ return null;"),
+                Arguments.of("return \"import('./a.js')\";",
+                        "return \"import('./a.js')\";"),
+                Arguments.of("return `import('./a.js')`;",
+                        "return `import('./a.js')`;"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("dynamicImports")
+    void resolveDynamicImports_resolvesOnlyLiteralFileImports(String expression,
+            String expected) {
+        List<TaskGenerateJsDefinitions.DynamicImport> imports = TaskGenerateJsDefinitions
+                .findDynamicImports(expression);
+
+        // The build checks that the files of the same imports exist
+        assertEquals(expected, TaskGenerateJsDefinitions.resolveDynamicImports(
+                expression, imports, path -> "Frontend/" + path.substring(2)));
     }
 
     @Test
@@ -1770,7 +1994,7 @@ class TaskGenerateJsDefinitionsTest {
                 List.of(ImportingJs.class));
 
         assertTrue(Files.readString(generated.toPath())
-                .contains("import(\"Frontend/project.js\")"));
+                .contains("\"Frontend/project.js\""));
         assertTrue(TaskGenerateJsDefinitions.findMissingFromGeneratedFile(
                 options, List.of(ImportingJs.class)).isEmpty());
     }
@@ -1915,12 +2139,15 @@ class TaskGenerateJsDefinitionsTest {
                 List.of(new TaskGenerateJsDefinitions.InvalidDefinition(
                         "b.WrongJs", "b.WrongJs declares 'class' as a name")),
                 List.of(new TaskGenerateJsDefinitions.ImportIssue("c.MissingJs",
-                        "start", "c.MissingJs", "./a.js", "no file a"),
+                        "start", "c.MissingJs", "./a.js", "no file a",
+                        TaskGenerateJsDefinitions.ImportKind.ANNOTATION),
                         new TaskGenerateJsDefinitions.ImportIssue("c.MissingJs",
-                                "init", "c.MissingJs", "./a.js", "no file a"),
+                                "init", "c.MissingJs", "./a.js", "no file a",
+                                TaskGenerateJsDefinitions.ImportKind.ANNOTATION),
                         new TaskGenerateJsDefinitions.ImportIssue(
                                 "a.ExtendingJs", "run", "a.Mixin", "./b.js",
-                                "no file b")),
+                                "no file b",
+                                TaskGenerateJsDefinitions.ImportKind.ANNOTATION)),
                 List.of("d.ImportOnClass"), List.of());
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = Mockito
