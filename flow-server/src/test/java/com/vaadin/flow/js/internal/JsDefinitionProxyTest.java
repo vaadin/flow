@@ -13,7 +13,7 @@
  * License for the specific language governing permissions and limitations under
  * the License.
  */
-package com.vaadin.flow.js;
+package com.vaadin.flow.js.internal;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -26,7 +26,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -35,6 +34,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.SerializationUtils;
+import org.jspecify.annotations.NullUnmarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -58,7 +58,17 @@ import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
-import com.vaadin.flow.js.internal.JsWithExecutionContext;
+import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsFunctionParameterNames;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.OptionalElement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -72,6 +82,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockStatic;
 
+// The assertions read exception messages and results that the code under
+// test always provides
+@NullUnmarked
 class JsDefinitionProxyTest {
 
     @JsDefinition
@@ -586,10 +599,11 @@ class JsDefinitionProxyTest {
     // Raw, so that a type the signature refuses can still reach the check
     @SuppressWarnings({ "unchecked", "rawtypes" })
     private <T> T proxy(Class<T> definitionType) {
-        return (T) JsDefinitionProxy.create((Class) definitionType, call -> {
-            calls.add(call);
-            return result;
-        });
+        return (T) JsDefinitionProxy.create((Class) definitionType,
+                JsDefinitionProxy.Role.ELEMENT, call -> {
+                    calls.add(call);
+                    return result;
+                });
     }
 
     @Test
@@ -719,6 +733,35 @@ class JsDefinitionProxyTest {
         JavaScriptResult<Integer> answer = proxy(TypedJs.class).readAnswer();
 
         assertThrows(IllegalArgumentException.class, () -> answer.then(null));
+    }
+
+    @JsDefinition
+    interface OptionalStringJs extends JsInvokers {
+        @JsExpression("window.alert($0)")
+        void showGreeting(@OptionalElement String greeting);
+    }
+
+    @JsDefinition
+    interface OptionalSnippetJs extends JsSnippets {
+        @OptionalElement
+        @JsExpression("return 1")
+        JsFunction one();
+    }
+
+    @Test
+    void checkDefinition_optionalElementWhereItHoldsNothing_throws() {
+        String onString = assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy.checkDefinition(OptionalStringJs.class))
+                .getMessage();
+        assertTrue(onString.contains("showGreeting")
+                && onString.contains("parameter 0"), onString);
+
+        String onSnippet = assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy
+                        .checkDefinition(OptionalSnippetJs.class))
+                .getMessage();
+        assertTrue(onSnippet.contains("one")
+                && onSnippet.contains("@OptionalElement"), onSnippet);
     }
 
     @Test
@@ -865,7 +908,7 @@ class JsDefinitionProxyTest {
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
             ShorthandJs shorthand = JsDefinitionProxy.create(ShorthandJs.class,
-                    call -> {
+                    JsDefinitionProxy.Role.ELEMENT, call -> {
                         calls.add(call);
                         return result;
                     });
@@ -881,6 +924,47 @@ class JsDefinitionProxyTest {
                             true)),
                     captureCheckedIds(bundleUtils, ShorthandJs.class));
         }
+    }
+
+    // Refused on an element for its @OptionalElement method and through the
+    // page for its method without @JsExpression
+    @JsDefinition
+    public interface EitherRoleJs extends JsInvokers {
+        @OptionalElement
+        @JsExpression("window.alert($0)")
+        void alert(String message);
+
+        void showPopover(String source);
+    }
+
+    @Test
+    void create_testRole_skipsTheChecksOfWhereCallsRun() {
+        assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy.create(EitherRoleJs.class,
+                        JsDefinitionProxy.Role.ELEMENT, call -> null));
+        assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy.create(EitherRoleJs.class,
+                        JsDefinitionProxy.Role.PAGE, call -> null));
+
+        EitherRoleJs recorder = JsDefinitionProxy.create(EitherRoleJs.class,
+                JsDefinitionProxy.Role.TEST, call -> {
+                    calls.add(call);
+                    return null;
+                });
+        recorder.alert("Hello");
+        recorder.showPopover("menu");
+
+        assertEquals(List.of(
+                new JsCall(EitherRoleJs.class, "alert", List.of("Hello")),
+                new JsCall(EitherRoleJs.class, "showPopover", List.of("menu"))),
+                calls);
+    }
+
+    @Test
+    void create_testRole_stillChecksTheDefinition() {
+        assertThrows(IllegalArgumentException.class,
+                () -> JsDefinitionProxy.create(UnannotatedJs.class,
+                        JsDefinitionProxy.Role.TEST, call -> null));
     }
 
     @Test
@@ -1153,7 +1237,8 @@ class JsDefinitionProxyTest {
             throws NoSuchMethodException {
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            JsDefinitionProxy.create(GreeterJs.class, call -> null);
+            JsDefinitionProxy.create(GreeterJs.class,
+                    JsDefinitionProxy.Role.ELEMENT, call -> null);
             JsDefinitionProxy.createSnippets(TemplateJs.class);
 
             assertEquals(
@@ -1172,82 +1257,6 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
-    @JsDefinitionImport(from = "./missing.js", namespace = "missing")
-    interface MissingModuleJs extends ImportingParentJs {
-        @JsExpression("missing.init(this)")
-        void init();
-    }
-
-    @Test
-    void create_methodLeftOutForAModuleNotFound_failsEveryCallOfItOnly()
-            throws NoSuchMethodException {
-        String init = JsCall
-                .functionId(MissingModuleJs.class.getMethod("init"));
-        String showGreeting = JsCall.functionId(
-                GreeterJs.class.getMethod("showGreeting", String.class));
-        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
-                BundleUtils.class, CALLS_REAL_METHODS)) {
-            // The list is looked at only for an interface that imports
-            // modules, so the method of one that imports none still runs
-            bundleUtils.when(BundleUtils::getUnresolvedJsImports).thenReturn(
-                    Map.of(init, "./missing.js", showGreeting, "./missing.js"));
-            proxy(GreeterJs.class).showGreeting("Hello");
-            assertEquals(List.of(new JsCall(GreeterJs.class, "showGreeting",
-                    List.of("Hello"))), calls);
-            calls.clear();
-
-            MissingModuleJs definition = proxy(MissingModuleJs.class);
-
-            for (int call = 0; call < 2; call++) {
-                IllegalStateException exception = assertThrows(
-                        IllegalStateException.class, definition::init);
-                assertTrue(
-                        exception.getMessage().contains(
-                                MissingModuleJs.class.getName() + ".init"),
-                        exception.getMessage());
-                assertTrue(exception.getMessage().contains("'./missing.js'"),
-                        exception.getMessage());
-            }
-            assertEquals(List.of(), calls, "nothing should be run");
-
-            // Inherited, with imports of the interface declaring it
-            definition.refresh();
-        }
-        assertEquals(List
-                .of(new JsCall(MissingModuleJs.class, "refresh", List.of())),
-                calls);
-    }
-
-    @Test
-    void createModuleInvokers_moduleNotFound_failsEveryCallOfTheInterface()
-            throws NoSuchMethodException {
-        Element grid = new Element("vaadin-grid");
-        Method refresh = ModuleChildJs.class.getMethod("refresh");
-        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
-                BundleUtils.class, CALLS_REAL_METHODS)) {
-            bundleUtils.when(BundleUtils::getUnresolvedJsImports).thenReturn(
-                    Map.of(JsCall.functionId(refresh), "./grid-connector.js"));
-            ModuleChildJs connector = JsDefinitionProxy
-                    .createModuleInvokers(ModuleChildJs.class, call -> {
-                        calls.add(call);
-                        return result;
-                    });
-
-            IllegalStateException exception = assertThrows(
-                    IllegalStateException.class, connector::refresh);
-            assertTrue(exception.getMessage().contains("'./grid-connector.js'"),
-                    exception.getMessage());
-            assertEquals(List.of(), calls, "nothing should be run");
-
-            // Inherited from an interface whose module is found
-            connector.initLazy(grid);
-        }
-        assertEquals(List
-                .of(new JsCall(ModuleChildJs.class, "initLazy", List.of(grid))),
-                calls);
-    }
-
-    @JsDefinition
     @JsStringFallback
     public interface FocusFallbacks extends JsInvokers {
         @JsExpression("this.focus()")
@@ -1259,7 +1268,8 @@ class JsDefinitionProxyTest {
             throws NoSuchMethodException {
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            JsDefinitionProxy.create(FocusFallbacks.class, call -> null);
+            JsDefinitionProxy.create(FocusFallbacks.class,
+                    JsDefinitionProxy.Role.ELEMENT, call -> null);
 
             // The build registers the function under the identifier of a
             // string fallback, not under that of its JavaScript

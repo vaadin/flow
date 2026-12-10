@@ -56,29 +56,32 @@ import com.vaadin.flow.component.dependency.JsModule;
  * name and can not be renamed. When two modules export the same name, import
  * one of them as a {@link #namespace()} instead.
  * <p>
- * The module is loaded the first time a method of the definition that declares
- * the import is called, not when the application starts, so a module that only
- * some views need does not slow down the others. Later calls use the loaded
- * module. A {@link JsModule} on the same interface is still loaded eagerly.
+ * The module is loaded with the views that use the definition, the same way as
+ * a {@link JsModule} of a component that those views use. In a production build
+ * that optimizes the bundle, it goes into the chunk of each route that reaches
+ * the definition, so a module that only some views need does not slow down the
+ * others. For a route that is loaded when the application starts, the module is
+ * also loaded at startup. In development mode, and in a production build that
+ * does not optimize the bundle, the modules of every definition load when the
+ * application starts. Their top-level code runs then.
  * <p>
- * Since the call waits for its modules, even ones that are already loaded, its
- * JavaScript runs after the JavaScript of the calls that follow it in the same
- * round trip, rather than in the order of the calls, and two calls that import
- * different modules may run in either order. When a later call depends on what
- * this one does, make the later call from the result of this one, for example
- * by returning {@link com.vaadin.flow.component.page.PendingJavaScriptResult}
- * and making the next call in its handler.
+ * A call made when no view that reaches the definition has been shown fails
+ * with an error that names the module. A call whose result is used gets that
+ * error. The build follows the classes that the code of a view names. It does
+ * not reach a definition that is only used through a class the view never
+ * names. That happens with reflection, or with dependency injection when the
+ * view names an interface rather than the class that uses the definition. Then
+ * name that class in {@link com.vaadin.flow.component.dependency.Uses} on a
+ * class that a view reaches, as for a component.
  * <p>
  * {@link #from()} is resolved the way {@link JsModule#value()} is: a path
  * starting with <code>./</code> names a file in the frontend folder of the
  * project or in <code>META-INF/frontend</code> of a jar, and any other path
  * names an npm package or a file in one. When the build can not find the file
- * that a path starting with <code>./</code> names, it leaves the methods that
- * the annotated interface declares out of the bundle and logs an error naming
- * them, and the rest of the application keeps working. Each call of such a
- * method then throws an {@link IllegalStateException} on the server, naming the
- * module. An npm package is not looked for: when it is not installed, the
- * frontend build fails on it.
+ * that a path starting with <code>./</code> names, it fails, as for a missing
+ * {@link JsModule} file, with an error naming the annotated interface, the
+ * methods that use the import and the module. An npm package is not looked for:
+ * when it is not installed, the frontend build fails on it.
  * <p>
  * The imports belong to the interface they are declared on. A method inherited
  * from another interface sees the imports of the interface that declares it,
@@ -97,9 +100,10 @@ import com.vaadin.flow.component.dependency.JsModule;
  * <p>
  * The annotation applies to an interface whose methods are called through a
  * definition that extends {@link JsInvokers} or {@link JsModuleInvokers}, the
- * definition itself or an interface it extends, and is ignored, with an error
- * in the log of the build, on a class. The functions of a {@link JsSnippets}
- * interface are not asynchronous and can not wait for a module to load, and an
+ * definition itself or an interface it extends. On a class, it stops the build,
+ * with an error that names the class. An optimized production build checks only
+ * the classes the application reaches, as it does for definitions. The
+ * functions of a {@link JsSnippets} interface do not get imports, and an
  * interface annotated with {@link JsStringFallback} stands in for JavaScript
  * that names nothing of a module, so both are refused, as is an annotation that
  * names nothing. The imports are given only to the methods the annotated
@@ -111,7 +115,7 @@ import com.vaadin.flow.component.dependency.JsModule;
  * @see JsInvokers
  * @see JsModuleInvokers
  * @see JsModule
- * @since 25.5
+ * @since 25.4
  */
 @Documented
 @Target(ElementType.TYPE)

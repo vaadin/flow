@@ -233,13 +233,6 @@ public class FrontendUtils {
     public static final String JS_DEFINITIONS_FILE_NAME = "vaadin-js-definitions.js";
 
     /**
-     * File name of the file next to {@link #JS_DEFINITIONS_FILE_NAME} that
-     * lists the identifiers of the functions it registers and those it leaves
-     * out because a module they import can not be found.
-     */
-    public static final String JS_DEFINITION_IDS_FILE_NAME = "vaadin-js-definition-ids.json";
-
-    /**
      * File name of the index.html in client side.
      */
     public static final String INDEX_HTML = "index.html";
@@ -827,6 +820,34 @@ public class FrontendUtils {
     public static File getProjectFrontendDir(
             AbstractConfiguration configuration) {
         return configuration.getFrontendFolder();
+    }
+
+    /**
+     * Gets the folder that the development mode build writes the files to that
+     * the server reads, such as the list of {@code @JsStringFallback}
+     * interfaces. It is in the folder the build tool puts resources into,
+     * {@code target/classes} for Maven and {@code build/resources/main} for
+     * Gradle.
+     * <p>
+     * That folder is on the class path when the application runs from the
+     * project, but not when it runs from a packaged jar, so a file written
+     * there while the application runs is read from this folder rather than
+     * from the class path.
+     *
+     * @param configuration
+     *            the configuration of the application, not <code>null</code>
+     * @return the folder, not <code>null</code>
+     * @since 25.5
+     */
+    public static File getServletResourceOutputDirectory(
+            AbstractConfiguration configuration) {
+        File resources = configuration.getOutputResourceFolder();
+        if (resources == null) {
+            // No project folder to find it in: the Maven layout, relative to
+            // where the application runs
+            resources = new File(configuration.getBuildFolder(), "classes");
+        }
+        return new File(resources, Constants.VAADIN_SERVLET_RESOURCES);
     }
 
     /**
