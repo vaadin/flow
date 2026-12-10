@@ -165,13 +165,13 @@ public class VaadinServletConfiguration {
                 throws Exception {
             if (forwardingServletName != null && request.getServletContext()
                     .getNamedDispatcher(forwardingServletName) == null) {
-                // Forwarding would fail with a server error
                 if (!missingServletLogged) {
                     missingServletLogged = true;
                     getLogger().debug(
                             "No servlet named '{}' is registered, so requests are not forwarded to Vaadin",
                             forwardingServletName);
                 }
+                // Forwarding would fail with a server error
                 return null;
             }
             if (excludeUrls != null && !excludeUrls.isEmpty()) {
