@@ -199,7 +199,8 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      * yet. While the component is attached, the effect runs again whenever a
      * signal it read has changed. While the component is detached, the effect
      * doesn't run. When the component is attached again, the effect runs if a
-     * signal it read has changed in the meantime.
+     * signal it read has changed in the meantime. Like the first run, that run
+     * has {@link EffectContext#isInitialRun()} returning {@code true}.
      * <p>
      * An effect created in a constructor therefore first runs before the
      * component is attached: {@link Component#getUI()} is empty, and an

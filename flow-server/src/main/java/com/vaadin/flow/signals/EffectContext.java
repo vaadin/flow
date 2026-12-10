@@ -57,12 +57,14 @@ public class EffectContext implements Serializable {
     }
 
     /**
-     * Returns whether this is the very first execution of the effect. The
-     * initial run happens when the effect is first created (or when a bound
-     * component is first attached).
+     * Returns whether this is the first execution of the effect since it was
+     * created or since its owner component was attached again. An effect owned
+     * by a component runs on re-attach only if a signal it read has changed
+     * while the component was detached. One-time setup that checks this flag
+     * runs again in that case.
      *
-     * @return {@code true} if this is the first execution, {@code false}
-     *         otherwise
+     * @return {@code true} if this is the first execution since the effect was
+     *         created or its owner was attached again, {@code false} otherwise
      */
     public boolean isInitialRun() {
         return initialRun;

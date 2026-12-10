@@ -187,7 +187,8 @@ public final class ElementEffect implements Serializable {
      * where that is not allowed. While the element is attached, the effect runs
      * again whenever a signal it read has changed. When the element is attached
      * again after a detach, the effect runs if a signal it read has changed in
-     * the meantime.
+     * the meantime. Like the first run, that run has
+     * {@link EffectContext#isInitialRun()} returning {@code true}.
      * <p>
      * Example of usage:
      *
