@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.internal;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
@@ -29,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -65,7 +67,8 @@ class SessionLockScopeTest {
         holder.start();
         holder.join();
 
-        assertNull(SessionLockScope.tryLock(session));
+        assertNull(assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> SessionLockScope.tryLock(session)));
         assertSame(previous, VaadinSession.getCurrent());
     }
 

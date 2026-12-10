@@ -1288,11 +1288,15 @@ class VaadinServiceTest {
                 configuration);
         try {
             MockVaadinSession session = createSessionServedByRequest(service);
+            List<Throwable> errors = Collections
+                    .synchronizedList(new ArrayList<>());
             CountDownLatch detached = new CountDownLatch(2);
             List<String> detachContexts = Collections
                     .synchronizedList(new ArrayList<>());
             session.lock();
             try {
+                session.setErrorHandler(
+                        event -> errors.add(event.getThrowable()));
                 List<UI> uis = List.of(addUI(session), addUI(session));
                 // The end of the last request this session gets
                 service.cleanupSession(session);
@@ -1312,7 +1316,9 @@ class VaadinServiceTest {
             }
 
             assertTrue(detached.await(10, TimeUnit.SECONDS),
-                    "UIs that missed their heartbeats should be detached without waiting for a request");
+                    "UIs that missed their heartbeats should be detached without waiting for a request, errors: "
+                            + errors);
+            assertEquals(List.of(), errors);
             assertEquals(List.of("true,true,true", "true,true,true"),
                     detachContexts);
             session.lock();
@@ -1327,16 +1333,17 @@ class VaadinServiceTest {
     }
 
     @Test
-    void closeAbandonedUIs_oneUIStillSendsHeartbeats_noUIDetached() {
+    void closeAbandonedUIs_oneUIStillSendsHeartbeats_noUIDetachedUntilItStops() {
         MockVaadinServletService service = createService();
         MockVaadinSession session = createSessionServedByRequest(service);
-        AtomicInteger detachCount = new AtomicInteger();
+        List<UI> detached = new ArrayList<>();
+        UI alive;
         session.lock();
         try {
-            UI alive = addUI(session);
+            alive = addUI(session);
             UI abandoned = addUI(session);
-            alive.addDetachListener(event -> detachCount.incrementAndGet());
-            abandoned.addDetachListener(event -> detachCount.incrementAndGet());
+            alive.addDetachListener(event -> detached.add(alive));
+            abandoned.addDetachListener(event -> detached.add(abandoned));
             // The end of the last request so far
             service.cleanupSession(session);
             abandoned.getInternals().setLastHeartbeatTimestamp(
@@ -1347,8 +1354,60 @@ class VaadinServiceTest {
         }
 
         service.closeAbandonedUIs();
+        assertEquals(List.of(), detached);
 
-        assertEquals(0, detachCount.get());
+        session.lock();
+        try {
+            alive.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+        } finally {
+            session.unlock();
+        }
+        service.closeAbandonedUIs();
+        assertEquals(2, detached.size());
+    }
+
+    @Test
+    void closeAbandonedUIs_sessionLockedByOtherThread_noUIDetached()
+            throws InterruptedException {
+        MockVaadinServletService service = createService();
+        MockVaadinSession session = createSessionServedByRequest(service);
+        AtomicInteger detachCount = new AtomicInteger();
+        session.lock();
+        try {
+            UI abandoned = addUI(session);
+            abandoned.addDetachListener(event -> detachCount.incrementAndGet());
+            service.cleanupSession(session);
+            abandoned.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread holder = new Thread(() -> {
+            session.getLockInstance().lock();
+            try {
+                locked.countDown();
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                session.getLockInstance().unlock();
+            }
+        });
+        holder.start();
+        try {
+            assertTrue(locked.await(5, TimeUnit.SECONDS));
+
+            service.closeAbandonedUIs();
+
+            assertEquals(0, detachCount.get());
+        } finally {
+            release.countDown();
+            holder.join();
+        }
     }
 
     private static MockVaadinSession createSessionServedByRequest(

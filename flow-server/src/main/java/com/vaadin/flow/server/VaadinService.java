@@ -1986,7 +1986,7 @@ public abstract class VaadinService implements Serializable {
     private static void runAbandonedUICleanup(
             WeakReference<VaadinService> serviceRef) {
         VaadinService service = serviceRef.get();
-        if (service == null) {
+        if (service == null || service.destroyed) {
             return;
         }
         try {
@@ -2009,10 +2009,11 @@ public abstract class VaadinService implements Serializable {
      * <p>
      * A session where at least one UI is still active is skipped: that UI's
      * next heartbeat ends with the same cleanup, with the request context in
-     * place. A session whose lock is held or waited for is skipped too, as its
-     * current lock holder may be about to handle a request. The UIs are closed
-     * with the session locked and the session and UI current, as when a session
-     * expires, but without a current request.
+     * place. A session whose lock is held is skipped too, and so is one whose
+     * lock another thread waits for, as {@link #isUIActive(UI)} then considers
+     * every UI active. The UIs are closed with the session locked and the
+     * session and UI current, as when a session expires, but without a current
+     * request.
      */
     void closeAbandonedUIs() {
         List<VaadinSession> sessions;
@@ -2093,6 +2094,10 @@ public abstract class VaadinService implements Serializable {
      * A UI is active if and only if its {@link UI#isClosing() isClosing}
      * returns false and {@link #getHeartbeatTimeout() getHeartbeatTimeout} is
      * negative or has not yet expired.
+     * <p>
+     * This is called with the session locked, at the end of a request and also
+     * periodically outside of any request. In the latter case, only the service
+     * and the session are current.
      *
      * @param ui
      *            The UI whose status to check
@@ -2944,6 +2949,7 @@ public abstract class VaadinService implements Serializable {
      */
     public void destroy() {
         destroyed = true;
+        sessionsServed.clear();
         ServiceDestroyEvent event = new ServiceDestroyEvent(this);
         if (defaultExecutorInUse && executor instanceof ExecutorService cast) {
             cast.shutdownNow();

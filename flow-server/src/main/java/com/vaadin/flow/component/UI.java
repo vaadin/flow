@@ -418,6 +418,9 @@ public class UI extends Component
      * Marks this UI to be {@link #onDetach(DetachEvent) detached} from the
      * session at the end of the current request, or the next request if there
      * is no current request (if called from a background thread, for instance.)
+     * If every UI of the session has been closed or has stopped sending
+     * heartbeats, the UI can instead be detached without a request, within one
+     * heartbeat interval.
      * <p>
      * The UI is detached after the response is sent, so in the current request
      * it can still update the client side normally. However, after the response

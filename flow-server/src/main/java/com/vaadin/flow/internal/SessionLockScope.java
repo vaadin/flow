@@ -68,16 +68,17 @@ public final class SessionLockScope implements AutoCloseable {
 
     /**
      * Locks the given session and makes it the current session, like
-     * {@link #lock(VaadinSession)}, but only if the lock is free right now.
+     * {@link #lock(VaadinSession)}, but only if no other thread holds the lock
+     * right now.
      * <p>
-     * Use this for work that can be skipped while someone else holds the lock
-     * or waits for it, such as periodic cleanup that the lock holder will also
-     * do when it is done.
+     * Use this for work that can be skipped while someone else holds the lock,
+     * such as periodic cleanup that the lock holder will also do when it is
+     * done.
      *
      * @param session
      *            the session to lock, not <code>null</code>
      * @return the scope that unlocks the session when closed, or
-     *         <code>null</code> if the lock was not free
+     *         <code>null</code> if another thread holds the lock
      */
     public static SessionLockScope tryLock(VaadinSession session) {
         Map<Class<?>, CurrentInstance> instances = CurrentInstance
