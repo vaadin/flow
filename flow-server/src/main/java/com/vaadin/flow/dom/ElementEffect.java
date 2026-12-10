@@ -136,12 +136,10 @@ public final class ElementEffect implements Serializable {
      * run has no UI to use, and an exception thrown by it goes to the uncaught
      * exception handler of the current thread instead of the session error
      * handler. This method still throws {@link MissingSignalUsageException} if
-     * the first run reads no signal, even if it failed before reading one. It
-     * throws {@link DeniedSignalUsageException} if the first run reads a signal
-     * where that is not allowed. While the element is attached, the effect runs
-     * again whenever a signal it read has changed. When the element is attached
-     * again after a detach, the effect runs if a signal it read has changed in
-     * the meantime.
+     * the first run reads no signal, even if it failed before reading one.
+     * While the element is attached, the effect runs again whenever a signal it
+     * read has changed. Each time the element is attached, including the first
+     * time, the effect runs if a signal it read has changed since its last run.
      * <p>
      * Example of usage:
      *
@@ -182,12 +180,11 @@ public final class ElementEffect implements Serializable {
      * run has no UI to use, and an exception thrown by it goes to the uncaught
      * exception handler of the current thread instead of the session error
      * handler. This method still throws {@link MissingSignalUsageException} if
-     * the first run reads no signal, even if it failed before reading one. It
-     * throws {@link DeniedSignalUsageException} if the first run reads a signal
-     * where that is not allowed. While the element is attached, the effect runs
-     * again whenever a signal it read has changed. When the element is attached
-     * again after a detach, the effect runs if a signal it read has changed in
-     * the meantime. Like the first run, that run has
+     * the first run reads no signal, even if it failed before reading one.
+     * While the element is attached, the effect runs again whenever a signal it
+     * read has changed. Each time the element is attached, including the first
+     * time, the effect runs if a signal it read has changed since its last run.
+     * Like the first run, a run on attach has
      * {@link EffectContext#isInitialRun()} returning {@code true}.
      * <p>
      * Example of usage:

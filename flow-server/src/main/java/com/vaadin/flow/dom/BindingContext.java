@@ -51,7 +51,7 @@ public class BindingContext<T extends @Nullable Object> extends EffectContext {
      *
      * @param initialRun
      *            whether this is the first execution since the binding was
-     *            created or its element was attached again
+     *            created or its element was attached
      * @param backgroundChange
      *            whether this update was triggered by a background thread
      * @param oldValue
@@ -73,8 +73,7 @@ public class BindingContext<T extends @Nullable Object> extends EffectContext {
     /**
      * Returns the previous value before this update. On the first run after the
      * binding is created, this is the same as {@link #getNewValue()}. On a run
-     * after the element is attached again, this is the value from before the
-     * detach.
+     * caused by attaching the element, this is the value from the previous run.
      *
      * @return the old value
      */

@@ -141,18 +141,16 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      * The effect runs once right away, also when the component is not attached
      * yet. While the component is attached, the effect runs again whenever a
      * signal it read has changed. While the component is detached, the effect
-     * doesn't run. When the component is attached again, the effect runs if a
-     * signal it read has changed in the meantime.
+     * doesn't run. Each time the component is attached, including the first
+     * time, the effect runs if a signal it read has changed since its last run.
      * <p>
      * An effect created in a constructor therefore first runs before the
      * component is attached: {@link Component#getUI()} is empty, and an
      * exception thrown by that run goes to the uncaught exception handler of
      * the current thread instead of the session error handler. This method
      * still throws {@link MissingSignalUsageException} if the first run reads
-     * no signal, even if it failed before reading one. It throws
-     * {@link DeniedSignalUsageException} if the first run reads a signal where
-     * that is not allowed. To use the UI in the effect, create the effect on
-     * attach and close it on detach:
+     * no signal, even if it failed before reading one. To use the UI in the
+     * effect, create the effect on attach and close it on detach:
      *
      * <pre>
      * whenAttached(ui -&gt; Signal.effect(this,
@@ -198,19 +196,18 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      * The effect runs once right away, also when the component is not attached
      * yet. While the component is attached, the effect runs again whenever a
      * signal it read has changed. While the component is detached, the effect
-     * doesn't run. When the component is attached again, the effect runs if a
-     * signal it read has changed in the meantime. Like the first run, that run
-     * has {@link EffectContext#isInitialRun()} returning {@code true}.
+     * doesn't run. Each time the component is attached, including the first
+     * time, the effect runs if a signal it read has changed since its last run.
+     * Like the first run, a run on attach has
+     * {@link EffectContext#isInitialRun()} returning {@code true}.
      * <p>
      * An effect created in a constructor therefore first runs before the
      * component is attached: {@link Component#getUI()} is empty, and an
      * exception thrown by that run goes to the uncaught exception handler of
      * the current thread instead of the session error handler. This method
      * still throws {@link MissingSignalUsageException} if the first run reads
-     * no signal, even if it failed before reading one. It throws
-     * {@link DeniedSignalUsageException} if the first run reads a signal where
-     * that is not allowed. To use the UI in the effect, create the effect on
-     * attach and close it on detach:
+     * no signal, even if it failed before reading one. To use the UI in the
+     * effect, create the effect on attach and close it on detach:
      *
      * <pre>
      * whenAttached(ui -&gt; Signal.effect(this,

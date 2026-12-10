@@ -47,7 +47,7 @@ public class EffectContext implements Serializable {
      *
      * @param initialRun
      *            whether this is the first execution since the effect was
-     *            created or its owner was attached again
+     *            created or its owner was attached
      * @param backgroundChange
      *            whether the invalidation that triggered this execution
      *            happened outside a user request context
@@ -59,13 +59,13 @@ public class EffectContext implements Serializable {
 
     /**
      * Returns whether this is the first execution of the effect since it was
-     * created or since its owner was attached again. An effect with an owner
-     * runs on re-attach only if a signal it read has changed while the owner
-     * was detached. One-time setup that checks this flag runs again in that
-     * case.
+     * created or since its owner was attached. An effect with an owner runs on
+     * attach only if a signal it read has changed since its last run, for
+     * example while the owner was detached. One-time setup that checks this
+     * flag runs again in that case.
      *
      * @return {@code true} if this is the first execution since the effect was
-     *         created or its owner was attached again, {@code false} otherwise
+     *         created or its owner was attached, {@code false} otherwise
      */
     public boolean isInitialRun() {
         return initialRun;
