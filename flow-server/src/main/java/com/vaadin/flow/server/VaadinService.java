@@ -246,8 +246,8 @@ public abstract class VaadinService implements Serializable {
 
     /**
      * The sessions whose abandoned UIs have been closed while a UI was kept for
-     * an ongoing upload or download, so that the session can be closed once
-     * that UI is removed too.
+     * an ongoing upload or download, so that the request that removes that UI
+     * also closes the session.
      */
     private final transient Set<VaadinSession> sessionsAbandoned = Collections
             .synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
@@ -1895,8 +1895,25 @@ public abstract class VaadinService implements Serializable {
             sessionsServed.add(session);
             closeInactiveUIs(session);
             removeClosedUIs(session);
+            if (sessionsAbandoned.contains(session)) {
+                destroyIfAbandonedUIsRemoved(session);
+            }
         } else {
             destroyInactiveSession(session);
+        }
+    }
+
+    /**
+     * Destroys a session whose abandoned UIs have been closed, once the UI kept
+     * for an ongoing transfer has been removed too. A session that has an
+     * active UI again is no longer considered abandoned.
+     */
+    private void destroyIfAbandonedUIsRemoved(VaadinSession session) {
+        if (session.getUIs().isEmpty()) {
+            sessionsAbandoned.remove(session);
+            destroyInactiveSession(session);
+        } else if (session.getUIs().stream().anyMatch(this::isUIActive)) {
+            sessionsAbandoned.remove(session);
         }
     }
 
@@ -2068,7 +2085,9 @@ public abstract class VaadinService implements Serializable {
      * left to use the session. The HTTP session itself, with any other state
      * stored in it, is left to the container. A UI with an ongoing upload or
      * download stays in its session until the transfer ends, and the session is
-     * closed after that UI has been removed.
+     * closed at the end of the request that removes that UI. A session is not
+     * closed when the application closed any of its UIs with
+     * {@link UI#close()}: those UIs are only removed.
      */
     void closeAbandonedUIs() {
         List<VaadinSession> sessions;
@@ -2106,18 +2125,21 @@ public abstract class VaadinService implements Serializable {
         }
         Collection<UI> uis = session.getUIs();
         if (uis.isEmpty()) {
-            // The UI kept for a transfer has since been removed by a request
-            if (sessionsAbandoned.remove(session)) {
-                destroyInactiveSession(session);
-            }
             return;
         }
         if (uis.stream().anyMatch(this::isUIActive)) {
             sessionsAbandoned.remove(session);
             return;
         }
+        // A UI closed by the application, rather than abandoned by the
+        // browser, does not end the session
+        boolean closedByApplication = uis.stream().anyMatch(UI::isClosing)
+                && !sessionsAbandoned.contains(session);
         closeInactiveUIs(session);
         removeClosedUIs(session);
+        if (closedByApplication) {
+            return;
+        }
         if (session.getUIs().isEmpty()) {
             destroyInactiveSession(session);
         } else {

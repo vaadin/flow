@@ -1440,9 +1440,78 @@ class VaadinServiceTest {
             CurrentInstance.clearAll();
         }
 
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
+    void closeAbandonedUIs_userReturnsBeforeTransferEnds_sessionStaysOpenAfterLastUIRemoved() {
+        MockVaadinServletService service = createService();
+        MockVaadinSession session = createSessionServedByRequest(service);
+        Registration transfer;
+        session.lock();
+        try {
+            UI abandoned = addUI(session);
+            service.cleanupSession(session);
+            transfer = abandoned.getInternals()
+                    .registerActiveTransfer(mock(ActiveTransfer.class));
+            abandoned.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
         service.closeAbandonedUIs();
 
-        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+        UI returned;
+        session.lock();
+        try {
+            returned = addUI(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        service.closeAbandonedUIs();
+
+        session.lock();
+        try {
+            transfer.remove();
+            service.cleanupSession(session);
+            // The returning user's tab is closed with a working close notice
+            returned.close();
+            service.cleanupSession(session);
+            assertTrue(session.getUIs().isEmpty());
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        service.closeAbandonedUIs();
+
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+    }
+
+    @Test
+    void closeAbandonedUIs_uiClosedByApplication_uiRemovedAndSessionStaysOpen() {
+        MockVaadinServletService service = createService();
+        MockVaadinSession session = createSessionServedByRequest(service);
+        session.lock();
+        try {
+            UI closed = addUI(session);
+            service.cleanupSession(session);
+            closed.close();
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        service.closeAbandonedUIs();
+
+        session.lock();
+        try {
+            assertTrue(session.getUIs().isEmpty());
+            assertEquals(VaadinSessionState.OPEN, session.getState());
+        } finally {
+            session.unlock();
+        }
     }
 
     @Test
