@@ -269,13 +269,7 @@ public final class JsFunction implements JsSnippet {
      *             interface, whose JavaScript is in the bundle rather than in
      *             the function, and was not created with
      *             {@link #of(String, Object...)}
-     * @deprecated The body is what the client compiles the function from, and a
-     *             function declared by a {@link JsSnippets} interface, which is
-     *             not compiled from a string, has none. The body of a function
-     *             created with {@link #of(String, Object...)} is the one passed
-     *             to it.
      */
-    @Deprecated(since = "25.4", forRemoval = true)
     public String getBody() {
         if (body == null) {
             throw new IllegalStateException(
@@ -304,12 +298,7 @@ public final class JsFunction implements JsSnippet {
      *
      * @return an unmodifiable list of argument names; empty if none were
      *         declared
-     * @deprecated The names are part of the JavaScript of the function, which
-     *             is what the client compiles from them. They are the ones
-     *             passed to {@link #withArguments(String...)} or declared with
-     *             {@link JsFunctionParameterNames}.
      */
-    @Deprecated(since = "25.4", forRemoval = true)
     public List<String> getArgumentNames() {
         return argumentNames;
     }

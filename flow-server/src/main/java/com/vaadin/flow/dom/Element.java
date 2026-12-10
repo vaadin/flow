@@ -2336,7 +2336,6 @@ public class Element extends Node<Element> {
      *             if the initializer declares runtime arguments
      * @since 25.4
      */
-    @SuppressWarnings("removal")
     public Registration addJsInitializer(JsFunction initializer) {
         Objects.requireNonNull(initializer, "Initializer cannot be null");
         // No separate check of the JsCall is needed: JsFunction.ofDeclaredCall

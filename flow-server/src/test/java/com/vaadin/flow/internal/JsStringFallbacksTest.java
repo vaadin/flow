@@ -510,7 +510,6 @@ class JsStringFallbacksTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void warn_functionWithOtherNames_withArguments_sendsTheString() {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
