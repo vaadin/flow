@@ -655,8 +655,9 @@ public class RouteConfiguration implements Serializable {
      * Automatically adds access controls from UI if available. Returns an empty
      * list if there is neither a current UI nor a current request, as the
      * access controls are then unknown. With a current UI but no request, e.g.
-     * in {@code UI.access}, the default {@code NavigationAccessControl} treats
-     * the user as anonymous.
+     * in {@code UI.access}, the access controls check access without a request.
+     * The default {@code NavigationAccessControl} treats the user as anonymous.
+     * The Spring integration finds the logged-in user through the session.
      *
      * @return list of accessible menu routes available for handled registry
      * @since 24.5

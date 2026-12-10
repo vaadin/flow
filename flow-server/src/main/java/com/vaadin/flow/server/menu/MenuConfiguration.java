@@ -48,10 +48,11 @@ public final class MenuConfiguration {
      * <p>
      * Can be called without a current request, e.g. in {@code UI.access}, as
      * long as there is a current UI. The access controls then check access
-     * without a request: the default {@code NavigationAccessControl} treats the
-     * user as anonymous, so only views that allow anonymous access are
-     * included. The Spring integration finds the logged-in user through the
-     * session. Without a current UI and request, no server views are included.
+     * without a request. The default {@code NavigationAccessControl} treats the
+     * user as anonymous and includes only views that allow anonymous access.
+     * The Spring integration finds the logged-in user through the session. If
+     * there is neither a current UI nor a current request, no server views are
+     * included.
      *
      * @return ordered list of {@link MenuEntry} instances
      */
@@ -69,6 +70,7 @@ public final class MenuConfiguration {
      *            locale to use for ordering. null for default locale.
      *
      * @return ordered list of {@link MenuEntry} instances
+     * @see #getMenuEntries()
      */
     public static List<MenuEntry> getMenuEntries(Locale locale) {
         UsageStatistics.markAsUsed(STATISTICS_DYNAMIC_MENU_ENTRIES, null);
