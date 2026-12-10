@@ -780,13 +780,13 @@ public final class JsDefinitionProxy {
 
     /**
      * Checks the {@link JsDefinitionImport imports} of an interface that
-     * declares methods of the given definition: they are only for a definition
-     * whose functions are asynchronous and run what was declared, every one of
-     * them names something, except the one that names the module of a
-     * definition that calls a module, which every interface declaring its
-     * methods has exactly one of, every name can be a parameter of the
-     * generated function, once, and the interface declares a method that gets
-     * them.
+     * declares methods of the given definition: they are not for a definition
+     * that stands in for strings, every one of them names something, except the
+     * one that names the module of a definition that calls a module, which
+     * every interface declaring its methods has exactly one of, every name can
+     * be a parameter of the generated function, once, no snippet is called with
+     * a parameter of the same name, and the interface declares a method that
+     * gets them.
      */
     private static void checkImports(Class<?> definitionType,
             Class<?> importingType, boolean snippets, boolean module,
@@ -802,13 +802,6 @@ public final class JsDefinitionProxy {
         }
         if (imports.length == 0) {
             return;
-        }
-        if (snippets) {
-            throw new IllegalArgumentException(declarer
-                    + " is annotated with @JsDefinitionImport, which only"
-                    + " applies to an interface that extends JsInvokers or"
-                    + " JsModuleInvokers. The function of a snippet does not"
-                    + " get imports");
         }
         if (definitionType.isAnnotationPresent(JsStringFallback.class)) {
             throw new IllegalArgumentException(declarer
@@ -854,6 +847,9 @@ public final class JsDefinitionProxy {
                 }
             }
         }
+        if (snippets) {
+            checkSnippetParameterNames(declarer, importingType, names);
+        }
         if (!declaresMethods) {
             // The imports of an interface are given to the methods it
             // declares, so these would reach no JavaScript at all
@@ -863,6 +859,33 @@ public final class JsDefinitionProxy {
                     + " methods of the interface that declares them, so"
                     + " annotate the interface that declares the methods"
                     + " that use them");
+        }
+    }
+
+    /**
+     * Checks that no snippet the given interface declares is called with a
+     * parameter of the same name as one of its imports, which would hide the
+     * import from its JavaScript.
+     */
+    private static void checkSnippetParameterNames(String declarer,
+            Class<?> importingType, Set<String> importedNames) {
+        for (Method method : ReflectTools
+                .getCurrentPublicMethods(importingType)) {
+            if (method.getDeclaringClass() != importingType
+                    || JsCall.declaredExpression(method) == null) {
+                continue;
+            }
+            List<String> hidden = JsCall.getFunctionParameterNames(method)
+                    .stream().filter(importedNames::contains).toList();
+            if (!hidden.isEmpty()) {
+                throw new IllegalArgumentException(declarer + " has "
+                        + method.getName() + " called with "
+                        + String.join(", ", hidden)
+                        + ", which @JsDefinitionImport also declares. The"
+                        + " parameter would hide the import, so give one of"
+                        + " them another name, or import the module as a"
+                        + " namespace");
+            }
         }
     }
 

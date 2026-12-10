@@ -341,6 +341,14 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./project.js", namespace = "project", exports = "format")
+    public interface ImportingSnippetsJs extends JsSnippets {
+        @JsExpression("return format(project, $0, value, this);")
+        @JsFunctionParameterNames("value")
+        JsFunction createFormatter(String prefix);
+    }
+
+    @JsDefinition
     @JsDefinitionImport(from = "./project.js", namespace = "project")
     public interface ImportingStopperJs extends JsInvokers {
         @JsExpression("project.stop($executionContext, $0);")
@@ -1648,6 +1656,28 @@ class TaskGenerateJsDefinitionsTest {
                 "the definitions should load no module themselves: " + content);
         assertFalse(content.contains("import("),
                 "a call should load no module: " + content);
+    }
+
+    @Test
+    void importingSnippet_takesItsModulesWhenEvaluatedAndStaysSynchronous()
+            throws NoSuchMethodException {
+        String content = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(ImportingSnippetsJs.class), false);
+
+        // The modules are taken when the client evaluates the snippet with
+        // its captures, and the function it returns is the one the invoker
+        // calls, so its this and arguments are the invoker's
+        String function = String.join(System.lineSeparator(),
+                "window.Vaadin.Flow.jsSnippets[\""
+                        + JsCall.functionId(ImportingSnippetsJs.class
+                                .getMethod("createFormatter", String.class))
+                        + "\"] = function ($0) {",
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules([\"./project.js\"]);",
+                "  return (function (format, project) {",
+                "    return function (value) {",
+                "return format(project, $0, value, this);", "    };",
+                "  })($modules[0][\"format\"], $modules[0]);", "};");
+        assertTrue(content.contains(function), content);
     }
 
     @Test

@@ -453,6 +453,18 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@missing': null });
   });
 
+  it('sends null for a declared snippet whose module is not loaded and still sends the event', () => {
+    // As the bundle generates a snippet that imports a module no chunk registered
+    snippets()['fn-id'] = () => {
+      throw new Error('./format.js is not loaded');
+    };
+    bindWithClickSettings({ 'event.type': false, '@format': { f: 'fn-id', d: false } });
+
+    element.click();
+
+    expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@format': null });
+  });
+
   it('runs expressions and declared snippets of the same listener', () => {
     snippets()['fn-id'] = () => (event) => event.type;
     bindWithClickSettings({ 'event.type': false, '@type': { f: 'fn-id', d: false } });

@@ -211,8 +211,8 @@ logs a warning once. When compiling is
 blocked too, under a Content Security Policy without `unsafe-eval`, the
 client logs an error and the event is not sent, so the server never gets
 an event without the value. A declared snippet that is missing from the
-bundle has no expression to fall back to, and the client sends `null`
-for it. `BundledEventData` decides for
+bundle, or whose imported module is not loaded, has no expression to
+fall back to, and the client sends `null` for it. `BundledEventData` decides for
 both the build and the server which values those are and what their ids
 are: property paths, including mapped ones such as `]event.target`, and
 the keys of a `@PrebuiltEventData` event stay plain expressions.
@@ -407,7 +407,12 @@ travels as a single-key wrapper object whose key is reserved:
   than failing the decoding of the whole invocation. Where the error ends up depends on
   the caller: an invocation that calls it reports it through its error
   channel, while a call from an event listener only reaches the browser
-  console.
+  console. A snippet whose interface has `@JsDefinitionImport` takes its
+  modules from `window.Vaadin.Flow.jsDefinitionModules` while it is
+  decoded, so the declared expression gets the imported names without
+  waiting for anything. A module that no loaded chunk registered is logged
+  to the console at that point, and the value decodes to a function that
+  throws the same error, as for a missing id.
 
 `ClientJsonCodec.decodeWithTypeInfo` decodes these **recursively through
 objects and arrays**. The whole `@v-` prefix is consequently reserved on
