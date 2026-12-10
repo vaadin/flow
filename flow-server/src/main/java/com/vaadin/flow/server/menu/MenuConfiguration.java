@@ -75,6 +75,9 @@ public final class MenuConfiguration {
      *            locale to use for ordering. null for default locale.
      *
      * @return ordered list of {@link MenuEntry} instances
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
      * @see #getMenuEntries()
      */
     public static List<MenuEntry> getMenuEntries(Locale locale) {
@@ -102,6 +105,9 @@ public final class MenuConfiguration {
      *
      * @return ordered list of root {@link MenuEntry} instances with nested
      *         children
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
      * @since 25.4
      */
     public static List<MenuEntry> getMenuEntriesTree() {
@@ -118,6 +124,9 @@ public final class MenuConfiguration {
      *            locale to use for ordering. null for default locale.
      * @return ordered list of root {@link MenuEntry} instances with nested
      *         children
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
      * @see #getMenuEntriesTree()
      * @since 25.4
      */
