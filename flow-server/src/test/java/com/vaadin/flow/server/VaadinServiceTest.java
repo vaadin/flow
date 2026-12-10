@@ -1544,6 +1544,41 @@ class VaadinServiceTest {
     }
 
     @Test
+    void closeAbandonedUIs_uiAbandonedAfterFirstCleanup_laterCleanupClosesIt()
+            throws InterruptedException {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setHeartbeatInterval(1);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration, false);
+        CountDownLatch firstCleanupDone = new CountDownLatch(1);
+        service.init(new MockInstantiator(event -> event.setExecutor(task -> {
+            task.run();
+            firstCleanupDone.countDown();
+        })));
+        try {
+            assertTrue(firstCleanupDone.await(10, TimeUnit.SECONDS));
+            MockVaadinSession session = createSessionServedByRequest(service);
+            CountDownLatch detached = new CountDownLatch(1);
+            session.lock();
+            try {
+                UI abandoned = addUI(session);
+                abandoned.addDetachListener(event -> detached.countDown());
+                service.cleanupSession(session);
+                abandoned.getInternals().setLastHeartbeatTimestamp(
+                        System.currentTimeMillis() - 3_600_000);
+            } finally {
+                session.unlock();
+                CurrentInstance.clearAll();
+            }
+
+            assertTrue(detached.await(10, TimeUnit.SECONDS),
+                    "Cleanups should keep running after the first one");
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @Test
     void closeAbandonedUIs_executorRejectsOnce_cleanupStillRuns()
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
