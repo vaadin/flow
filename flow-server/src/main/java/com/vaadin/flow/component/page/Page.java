@@ -445,18 +445,14 @@ public class Page implements Serializable {
      *
      * @param expression
      *            the JavaScript expression which return a Promise
+     * @see #addDynamicImport(JsFunction)
      * @since 2.1
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare a {@link JsFunction} that returns the
-     *             <code>Promise</code> in a {@link JsSnippets} interface and
-     *             add it with {@link #addDynamicImport(JsFunction)}.
      */
-    @Deprecated(since = "25.4")
     public void addDynamicImport(String expression) {
         JsCall fallback = JsStringFallbacks.findDeclaredFunction(expression,
                 new Object[0]);
@@ -818,11 +814,7 @@ public class Page implements Serializable {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare the JavaScript in a {@link JsInvokers}
-     *             interface and call it through {@link #executeJs(Class)}.
      */
-    @Deprecated(since = "25.4")
     @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
             Object... parameters) {
@@ -841,9 +833,7 @@ public class Page implements Serializable {
     /**
      * Executes the given JavaScript expression in the browser.
      *
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare the JavaScript in a {@link JsInvokers}
-     *             interface and call it through {@link #executeJs(Class)}. This
+     * @deprecated Use {@link #executeJs(String, Object...)} instead. This
      *             method exists only for binary compatibility.
      * @param expression
      *            the JavaScript expression to execute
