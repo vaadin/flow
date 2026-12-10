@@ -529,6 +529,15 @@ public class ServerRpcHandler implements Serializable {
                 getLogger().debug(
                         "Eager UI close ignored for @PreserveOnRefresh view");
             } else {
+                PushConnection pushConnection = ui.getInternals()
+                        .getPushConnection();
+                if (pushConnection != null) {
+                    // The page is already gone, so disconnect push before
+                    // closing the UI. Otherwise closing queues a push message
+                    // that can't be delivered, and removing the closed UI
+                    // waits for it while holding the session lock.
+                    pushConnection.disconnect();
+                }
                 ui.close();
                 getLogger().debug("UI closed with a beacon request");
             }
