@@ -141,7 +141,15 @@ public final class JsDefinitionProxy {
          * {@link JsExpression}, since there is no element to call a method of
          * the same name on.
          */
-        PAGE
+        PAGE,
+        /**
+         * Calls are not run in the browser but recorded by a test, for example
+         * to name the method of a definition that a test asks about. The
+         * interface passes no checks of where its calls run, since a test can
+         * ask about a definition used either on an element or through the page.
+         * Never use this role in production code.
+         */
+        TEST
     }
 
     /**
@@ -251,6 +259,9 @@ public final class JsDefinitionProxy {
         switch (role) {
         case ELEMENT -> checkElementCalls(definitionType);
         case PAGE -> checkPageCalls(definitionType, kind);
+        case TEST -> {
+            // A test may ask about a definition used in either role
+        }
         }
         BundleUtils.checkJsFunctionsBundled(definitionType,
                 () -> collectFunctionIds(definitionType));
