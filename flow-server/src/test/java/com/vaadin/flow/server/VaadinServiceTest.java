@@ -1384,6 +1384,9 @@ class VaadinServiceTest {
                 event -> event.setExecutor(Runnable::run)));
         MockVaadinSession session = createSessionServedByRequest(service);
         AtomicInteger detachCount = new AtomicInteger();
+
+        service.destroy();
+        // A request that ends while the service shuts down
         session.lock();
         try {
             UI abandoned = addUI(session);
@@ -1395,9 +1398,8 @@ class VaadinServiceTest {
             session.unlock();
             CurrentInstance.clearAll();
         }
-
-        service.destroy();
-        // Long enough for two cleanups had the service not been destroyed
+        // Waits on purpose, as nothing happening cannot be polled for: long
+        // enough for two cleanups had the service not been destroyed
         Thread.sleep(2_500);
 
         assertEquals(0, detachCount.get());
