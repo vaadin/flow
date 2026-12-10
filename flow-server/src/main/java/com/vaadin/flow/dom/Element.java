@@ -2274,14 +2274,18 @@ public class Element extends Node<Element> {
      *            no parameters
      * @return a registration that, when removed, invokes the cleanup callback
      *         on the client
-     * @see #addJsInitializer(JsFunction)
      * @since 25.2
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
+     * @deprecated Use {@link #addJsInitializer(JsFunction)} with a function
+     *             created with {@link JsFunction#of(String, Object...)}. A
+     *             function declared in a {@link JsSnippets} interface also
+     *             works with a strict Content Security Policy.
      */
+    @Deprecated(since = "25.4")
     @SuppressForbidden
     public Registration addJsInitializer(String expression,
             @Nullable Object @Nullable... parameters) {
