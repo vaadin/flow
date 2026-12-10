@@ -684,12 +684,14 @@ public class RouteConfiguration implements Serializable {
      * {@link VaadinService} and {@link VaadinRequest} and the given collection
      * of access controls.
      * <p>
-     * Without a current request, e.g. in {@code UI.access}, the access controls
-     * check access without a request. The default
-     * {@code NavigationAccessControl} treats the user as anonymous. The Spring
-     * integration finds the logged-in user through the session. If the given
-     * collection has no {@code NavigationAccessControl}, all menu routes are
-     * returned unfiltered.
+     * If the given collection has no {@code NavigationAccessControl}, all menu
+     * routes are returned unfiltered.
+     * <p>
+     * Without a current request, e.g. in {@code UI.access}, the current
+     * {@link VaadinService} is used, and an empty list is returned if there is
+     * none. The access controls then check access without a request. The
+     * default {@code NavigationAccessControl} treats the user as anonymous. The
+     * Spring integration finds the logged-in user through the session.
      *
      * @param accessControls
      *            the access controls to use for checking access
