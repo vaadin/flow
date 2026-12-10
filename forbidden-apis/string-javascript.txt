@@ -1,9 +1,9 @@
 # APIs that send JavaScript to the browser as a string, which the browser
 # compiles and a Content Security Policy without unsafe-eval blocks. Checked by
 # the forbiddenapis plugin of the root pom in the main classes of every module
-# outside flow-tests. Only the implementation of a string JavaScript API may
-# call one: suppress that call with
-# com.vaadin.flow.internal.SuppressForbidden on its method or class.
+# outside flow-tests. Only code that must send a string, such as the
+# implementation of a string JavaScript API, may call one: suppress that call
+# with com.vaadin.flow.internal.SuppressForbidden on its method or class.
 
 # Modules that do not depend on flow-server cannot call them. As a missing class
 # is then ignored everywhere, StringJavaScriptSignaturesTest in flow-server

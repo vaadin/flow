@@ -223,7 +223,6 @@ public interface DomListenerRegistration extends Registration {
      *             if the string is not a property path
      */
     // A property path is never compiled or reported by setFilter(String)
-    @SuppressWarnings("deprecation")
     @SuppressForbidden
     default DomListenerRegistration setFilterByProperty(String propertyPath) {
         if (propertyPath != null
@@ -611,10 +610,10 @@ public interface DomListenerRegistration extends Registration {
     }
 
     /**
-     * Adds an internal token or a property path as event data. Not through
-     * {@link #addEventData(String)}, which reports JavaScript expressions to
-     * the Content Security Policy mode, since the browser reads these without
-     * compiling anything.
+     * Adds an internal token or a property path as event data. The browser
+     * reads these without compiling anything, so they skip
+     * {@link #addEventData(String)}, which reports JavaScript expressions as
+     * Content Security Policy violations.
      *
      * @param eventData
      *            the token or property path, not <code>null</code>
