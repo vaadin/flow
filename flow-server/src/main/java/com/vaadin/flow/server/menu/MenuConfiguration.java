@@ -50,11 +50,16 @@ public final class MenuConfiguration {
      * long as there is a current UI. The access controls then check access
      * without a request. The default {@code NavigationAccessControl} treats the
      * user as anonymous and includes only views that allow anonymous access.
-     * The Spring integration finds the logged-in user through the session. If
-     * there is neither a current UI nor a current request, no server views are
-     * included.
+     * The Spring integration finds the logged-in user through the session.
+     * <p>
+     * A current {@link com.vaadin.flow.server.VaadinService} is required. If it
+     * is current but there is neither a current UI nor a current request, e.g.
+     * in {@code VaadinSession.access}, no server views are included.
      *
      * @return ordered list of {@link MenuEntry} instances
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
      */
     public static List<MenuEntry> getMenuEntries() {
         UsageStatistics.markAsUsed(STATISTICS_DYNAMIC_MENU_ENTRIES, null);
