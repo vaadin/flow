@@ -24,6 +24,12 @@
       "defaultValue": false
     },
     {
+      "name": "vaadin.close-sessions-after-heartbeat-timeout",
+      "type": "java.lang.Boolean",
+      "description": "Whether a session is closed once all its UIs have missed their heartbeats, for example because the browser was closed. The HTTP session itself stays valid. UIs that miss their heartbeats are closed in any case.",
+      "defaultValue": false
+    },
+    {
       "name": "vaadin.com.vaadin.safe-url-schemes",
       "type": "java.lang.String",
       "description": "Legacy name of vaadin.safe-url-schemes.",
