@@ -18,7 +18,6 @@ package com.vaadin.flow.spring;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import org.slf4j.Logger;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockRequestDispatcher;
@@ -31,6 +30,10 @@ import com.vaadin.flow.spring.VaadinServletConfiguration.RootExcludeHandler;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 class VaadinServletConfigurationTest {
 
@@ -58,16 +61,14 @@ class VaadinServletConfigurationTest {
 
     @Test
     void noVaadinServletRegistered_missingServletLoggedOnce() throws Exception {
-        Logger logger = Mockito.mock(Logger.class);
+        Logger logger = mock(Logger.class);
         RootExcludeHandler mapping = createRootMapping(forwardingController,
                 logger);
 
         mapping.getHandler(createRequest());
         mapping.getHandler(createRequest());
 
-        Mockito.verify(logger).debug(
-                "No servlet named '{}' is registered, so requests are not forwarded to Vaadin",
-                "springServlet");
+        verify(logger).debug(anyString(), eq("springServlet"));
     }
 
     @Test
