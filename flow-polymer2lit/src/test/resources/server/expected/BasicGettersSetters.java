@@ -27,6 +27,12 @@ public class SearchBar extends LitTemplate {
 		void setCheckboxText(String checkboxText);
 
 		void setButtonText(String actionText);
+
+		String getButtonText();
+
+		void setCount(int count);
+
+		int getCount();
 	}
 
 	@Id("field")
@@ -115,6 +121,19 @@ public class SearchBar extends LitTemplate {
 			@Override
 			public void setButtonText(String buttonText) {
 				getElement().setProperty("buttonText", buttonText);
+			}
+
+			@Override
+			public String getButtonText() {
+				return getElement().getProperty("buttonText", null);
+			}
+
+			@Override
+			public void setCount(int count) {
+			}
+
+			@Override
+			public int getCount() {
 			}
 		};
 	}

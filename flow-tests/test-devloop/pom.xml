@@ -35,8 +35,8 @@
        IT jobs - which build no test module at all - resolve it. Declaring it in
        both places would put the same project in one reactor twice. -->
   <!-- Pull request validation runs the two shapes, Spring Boot and Jetty: a
-       restart takes seconds on both, so their suites fit in one IT shard. The
-       other fixtures restart through a server of their own, which takes up to
+       restart takes seconds on both, so each suite fits in an IT shard of its
+       own. The other fixtures restart through a server of their own, which takes up to
        two minutes a time, and run in the nightly build with -Pdevloop-nightly. -->
   <modules>
     <module>test-devloop-spring</module>
@@ -45,6 +45,12 @@
 
   <properties>
     <maven.deploy.skip>true</maven.deploy.skip>
+    <!-- Flow only lets dev tools connect from localhost. The browser ITs on
+         bender.vaadin.com run on the Selenium hub, another machine, and the
+         dev tools are what bring an applied change into the open page, so
+         every fixture lets them connect from anywhere. Test applications in
+         dev mode only. -->
+    <vaadin.devmode.hostsAllowed>*</vaadin.devmode.hostsAllowed>
     <!-- The ITs the maven-compile execution below runs: the ones that put the
          compile leg through its paths - an apply, an edit in a sibling module,
          a deleted source. -Pdevloop-maven-compile runs every IT instead. -->

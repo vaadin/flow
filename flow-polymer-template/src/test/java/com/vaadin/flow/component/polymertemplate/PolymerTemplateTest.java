@@ -992,6 +992,24 @@ class PolymerTemplateTest extends HasCurrentService {
         assertTrue(props.contains("title"));
     }
 
+    @Test
+    void initModel_hiddenTemplate_sendsUpdatablePropertiesAnyway() {
+        UI currentUI = UI.getCurrent();
+        currentUI.getInternals().setSession(currentUI.getSession());
+        InitModelTemplate template = new InitModelTemplate();
+        template.setVisible(false);
+
+        currentUI.add(template);
+        currentUI.getInternals().getStateTree()
+                .runExecutionsBeforeClientResponse();
+
+        assertTrue(
+                collectCalls(currentUI).stream()
+                        .anyMatch(call -> call.methodName()
+                                .equals("registerUpdatableModelProperties")),
+                "the client needs the property names before the model is populated");
+    }
+
     private static List<JsCall> collectCalls(UI ui) {
         return ui.getInternals().dumpPendingJavaScriptInvocations().stream()
                 .map(invocation -> invocation.getInvocation().getJsCall())

@@ -97,15 +97,18 @@ function createInitResponse(appId: string, changes = '[]', pushScript?: string):
 
 describe('Flow', () => {
   before(() => {
-    // keep track of all event listeners added by Flow client to window for removal between tests
+    // keep track of all event listeners added by Flow client to window and
+    // document for removal between tests
     $wnd.originalAddEventListener = $wnd.addEventListener;
+    $wnd.originalDocumentAddEventListener = document.addEventListener;
   });
 
   after(() => {
     $wnd.addEventListener = $wnd.originalAddEventListener;
+    document.addEventListener = $wnd.originalDocumentAddEventListener;
   });
 
-  let listeners: Array<{ type: string; listener: any }> = [];
+  let listeners: Array<{ target: EventTarget; type: string; listener: any; options?: any }> = [];
 
   beforeEach(() => {
     delete $wnd.Vaadin;
@@ -121,8 +124,12 @@ describe('Flow', () => {
       .forEach((e) => e.remove());
 
     $wnd.addEventListener = (type, listener) => {
-      listeners.push({ type: type, listener: listener });
+      listeners.push({ target: $wnd, type: type, listener: listener });
       $wnd.originalAddEventListener(type, listener);
+    };
+    document.addEventListener = (type: string, listener: any, options?: any) => {
+      listeners.push({ target: document, type, listener, options });
+      $wnd.originalDocumentAddEventListener.call(document, type, listener, options);
     };
 
     server = newServer({});
@@ -143,8 +150,8 @@ describe('Flow', () => {
       flowRoot.timers.forEach(clearTimeout);
       delete flowRoot.timers;
     }
-    listeners.forEach((recorded: any) => {
-      $wnd.removeEventListener(recorded.type, recorded.listener);
+    listeners.forEach((recorded) => {
+      recorded.target.removeEventListener(recorded.type, recorded.listener, recorded.options);
     });
     listeners = [];
   });
@@ -822,6 +829,46 @@ describe('Flow', () => {
     expect($wnd.Vaadin.connectionState.state).to.equal(ConnectionState.CONNECTION_LOST);
     $wnd.dispatchEvent(new Event('online')); // caught by DefaultConnectionStateHandler
     expect($wnd.Vaadin.connectionState.state).to.equal(ConnectionState.RECONNECTING);
+  });
+
+  [
+    { click: true, attribute: 'router-link', trigger: 'link' },
+    { click: true, attribute: undefined, trigger: 'client' },
+    { click: false, attribute: undefined, trigger: '' }
+  ].forEach(({ click, attribute, trigger }) => {
+    it(`should send '${trigger}' trigger for the first navigation ${click ? 'started by a link click' : 'on page load'}`, async () => {
+      stubServerRemoteFunction('foobar-12345');
+      mockInitResponse('foobar-12345');
+
+      const route = new Flow().serverSideRoutes[0];
+
+      if (click) {
+        // Flow is not initialized yet when the link that starts the first server navigation is clicked
+        const link = document.createElement('a');
+        if (attribute) {
+          link.setAttribute(attribute, '');
+        }
+        document.body.appendChild(link);
+        try {
+          link.click();
+        } finally {
+          link.remove();
+        }
+      }
+
+      const flowRouteParams = { pathname: 'Foo', search: '' };
+      const container = await route.action(flowRouteParams);
+      // @ts-ignore
+      await container.onBeforeEnter(flowRouteParams, {});
+
+      const navigateTriggers = server
+        .getRequestLog()
+        .filter((req) => req.method === 'POST' && /\?v-r=uidl/.test(req.url))
+        .map((req) => JSON.parse(req.body as string).rpc?.[0])
+        .filter((rpc) => rpc?.event === 'ui-navigate')
+        .map((rpc) => rpc.data.trigger);
+      expect(navigateTriggers).to.deep.equal([trigger]);
+    });
   });
 
   it('should pre-attach container element on every navigation', async () => {
