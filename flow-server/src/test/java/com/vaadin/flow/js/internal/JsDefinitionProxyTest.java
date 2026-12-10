@@ -1299,7 +1299,8 @@ class JsDefinitionProxyTest {
                         "'grid' more than once"),
                 Arguments.of(ImportOfNameFromTwoModulesJs.class,
                         "'refresh' more than once"),
-                // A snippet runs on no module
+                // Unlike for JsModuleInvokers, an import without names is
+                // not a module that a snippet runs on
                 Arguments.of(SnippetsImportWithoutNamesJs.class, "@JsModule"),
                 Arguments.of(ImportOfSnippetParameterNameJs.class,
                         "called with item"),

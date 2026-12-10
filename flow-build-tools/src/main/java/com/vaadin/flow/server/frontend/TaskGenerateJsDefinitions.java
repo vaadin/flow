@@ -101,8 +101,8 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * registered by the chunks of the views that reach the definition, the same way
  * as a {@code @JsModule} of a class that those views reach, see
  * {@link AbstractUpdateImports}. The functions take them from that registry
- * without waiting, and fail when a module is not there, a snippet already when
- * the client decodes it. A definition that does not pass
+ * without waiting, and fail when a module is not there. A snippet already fails
+ * when the client decodes it. A definition that does not pass
  * {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an error
  * in the log. A method whose imports name a file of the project or of a jar
  * that can not be found stops the build, as a missing {@code @JsModule} file
@@ -201,8 +201,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final String MISPLACED_IMPORT_ADVICE = ", as the"
             + " annotation works only on interfaces. Put it on the interface"
             + " whose methods use the imported names: a definition that"
-            + " extends JsInvokers or JsModuleInvokers, or an interface it"
-            + " extends.";
+            + " extends JsInvokers, JsModuleInvokers or JsSnippets, or an"
+            + " interface it extends.";
 
     // What to do once a missing module is added, as nothing writes the
     // JavaScript of the definition when it appears

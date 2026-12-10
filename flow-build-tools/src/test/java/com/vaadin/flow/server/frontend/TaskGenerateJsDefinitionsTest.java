@@ -342,8 +342,9 @@ class TaskGenerateJsDefinitionsTest {
 
     @JsDefinition
     @JsDefinitionImport(from = "./project.js", namespace = "project", exports = "format")
+    @JsDefinitionImport(from = "./format.js", defaultExport = "formatter")
     public interface ImportingSnippetsJs extends JsSnippets {
-        @JsExpression("return format(project, $0, value, this);")
+        @JsExpression("return format(project, formatter, $0, value, this);")
         @JsFunctionParameterNames("value")
         JsFunction createFormatter(String prefix);
     }
@@ -366,6 +367,13 @@ class TaskGenerateJsDefinitionsTest {
     @JsDefinitionImport(from = "./missing.js")
     public interface MissingThisModuleJs extends JsModuleInvokers {
         void initLazy();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./missing.js", namespace = "missing")
+    public interface MissingModuleSnippetsJs extends JsSnippets {
+        @JsExpression("return missing.format($0);")
+        JsFunction createFormatter(String pattern);
     }
 
     @JsDefinition
@@ -1672,11 +1680,12 @@ class TaskGenerateJsDefinitionsTest {
                         + JsCall.functionId(ImportingSnippetsJs.class
                                 .getMethod("createFormatter", String.class))
                         + "\"] = function ($0) {",
-                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules([\"./project.js\"]);",
-                "  return (function (format, project) {",
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules([\"./format.js\", \"./project.js\"]);",
+                "  return (function (formatter, format, project) {",
                 "    return function (value) {",
-                "return format(project, $0, value, this);", "    };",
-                "  })($modules[0][\"format\"], $modules[0]);", "};");
+                "return format(project, formatter, $0, value, this);", "    };",
+                "  })($modules[0][\"default\"], $modules[1][\"format\"], $modules[1]);",
+                "};");
         assertTrue(content.contains(function), content);
     }
 
@@ -1777,9 +1786,11 @@ class TaskGenerateJsDefinitionsTest {
     @Test
     void execute_listsTheModulesTheFunctionsImport()
             throws ExecutionFailedException, IOException {
+        Files.writeString(new File(frontendFolder, "format.js").toPath(), "");
         Options importingOptions = new Options(mock(Lookup.class),
-                new DefaultClassFinder(Set.of(ImportingJs.class)), null)
-                .withFrontendDirectory(frontendFolder)
+                new DefaultClassFinder(
+                        Set.of(ImportingJs.class, ImportingSnippetsJs.class)),
+                null).withFrontendDirectory(frontendFolder)
                 .withProductionMode(false);
 
         new TaskGenerateJsDefinitions(importingOptions).execute();
@@ -1788,10 +1799,12 @@ class TaskGenerateJsDefinitionsTest {
                 TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME);
         JsonNode written = JacksonUtils.getMapper()
                 .readTree(Files.readString(idsFile.toPath()));
-        // As the file imports them, which is what vite.generated.ts hashes
+        // As the file imports them, which is what vite.generated.ts hashes,
+        // those of snippets too
         assertEquals(
                 List.of("@vaadin/tooltip", "Frontend/addon.css",
-                        "Frontend/addon.js", "Frontend/project.js"),
+                        "Frontend/addon.js", "Frontend/format.js",
+                        "Frontend/project.js"),
                 JacksonUtils
                         .<JsonNode> stream((ArrayNode) written
                                 .get(TaskGenerateJsDefinitions.IMPORTS_KEY))
@@ -2001,8 +2014,9 @@ class TaskGenerateJsDefinitionsTest {
                 "Can not use @JsDefinitionImport on these classes"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
-                        + " definition that extends JsInvokers or"
-                        + " JsModuleInvokers, or an interface it extends.",
+                        + " definition that extends JsInvokers,"
+                        + " JsModuleInvokers or JsSnippets, or an interface it"
+                        + " extends.",
                 " - " + NotADefinition.class.getName(),
                 " - " + TwiceNotADefinition.class.getName()),
                 exception.getMessage());
@@ -2070,14 +2084,23 @@ class TaskGenerateJsDefinitionsTest {
                 JS_DEFINITIONS_FILE_NAME).exists());
     }
 
-    @Test
-    void moduleOfModuleDefinitionNotFound_failsTheBuild() {
+    static Stream<Arguments> definitionsImportingAMissingModule() {
+        return Stream.of(
+                // Runs this.initLazy(), with the module that is not found as
+                // this
+                Arguments.of(MissingThisModuleJs.class, "initLazy"),
+                Arguments.of(MissingModuleSnippetsJs.class, "createFormatter"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("definitionsImportingAMissingModule")
+    void moduleOfDefinitionNotFound_failsTheBuild(Class<?> definition,
+            String method) {
         Options importingOptions = new Options(mock(Lookup.class),
-                new DefaultClassFinder(Set.of(MissingThisModuleJs.class)), null)
+                new DefaultClassFinder(Set.of(definition)), null)
                 .withFrontendDirectory(frontendFolder)
                 .withProductionMode(false);
 
-        // Runs this.initLazy(), with the module that is not found as this
         ExecutionFailedException exception = assertThrows(
                 ExecutionFailedException.class,
                 new TaskGenerateJsDefinitions(importingOptions)::execute);
@@ -2087,9 +2110,8 @@ class TaskGenerateJsDefinitionsTest {
                         + " imports:"),
                 exception.getMessage());
         assertTrue(
-                exception.getMessage()
-                        .contains(MissingThisModuleJs.class.getName()
-                                + " (method initLazy)"),
+                exception.getMessage().contains(
+                        definition.getName() + " (method " + method + ")"),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("'./missing.js'"),
                 exception.getMessage());
@@ -2204,8 +2226,9 @@ class TaskGenerateJsDefinitionsTest {
                 "Can not use @JsDefinitionImport on this class"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
-                        + " definition that extends JsInvokers or"
-                        + " JsModuleInvokers, or an interface it extends.",
+                        + " definition that extends JsInvokers,"
+                        + " JsModuleInvokers or JsSnippets, or an interface it"
+                        + " extends.",
                 " - d.ImportOnClass"), exception.getMessage());
         verify(logger).error(String.join(System.lineSeparator(),
                 "Leaving the JavaScript of this definition out of the bundle,"

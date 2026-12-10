@@ -108,10 +108,10 @@ import com.vaadin.flow.component.dependency.JsModule;
  * class, it stops the build, with an error that names the class. An optimized
  * production build checks only the classes the application reaches, as it does
  * for definitions. An interface annotated with {@link JsStringFallback} stands
- * in for JavaScript that names nothing of a module, so it is refused, as is an
- * annotation that names nothing, except the module of a
- * {@link JsModuleInvokers} definition. The imports are given only to the
- * methods the annotated interface declares itself, so an interface that
+ * in for JavaScript that names nothing of a module, so it is refused. An
+ * annotation that names nothing is refused too, except the one that names the
+ * module of a {@link JsModuleInvokers} definition. The imports are given only
+ * to the methods the annotated interface declares itself, so an interface that
  * declares no method of its own, such as a definition that only inherits its
  * methods, is refused too: annotate the interface that declares the methods
  * instead.

@@ -459,9 +459,16 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
       throw new Error('./format.js is not loaded');
     };
     bindWithClickSettings({ 'event.type': false, '@format': { f: 'fn-id', d: false } });
+    const errors: string[] = [];
+    const originalError = console.error;
+    console.error = (message: unknown) => errors.push(String(message));
+    try {
+      element.click();
+    } finally {
+      console.error = originalError;
+    }
 
-    element.click();
-
+    expect(errors).to.deep.equal(['Error: ./format.js is not loaded']);
     expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@format': null });
   });
 
