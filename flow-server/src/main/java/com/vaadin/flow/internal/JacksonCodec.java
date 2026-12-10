@@ -123,7 +123,6 @@ public class JacksonCodec {
         return obj;
     }
 
-    @SuppressWarnings("removal")
     private static JsonNode encodeJsFunction(JsFunction value) {
         JsCall declaredCall = value.getDeclaredCall();
         if (declaredCall != null) {
