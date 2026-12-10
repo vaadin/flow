@@ -2060,8 +2060,7 @@ public class Element extends Node<Element> {
      *            no parameters
      * @return a pending result that can be used to get a value returned from
      *         the expression
-     * @see #executeJs(Class) executeJs(Class), which runs JavaScript from the
-     *      bundle and works with a strict Content Security Policy
+     * @see #executeJs(Class)
      * @since 25.0
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
@@ -2275,9 +2274,7 @@ public class Element extends Node<Element> {
      *            no parameters
      * @return a registration that, when removed, invokes the cleanup callback
      *         on the client
-     * @see #addJsInitializer(JsFunction) addJsInitializer(JsFunction), which
-     *      runs an initializer from the bundle and works with a strict Content
-     *      Security Policy
+     * @see #addJsInitializer(JsFunction)
      * @since 25.2
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content

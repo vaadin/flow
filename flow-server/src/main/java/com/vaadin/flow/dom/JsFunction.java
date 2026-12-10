@@ -126,9 +126,7 @@ public final class JsFunction implements JsSnippet {
      *            the values to capture; each must be a type supported as a
      *            parameter to {@link Element#executeJs(String, Object...)}
      * @return a new {@code JsFunction} instance
-     * @see JsSnippets#of(Class) JsSnippets.of(Class), which gets functions
-     *      declared in the bundle that work with a strict Content Security
-     *      Policy
+     * @see JsSnippets#of(Class)
      * @throws IllegalArgumentException
      *             if any capture has a type that cannot be sent to the client
      * @throws ContentSecurityPolicyViolationException
