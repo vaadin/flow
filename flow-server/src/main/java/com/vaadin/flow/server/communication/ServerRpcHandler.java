@@ -531,7 +531,7 @@ public class ServerRpcHandler implements Serializable {
             } else {
                 PushConnection pushConnection = ui.getInternals()
                         .getPushConnection();
-                if (pushConnection != null) {
+                if (pushConnection != null && pushConnection.isConnected()) {
                     // The page is already gone, so disconnect push before
                     // closing the UI. Otherwise closing queues a push message
                     // that can't be delivered, and removing the closed UI
