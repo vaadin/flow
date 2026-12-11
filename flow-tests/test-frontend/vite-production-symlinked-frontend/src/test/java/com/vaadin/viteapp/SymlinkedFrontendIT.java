@@ -23,8 +23,8 @@ import com.vaadin.testbench.TestBenchElement;
 
 /**
  * The frontend folder of this project is a symbolic link to a folder at a
- * different depth, so relative paths resolved from its target point outside
- * the project. The production build must still succeed.
+ * different depth, so relative paths resolved from its target point outside the
+ * project. The production build must still succeed.
  */
 public class SymlinkedFrontendIT extends ChromeBrowserTest {
 
