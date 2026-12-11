@@ -57,7 +57,6 @@ import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.internal.BundleUtils;
-import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
@@ -73,7 +72,6 @@ import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
-import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -84,11 +82,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 // The assertions read exception messages and results that the code under
@@ -1296,8 +1294,8 @@ class JsDefinitionProxyTest {
             MockedStatic<BundleUtils> bundleUtils, Class<?> definition) {
         ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                 .forClass(Supplier.class);
-        bundleUtils.verify(() -> BundleUtils
-                .checkJsFunctionsBundled(eq(definition), ids.capture()));
+        bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+                eq(definition), ids.capture(), anyBoolean()));
         return Set.copyOf(ids.getValue().get());
     }
 
@@ -1308,40 +1306,48 @@ class JsDefinitionProxyTest {
         void log();
     }
 
+    @JsDefinition
+    interface TranspiledJs extends JsInvokers {
+        @JsExpression(value = "this.value = $0 ?? 'none';", requiresBundle = true)
+        void setValue(String value);
+    }
+
     static Stream<Arguments> sentAsExpression() {
         return Stream.of(
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
+                        ContentSecurityPolicyMode.OFF, false, true),
+                // A snippet is sent as the function the bundle would have
+                Arguments.of(LoggerJs.class, "createLogger",
                         ContentSecurityPolicyMode.OFF, false, true),
                 // The browser may not compile the string
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.WARN, false, false),
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.STRICT, false, false),
-                // Development mode builds what the application declares
-                Arguments.of(GreeterJs.class, "showGreeting", false,
-                        ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.OFF, true, false),
                 // Only the generated function gets the imports or the context
-                Arguments.of(ImportingJs.class, "init", true,
+                Arguments.of(ImportingJs.class, "init",
                         ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(ImportingChildJs.class, "refresh", true,
+                Arguments.of(ImportingChildJs.class, "refresh",
                         ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(ContextJs.class, "log", true,
+                Arguments.of(ContextJs.class, "log",
                         ContentSecurityPolicyMode.OFF, false, false),
                 // Calls what only the bundle imports
-                Arguments.of(ModuleChildJs.class, "refresh", true,
+                Arguments.of(ModuleChildJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                // Declared to need what the build does with it
+                Arguments.of(TranspiledJs.class, "setValue",
                         ContentSecurityPolicyMode.OFF, false, false));
     }
 
     @ParameterizedTest
     @MethodSource("sentAsExpression")
     void isSentAsExpression_onlyUnbundledCallThatCanRunAsString(
-            Class<?> definition, String methodName, boolean productionMode,
+            Class<?> definition, String methodName,
             ContentSecurityPolicyMode mode, boolean bundled, boolean expected) {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
-        when(configuration.isProductionMode()).thenReturn(productionMode);
         when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
         int parameterCount = Stream.of(definition.getMethods())
                 .filter(method -> method.getName().equals(methodName))
@@ -1350,8 +1356,9 @@ class JsDefinitionProxyTest {
                 Collections.nCopies(parameterCount, "value"));
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            bundleUtils.when(
-                    () -> BundleUtils.isJsFunctionBundled(call.getFunctionId()))
+            bundleUtils
+                    .when(() -> BundleUtils.isJsFunctionBundled(
+                            call.getFunctionId(), configuration))
                     .thenReturn(bundled);
 
             assertEquals(expected,
@@ -1360,32 +1367,45 @@ class JsDefinitionProxyTest {
     }
 
     @Test
-    void create_productionModeWithoutPolicy_checksOnlyWhatCannotRunAsString() {
-        DeploymentConfiguration configuration = mock(
-                DeploymentConfiguration.class);
-        when(configuration.isProductionMode()).thenReturn(true);
-        when(configuration.getContentSecurityPolicyMode())
-                .thenReturn(ContentSecurityPolicyMode.OFF);
-        VaadinService service = mock(VaadinService.class);
-        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+    void create_checksWhetherTheDefinitionCanRunAsString() {
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            VaadinService.setCurrent(service);
             JsDefinitionProxy.create(GreeterJs.class,
                     JsDefinitionProxy.Role.ELEMENT, call -> null);
             JsDefinitionProxy.create(ImportingJs.class,
                     JsDefinitionProxy.Role.ELEMENT, call -> null);
+            JsSnippets.of(LoggerJs.class);
 
-            // A missing function of the first is sent as its JavaScript, so
-            // only the second is reported when the bundle lacks it
-            bundleUtils.verify(() -> BundleUtils
-                    .checkJsFunctionsBundled(eq(GreeterJs.class), any()),
-                    never());
-            bundleUtils.verify(() -> BundleUtils
-                    .checkJsFunctionsBundled(eq(ImportingJs.class), any()));
-        } finally {
-            CurrentInstance.clearAll();
+            // A missing function of the first and the last is sent as its
+            // JavaScript, so only the second is reported when the bundle
+            // lacks it and string JavaScript is allowed
+            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+                    eq(GreeterJs.class), any(), eq(true)));
+            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+                    eq(ImportingJs.class), any(), eq(false)));
+            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+                    eq(LoggerJs.class), any(), eq(true)));
         }
+    }
+
+    @Test
+    void renderSnippetSource_variadicSnippet_rendersTheFunctionOfTheBundle() {
+        JsCall snippet = new JsCall(VariadicSnippetsJs.class, "join",
+                List.of("-", new Object[] { "a", "b" }));
+
+        assertEquals("""
+                function ($0, ...$1) {
+                  return function (value) {
+                return [$0, ...$1, value].join('');
+                  };
+                }""", JsDefinitionProxy.renderSnippetSource(snippet));
+    }
+
+    @JsDefinition
+    interface VariadicSnippetsJs extends JsSnippets {
+        @JsExpression("return [$0, ...$1, value].join('');")
+        @JsFunctionParameterNames("value")
+        JsFunction join(String separator, String... parts);
     }
 
     @Test

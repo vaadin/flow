@@ -15,12 +15,14 @@
  */
 package com.vaadin.flow.internal;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
@@ -31,6 +33,8 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -230,9 +234,55 @@ class BundleUtilsTest {
             "false, dead, true" })
     void isJsFunctionBundled_answersFromTheListedFunctions(
             boolean statsListFunctions, String functionId, boolean expected) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(true);
         runCheck(mock(Logger.class), true, statsListFunctions,
-                () -> assertEquals(expected,
-                        BundleUtils.isJsFunctionBundled(functionId)));
+                () -> assertEquals(expected, BundleUtils
+                        .isJsFunctionBundled(functionId, configuration)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "DEVELOPMENT_BUNDLE, f00d, true",
+            "DEVELOPMENT_BUNDLE, dead, false",
+            // The development server serves every function
+            "DEVELOPMENT_FRONTEND_LIVERELOAD, dead, true" })
+    void isJsFunctionBundled_developmentMode_answersFromTheDevelopmentBundle(
+            Mode mode, String functionId, boolean expected,
+            @TempDir File projectFolder) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.getMode()).thenReturn(mode);
+        when(configuration.getProjectFolder()).thenReturn(projectFolder);
+        when(configuration.getBuildFolder()).thenReturn("target");
+        try (MockedStatic<DevBundleUtils> devBundleUtils = mockStatic(
+                DevBundleUtils.class)) {
+            devBundleUtils
+                    .when(() -> DevBundleUtils
+                            .findBundleStatsJson(projectFolder, "target"))
+                    .thenReturn("{\"jsDefinitionFunctionIds\":[\"f00d\"]}");
+
+            assertEquals(expected,
+                    BundleUtils.isJsFunctionBundled(functionId, configuration));
+        }
+    }
+
+    @Test
+    void checkJsFunctionsBundled_runsWithoutBundleWithoutPolicy_logsNothing() {
+        Logger logger = mock(Logger.class);
+
+        runCheck(logger, true, true, () -> {
+            when(VaadinService.getCurrent().getDeploymentConfiguration()
+                    .getContentSecurityPolicyMode())
+                    .thenReturn(ContentSecurityPolicyMode.OFF);
+            BundleUtils.checkJsFunctionsBundled(StringCapableJs.class,
+                    () -> List.of("dead"), true);
+        });
+
+        verifyNoInteractions(logger);
+    }
+
+    interface StringCapableJs {
     }
 
     /**

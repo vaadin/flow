@@ -128,6 +128,10 @@ internal class BuildFrontendInputProperties(
         config.forceProductionBuild
 
     @Input
+    fun getReuseProductionBundle(): Provider<Boolean> =
+        config.reuseProductionBundle
+
+    @Input
     fun getReactEnable(): Provider<Boolean> = config.reactEnable
 
     @Input

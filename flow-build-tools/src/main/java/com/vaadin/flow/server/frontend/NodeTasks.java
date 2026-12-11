@@ -144,6 +144,11 @@ public class NodeTasks implements FallibleCommand {
                 boolean needBuild = BundleValidationUtil.needsBuild(options,
                         frontendDependencies,
                         Mode.PRODUCTION_PRECOMPILED_BUNDLE);
+                if (needBuild && options.isReuseProductionBundle()) {
+                    throw new IllegalStateException(
+                            "The application needs a new production bundle, as logged above, but the build is configured to reuse the existing one with 'reuseProductionBundle'. "
+                                    + "Remove that setting to build a bundle, or remove what needs one.");
+                }
                 options.withRunNpmInstall(needBuild);
                 options.withBundleBuild(needBuild);
                 if (!needBuild) {

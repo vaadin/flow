@@ -376,12 +376,22 @@ parameters. The constant is one of two things:
   `Page.executeModuleJs(Class)`. For the latter the generated function,
   not the wire, supplies the module as `this`.
 
-A call of declared JavaScript can also arrive as **a string**. In production
-mode with the Content Security Policy mode `OFF`, `UidlWriter` sends the
-declared JavaScript of a call whose function the bundle lacks, when
-`JsDefinitionProxy.isSentAsExpression` allows it. The string wraps the
-JavaScript the way the build generates the function, so the parameters are
-the same as for the object form.
+A call of declared JavaScript can also arrive as **a string**. With the
+Content Security Policy mode `OFF`, in production mode and with a development
+bundle, `UidlWriter` sends the declared JavaScript of a call whose function the
+bundle lacks, when `JsDefinitionProxy.isSentAsExpression` allows it. The string
+wraps the JavaScript the way the build generates the function, so the
+parameters are the same as for the object form.
+
+A snippet whose function the bundle lacks is sent the same way: `@v-fn`
+carries `src`, the source of the function the bundle would register (rendered
+by `JsDefinitionProxy.renderSnippetFunction`, which the build uses too),
+instead of `id`. The settings of a declared snippet of an event listener carry
+`EVENT_SETTINGS_SOURCE` instead of `EVENT_SETTINGS_FUNCTION`, and an
+`@EventData` value or `@DomEvent` filter is sent as a plain expression. The
+client compiles a source once and keeps it by its text. Unlike an expression,
+a source is not put in the constant pool on its own; the settings of a listener
+are, as usual.
 
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step

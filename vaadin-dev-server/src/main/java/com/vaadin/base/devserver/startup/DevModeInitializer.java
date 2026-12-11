@@ -59,6 +59,7 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JBossVfsUtil;
 import com.vaadin.flow.server.AbstractConfiguration;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinContext;
@@ -342,6 +343,10 @@ public class DevModeInitializer implements Serializable {
                 .withFrontendHotdeploy(
                         mode == Mode.DEVELOPMENT_FRONTEND_LIVERELOAD)
                 .withBundleBuild(mode == Mode.DEVELOPMENT_BUNDLE)
+                // A bundle that lacks JavaScript that the server sends as a
+                // string then is still up to date
+                .withUnbundledJsDefinitionsAllowed(
+                        isContentSecurityPolicyOff(config))
                 .withFrontendExtraFileExtensions(
                         getFrontendExtraFileExtensions(config))
                 .withReact(reactEnable)
@@ -392,6 +397,19 @@ public class DevModeInitializer implements Serializable {
                     () -> ViteWebsocketEndpoint.init(context, handler));
             return handler;
         }
+    }
+
+    /**
+     * Checks whether the application runs with the Content Security Policy mode
+     * {@link ContentSecurityPolicyMode#OFF OFF}, read the way the deployment
+     * configuration reads it.
+     */
+    private static boolean isContentSecurityPolicyOff(
+            ApplicationConfiguration config) {
+        return ContentSecurityPolicyMode.OFF.name()
+                .equalsIgnoreCase(config.getStringProperty(
+                        InitParameters.CONTENT_SECURITY_POLICY,
+                        ContentSecurityPolicyMode.OFF.name()));
     }
 
     static List<String> parsePackageList(String property) {

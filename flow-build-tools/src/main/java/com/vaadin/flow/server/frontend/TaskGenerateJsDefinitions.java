@@ -310,10 +310,15 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      *            what to log about the definitions and the modules that the
      *            functions import, which a caller that writes the file logs, so
      *            that a build rendering the file more than once logs it once
+     * @param requiringBundle
+     *            the identifiers of the functions whose JavaScript only works
+     *            from the bundle, which the server never sends as a string; the
+     *            others can be sent as a string when the bundle lacks them and
+     *            the Content Security Policy mode allows it
      */
     record Rendered(String content, Map<String, String> functionIds,
             Map<String, List<String>> names, List<String> imports,
-            Issues issues) {
+            Issues issues, Set<String> requiringBundle) {
     }
 
     /**
@@ -322,11 +327,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * <code>null</code> when it registers none, what it is written as, the
      * paths of the modules it imports, and which module it imports can not be
      * found and why, which stops a build and keeps it out of a file written
-     * while the application runs.
+     * while the application runs, and whether its JavaScript only works from
+     * the bundle.
      */
     private record RenderedFunction(String id, String declaredBy, String name,
             String text, List<String> imports, @Nullable ImportIssue unresolved,
-            List<ImportIssue> undeclaredPackages) {
+            List<ImportIssue> undeclaredPackages, boolean requiresBundle) {
     }
 
     /**
@@ -1018,6 +1024,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 renderEventDataFunctions(eventTypes, definitions, withNames));
 
         List<String> lines = new ArrayList<>(renderHeader(withNames));
+        Set<String> requiringBundle = new TreeSet<>();
         Map<String, String> functionIds = new LinkedHashMap<>();
         Map<String, List<String>> names = new LinkedHashMap<>();
         Set<String> imports = new TreeSet<>();
@@ -1037,6 +1044,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             // The identifier is a hash of the JavaScript, so a function
             // declared twice is one function, which the first one names
             functionIds.putIfAbsent(function.id(), function.declaredBy());
+            if (function.requiresBundle()) {
+                requiringBundle.add(function.id());
+            }
             if (function.name() != null) {
                 // The file assigns the name of each, so the last one is what
                 // a browser has, and any of them is right for the function
@@ -1047,7 +1057,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         lines.addAll(FOOTER);
         return new Rendered(String.join(System.lineSeparator(), lines),
                 functionIds, names, List.copyOf(imports),
-                Issues.of(invalid, functions, misplacedImports));
+                Issues.of(invalid, functions, misplacedImports),
+                Set.copyOf(requiringBundle));
     }
 
     /**
@@ -1125,7 +1136,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     declaringClassOf.get(functionId),
                     withNames ? declaredBy.get(functionId) : null,
                     String.join(System.lineSeparator(), lines), List.of(), null,
-                    List.of()));
+                    List.of(), false));
         });
         return functions;
     }
@@ -1596,6 +1607,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             return List.of();
         }
         boolean snippets = kind == Kind.SNIPPETS;
+        boolean runsWithoutBundle = JsDefinitionProxy
+                .canRunWithoutBundle(definition);
         List<Method> methods = new ArrayList<>();
         // Not getMethods(), whose inherited methods keep the annotations they
         // had before the interface declaring them was hotswapped
@@ -1637,14 +1650,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 // Its arguments are captured, and the parameters it is called
                 // with are those of a function around the expression, whose
                 // `this` is whatever the invoker calls it with.
-                function.add(String.format(
-                        "window.Vaadin.Flow.jsSnippets[%s] = function (%s) {",
-                        functionId, parameters));
-                function.add(String.format("  return function (%s) {", String
-                        .join(", ", JsCall.getFunctionParameterNames(method))));
-                function.add(expression);
-                function.add("  };");
-                function.add("};");
+                List<String> snippet = JsDefinitionProxy.renderSnippetFunction(
+                        method.getParameterCount(), method.isVarArgs(),
+                        JsCall.getFunctionParameterNames(method), expression);
+                function.add("window.Vaadin.Flow.jsSnippets[" + functionId
+                        + "] = " + snippet.get(0));
+                function.addAll(snippet.subList(1, snippet.size() - 1));
+                function.add(snippet.get(snippet.size() - 1) + ";");
             } else {
                 // The element the definition was obtained from is the `this`
                 // of a call - the same contract as an executeJs expression
@@ -1701,10 +1713,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                         "window.Vaadin.Flow.jsDefinitionNames[%s] = %s;",
                         functionId, quote(nameOf(definition, method))));
             }
+            // A path that only the build resolves fails in the browser
+            boolean requiresBundle = !runsWithoutBundle
+                    || !fileImports.isEmpty();
             functions.add(new RenderedFunction(rawId, definition.getName(),
                     withNames ? nameOf(definition, method) : null,
                     String.join(System.lineSeparator(), function), importPaths,
-                    unresolved, undeclaredPackages));
+                    unresolved, undeclaredPackages, requiresBundle));
         }
         return functions;
     }

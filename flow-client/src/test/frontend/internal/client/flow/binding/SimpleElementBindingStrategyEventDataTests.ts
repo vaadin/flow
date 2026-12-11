@@ -412,6 +412,17 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     expect(harness.collectedEventData[0]).to.deep.equal({ '@sum': '7 click true' });
   });
 
+  it('runs a declared snippet the bundle lacks from the source the server sends', () => {
+    // What the bundle would register for the snippet
+    const source =
+      'function ($0, $1) {\n  return function (event, element) {\nreturn `${$0 + $1} ${event.type} ${element.tagName}`;\n  };\n}';
+    bindWithClickSettings({ '@sum': { j: source, d: false, c: [3, 4] } });
+
+    element.click();
+
+    expect(harness.collectedEventData[0]).to.deep.equal({ '@sum': `7 click ${element.tagName}` });
+  });
+
   it('maps a DOM node returned by a declared snippet of an element to the closest state node id', () => {
     snippets()['fn-id'] = () => (_event, target) => target.firstElementChild!.firstChild;
     bindWithClickSettings({ '@target': { f: 'fn-id', d: false, e: true } });

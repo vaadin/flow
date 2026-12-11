@@ -34,6 +34,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -60,6 +61,7 @@ import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.flow.shared.Registration;
 
@@ -75,6 +77,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -575,6 +578,37 @@ public class ElementListenersTest
         assertFalse(settings.has(JsonConstants.EVENT_SETTINGS_CAPTURES));
         // The server reads the value under the expression, as before
         assertEquals(Set.of(expression), ns.getExpressions("foo"));
+    }
+
+    @Test
+    void notBundled_expressionSentAsExpressionAndSnippetAsSource() {
+        String expression = "event.clientX - element.offsetLeft";
+        ElementListenerMap.addBundledEventData(
+                ns.add("foo", noOp).addEventData(JS.closestTag(".container")),
+                List.of(expression));
+
+        ObjectNode settings;
+        try (MockedStatic<JsDefinitionProxy> proxy = mockStatic(
+                JsDefinitionProxy.class, CALLS_REAL_METHODS)) {
+            proxy.when(() -> JsDefinitionProxy.isSentWithoutBundle(
+                    BundledEventData.getFunctionId(expression)))
+                    .thenReturn(true);
+            proxy.when(() -> JsDefinitionProxy.isSentAsExpression(any()))
+                    .thenReturn(true);
+            settings = eventSettings(ns, "foo");
+        }
+
+        // The client compiles the key, as for any other expression
+        assertEquals("false", settings.get(expression).toString());
+        JsonNode snippet = settings.get(ElementListenerMap
+                .getEventDataKey(JS.closestTag(".container")));
+        assertFalse(snippet.has(JsonConstants.EVENT_SETTINGS_FUNCTION));
+        assertEquals(
+                JsDefinitionProxy.renderSnippetSource(
+                        JS.closestTag(".container").getDeclaredCall()),
+                snippet.get(JsonConstants.EVENT_SETTINGS_SOURCE).asString());
+        assertEquals("[\".container\"]",
+                snippet.get(JsonConstants.EVENT_SETTINGS_CAPTURES).toString());
     }
 
     @Test

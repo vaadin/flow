@@ -537,7 +537,8 @@ class UidlWriterTest {
                 .thenReturn(ContentSecurityPolicyMode.OFF);
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            bundleUtils.when(() -> BundleUtils.isJsFunctionBundled(any()))
+            bundleUtils
+                    .when(() -> BundleUtils.isJsFunctionBundled(any(), any()))
                     .thenReturn(false);
             return UidlWriter.encodeExecuteJavaScriptList(List.of(pending),
                     constantPool, productionMode);

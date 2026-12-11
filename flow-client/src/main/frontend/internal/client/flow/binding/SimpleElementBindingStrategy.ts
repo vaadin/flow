@@ -73,7 +73,7 @@ import { Debouncer } from './Debouncer';
 import { bindServerEventHandlerNames } from './ServerEventHandlerBinder';
 import { Console } from '../../Console';
 import { decodeCopyWithTypeInfo, evaluateDeclaredSnippet } from '../util/ClientJsonCodec';
-import { describeMissingFunction, findDeclaredSnippet } from '../util/DeclaredJavaScript';
+import { compileSnippetSource, describeMissingFunction, findDeclaredSnippet } from '../util/DeclaredJavaScript';
 import { createPropertyPathExpression } from '../util/PropertyPathExpression';
 
 // com.vaadin.client.flow.binding.SimpleElementBindingStrategy.HIDDEN_ATTRIBUTE
@@ -116,7 +116,9 @@ type EventExpression = (event: Event, element: Element) => unknown;
  */
 type SnippetSettings = {
   /** The id of the declared function; EVENT_SETTINGS_FUNCTION. */
-  [JsonConstants.EVENT_SETTINGS_FUNCTION]: string;
+  [JsonConstants.EVENT_SETTINGS_FUNCTION]?: string;
+  /** The source of the function when the bundle lacks it, instead of its id; EVENT_SETTINGS_SOURCE. */
+  [JsonConstants.EVENT_SETTINGS_SOURCE]?: string;
   /** Debounce settings: `false`, `true` or `[[timeout, phase, ...], ...]`; EVENT_SETTINGS_DEBOUNCE. */
   [JsonConstants.EVENT_SETTINGS_DEBOUNCE]: unknown;
   /** The captured values, if any; EVENT_SETTINGS_CAPTURES. */
@@ -1519,8 +1521,10 @@ function updateAttributeValue(
  * element.
  */
 function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Event, element: Element): unknown {
-  const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION];
-  if (findDeclaredSnippet(functionId) === undefined) {
+  const source = settings[JsonConstants.EVENT_SETTINGS_SOURCE];
+  // The source stands in for the id in what a message names the snippet by
+  const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION] ?? source ?? '';
+  if (source === undefined && findDeclaredSnippet(functionId) === undefined) {
     // Checked here, because the value that evaluateDeclaredSnippet returns
     // for a missing function throws when it is called, inside the handler
     // of the DOM event
@@ -1531,7 +1535,8 @@ function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Even
   const captures = (settings[JsonConstants.EVENT_SETTINGS_CAPTURES] ?? []).map((capture) =>
     decodeCopyWithTypeInfo(tree, capture)
   );
-  const snippet = evaluateDeclaredSnippet(functionId, captures);
+  const snippet =
+    source === undefined ? evaluateDeclaredSnippet(functionId, captures) : compileSnippetSource(source)(...captures);
   const value = (snippet as EventExpression)(event, element);
 
   const sideEffect = settings[JsonConstants.EVENT_SETTINGS_SIDE_EFFECT];
@@ -1582,7 +1587,7 @@ const warnedMissingBundledExpressions = new Set<string>();
  * which the caller then runs as a declared snippet
  */
 function compileIfMissingFromBundle(key: string, settings: SnippetSettings, tree: StateTree): EventExpression | null {
-  const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION];
+  const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION] ?? '';
   if (findDeclaredSnippet(functionId) !== undefined) {
     return null;
   }

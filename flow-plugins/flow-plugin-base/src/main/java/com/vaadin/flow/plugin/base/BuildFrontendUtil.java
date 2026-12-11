@@ -383,6 +383,7 @@ public class BuildFrontendUtil {
                             adapter.excludePostinstallPackages())
                     .withCiBuild(adapter.ciBuild())
                     .withForceProductionBuild(adapter.forceProductionBuild())
+                    .withReuseProductionBundle(adapter.reuseProductionBundle())
                     .withReact(adapter.isReactEnabled())
                     .withNpmExcludeWebComponents(
                             adapter.isNpmExcludeWebComponents())
@@ -1076,6 +1077,14 @@ public class BuildFrontendUtil {
             buildInfo.put(SERVLET_PARAMETER_PRODUCTION_MODE, true);
             buildInfo.put(APPLICATION_IDENTIFIER,
                     adapter.applicationIdentifier());
+            if (adapter.reuseProductionBundle()) {
+                // The bundle may lack JavaScript that is then sent as a
+                // string, which the application has to know to refuse a
+                // Content Security Policy mode that does not allow it
+                buildInfo.put(InitParameters.REUSE_PRODUCTION_BUNDLE, true);
+            } else {
+                buildInfo.remove(InitParameters.REUSE_PRODUCTION_BUNDLE);
+            }
             boolean applyCommercialBanner = needsCommercialBanner
                     && adapter.isCommercialBannerEnabled();
             if (licenseRequired) {

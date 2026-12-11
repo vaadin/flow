@@ -41,6 +41,7 @@ import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractConfiguration;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.frontend.Options;
@@ -153,6 +154,13 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             // only a build produces, so a change can only be reported
             missing = TaskGenerateJsDefinitions
                     .findMissingFromGeneratedFile(options, definitions);
+            if (service.getDeploymentConfiguration()
+                    .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF) {
+                // The server sends their JavaScript as a string instead
+                missing = missing.stream()
+                        .filter(definition -> !canRunWithoutBundle(definition))
+                        .toList();
+            }
         }
 
         if (!missing.isEmpty()) {
@@ -242,6 +250,15 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             }
         }
         return null;
+    }
+
+    private static boolean canRunWithoutBundle(Class<?> definition) {
+        try {
+            return JsDefinitionProxy.canRunWithoutBundle(definition);
+        } catch (IllegalArgumentException e) {
+            // Not a valid definition, which using it reports
+            return false;
+        }
     }
 
     private static boolean canReplaceInTheBrowser(VaadinService service) {

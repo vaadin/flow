@@ -362,6 +362,16 @@ public class InitParameters implements Serializable {
      * @since 24.1
      */
     public static final String FORCE_PRODUCTION_BUILD = "vaadin.force.production.build";
+
+    /**
+     * Configuration name for a production build that reuses the production
+     * bundle it already has and never builds one. JavaScript of
+     * {@code @JsDefinition} interfaces that the bundle lacks is then sent to
+     * the browser as a string, so the build records the setting, and an
+     * application built with it does not start with a
+     * {@link #CONTENT_SECURITY_POLICY} mode other than {@code off}.
+     */
+    public static final String REUSE_PRODUCTION_BUNDLE = "vaadin.reuse.production.bundle";
     /**
      * Configuration name for forcing optimized production bundle build.
      * 

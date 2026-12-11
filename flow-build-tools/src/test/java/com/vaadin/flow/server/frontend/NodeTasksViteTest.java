@@ -47,6 +47,7 @@ import static com.vaadin.flow.internal.FrontendUtils.PARAM_FRONTEND_DIR;
 import static com.vaadin.flow.server.Constants.TARGET;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
@@ -157,6 +158,31 @@ class NodeTasksViteTest {
         assertTrue(content
                 .contains("@vaadin/example-flag/experimental-module-2.js"));
         assertTrue(content.contains("experimental-Connector.js"));
+    }
+
+    @Test
+    void reuseProductionBundle_bundleBuildNeeded_fails() {
+        Lookup mockedLookup = mock(Lookup.class);
+        doReturn(new DefaultClassFinder(this.getClass().getClassLoader()))
+                .when(mockedLookup).lookup(ClassFinder.class);
+        Options options = new Options(mockedLookup, npmFolder)
+                .withBuildDirectory(TARGET).enablePackagesUpdate(true)
+                .withProductionMode(true).withReuseProductionBundle(true)
+                .withRunNpmInstall(false).withEmbeddableWebComponents(false)
+                .withJarFrontendResourcesFolder(getJarFrontendResourcesFolder())
+                .withBuildResultFolders(npmFolder, npmFolder);
+
+        try (MockedStatic<BundleValidationUtil> validation = mockStatic(
+                BundleValidationUtil.class)) {
+            validation.when(
+                    () -> BundleValidationUtil.needsBuild(any(), any(), any()))
+                    .thenReturn(true);
+
+            IllegalStateException exception = assertThrows(
+                    IllegalStateException.class, () -> new NodeTasks(options));
+            assertTrue(exception.getMessage().contains("reuseProductionBundle"),
+                    exception.getMessage());
+        }
     }
 
     @Test

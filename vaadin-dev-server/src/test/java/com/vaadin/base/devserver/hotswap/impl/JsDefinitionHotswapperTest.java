@@ -55,6 +55,7 @@ import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.Mode;
@@ -217,6 +218,9 @@ class JsDefinitionHotswapperTest {
 
         MockDeploymentConfiguration deploymentConfiguration = new MockDeploymentConfiguration();
         deploymentConfiguration.setProjectFolder(projectFolder);
+        // Where every definition needs the bundle
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
         service = new MockVaadinServletService(deploymentConfiguration);
         // Resolved the way the production code resolves it, so a case writes
         // the file where the hotswapper looks for it
@@ -321,6 +325,18 @@ class JsDefinitionHotswapperTest {
 
         assertEquals(List.of(GreeterJs.class.getName()), hotswapper.reported,
                 "without the dev server only a build can put them there, so say so");
+    }
+
+    @Test
+    void fileDoesNotCarryTheDeclarationsWithoutPolicy_onlyWhatNeedsTheBundleReported() {
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.OFF);
+
+        classesChanged(GreeterJs.class, ImportingGreeterJs.class);
+
+        assertEquals(List.of(ImportingGreeterJs.class.getName()),
+                hotswapper.reported,
+                "the server sends the JavaScript of the other as a string");
     }
 
     @Test

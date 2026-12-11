@@ -558,9 +558,9 @@ public class Page implements Serializable {
      * how to keep one that it does not reach. No expression is sent and none is
      * compiled in the browser, so the call works under a content security
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
-     * in Java is not sent to a production browser either. When the production
-     * bundle lacks the JavaScript, it may be sent as a string instead, as
-     * described for {@link JsDefinition}.
+     * in Java is not sent to a production browser either. When the bundle lacks
+     * the JavaScript, it may be sent as a string instead, as described for
+     * {@link JsDefinition}.
      * <p>
      * A call of a method that has an {@link Element}, another
      * {@link com.vaadin.flow.dom.Node} or a

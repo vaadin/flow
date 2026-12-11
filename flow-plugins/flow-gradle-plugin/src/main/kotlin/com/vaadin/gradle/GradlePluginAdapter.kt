@@ -319,6 +319,9 @@ internal class GradlePluginAdapter private constructor(
     override fun forceProductionBuild(): Boolean =
         config.forceProductionBuild.get()
 
+    override fun reuseProductionBundle(): Boolean =
+        config.reuseProductionBundle.get()
+
     override fun compressBundle(): Boolean {
         // The compress bundle was decided to not be configurable as there is no
         // point in not compressing it except in the case where we create a pre-compiled frontend bundle jar.
