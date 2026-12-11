@@ -102,14 +102,28 @@ export class XhrResponseHandler {
     this.#requestStartTime = requestStartTime;
   }
 
+  // A delayed copy of a payload the client no longer waits for, typically
+  // resent after a reconnect and confirmed already. The server refuses it as
+  // out of sync, and the request now active, if any, belongs to a newer
+  // payload, so how the copy ends must change nothing.
+  #isStale(): boolean {
+    return this.#payload !== null && this.#registry.getMessageSender().isStale(this.#payload);
+  }
+
   /**
-   * Reports a failed request to the connection-state handler.
+   * Reports a failed request to the connection-state handler, unless the
+   * message sender no longer waits for the payload (see
+   * {@link MessageSender.isStale}).
    *
    * @param xhr - the request that failed
    * @param error - the exception that a synchronous failure threw, or `null` for
    *          a response other than 200
    */
   onFail(xhr: XMLHttpRequest, error: Error | null): void {
+    if (this.#isStale()) {
+      Console.debug('Ignoring a failed request for a payload that is no longer pending');
+      return;
+    }
     // Java passes the field, and documents the payload as never null: send()
     // always sets it before the request goes out.
     const errorEvent = new XhrConnectionError(xhr, this.#payload!, error);
@@ -134,11 +148,7 @@ export class XhrResponseHandler {
     const responseText = xhr.responseText;
 
     const message = this.#registry.getMessageHandler().announceMessage();
-    if (this.#payload !== null && this.#registry.getMessageSender().isStale(this.#payload)) {
-      // A delayed copy of a payload the client no longer waits for, typically
-      // resent after a reconnect and confirmed already. The server refuses it
-      // as out of sync, and the request now active, if any, belongs to a newer
-      // payload, so the reply must change nothing.
+    if (this.#isStale()) {
       Console.debug(`Ignoring a reply to a payload that is no longer pending: ${responseText}`);
       dispatchMessageEnd(message, 'discarded');
       return;

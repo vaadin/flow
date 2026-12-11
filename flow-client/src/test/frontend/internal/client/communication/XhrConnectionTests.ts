@@ -47,7 +47,7 @@ function makeRegistry() {
 // so a reply runs the whole way from the XHR response to the UI. Each XHR the
 // sender makes is kept, to be answered whenever the test lets it complete.
 function makeClient() {
-  const log = { stopLoadings: 0, unrecoverableErrors: 0, connectionOks: 0 };
+  const log = { stopLoadings: 0, unrecoverableErrors: 0, connectionOks: 0, connectionFailures: 0 };
   const xhrs: XhrResponseHandler[] = [];
   let invocations: unknown[] = [];
   const registry: TestRegistry = testRegistry({
@@ -71,6 +71,12 @@ function makeClient() {
     ConnectionStateHandler: {
       xhrOk: () => {
         log.connectionOks++;
+      },
+      xhrInvalidStatusCode: () => {
+        log.connectionFailures++;
+      },
+      xhrException: () => {
+        log.connectionFailures++;
       }
     },
     LoadingIndicatorStateHandler: {
@@ -302,6 +308,15 @@ describe('XhrConnection', () => {
         expect(client.messages.at(-1)!.outcome).to.equal('discarded');
         expect(client.log.stopLoadings).to.equal(stopLoadings);
         expect(client.log.connectionOks).to.equal(connectionOks);
+      });
+
+      it('does not start a reconnect when a delayed copy of a confirmed payload fails', () => {
+        const { client, held } = reconnectWhileFirstRequestIsHeld();
+
+        held.onFail({ status: 0 } as XMLHttpRequest, null);
+        held.onFail({ status: 0 } as XMLHttpRequest, new Error('network'));
+
+        expect(client.log.connectionFailures).to.equal(0);
       });
 
       it('leaves a newer request active until its own reply arrives', () => {

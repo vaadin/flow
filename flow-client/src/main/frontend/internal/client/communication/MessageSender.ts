@@ -531,16 +531,13 @@ export class MessageSender {
   }
 
   /**
-   * Checks whether the client no longer waits for a reply to a payload it has
-   * sent: the server has confirmed the payload, or the client dropped it, for
-   * example for a resynchronization that replaces it. A reply to such a payload
-   * can arrive when an earlier copy of it was delayed in the network, and must
-   * not be handled, as the server refuses a copy it has already processed.
+   * Checks whether the client no longer waits for a reply to a sent payload.
+   * That is the case once the server has confirmed it, or once the client has
+   * dropped it, for example for a resynchronization. A reply to such a payload
+   * arrives when an earlier copy of it was delayed in the network.
    *
    * @param payload - a payload sent over XHR
-   * @returns true if the payload has a client id below the next one this
-   *          sender uses and is no longer waiting for confirmation; false
-   *          otherwise
+   * @returns true if the payload is no longer pending; false otherwise
    */
   isStale(payload: Payload): boolean {
     const clientId = payload[CLIENT_TO_SERVER_ID];
