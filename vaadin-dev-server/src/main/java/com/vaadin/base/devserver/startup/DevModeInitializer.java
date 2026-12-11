@@ -433,6 +433,9 @@ public class DevModeInitializer implements Serializable {
         } catch (UnsupportedOperationException e) {
             // Refused to a listener added programmatically, such as the one
             // Spring adds, whose configuration has the servlet parameters
+            log().debug("Reading the Content Security Policy mode from the"
+                    + " application configuration only, as the servlets"
+                    + " are not listed", e);
             return Stream.empty();
         }
         return registrations.values().stream()
