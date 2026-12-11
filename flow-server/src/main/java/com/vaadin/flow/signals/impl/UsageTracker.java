@@ -46,6 +46,16 @@ public class UsageTracker {
 
         @Override
         public Registration onNextChange(TransientListener listener) {
+            return register(listener, false);
+        }
+
+        @Override
+        public Registration onNextWrite(TransientListener listener) {
+            return register(listener, true);
+        }
+
+        private Registration register(TransientListener listener,
+                boolean anyWrite) {
             return new Registration() {
                 /*
                  * A leaf lock since listeners can fire at any time, e.g. before
@@ -73,8 +83,9 @@ public class UsageTracker {
                         };
                         // Register outside the leaf lock: onNextChange acquires
                         // the dependency's tree lock.
-                        Registration cleanup = usage
-                                .onNextChange(usageListener);
+                        Registration cleanup = anyWrite
+                                ? usage.onNextWrite(usageListener)
+                                : usage.onNextChange(usageListener);
                         boolean removeNow;
                         try (var ignored = lock.lock()) {
                             if (closed) {
@@ -152,6 +163,26 @@ public class UsageTracker {
          *         <code>null</code>
          */
         Registration onNextChange(TransientListener listener);
+
+        /**
+         * Registers a listener that will be invoked on the next write to the
+         * used value, whatever the new value is: also a write that brings back
+         * the value it had when this usage was created invokes it. Unlike
+         * {@link #onNextChange(TransientListener)}, a write that happened
+         * before the listener is registered does not invoke it.
+         * <p>
+         * The default implementation calls
+         * {@link #onNextChange(TransientListener)}, which is enough for a usage
+         * that reports every write as a change.
+         *
+         * @param listener
+         *            the listener to use, not <code>null</code>
+         * @return a {@link Registration} for removing the listener, not
+         *         <code>null</code>
+         */
+        default Registration onNextWrite(TransientListener listener) {
+            return onNextChange(listener);
+        }
     }
 
     /**

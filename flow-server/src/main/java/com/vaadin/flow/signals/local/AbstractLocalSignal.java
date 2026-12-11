@@ -227,6 +227,25 @@ public abstract class AbstractLocalSignal<T extends @Nullable Object>
                     lock.unlock();
                 }
             }
+
+            @Override
+            public Registration onNextWrite(TransientListener listener) {
+                lock.lock();
+                try {
+                    // Every set notifies the listeners, so just add it
+                    listeners.add(listener);
+                    return () -> {
+                        lock.lock();
+                        try {
+                            listeners.remove(listener);
+                        } finally {
+                            lock.unlock();
+                        }
+                    };
+                } finally {
+                    lock.unlock();
+                }
+            }
         };
     }
 

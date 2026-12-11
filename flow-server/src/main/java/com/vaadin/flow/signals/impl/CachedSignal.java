@@ -90,6 +90,16 @@ public class CachedSignal<T extends @Nullable Object>
 
         @Override
         public Registration onNextChange(TransientListener listener) {
+            return register(listener, false);
+        }
+
+        @Override
+        public Registration onNextWrite(TransientListener listener) {
+            return register(listener, true);
+        }
+
+        private Registration register(TransientListener listener,
+                boolean anyWrite) {
             Registration uncount = owner.countActiveExternalListener();
 
             // avoid lambda to allow proper deserialization
@@ -104,7 +114,9 @@ public class CachedSignal<T extends @Nullable Object>
                 }
             };
 
-            Registration superCleanup = superUsage.onNextChange(usageListener);
+            Registration superCleanup = anyWrite
+                    ? superUsage.onNextWrite(usageListener)
+                    : superUsage.onNextChange(usageListener);
 
             return () -> {
                 superCleanup.remove();
@@ -196,28 +208,24 @@ public class CachedSignal<T extends @Nullable Object>
         // so this must likewise run without the monitor held.
         CacheState state = getValidState(data(Transaction.getCurrent()));
 
-        /*
-         * When the computation read no signal, the stored dependencies are the
-         * previous ones and have already changed, so they report that change
-         * right away. Skip that immediate notification and wait for their next
-         * change instead.
-         */
-        boolean skipImmediate = state.withoutUsage;
         // avoid lambda to allow proper deserialization
         TransientListener usageListener = new TransientListener() {
             @Override
             public boolean invoke(boolean immediate) {
-                if (immediate && skipImmediate) {
-                    return true;
-                }
                 revalidateAndListen();
                 return false;
             }
         };
-        // Listen to the new dependencies. onNextChange also acquires the
-        // dependency tree locks and thus runs without the monitor held.
-        Registration newRegistration = state.dependencies
-                .onNextChange(usageListener);
+        /*
+         * Listen to the new dependencies. When the computation read no signal,
+         * the dependencies are the previous ones, and their usages compare with
+         * values that may have changed already or may come back, so listen to
+         * the next write instead. Registering also acquires the dependency tree
+         * locks and thus runs without the monitor held.
+         */
+        Registration newRegistration = state.withoutUsage
+                ? state.dependencies.onNextWrite(usageListener)
+                : state.dependencies.onNextChange(usageListener);
 
         boolean superseded;
         try (var ignored = lock.lock()) {
@@ -312,7 +320,8 @@ public class CachedSignal<T extends @Nullable Object>
             Set<CachedSignal<?>> refreshed) {
         CacheState state = readState(data);
 
-        if (state == null || state.dependencies.hasChanges()
+        if (state == null || state.withoutUsage
+                || state.dependencies.hasChanges()
                 || refreshCachedDependencies(state, refreshed)) {
             @Nullable
             Object[] holder = new @Nullable Object[2];
@@ -338,11 +347,12 @@ public class CachedSignal<T extends @Nullable Object>
                  * nothing is stored and readers do not register a usage.
                  * Otherwise the exception is stored together with the previous
                  * dependencies: they are the only signals whose change can make
-                 * the computation read signals again. They have already
-                 * changed, so every read computes again until it succeeds.
-                 * While the computation keeps reading no signal, the stored
-                 * state is kept, so that readers are not invalidated on every
-                 * read.
+                 * the computation read signals again. Their usages compare with
+                 * old values, which can come back, so every read computes again
+                 * until it succeeds, and a listener waits for the next write to
+                 * them. While the computation keeps reading no signal, the
+                 * stored state is kept, so that readers are not invalidated on
+                 * every read.
                  */
                 if (state == null) {
                     throw new MissingSignalUsageException(

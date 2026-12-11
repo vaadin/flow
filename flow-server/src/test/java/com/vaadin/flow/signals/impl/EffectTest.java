@@ -769,6 +769,33 @@ class EffectTest extends SignalTestBase {
     }
 
     @Test
+    void cachedReadsNoSignalThenSharedSourcesBackToOldValues_effectRecovers() {
+        ValueSignal<Boolean> enabled = new ValueSignal<>(true);
+        SharedValueSignal<Integer> a = new SharedValueSignal<>(1);
+        SharedValueSignal<Integer> b = new SharedValueSignal<>(10);
+        Signal<Integer> cached = Signal
+                .cached(() -> enabled.peek() ? a.get() + b.get() : 0);
+        ArrayList<Object> invocations = new ArrayList<>();
+
+        new Effect(() -> {
+            try {
+                invocations.add(cached.get());
+            } catch (MissingSignalUsageException e) {
+                invocations.add("missing signal usage");
+            }
+        });
+
+        enabled.set(false);
+        a.set(2);
+        assertEquals(List.of(11, "missing signal usage"), invocations);
+
+        // Both sources have again the values of the last successful run
+        enabled.set(true);
+        a.set(1);
+        assertEquals(List.of(11, "missing signal usage", 11), invocations);
+    }
+
+    @Test
     void passivateActivate_noOpChangeThroughNestedCached_callbackNotReRun() {
         ValueSignal<Integer> source = new ValueSignal<>(1);
         Signal<Integer> inner = Signal.cached(source.map(value -> value % 10));

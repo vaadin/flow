@@ -503,6 +503,25 @@ class ComputedSignalTest extends SignalTestBase {
     }
 
     @Test
+    void cached_readsNoSignalThenSharedSourceBackToOldValue_recomputed() {
+        ValueSignal<Boolean> enabled = new ValueSignal<>(true);
+        SharedValueSignal<Integer> source = new SharedValueSignal<>(1);
+        Signal<Integer> cached = Signal
+                .cached(() -> enabled.peek() ? source.get() : 0);
+
+        assertEquals(1, cached.peek());
+
+        enabled.set(false);
+        source.set(2);
+        assertThrows(MissingSignalUsageException.class, cached::peek);
+
+        // The source has again the value of the last successful computation
+        enabled.set(true);
+        source.set(1);
+        assertEquals(1, cached.peek());
+    }
+
+    @Test
     void cached_storesMissingSignalUsageOfDependency_readerRunAgainOnRecovery() {
         ValueSignal<Integer> a = new ValueSignal<>(1);
         ValueSignal<Integer> other = new ValueSignal<>(0);
