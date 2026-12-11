@@ -2886,9 +2886,9 @@ class ElementTest extends AbstractNodeTest {
                 () -> element.executeJs(ModuleConnectorJs.class));
         assertTrue(e.getMessage().contains("initializeConnector"),
                 e.getMessage());
+        JsFunction context = JsFunctions.elementProperty("$myConnector");
         assertThrows(IllegalArgumentException.class,
-                () -> element.executeJs(ModuleConnectorJs.class,
-                        JsFunctions.elementProperty("$myConnector")));
+                () -> element.executeJs(ModuleConnectorJs.class, context));
     }
 
     @Test

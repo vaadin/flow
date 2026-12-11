@@ -417,8 +417,14 @@ public final class JsDefinitionProxy {
                     + " JsInvokers");
         }
         checkMethods(definitionType, snippets, module);
-        Kind kind = snippets ? Kind.SNIPPETS
-                : module ? Kind.MODULE_CALLS : Kind.CALLS;
+        Kind kind;
+        if (snippets) {
+            kind = Kind.SNIPPETS;
+        } else if (module) {
+            kind = Kind.MODULE_CALLS;
+        } else {
+            kind = Kind.CALLS;
+        }
         JsConnectors.checkConnectorModule(definitionType, kind);
         return kind;
     }
