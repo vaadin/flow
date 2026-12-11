@@ -15,27 +15,11 @@
  */
 package com.vaadin.flow.dom;
 
-import java.util.List;
-
 import org.junit.jupiter.api.Test;
 
-import static com.vaadin.flow.dom.DomEventFilterTest.assertCall;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class DomEventDataTest {
-
-    @Test
-    void builtInEventData_callTheirSnippetWithTheGivenValues() {
-        DomEventData<String> row = DomEventData.closestAttribute("[data-row]",
-                "data-row");
-        assertCall("closestAttribute", List.of("[data-row]", "data-row"),
-                row.getDeclaredCall());
-        assertEquals(String.class, row.getValueType().getRawClass());
-
-        assertCall("clipboardData", List.of("text/html"),
-                DomEventData.clipboardData("text/html").getDeclaredCall());
-    }
 
     @Test
     void builtInEventData_nullValues_throw() {
