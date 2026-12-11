@@ -32,6 +32,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -64,6 +65,7 @@ import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.VaadinServlet;
+import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.frontend.NodeTasks;
 import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.installer.NodeInstaller;
@@ -346,7 +348,7 @@ public class DevModeInitializer implements Serializable {
                 // A bundle that lacks JavaScript that the server sends as a
                 // string then is still up to date
                 .withUnbundledJsDefinitionsAllowed(
-                        isContentSecurityPolicyOff(config))
+                        isContentSecurityPolicyOff(config, context))
                 .withFrontendExtraFileExtensions(
                         getFrontendExtraFileExtensions(config))
                 .withReact(reactEnable)
@@ -401,15 +403,25 @@ public class DevModeInitializer implements Serializable {
 
     /**
      * Checks whether the application runs with the Content Security Policy mode
-     * {@link ContentSecurityPolicyMode#OFF OFF}, read the way the deployment
-     * configuration reads it.
+     * {@link ContentSecurityPolicyMode#OFF OFF}. A servlet can set the mode
+     * with an init parameter, which only its deployment configuration reads, so
+     * the mode counts as off only when no servlet sets another.
      */
     private static boolean isContentSecurityPolicyOff(
-            ApplicationConfiguration config) {
-        return ContentSecurityPolicyMode.OFF.name()
-                .equalsIgnoreCase(config.getStringProperty(
+            ApplicationConfiguration config, VaadinContext context) {
+        Stream<String> servletModes = context instanceof VaadinServletContext servletContext
+                ? servletContext.getContext().getServletRegistrations().values()
+                        .stream()
+                        .map(registration -> registration.getInitParameter(
+                                InitParameters.CONTENT_SECURITY_POLICY))
+                        .filter(Objects::nonNull)
+                : Stream.empty();
+        return Stream
+                .concat(Stream.of(config.getStringProperty(
                         InitParameters.CONTENT_SECURITY_POLICY,
-                        ContentSecurityPolicyMode.OFF.name()));
+                        ContentSecurityPolicyMode.OFF.name())), servletModes)
+                .allMatch(
+                        ContentSecurityPolicyMode.OFF.name()::equalsIgnoreCase);
     }
 
     static List<String> parsePackageList(String property) {

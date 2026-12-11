@@ -730,6 +730,27 @@ describe('ExecuteJavaScriptProcessor', () => {
       expect((globalThis as Record<string, unknown>).__ejpParam).to.equal('ReferenceError');
     });
 
+    it('reports an error that rejects the promise the executed code returns', async () => {
+      // Declared JavaScript sent as a string, as the server wraps it for a call
+      // that is not subscribed to
+      const error = new Error('rejected');
+      const reported: unknown[] = [];
+      sinon.stub(Console, 'reportStacktrace').callsFake((exception: unknown) => reported.push(exception));
+      sinon.stub(Console, 'error');
+      (globalThis as Record<string, unknown>).__ejpParam = error;
+      try {
+        const registry = makeRegistry().registry;
+        execute(new ExecuteJavaScriptProcessor(registry), registry, [
+          [null, "'use strict';\nreturn (async function () {\nthrow globalThis.__ejpParam\n}).apply($0, [])"]
+        ]);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(reported).to.deep.equal([error]);
+      } finally {
+        sinon.restore();
+      }
+    });
+
     it('catches exceptions thrown by the executed code', () => {
       // Beyond the Java suite.
       expect(() => runExpression('throw new Error("boom");')).to.not.throw();

@@ -15,6 +15,8 @@
  */
 package com.vaadin.base.devserver.startup;
 
+import jakarta.servlet.ServletRegistration;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -291,11 +293,22 @@ class DevModeInitializerTest extends DevModeInitializerTestBase {
     }
 
     @ParameterizedTest
-    @CsvSource({ "OFF, true", "off, true", "WARN, false", "STRICT, false" })
+    @CsvSource({ "OFF, , true", "off, , true", "WARN, , false",
+            "STRICT, , false", "OFF, OFF, true",
+            // Only the deployment configuration of that servlet sees it
+            "OFF, STRICT, false" })
     void contentSecurityPolicy_unbundledJsDefinitionsAllowedOnlyWhenOff(
-            String policy, boolean allowed) throws Exception {
+            String policy, String servletPolicy, boolean allowed)
+            throws Exception {
         when(appConfig.getStringProperty(InitParameters.CONTENT_SECURITY_POLICY,
                 "OFF")).thenReturn(policy);
+        ServletRegistration registration = mock(ServletRegistration.class);
+        when(registration
+                .getInitParameter(InitParameters.CONTENT_SECURITY_POLICY))
+                .thenReturn(servletPolicy);
+        Mockito.<Map<String, ? extends ServletRegistration>> when(
+                servletContext.getServletRegistrations())
+                .thenReturn(Map.of("app", registration));
 
         assertEquals(allowed,
                 captureNodeTasksOptions().isUnbundledJsDefinitionsAllowed());
