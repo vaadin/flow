@@ -71,9 +71,8 @@ public final class SessionLockScope implements AutoCloseable {
      * {@link #lock(VaadinSession)}, but only if no other thread holds the lock
      * right now.
      * <p>
-     * Use this for work that can be skipped while someone else holds the lock,
-     * such as periodic cleanup that the lock holder will also do when it is
-     * done.
+     * Use this for work that can be skipped while someone else holds the lock
+     * and done on a later attempt, such as a periodic cleanup.
      *
      * @param session
      *            the session to lock, not <code>null</code>

@@ -145,15 +145,19 @@ public interface DeploymentConfiguration
      * browser.
      * <p>
      * UIs that miss their heartbeats are closed in any case. When this is
-     * {@code true}, the session is then closed too, without waiting for the
-     * HTTP session to expire. Its destroy listeners are called, and its
+     * {@code true}, the Vaadin session is then closed too, without waiting for
+     * the HTTP session to expire. Its destroy listeners are called, and its
      * attributes and session-scoped beans are dropped. The HTTP session itself
-     * is left valid. A tab whose timers were suspended for longer than the
-     * heartbeat timeout, such as on a sleeping laptop, also loses its session.
+     * is left open: invalidate it yourself, for example in a
+     * {@link com.vaadin.flow.server.SessionDestroyListener}, if you do not want
+     * to wait for its own timeout. A tab whose timers were suspended for longer
+     * than the heartbeat timeout, such as on a sleeping laptop, also loses its
+     * Vaadin session.
      * <p>
-     * A session is not closed while any of its UIs is still active, and not
-     * when the application closed its UIs with
-     * {@link com.vaadin.flow.component.UI#close()}.
+     * A Vaadin session is not closed automatically while any of its UIs is
+     * still active; use {@link #isCloseIdleSessions()} for that case instead.
+     * Closing UIs with {@link com.vaadin.flow.component.UI#close()} does not
+     * close the Vaadin session either.
      *
      * @return {@code true} to close a session whose UIs have all missed their
      *         heartbeats, {@code false} to keep it until the HTTP session
