@@ -65,7 +65,8 @@ public final class BundleUtils {
             .newKeySet();
 
     /**
-     * The function identifiers that the loaded stats list, read from them once.
+     * The function identifiers listed in {@link #cachedStatsJson}, read from it
+     * once.
      */
     private static final AtomicReference<@Nullable BundledJsFunctionIds> cachedJsFunctionIds = new AtomicReference<>();
 
