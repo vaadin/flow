@@ -31,6 +31,7 @@
         <module>vite-basics</module>
         <module>vite-production</module>
         <module>vite-production-custom-frontend</module>
+        <module>vite-production-symlinked-frontend</module>
         <module>vite-context-path</module>
         <module>vite-context-path/pom-production.xml</module>
         <module>vite-pwa</module>
