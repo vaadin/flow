@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -50,6 +51,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.ElementFactory;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.ConstantPool;
 import com.vaadin.flow.internal.JacksonCodec;
@@ -64,6 +66,7 @@ import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouteConfiguration;
 import com.vaadin.flow.router.RoutePathProvider;
 import com.vaadin.flow.router.RouterLayout;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.MockServletServiceSessionSetup;
 import com.vaadin.flow.server.MockVaadinContext.RoutePathProviderImpl;
 import com.vaadin.flow.server.MockVaadinSession;
@@ -86,7 +89,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
@@ -203,6 +208,9 @@ class UidlWriterTest {
 
     }
 
+    private final DeploymentConfiguration developmentMode = mock(
+            DeploymentConfiguration.class);
+
     @AfterEach
     void tearDown() {
         if (mocks != null) {
@@ -226,7 +234,7 @@ class UidlWriterTest {
 
         ConstantPool constantPool = new ConstantPool();
         ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(
-                executeJavaScriptList, constantPool);
+                executeJavaScriptList, constantPool, developmentMode);
         ObjectNode constants = constantPool.dumpConstants();
 
         ArrayNode expectedJson = JacksonUtils.createArray(
@@ -295,12 +303,12 @@ class UidlWriterTest {
         ArrayNode first = UidlWriter.encodeExecuteJavaScriptList(
                 List.of(new PendingJavaScriptInvocation(element.getNode(),
                         new JavaScriptInvocation("$0.focus()", element))),
-                constantPool);
+                constantPool, developmentMode);
         constantPool.dumpConstants();
         ArrayNode second = UidlWriter.encodeExecuteJavaScriptList(
                 List.of(new PendingJavaScriptInvocation(element.getNode(),
                         new JavaScriptInvocation("$0.focus()", element))),
-                constantPool);
+                constantPool, developmentMode);
 
         assertEquals(nameOfWhatRuns(first), nameOfWhatRuns(second),
                 "the same script should be named the same way");
@@ -327,7 +335,7 @@ class UidlWriterTest {
         ConstantPool constantPool = new ConstantPool();
         ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(List.of(
                 new PendingJavaScriptInvocation(element.getNode(), invocation)),
-                constantPool);
+                constantPool, developmentMode);
         ObjectNode constants = constantPool.dumpConstants();
 
         ArrayNode expectedJson = JacksonUtils.createArray(
@@ -359,8 +367,8 @@ class UidlWriterTest {
         });
 
         ConstantPool constantPool = new ConstantPool();
-        ArrayNode json = UidlWriter
-                .encodeExecuteJavaScriptList(List.of(pending), constantPool);
+        ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(
+                List.of(pending), constantPool, developmentMode);
 
         ArrayNode encoded = (ArrayNode) json.get(0);
         assertEquals(5, encoded.size(),
@@ -386,7 +394,7 @@ class UidlWriterTest {
         ConstantPool constantPool = new ConstantPool();
         ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(List.of(
                 new PendingJavaScriptInvocation(element.getNode(), invocation)),
-                constantPool);
+                constantPool, developmentMode);
         ObjectNode constants = constantPool.dumpConstants();
 
         ArrayNode encoded = (ArrayNode) json.get(0);
@@ -415,13 +423,60 @@ class UidlWriterTest {
         ConstantPool constantPool = new ConstantPool();
         ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(List.of(
                 new PendingJavaScriptInvocation(element.getNode(), invocation)),
-                constantPool);
+                constantPool, developmentMode);
 
         ArrayNode encoded = (ArrayNode) json.get(0);
         assertTrue(JacksonUtils.jsonEquals(
                 JacksonCodec.encodeWithTypeInfo(callback), encoded.get(1)),
                 "a function among the trailing arguments should reach the browser as the function it is, which is what sending them one by one rather than as one array is for: "
                         + encoded);
+    }
+
+    @Test
+    void encodeExecuteJavaScript_unbundledCallWithoutPolicy_sendsTheDeclaredScript() {
+        Element element = ElementFactory.createDiv();
+        DeploymentConfiguration productionMode = mock(
+                DeploymentConfiguration.class);
+        when(productionMode.isProductionMode()).thenReturn(true);
+        when(productionMode.getContentSecurityPolicyMode())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
+
+        JsCall call = new JsCall(TestJs.class, "methodWithMany",
+                List.of("foo", new Object[] { 1, 2 }));
+        JavaScriptInvocation invocation = new JavaScriptInvocation(call,
+                call.getExpression(), call.parametersFor(element));
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode json;
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            bundleUtils.when(
+                    () -> BundleUtils.isJsFunctionBundled(call.getFunctionId()))
+                    .thenReturn(false);
+            json = UidlWriter
+                    .encodeExecuteJavaScriptList(
+                            List.of(new PendingJavaScriptInvocation(
+                                    element.getNode(), invocation)),
+                            constantPool, productionMode);
+        }
+        ObjectNode constants = constantPool.dumpConstants();
+
+        // The spread arguments are collected back into the array the
+        // declared JavaScript reads, and the element is this
+        String script = """
+                return (async function ($0, ...$1) {
+                this.method($0, ...$1)
+                }).apply($3, [$0, $1, $2])""";
+        ArrayNode expectedJson = JacksonUtils.createArray(
+                JacksonUtils.createArray(JacksonUtils.createNode("foo"),
+                        JacksonUtils.createNode(1), JacksonUtils.createNode(2),
+                        // Null since element is not attached
+                        JacksonUtils.nullNode(),
+                        JacksonUtils.createNode(nameOfWhatRuns(
+                                JacksonUtils.createNode(script), constants))));
+        assertTrue(JacksonUtils.jsonEquals(expectedJson, json),
+                "a call whose function the bundle lacks should run its JavaScript the way a string does: "
+                        + json + " " + constants);
     }
 
     @JsDefinition

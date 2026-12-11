@@ -55,6 +55,7 @@ import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.dom.Node;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.internal.BundleUtils;
@@ -75,6 +76,8 @@ import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.VaadinService;
 
 /**
  * Hands out implementations of JavaScript definitions, the interfaces annotated
@@ -263,8 +266,10 @@ public final class JsDefinitionProxy {
             // A test may ask about a definition used in either role
         }
         }
-        BundleUtils.checkJsFunctionsBundled(definitionType,
-                () -> collectFunctionIds(definitionType));
+        if (!canRunWithoutBundle(definitionType, getCurrentConfiguration())) {
+            BundleUtils.checkJsFunctionsBundled(definitionType,
+                    () -> collectFunctionIds(definitionType));
+        }
         return (T) Proxy.newProxyInstance(definitionType.getClassLoader(),
                 new Class<?>[] { definitionType },
                 new JsDefinitionHandler(runner, definitionType));
@@ -388,6 +393,79 @@ public final class JsDefinitionProxy {
             return Kind.SNIPPETS;
         }
         return module ? Kind.MODULE_CALLS : Kind.CALLS;
+    }
+
+    /**
+     * Checks whether the given call is sent to the browser as the JavaScript it
+     * declares, the way {@code Element.executeJs(String, Object...)} sends a
+     * string, rather than as the identifier of the function that the bundle
+     * registers for it.
+     * <p>
+     * That is the case in production mode when the bundle does not register the
+     * function, the {@link ContentSecurityPolicyMode} is
+     * {@link ContentSecurityPolicyMode#OFF OFF}, so the browser may compile the
+     * string, and the definition can run without the bundle: it extends
+     * {@link JsInvokers}, and no interface that declares its methods has a
+     * {@link JsDefinitionImport}, whose modules only the build can resolve.
+     * Otherwise the call is sent as usual, and a missing function fails in the
+     * browser.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param call
+     *            the call to send, not <code>null</code>
+     * @param configuration
+     *            the configuration of the application, not <code>null</code>
+     * @return <code>true</code> if the call is sent as its JavaScript,
+     *         <code>false</code> if it is sent as the identifier of its
+     *         function
+     */
+    public static boolean isSentAsExpression(JsCall call,
+            DeploymentConfiguration configuration) {
+        return configuration.isProductionMode()
+                && canRunWithoutBundle(call.definitionType(), configuration)
+                && !BundleUtils.isJsFunctionBundled(call.getFunctionId());
+    }
+
+    /**
+     * Checks whether calls of the given definition can be sent as the
+     * JavaScript they declare when the bundle lacks their functions, see
+     * {@link #isSentAsExpression(JsCall, DeploymentConfiguration)}.
+     */
+    private static boolean canRunWithoutBundle(Class<?> definitionType,
+            @Nullable DeploymentConfiguration configuration) {
+        return configuration != null && configuration
+                .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF
+                && definitions.get(definitionType).runsWithoutBundle();
+    }
+
+    private static @Nullable DeploymentConfiguration getCurrentConfiguration() {
+        // A service mocked for a test may have no configuration
+        VaadinService service = VaadinService.getCurrent();
+        return service == null ? null : service.getDeploymentConfiguration();
+    }
+
+    /**
+     * Tells whether the JavaScript of every method of the given definition can
+     * be sent as a string: the definition runs its calls on an element or the
+     * page, and its methods get no imports and no execution context, which only
+     * a generated function has.
+     */
+    private static boolean collectRunsWithoutBundle(Class<?> definitionType,
+            Kind kind) {
+        if (kind != Kind.CALLS) {
+            return false;
+        }
+        for (Method method : ReflectTools
+                .getCurrentPublicMethods(definitionType)) {
+            if (JsCall.declaredExpression(method) != null && (method
+                    .isAnnotationPresent(JsWithExecutionContext.class)
+                    || !JsDefinitionImports.collect(method.getDeclaringClass())
+                            .isEmpty())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // The identifiers a call through the definition sends, which for a method
@@ -589,11 +667,13 @@ public final class JsDefinitionProxy {
         Kind kind = checkDefinition(definitionType);
         if (kind == Kind.SNIPPETS) {
             return new Definition(kind, Map.of(),
-                    new CallOwners(Map.of(), List.of(), List.of()), List.of());
+                    new CallOwners(Map.of(), List.of(), List.of()), List.of(),
+                    false);
         }
         return new Definition(kind, collectResultTypes(definitionType),
                 collectCallOwners(definitionType),
-                collectShorthandMethods(definitionType));
+                collectShorthandMethods(definitionType),
+                collectRunsWithoutBundle(definitionType, kind));
     }
 
     private static List<String> collectShorthandMethods(
@@ -764,10 +844,13 @@ public final class JsDefinitionProxy {
      *            the names of the methods that declare JavaScript without
      *            {@link JsExpression}, which call the method of the same name
      *            on the element the call runs on, sorted
+     * @param runsWithoutBundle
+     *            whether the calls of the definition can be sent as the
+     *            JavaScript they declare when the bundle lacks their functions
      */
     private record Definition(Kind kind, Map<Method, JavaType> resultTypes,
-            CallOwners callOwners,
-            List<String> shorthandMethods) implements Serializable {
+            CallOwners callOwners, List<String> shorthandMethods,
+            boolean runsWithoutBundle) implements Serializable {
     }
 
     /**

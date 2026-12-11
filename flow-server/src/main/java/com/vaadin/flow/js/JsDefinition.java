@@ -60,6 +60,15 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link com.vaadin.flow.component.dependency.Uses} on a class that is reached
  * to keep it. Development mode collects every definition.
  * <p>
+ * In production mode with the
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} Content
+ * Security Policy mode, a call of an interface that extends {@link JsInvokers}
+ * and has no {@link JsDefinitionImport} works even when the bundle lacks its
+ * JavaScript: the JavaScript is then sent as a string, the way
+ * {@link Element#executeJs(String, Object...)} sends one. The browser does not
+ * transpile it, and a dynamic <code>import()</code> of a <code>./</code> path
+ * in it fails, since only the build resolves such a path.
+ * <p>
  * The annotation, rather than the marker interface, is what the interface is
  * found by, since a servlet container is not required to report the interfaces
  * that extend a type listed in <code>&#64;HandlesTypes</code>, while it does

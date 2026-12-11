@@ -224,6 +224,17 @@ class BundleUtilsTest {
         verifyNoInteractions(logger);
     }
 
+    @ParameterizedTest
+    @CsvSource({ "true, f00d, true", "true, dead, false",
+            // Built before the stats listed the functions
+            "false, dead, true" })
+    void isJsFunctionBundled_answersFromTheListedFunctions(
+            boolean statsListFunctions, String functionId, boolean expected) {
+        runCheck(mock(Logger.class), true, statsListFunctions,
+                () -> assertEquals(expected,
+                        BundleUtils.isJsFunctionBundled(functionId)));
+    }
+
     /**
      * Runs the given checks with a current service in the given mode, or
      * without a configuration when the mode is <code>null</code>, stats that

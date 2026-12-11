@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -53,8 +54,10 @@ import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.internal.BundleUtils;
+import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
@@ -69,6 +72,8 @@ import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -78,9 +83,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.when;
 
 // The assertions read exception messages and results that the code under
 // test always provides
@@ -1290,6 +1299,86 @@ class JsDefinitionProxyTest {
         bundleUtils.verify(() -> BundleUtils
                 .checkJsFunctionsBundled(eq(definition), ids.capture()));
         return Set.copyOf(ids.getValue().get());
+    }
+
+    @JsDefinition
+    interface ContextJs extends JsInvokers {
+        @JsExpression("console.log($executionContext);")
+        @JsWithExecutionContext
+        void log();
+    }
+
+    static Stream<Arguments> sentAsExpression() {
+        return Stream.of(
+                Arguments.of(GreeterJs.class, true,
+                        ContentSecurityPolicyMode.OFF, false, true),
+                // The browser may not compile the string
+                Arguments.of(GreeterJs.class, true,
+                        ContentSecurityPolicyMode.WARN, false, false),
+                Arguments.of(GreeterJs.class, true,
+                        ContentSecurityPolicyMode.STRICT, false, false),
+                // Development mode builds what the application declares
+                Arguments.of(GreeterJs.class, false,
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(GreeterJs.class, true,
+                        ContentSecurityPolicyMode.OFF, true, false),
+                // Only the generated function gets the imports or the context
+                Arguments.of(ImportingJs.class, true,
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ContextJs.class, true,
+                        ContentSecurityPolicyMode.OFF, false, false));
+    }
+
+    @ParameterizedTest
+    @MethodSource("sentAsExpression")
+    void isSentAsExpression_onlyUnbundledCallThatCanRunAsString(
+            Class<?> definition, boolean productionMode,
+            ContentSecurityPolicyMode mode, boolean bundled, boolean expected) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(productionMode);
+        when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
+        Method method = definition.getMethods()[0];
+        JsCall call = new JsCall(definition, method.getName(),
+                Collections.nCopies(method.getParameterCount(), "value"));
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            bundleUtils.when(
+                    () -> BundleUtils.isJsFunctionBundled(call.getFunctionId()))
+                    .thenReturn(bundled);
+
+            assertEquals(expected,
+                    JsDefinitionProxy.isSentAsExpression(call, configuration));
+        }
+    }
+
+    @Test
+    void create_productionModeWithoutPolicy_checksOnlyWhatCannotRunAsString() {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(true);
+        when(configuration.getContentSecurityPolicyMode())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
+        VaadinService service = mock(VaadinService.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            VaadinService.setCurrent(service);
+            JsDefinitionProxy.create(GreeterJs.class,
+                    JsDefinitionProxy.Role.ELEMENT, call -> null);
+            JsDefinitionProxy.create(ImportingJs.class,
+                    JsDefinitionProxy.Role.ELEMENT, call -> null);
+
+            // A missing function of the first is sent as its JavaScript, so
+            // only the second is reported when the bundle lacks it
+            bundleUtils.verify(() -> BundleUtils
+                    .checkJsFunctionsBundled(eq(GreeterJs.class), any()),
+                    never());
+            bundleUtils.verify(() -> BundleUtils
+                    .checkJsFunctionsBundled(eq(ImportingJs.class), any()));
+        } finally {
+            CurrentInstance.clearAll();
+        }
     }
 
     @Test
