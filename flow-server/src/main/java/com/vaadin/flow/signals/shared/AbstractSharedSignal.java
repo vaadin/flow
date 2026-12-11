@@ -564,6 +564,15 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
                 }
 
             }
+
+            @Override
+            public Registration onNextWrite(TransientListener listener) {
+                /*
+                 * Every write to the node notifies the listener, without
+                 * comparing with the value captured by this usage
+                 */
+                return tree().observeNextChange(id(), listener);
+            }
         };
     }
 
