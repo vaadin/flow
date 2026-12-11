@@ -215,11 +215,11 @@ annotating existing classes in the Nullability section of
   idiom, so a non-null `defaultValue` contract would not hold.
 - **Siblings agree.** `callJsFunction`, `executeJs(String, Object...)` and
   `addJsInitializer(String, Object...)` all take a varargs array of JavaScript
-  arguments, and all treat a `null` array as no arguments. The two string-based
-  ones are deprecated, because the strict Content Security Policy mode rejects
-  them unless the string is declared in an interface marked `@JsStringFallback`,
-  but they still ship and keep the same contract. A caller should not find that
-  `null` is accepted by one and throws a `NullPointerException` in another.
+  arguments, and all treat a `null` array as no arguments. The strict Content
+  Security Policy mode rejects the two string-based ones unless the string is
+  declared in an interface marked `@JsStringFallback`, but they keep the same
+  contract. A caller should not find that `null` is accepted by one and throws
+  a `NullPointerException` in another.
 - **Package-level `@NullMarked` covers every class.** With NullAway's
   `OnlyNullMarked`, `@NullMarked` in `package-info.java` makes every class in
   the package checked, and for Kotlin every unannotated type in it becomes

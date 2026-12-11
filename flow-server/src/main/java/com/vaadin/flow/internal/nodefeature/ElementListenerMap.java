@@ -410,11 +410,7 @@ public class ElementListenerMap extends NodeMap {
             }
         }
 
-        /**
-         * @deprecated see {@link DomListenerRegistration#addEventData(String)}
-         */
         @Override
-        @Deprecated(since = "25.4")
         public DomListenerRegistration addEventData(String eventData) {
             if (eventData == null) {
                 throw new IllegalArgumentException(
@@ -531,16 +527,6 @@ public class ElementListenerMap extends NodeMap {
             return this;
         }
 
-        /**
-         * {@inheritDoc}
-         *
-         * @deprecated JavaScript that is sent as a string is compiled by the
-         *             browser. Use {@link #setFilterByProperty(String)} for a
-         *             property path, and a {@link DomEventFilter} with
-         *             {@link #setFilterExpression(DomEventFilter)} for any
-         *             other filter.
-         */
-        @Deprecated(since = "25.4")
         @Override
         public DomListenerRegistration setFilter(String filter) {
             if (filter != null && !isPropertyPath(filter)) {
@@ -1087,7 +1073,6 @@ public class ElementListenerMap extends NodeMap {
      *             browser
      * @since 25.4
      */
-    @SuppressWarnings("deprecation")
     @SuppressForbidden
     public static void addEventData(DomListenerRegistration registration,
             List<String> eventData) {
