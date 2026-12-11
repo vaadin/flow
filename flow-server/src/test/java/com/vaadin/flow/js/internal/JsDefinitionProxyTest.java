@@ -1323,8 +1323,8 @@ class JsDefinitionProxyTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = JsDefinitionProxy.Role.class, names = { "ELEMENT",
-            "PAGE", "PAGE_WITH_CONTEXT" })
+    @EnumSource(value = JsDefinitionProxy.Role.class, mode = EnumSource.Mode.EXCLUDE, names = {
+            "CONNECTOR", "TEST" })
     void create_connectorOutsideTheConnectorRole_throws(
             JsDefinitionProxy.Role role) {
         IllegalArgumentException exception = assertThrows(
