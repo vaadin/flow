@@ -86,8 +86,25 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * <code>Button: clicked</code>. Nothing is compiled from a string, which is
  * what keeps this working under a content security policy that does not allow
  * <code>unsafe-eval</code>.
+ * <p>
+ * The JavaScript of a snippet can use what a module exports, named with
+ * {@link JsDefinitionImport}. The browser takes the module when it receives the
+ * snippet, without waiting, so the module has to be loaded by then: it is
+ * loaded with the views that reach the definition.
+ *
+ * <pre>
+ * &#64;JsDefinition
+ * &#64;JsDefinitionImport(from = "./format.js", exports = "formatPrice")
+ * public interface PriceJs extends JsSnippets {
+ *
+ *     &#64;JsExpression("return formatPrice(item.price, $0);")
+ *     &#64;JsFunctionParameterNames("item")
+ *     JsFunction createFormatter(String currency);
+ * }
+ * </pre>
  *
  * @see JsSnippet
+ * @see JsDefinitionImport
  * @see JsFunctionParameterNames
  * @since 25.4
  */
