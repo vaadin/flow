@@ -101,6 +101,7 @@ const moduleWeights = {
   'flow-tests/test-application-theme/test-theme-reusable-vite': { pos: 3, weight: 2 },
   'flow-tests/test-frontend/vite-production': { pos: 3, weight: 2 },
   'flow-tests/test-frontend/vite-production-custom-frontend': { pos: 3, weight: 2 },
+  'flow-tests/test-frontend/vite-production-symlinked-frontend': { pos: 3, weight: 2 },
   'flow-tests/test-multi-war/deployment': { pos: 3, weight: 2 },
   'flow-tests/test-frontend/vite-test-assets': { pos: 3 },
   'flow-tests/vaadin-spring-tests/test-spring-boot-only-prepare': { pos: 4, weight: 5 },
