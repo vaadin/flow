@@ -49,6 +49,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import com.vaadin.flow.component.Component;
@@ -1734,11 +1735,12 @@ class VaadinServiceTest {
         }
     }
 
-    @Test
-    void init_heartbeatsDisabled_noCleanupScheduled()
+    @ParameterizedTest
+    @ValueSource(ints = { -1, 0 })
+    void init_heartbeatsDisabled_noCleanupScheduled(int heartbeatInterval)
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
-        configuration.setHeartbeatInterval(-1);
+        configuration.setHeartbeatInterval(heartbeatInterval);
         MockVaadinServletService service = new MockVaadinServletService(
                 configuration, false);
         AtomicInteger executed = new AtomicInteger();
