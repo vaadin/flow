@@ -23,6 +23,7 @@ import { stringify } from '../WidgetUtil';
 import { Console } from '../Console';
 import type { ConnectionStateHandler } from './ConnectionStateHandler';
 import type { MessageHandler } from './MessageHandler';
+import type { MessageSender } from './MessageSender';
 import { BrowserInfo } from '../BrowserInfo';
 import { XhrConnectionError } from './XhrConnectionError';
 import { parseJson } from './MessageHandler';
@@ -122,7 +123,8 @@ export class XhrResponseHandler {
 
   /**
    * Routes a successful response to the message handler, or reports invalid
-   * content when it does not parse.
+   * content when it does not parse. A response to a payload the message sender
+   * no longer waits for (see {@link MessageSender.isStale}) is ignored.
    *
    * @param xhr - the request that succeeded
    */
@@ -132,6 +134,15 @@ export class XhrResponseHandler {
     const responseText = xhr.responseText;
 
     const message = this.#registry.getMessageHandler().announceMessage();
+    if (this.#payload !== null && this.#registry.getMessageSender().isStale(this.#payload)) {
+      // A delayed copy of a payload the client no longer waits for, typically
+      // resent after a reconnect and confirmed already. The server refuses it
+      // as out of sync, and the request now active, if any, belongs to a newer
+      // payload, so the reply must change nothing.
+      Console.debug(`Ignoring a reply to a payload that is no longer pending: ${responseText}`);
+      dispatchMessageEnd(message, 'discarded');
+      return;
+    }
     const json = parseJson(responseText);
     if (json === null) {
       // Invalid JSON string

@@ -6,6 +6,12 @@ import {
   XhrResponseHandler
 } from '../../../../../main/frontend/internal/client/communication/XhrConnection';
 import { VaadinServerMessage } from '../../../../../main/frontend/internal/client/communication/VaadinServerMessage';
+import { MessageHandler } from '../../../../../main/frontend/internal/client/communication/MessageHandler';
+import { MessageSender } from '../../../../../main/frontend/internal/client/communication/MessageSender';
+import { RequestResponseTracker } from '../../../../../main/frontend/internal/client/communication/RequestResponseTracker';
+import { ClientEvents } from '../../../../../main/frontend/internal/client/ClientEvents';
+import { UILifecycle, UIState } from '../../../../../main/frontend/internal/client/UILifecycle';
+import { testRegistry, type TestRegistry } from '../testRegistry';
 
 function makeRegistry() {
   const calls: string[] = [];
@@ -31,10 +37,92 @@ function makeRegistry() {
         calls.push('handled');
       }
     }),
+    getMessageSender: () => ({ isStale: () => false }),
     getApplicationConfiguration: () => ({ getServiceUrl: () => '/app', getUIId: () => 7 })
   };
   return registry;
 }
+
+// A client whose sender, request tracker and message handler are the real ones,
+// so a reply runs the whole way from the XHR response to the UI. Each XHR the
+// sender makes is kept, to be answered whenever the test lets it complete.
+function makeClient() {
+  const log = { stopLoadings: 0, unrecoverableErrors: 0, connectionOks: 0 };
+  const xhrs: XhrResponseHandler[] = [];
+  let invocations: unknown[] = [];
+  const registry: TestRegistry = testRegistry({
+    ClientEvents: new ClientEvents(),
+    ServerRpcQueue: {
+      isEmpty: () => invocations.length === 0,
+      toJson: () => invocations,
+      clear: () => {
+        invocations = [];
+      },
+      isFlushPending: () => false
+    },
+    XhrConnection: {
+      send: (payload: Record<string, unknown>) => {
+        const handler = new XhrResponseHandler(registry);
+        handler.setPayload(payload);
+        xhrs.push(handler);
+      },
+      clearWebkitMaybeIgnoringRequests: () => {}
+    },
+    ConnectionStateHandler: {
+      xhrOk: () => {
+        log.connectionOks++;
+      }
+    },
+    LoadingIndicatorStateHandler: {
+      startLoading: () => {},
+      stopLoading: () => {
+        log.stopLoadings++;
+      }
+    },
+    SystemErrorHandler: {
+      handleUnrecoverableError: () => {
+        log.unrecoverableErrors++;
+      }
+    },
+    StateTree: { prepareForResync: () => {} },
+    ConstantPool: { importFromJson: () => {} },
+    ExecuteJavaScriptProcessor: { execute: () => {} },
+    DependencyLoader: { loadDependencies: () => {} },
+    ResourceLoader: { clearLoadedResourceById: () => {} },
+    ApplicationConfiguration: { getMaxMessageSuspendTimeout: () => 1000000 },
+    PushConfiguration: { isPushEnabled: () => false }
+  }).registerResettable('UILifecycle', () => {
+    const lifecycle = new UILifecycle();
+    lifecycle.setState(UIState.RUNNING);
+    return lifecycle;
+  });
+  registry
+    .register('MessageHandler', new MessageHandler(registry))
+    .register('MessageSender', new MessageSender(registry))
+    .register('RequestResponseTracker', new RequestResponseTracker(registry));
+  const messages: VaadinServerMessage[] = [];
+  registry.getClientEvents().addEventListener('vaadin-server-message', ({ detail }) => messages.push(detail));
+  return {
+    log,
+    xhrs,
+    messages,
+    registry,
+    // Sends an invocation, as a user action does.
+    act: () => {
+      invocations.push({ type: 'event' });
+      registry.getMessageSender().sendInvocationsToServer();
+    },
+    reply: (xhr: XhrResponseHandler, json: Record<string, unknown>) =>
+      xhr.onSuccess({ responseText: JSON.stringify(json) } as XMLHttpRequest)
+  };
+}
+
+// What the server replies to a message id it has already processed, without
+// the empty changes, which the fake state tree cannot take.
+const SYNC_ERROR = {
+  meta: { appError: { caption: 'Synchronization Error', url: null, message: null, details: null } },
+  syncId: -1
+};
 
 describe('XhrConnection', () => {
   describe('class', () => {
@@ -185,6 +273,63 @@ describe('XhrConnection', () => {
         setTimeout(resolve, 400);
       });
       expect(fake.state.sent).to.equal(sentWhenStopped);
+    });
+
+    describe('reply to a payload the client no longer waits for', () => {
+      // A request delayed in the network, a reconnect that resends its payload
+      // and gets it confirmed, and a newer request: the reply the server gives
+      // the delayed copy is a synchronization error.
+      function reconnectWhileFirstRequestIsHeld() {
+        const client = makeClient();
+        client.act(); // client id 0, held in the network
+        const held = client.xhrs[0];
+        client.registry.getMessageSender().resendQueuedMessages(1);
+        client.reply(client.xhrs[1], { syncId: 0, clientId: 1 });
+        client.act(); // client id 1
+        client.reply(client.xhrs[2], { syncId: 1, clientId: 2 });
+        return { client, held };
+      }
+
+      it('keeps the UI running when the reply to a delayed copy of a confirmed payload is a sync error', () => {
+        const { client, held } = reconnectWhileFirstRequestIsHeld();
+        const stopLoadings = client.log.stopLoadings;
+        const connectionOks = client.log.connectionOks;
+
+        client.reply(held, SYNC_ERROR);
+
+        expect(client.registry.getUILifecycle().getState()).to.equal(UIState.RUNNING);
+        expect(client.log.unrecoverableErrors).to.equal(0);
+        expect(client.messages.at(-1)!.outcome).to.equal('discarded');
+        expect(client.log.stopLoadings).to.equal(stopLoadings);
+        expect(client.log.connectionOks).to.equal(connectionOks);
+      });
+
+      it('leaves a newer request active until its own reply arrives', () => {
+        const { client, held } = reconnectWhileFirstRequestIsHeld();
+        client.act(); // client id 2, in flight
+        const tracker = client.registry.getRequestResponseTracker();
+        const stopLoadings = client.log.stopLoadings;
+
+        client.reply(held, SYNC_ERROR);
+        expect(tracker.hasActiveRequest()).to.be.true;
+        expect(client.log.stopLoadings).to.equal(stopLoadings);
+
+        client.reply(client.xhrs[3], { syncId: 2, clientId: 3 });
+        expect(tracker.hasActiveRequest()).to.be.false;
+        expect(client.messages.at(-1)!.outcome).to.equal('applied');
+        expect(client.registry.getMessageSender().hasQueuedMessages()).to.be.false;
+        expect(client.registry.getUILifecycle().getState()).to.equal(UIState.RUNNING);
+      });
+
+      it('still stops the UI on an application error replying to a pending payload', () => {
+        const client = makeClient();
+        client.act(); // client id 0
+
+        client.reply(client.xhrs[0], SYNC_ERROR);
+
+        expect(client.log.unrecoverableErrors).to.equal(1);
+        expect(client.registry.getUILifecycle().getState()).to.equal(UIState.TERMINATED);
+      });
     });
 
     it('refuses to send a payload holding a dom node reference', () => {
