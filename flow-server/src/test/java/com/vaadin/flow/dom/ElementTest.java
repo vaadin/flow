@@ -87,6 +87,7 @@ import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.server.ErrorEvent;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.StreamResource;
@@ -2758,6 +2759,40 @@ class ElementTest extends AbstractNodeTest {
                 "the arguments should be followed by the element to apply the function to");
         assertEquals(new JsCall(TestJs.class, "method", List.of("foo")),
                 invocation.getJsCall());
+    }
+
+    @Test
+    void executeJsWithContext_heldWhileHidden_thenCarriesTheElementAndTheContext() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        element.setVisible(false);
+        JsFunction connector = JsFunctions.elementProperty("$connector");
+
+        element.executeJs(ConnectorJs.class, connector).doSomething("foo", 42);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertEquals(List.of(),
+                ui.getInternals().dumpPendingJavaScriptInvocations(),
+                "the call should be held while the element is hidden");
+
+        element.setVisible(true);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        List<PendingJavaScriptInvocation> pendingJs = ui.getInternals()
+                .dumpPendingJavaScriptInvocations();
+        assertEquals(1, pendingJs.size());
+        assertSame(element.getNode(), pendingJs.get(0).getOwner(),
+                "the element should still own the call");
+        JavaScriptInvocation invocation = pendingJs.get(0).getInvocation();
+        assertEquals("return this.doSomething($0, $1);",
+                invocation.getExpression());
+        assertEquals(List.of("foo", 42, element), invocation.getParameters(),
+                "the element should follow the arguments, for the context to resolve the object from");
+        assertSame(connector, invocation.getContext());
+    }
+
+    @JsDefinition
+    interface ConnectorJs extends JsInvokers {
+        void doSomething(String a, int b);
     }
 
     @Test

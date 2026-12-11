@@ -374,7 +374,13 @@ parameters. The constant is one of two things:
   The parameters are `[arguments…, element, success?, error?]`, with
   `null` as the element for `Page.executeJs(Class)` and
   `Page.executeModuleJs(Class)`. For the latter the generated function,
-  not the wire, supplies the module as `this`.
+  not the wire, supplies the module as `this`. `c`
+  (`UIDL_KEY_JS_CONTEXT`) is added for a call through
+  `Element.executeJs(Class, JsFunction)` or
+  `Page.executeJs(Class, JsFunction)`. The parameters are then
+  `[arguments…, context, element, success?, error?]`: the client calls
+  `context(element)` right before the call runs and uses the result as
+  `this`, failing the call when it is `null` or `undefined`.
 
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step
