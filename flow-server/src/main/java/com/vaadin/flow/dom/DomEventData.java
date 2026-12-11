@@ -147,8 +147,9 @@ public final class DomEventData<T> implements JsSnippet {
      *         .addEventData(rowId);
      * </pre>
      * <p>
-     * The selector is checked in the browser. An invalid selector makes the
-     * expression fail there.
+     * The selector is checked only in the browser. An invalid selector throws
+     * there, which stops the event for every listener of the same event type on
+     * the element.
      *
      * @param selector
      *            the CSS selector of the element to read, not <code>null</code>

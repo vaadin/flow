@@ -102,9 +102,9 @@ public final class DomEventFilter implements JsSnippet {
 
     /**
      * Creates a filter that passes a mouse or pointer event only when the given
-     * button is the one that changed state, as the <code>button</code> property
-     * of the event tells: <code>0</code> for the primary button, usually the
-     * left one, <code>1</code> for the middle one and <code>2</code> for the
+     * button is the one that changed state. The <code>button</code> property of
+     * the event tells which: <code>0</code> is the primary button, usually the
+     * left one. <code>1</code> is the middle one and <code>2</code> the
      * secondary one. A secondary click fires no <code>click</code> event, so
      * use <code>mousedown</code>, <code>mouseup</code> or <code>auxclick</code>
      * for buttons other than the primary one.
@@ -202,8 +202,9 @@ public final class DomEventFilter implements JsSnippet {
      *         .setFilterExpression(DomEventFilter.isTargetMatching(".remove"));
      * </pre>
      * <p>
-     * The selector is checked in the browser. An invalid selector makes the
-     * filter fail there, so the event is not sent.
+     * The selector is checked only in the browser. An invalid selector throws
+     * there, which stops the event for every listener of the same event type on
+     * the element.
      *
      * @param selector
      *            the CSS selector to match, not <code>null</code>

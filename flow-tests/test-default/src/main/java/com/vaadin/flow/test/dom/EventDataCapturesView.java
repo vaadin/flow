@@ -19,6 +19,7 @@ import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Input;
 import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.dom.DomEvent;
 import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
@@ -43,8 +44,6 @@ public class EventDataCapturesView extends Div {
 
     private int primaryCount;
     private int secondaryCount;
-    private int matchingCount;
-    private int selfCount;
 
     public EventDataCapturesView() {
         Div dataResult = new Div();
@@ -133,10 +132,13 @@ public class EventDataCapturesView extends Div {
         Span other = new Span("Other");
         other.setId("other");
         matching.add(remove, other);
-        matching.getElement().addEventListener("click", event -> {
-            matchingCount++;
-            showTargetCounts(targetResult);
-        }).setFilterExpression(DomEventFilter.isTargetMatching(".remove"));
+        // The results name the target that passed, so a filter that passes a
+        // wrong event never shows the expected text, not even for a moment
+        matching.getElement()
+                .addEventListener("click",
+                        event -> appendTarget(targetResult, "matching", event))
+                .addEventDataPath("event.target.id").setFilterExpression(
+                        DomEventFilter.isTargetMatching(".remove"));
 
         Div self = new Div();
         self.setId("self");
@@ -144,18 +146,54 @@ public class EventDataCapturesView extends Div {
         selfShadowChild.setAttribute("id", "selfShadowChild");
         selfShadowChild.setText("Child in shadow root");
         self.getElement().attachShadow().appendChild(selfShadowChild);
-        self.getElement().addEventListener("click", event -> {
-            selfCount++;
-            showTargetCounts(targetResult);
-        }).setFilterExpression(DomEventFilter.isTargetSelf());
+        self.getElement()
+                .addEventListener("click",
+                        event -> appendTarget(targetResult, "self", event))
+                .addEventDataPath("event.target.id")
+                .setFilterExpression(DomEventFilter.isTargetSelf());
 
-        add(keyField, keyResult, outer, rowResult, matching, self,
-                targetResult);
+        Div fieldResult = new Div();
+        fieldResult.setId("fieldResult");
+        Div fields = new Div();
+        fields.setId("fields");
+        Input input = new Input();
+        input.setId("fieldInput");
+        Div editable = new Div("Editable");
+        editable.setId("fieldEditable");
+        editable.getElement().setAttribute("contenteditable", "true");
+        Div fieldShadowHost = new Div();
+        fieldShadowHost.setId("fieldShadowHost");
+        fieldShadowHost.getElement().attachShadow()
+                .appendChild(new Element("input"));
+        Span notAField = new Span("Not a field");
+        notAField.setId("notAField");
+        fields.add(input, editable, fieldShadowHost, notAField);
+        fields.getElement()
+                .addEventListener("keydown",
+                        event -> appendTarget(fieldResult, "outside", event))
+                .addEventDataPath("event.target.id")
+                .setFilterExpression(DomEventFilter.isOutsideEditableField());
+
+        Div pasteResult = new Div();
+        pasteResult.setId("pasteResult");
+        Div pasteTarget = new Div("Paste here");
+        pasteTarget.setId("pasteTarget");
+        DomEventData<String> plain = DomEventData.clipboardData("text/plain");
+        DomEventData<String> html = DomEventData.clipboardData("text/html");
+        pasteTarget.getElement()
+                .addEventListener("paste",
+                        event -> pasteResult.setText(event.getEventData(plain)
+                                + "|" + event.getEventData(html)))
+                .addEventData(plain).addEventData(html);
+
+        add(keyField, keyResult, outer, rowResult, matching, self, targetResult,
+                fields, fieldResult, pasteTarget, pasteResult);
     }
 
-    private void showTargetCounts(Div targetResult) {
-        targetResult
-                .setText("matching=" + matchingCount + " self=" + selfCount);
+    private void appendTarget(Div result, String listener, DomEvent event) {
+        result.setText((result.getText() + " " + listener + ":"
+                + event.getEventData().get("event.target.id").asString())
+                .strip());
     }
 
     private void showCounts(Div filterResult) {

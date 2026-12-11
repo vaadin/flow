@@ -95,11 +95,43 @@ public class EventDataCapturesIT extends AbstractDefaultIT {
                 .id("selfShadowChild").click();
         // An ancestor of the target matches
         findElement(By.id("removeLabel")).click();
-        waitUntil(driver -> "matching=1 self=0"
+        waitUntil(driver -> "matching:removeLabel"
                 .equals(findElement(By.id("targetResult")).getText()));
 
         executeScript("arguments[0].click()", findElement(By.id("self")));
-        waitUntil(driver -> "matching=1 self=1"
+        waitUntil(driver -> "matching:removeLabel self:self"
                 .equals(findElement(By.id("targetResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInOutsideEditableFieldFilterSkipsFields() {
+        open();
+        String keydown = """
+                arguments[0].dispatchEvent(new KeyboardEvent('keydown',
+                        {key: 'x', bubbles: true, composed: true}));""";
+
+        executeScript(keydown, findElement(By.id("fieldInput")));
+        executeScript(keydown, findElement(By.id("fieldEditable")));
+        executeScript(keydown,
+                $(DivElement.class).id("fieldShadowHost").$("input").first());
+        executeScript(keydown, findElement(By.id("notAField")));
+
+        waitUntil(driver -> "outside:notAField"
+                .equals(findElement(By.id("fieldResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInClipboardDataSendsTheRequestedType() {
+        open();
+
+        executeScript("""
+                const data = new DataTransfer();
+                data.setData('text/plain', 'pasted text');
+                arguments[0].dispatchEvent(new ClipboardEvent('paste',
+                        {clipboardData: data, bubbles: true}));""",
+                findElement(By.id("pasteTarget")));
+
+        waitUntil(driver -> "pasted text|null"
+                .equals(findElement(By.id("pasteResult")).getText()));
     }
 }
