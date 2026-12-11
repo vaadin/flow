@@ -2081,15 +2081,17 @@ public abstract class VaadinService implements Serializable {
             // The executor can be one the application provides, so any
             // failure is handled, not only a rejection
             VaadinService service = serviceRef.get();
-            if (service == null || service.destroyed
+            boolean ran = !claimed.compareAndSet(false, true);
+            if (ran || service == null || service.destroyed
                     || e instanceof RejectedExecutionException) {
-                getLogger().debug(
-                        "The executor did not run closing abandoned UIs", e);
+                getLogger().debug(ran
+                        ? "The executor threw after running closing abandoned UIs"
+                        : "The executor did not run closing abandoned UIs", e);
             } else {
                 getLogger().error(
                         "The executor failed to run closing abandoned UIs", e);
             }
-            if (service != null && claimed.compareAndSet(false, true)) {
+            if (!ran && service != null) {
                 service.scheduleAbandonedUICleanup();
             }
         }
