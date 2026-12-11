@@ -295,6 +295,16 @@ them and sets no global.
 Make `init(element)` installers idempotent. Track installations per element
 with a `WeakMap` and dispose the previous listeners before attaching new ones.
 
+Clear a ref or module-level flag that tracks a single pending async
+operation — a navigation, a blocked transition, a round trip — on every exit
+path of that operation, not only the one that completes it normally, and
+clear it again in the component's unmount cleanup. An effect that
+reschedules itself with `setTimeout` checks a `mounted` ref before doing so,
+because a cleanup function stops only future effect runs, not a callback
+already queued, and a flag shared across component instances otherwise
+carries whatever state the previous instance left it in into the next one.
+See `guidelines/architecture.md`.
+
 Prefix custom DOM events with `vaadin-` (e.g. `vaadin-geolocation-position`).
 
 Only write client code targeting the supported browsers listed in
