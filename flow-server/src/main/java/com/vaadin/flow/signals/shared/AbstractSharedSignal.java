@@ -20,6 +20,8 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
@@ -202,13 +204,16 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
              * original exception. It is not attached to it either: a cached
              * signal throws the same stored instance on every read, so the
              * attached failures would pile up there and show up in unrelated
-             * reads.
+             * reads. It is only logged at debug level.
              */
             if (UsageTracker.isActive() && dependsOnFailedRead(transaction)) {
                 try {
                     UsageTracker.registerUsage(createUsage(transaction));
                 } catch (RuntimeException registrationFailure) {
-                    // Ignored, the original exception is thrown below
+                    // Not rethrown, the original exception is thrown below
+                    getLogger().debug(
+                            "Could not register the usage of a failed signal read",
+                            registrationFailure);
                 }
             }
             throw e;
@@ -772,5 +777,9 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
         assert node instanceof Data;
 
         return fromJson(((Data) node).value(), valueType);
+    }
+
+    private static Logger getLogger() {
+        return LoggerFactory.getLogger(AbstractSharedSignal.class);
     }
 }

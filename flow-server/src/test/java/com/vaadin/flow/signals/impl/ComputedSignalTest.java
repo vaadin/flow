@@ -183,7 +183,7 @@ class ComputedSignalTest extends SignalTestBase {
 
         MissingSignalUsageException thrown = assertThrows(
                 MissingSignalUsageException.class,
-                () -> new Effect(() -> signal.get(), Runnable::run));
+                () -> new Effect(signal::get, Runnable::run));
         assertEquals("Effect action must read at least one signal value.",
                 thrown.getMessage());
         // The exception from reading the cached signal inside the action
@@ -401,7 +401,7 @@ class ComputedSignalTest extends SignalTestBase {
         ValueSignal<Integer> source = new ValueSignal<>(1);
         AtomicInteger innerCount = new AtomicInteger();
 
-        Signal<Boolean> cachedFlag = Signal.cached(() -> flag.get());
+        Signal<Boolean> cachedFlag = Signal.cached(flag::get);
         Signal<Integer> inner = Signal.cached(() -> {
             innerCount.incrementAndGet();
             return source.get();
@@ -428,7 +428,7 @@ class ComputedSignalTest extends SignalTestBase {
             }
             return value == 0 ? null : value;
         });
-        Signal<@Nullable Integer> outer = Signal.cached(() -> inner.get());
+        Signal<@Nullable Integer> outer = Signal.cached(inner::get);
 
         assertEquals(1, outer.peek());
 
