@@ -69,9 +69,9 @@ import com.vaadin.flow.dom.JsFunction;
  * interfaces that declare its methods, inherited ones included, may have a
  * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
  * bundle. The browser does not transpile the string. A dynamic
- * <code>import()</code> in it works only with a full URL. One of a
- * <code>./</code> path or a package name fails, since only the build resolves
- * those.
+ * <code>import()</code> in it must use a URL the browser can load, such as an
+ * absolute path. A <code>./</code> path or a package name fails, since only the
+ * build resolves those.
  * <p>
  * The annotation, rather than the marker interface, is what the interface is
  * found by, since a servlet container is not required to report the interfaces
