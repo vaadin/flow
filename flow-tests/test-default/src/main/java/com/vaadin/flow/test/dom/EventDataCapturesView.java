@@ -96,6 +96,8 @@ public class EventDataCapturesView extends Div {
 
         Div keyResult = new Div();
         keyResult.setId("keyResult");
+        // The key "a" has the code "KeyA", so a key filter that read the code
+        // would drop it
         Input keyField = new Input();
         keyField.setId("keyField");
         keyField.getElement()
@@ -104,7 +106,7 @@ public class EventDataCapturesView extends Div {
                                 "key:" + event.getEventData().get("event.key")
                                         .asString()))
                 .addEventDataPath("event.key")
-                .setFilterExpression(DomEventFilter.isKey("Enter", "Escape"));
+                .setFilterExpression(DomEventFilter.isKey("Enter", "a"));
         keyField.getElement()
                 .addEventListener("keydown",
                         event -> append(keyResult,

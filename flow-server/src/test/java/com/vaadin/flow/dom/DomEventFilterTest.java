@@ -28,4 +28,12 @@ class DomEventFilterTest {
         assertThrows(IllegalArgumentException.class,
                 () -> DomEventFilter.isCode());
     }
+
+    @Test
+    void keyAndCodeFilters_nullValues_throw() {
+        assertThrows(NullPointerException.class,
+                () -> DomEventFilter.isKey((String[]) null));
+        assertThrows(NullPointerException.class,
+                () -> DomEventFilter.isCode("KeyA", null));
+    }
 }

@@ -59,10 +59,9 @@ public class EventDataCapturesIT extends AbstractDefaultIT {
     public void builtInKeyAndCodeFiltersPassEachGivenValue() {
         open();
 
-        findElement(By.id("keyField")).sendKeys("a", Keys.ENTER, "b",
-                Keys.ESCAPE);
+        findElement(By.id("keyField")).sendKeys("a", Keys.ENTER, "b", "c", "1");
 
-        waitUntil(driver -> "key:Enter code:KeyB key:Escape"
+        waitUntil(driver -> "key:a key:Enter code:KeyB code:Digit1"
                 .equals(findElement(By.id("keyResult")).getText()));
     }
 
