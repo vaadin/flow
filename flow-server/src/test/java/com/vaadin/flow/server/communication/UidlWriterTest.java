@@ -92,6 +92,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -468,29 +469,13 @@ class UidlWriterTest {
             Class<?> definition, String methodName, List<Object> arguments,
             String script) {
         Element element = ElementFactory.createDiv();
-        DeploymentConfiguration productionMode = mock(
-                DeploymentConfiguration.class);
-        when(productionMode.isProductionMode()).thenReturn(true);
-        when(productionMode.getContentSecurityPolicyMode())
-                .thenReturn(ContentSecurityPolicyMode.OFF);
-
         JsCall call = new JsCall(definition, methodName, arguments);
-        JavaScriptInvocation invocation = new JavaScriptInvocation(call,
-                call.getExpression(), call.parametersFor(element));
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                element.getNode(), new JavaScriptInvocation(call,
+                        call.getExpression(), call.parametersFor(element)));
 
         ConstantPool constantPool = new ConstantPool();
-        ArrayNode json;
-        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
-                BundleUtils.class, CALLS_REAL_METHODS)) {
-            bundleUtils.when(
-                    () -> BundleUtils.isJsFunctionBundled(call.getFunctionId()))
-                    .thenReturn(false);
-            json = UidlWriter
-                    .encodeExecuteJavaScriptList(
-                            List.of(new PendingJavaScriptInvocation(
-                                    element.getNode(), invocation)),
-                            constantPool, productionMode);
-        }
+        ArrayNode json = encodeUnbundled(pending, constantPool);
         ObjectNode constants = constantPool.dumpConstants();
 
         // The parameters stay those of the call, followed by the element,
@@ -506,6 +491,58 @@ class UidlWriterTest {
         assertTrue(JacksonUtils.jsonEquals(expectedJson, json),
                 "a call whose function the bundle lacks should run its JavaScript the way a string does: "
                         + json + " " + constants);
+    }
+
+    @Test
+    void encodeExecuteJavaScript_subscribedUnbundledCall_channelsFollowTheElement() {
+        Element element = ElementFactory.createDiv();
+        JsCall call = new JsCall(TestJs.class, "methodWithMany",
+                List.of("foo", new Object[] { 1, 2 }));
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                element.getNode(), new JavaScriptInvocation(call,
+                        call.getExpression(), call.parametersFor(element)));
+        pending.then(value -> {
+        });
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode encoded = (ArrayNode) encodeUnbundled(pending, constantPool)
+                .get(0);
+
+        // Three arguments and the element, then the two channels, which the
+        // result wrapper reads as $4 and $5 around the declared script that
+        // applies itself to the element in $3
+        assertEquals(7, encoded.size(), encoded.toString());
+        String script = """
+                try{Promise.resolve((async function(){\
+                return (async function ($0, ...$1) {
+                this.method($0, ...$1)
+                }).apply($3, [$0, $1, $2])\
+                })()).then($4,function(error){$5(''+error)})\
+                }catch(error){$5(''+error)}""";
+        assertEquals(
+                nameOfWhatRuns(JacksonUtils.createNode(script),
+                        constantPool.dumpConstants()),
+                encoded.get(6).asString());
+    }
+
+    /**
+     * Encodes the given invocation in production mode without a Content
+     * Security Policy, with a bundle that lacks the function of its call.
+     */
+    private static ArrayNode encodeUnbundled(
+            PendingJavaScriptInvocation pending, ConstantPool constantPool) {
+        DeploymentConfiguration productionMode = mock(
+                DeploymentConfiguration.class);
+        when(productionMode.isProductionMode()).thenReturn(true);
+        when(productionMode.getContentSecurityPolicyMode())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            bundleUtils.when(() -> BundleUtils.isJsFunctionBundled(any()))
+                    .thenReturn(false);
+            return UidlWriter.encodeExecuteJavaScriptList(List.of(pending),
+                    constantPool, productionMode);
+        }
     }
 
     @JsDefinition
