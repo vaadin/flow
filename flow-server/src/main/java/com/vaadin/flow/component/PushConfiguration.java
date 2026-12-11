@@ -124,6 +124,14 @@ public interface PushConfiguration extends Serializable {
      * <p>
      * Note that the new transport type will not be used until the push channel
      * is disconnected and reconnected if already active.
+     * <p>
+     * If the primary transport has worked before, the client tries it again 30
+     * seconds after connecting over the fallback transport, doubles the wait
+     * after each failed attempt and switches back once it works. A client that
+     * never connected over the primary transport stays on the fallback. Set the
+     * parameter {@code primaryTransportRetryInterval} (milliseconds, see
+     * {@link #setParameter(String, String)}) to change the first wait, or to
+     * {@code 0} to stay on the fallback transport.
      *
      * @param fallbackTransport
      *            The fallback transport type
