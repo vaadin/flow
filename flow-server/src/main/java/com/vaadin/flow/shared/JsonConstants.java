@@ -186,6 +186,14 @@ public class JsonConstants implements Serializable {
     public static final String UIDL_KEY_JS_ARGUMENT_COUNT = "n";
 
     /**
+     * Key of the flag in the constant that an invocation of declared JavaScript
+     * names, present only when the invocation carries a function after the
+     * element. The client calls that function with the element and runs the
+     * declared function on what it returns instead of on the element.
+     */
+    public static final String UIDL_KEY_JS_CONTEXT = "c";
+
+    /**
      * Key used to hold the feature id when synchronizing node values.
      */
     public static final String RPC_FEATURE = "feature";

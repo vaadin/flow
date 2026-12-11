@@ -143,6 +143,14 @@ public final class JsDefinitionProxy {
          */
         PAGE,
         /**
+         * Calls run through the page on the object that a function resolves in
+         * the browser, as through {@link Page#executeJs(Class, JsFunction)}.
+         * The checks of {@link #PAGE} apply, except that a method without
+         * {@link JsExpression} is allowed, since it calls the method of the
+         * same name on that object.
+         */
+        PAGE_WITH_CONTEXT,
+        /**
          * Calls are not run in the browser but recorded by a test, for example
          * to name the method of a definition that a test asks about. The
          * interface passes no checks of where its calls run, since a test can
@@ -258,7 +266,8 @@ public final class JsDefinitionProxy {
         }
         switch (role) {
         case ELEMENT -> checkElementCalls(definitionType);
-        case PAGE -> checkPageCalls(definitionType, kind);
+        case PAGE -> checkPageCalls(definitionType, kind, true);
+        case PAGE_WITH_CONTEXT -> checkPageCalls(definitionType, kind, false);
         case TEST -> {
             // A test may ask about a definition used in either role
         }
@@ -666,11 +675,14 @@ public final class JsDefinitionProxy {
      * one parameter that can own a call made through the page, so that which
      * element a call waits for is never a guess. A call on an element is always
      * owned by that element, so an interface used through an element is not
-     * checked for this. Also checks that a method of an interface that does not
-     * call a module declares its JavaScript with {@link JsExpression}.
+     * checked for this. Also checks, when asked to, that a method of an
+     * interface that does not call a module declares its JavaScript with
+     * {@link JsExpression}, which it must unless a function resolves an object
+     * for the call to run on.
      */
-    private static void checkPageCalls(Class<?> definitionType, Kind kind) {
-        if (kind == Kind.CALLS) {
+    private static void checkPageCalls(Class<?> definitionType, Kind kind,
+            boolean requireExpressions) {
+        if (requireExpressions && kind == Kind.CALLS) {
             List<String> shorthand = definitions.get(definitionType)
                     .shorthandMethods();
             if (!shorthand.isEmpty()) {
@@ -679,8 +691,10 @@ public final class JsDefinitionProxy {
                         + " without @JsExpression, which calls the method of"
                         + " the same name on the element the call runs on. A"
                         + " call through the page runs on no element, so"
-                        + " annotate them with @JsExpression, or call them"
-                        + " through Element.executeJs(Class)");
+                        + " annotate them with @JsExpression, call them"
+                        + " through Element.executeJs(Class), or give the"
+                        + " page a function that resolves what to call them on"
+                        + " with Page.executeJs(Class, JsFunction)");
             }
         }
         List<String> ambiguous = definitions.get(definitionType).callOwners()

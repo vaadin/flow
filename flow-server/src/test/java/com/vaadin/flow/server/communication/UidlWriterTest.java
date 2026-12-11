@@ -59,6 +59,7 @@ import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.router.ParentLayout;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouteConfiguration;
@@ -371,6 +372,38 @@ class UidlWriterTest {
                         constantPool.dumpConstants()),
                 encoded.get(4).asString(),
                 "and the function should be the same one as for a call that is not subscribed to: "
+                        + encoded);
+    }
+
+    @Test
+    void encodeExecuteJavaScript_callWithContext_sendsTheContextAfterTheElementAndFlagsIt() {
+        Element element = ElementFactory.createDiv();
+        JsFunction context = JsFunctions.elementProperty("$connector");
+
+        JsCall call = new JsCall(TestJs.class, "method", List.of("foo"));
+        JavaScriptInvocation invocation = new JavaScriptInvocation(call,
+                context, call.getExpression(), "foo", element);
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                element.getNode(), invocation);
+        pending.then(value -> {
+        });
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode json = UidlWriter
+                .encodeExecuteJavaScriptList(List.of(pending), constantPool);
+
+        ArrayNode encoded = (ArrayNode) json.get(0);
+        assertEquals(6, encoded.size(),
+                "the argument and the element should be followed by the context, the two channels and the function to run: "
+                        + encoded);
+        assertTrue(JacksonUtils.jsonEquals(
+                JacksonCodec.encodeWithTypeInfo(context), encoded.get(2)),
+                "the context should come right after the element: " + encoded);
+        ObjectNode constant = functionConstant("this.method($0)", 1);
+        constant.put("c", true);
+        assertEquals(nameOfWhatRuns(constant, constantPool.dumpConstants()),
+                encoded.get(5).asString(),
+                "the function constant should tell the client that a context follows the element: "
                         + encoded);
     }
 

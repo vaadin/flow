@@ -81,7 +81,8 @@ interface ContextCallbacks {
  * what it says.
  */
 type JsFunctionConstant = Record<typeof JsonConstants.UIDL_KEY_JS_FUNCTION, string> &
-  Partial<Record<typeof JsonConstants.UIDL_KEY_JS_ARGUMENT_COUNT, number>>;
+  Partial<Record<typeof JsonConstants.UIDL_KEY_JS_ARGUMENT_COUNT, number>> &
+  Partial<Record<typeof JsonConstants.UIDL_KEY_JS_CONTEXT, boolean>>;
 
 type ReturnChannel = (value: unknown) => void;
 
@@ -174,12 +175,7 @@ export class ExecuteJavaScriptProcessor {
       // execution context, whose `getNode` maps an element back to its state
       // node, and which a declared function gets only when the bundle
       // registers it as one that does.
-      this.invokeFromBundle(
-        whatToRun[JsonConstants.UIDL_KEY_JS_FUNCTION],
-        parameters,
-        whatToRun[JsonConstants.UIDL_KEY_JS_ARGUMENT_COUNT],
-        nodeParameters
-      );
+      this.invokeFromBundle(whatToRun, parameters, nodeParameters);
       return;
     }
 
@@ -279,22 +275,26 @@ export class ExecuteJavaScriptProcessor {
    *
    * Protected instead of private for testing purposes, as `invoke` is.
    *
-   * @param functionId - the identifier of the function to run
+   * @param whatToRun - the constant naming the function to run: its
+   *          identifier, how many arguments the call carries for a function
+   *          that collects them into a rest parameter and does not report them
+   *          in its length, and whether a function that resolves what to apply
+   *          the function to follows the element
    * @param parameters - the decoded parameters: the arguments of the call, the
-   *          element to apply the function to, and the return value channels
-   *          when the call is subscribed to
-   * @param sentArgumentCount - how many arguments the call carries, sent for a
-   *          function that collects them into a rest parameter and does not
-   *          report them in its length
+   *          element to apply the function to, the function that resolves
+   *          what to apply it to instead when the call has one, and the
+   *          return value channels when the call is subscribed to
    * @param nodeParameters - the state nodes of the parameters that are
    *          elements, for the execution context of a function that gets it
    */
   protected invokeFromBundle(
-    functionId: string,
+    whatToRun: JsFunctionConstant,
     parameters: unknown[],
-    sentArgumentCount: number | undefined,
     nodeParameters: Map<unknown, StateNode>
   ): void {
+    const functionId = whatToRun[JsonConstants.UIDL_KEY_JS_FUNCTION];
+    const sentArgumentCount = whatToRun[JsonConstants.UIDL_KEY_JS_ARGUMENT_COUNT];
+    const resolvesContext = whatToRun[JsonConstants.UIDL_KEY_JS_CONTEXT] === true;
     const name = getNameOf(functionId);
     const withExecutionContext = findDeclaredFunctionWithExecutionContext(functionId);
     const fn = withExecutionContext ?? findDeclaredFunction(functionId);
@@ -310,36 +310,47 @@ export class ExecuteJavaScriptProcessor {
     }
 
     // The function takes the arguments of the call, so what follows them is
-    // the element to apply it to, and then the two return value channels when
-    // the call is subscribed to. Nothing else may be in there, so a count that
-    // does not add up means the invocation was not built for this function,
-    // and reading the element out of it by index would bind an argument as
-    // `this`. Say so instead of running the call.
+    // the element to apply it to, the function that resolves what to apply it
+    // to instead when the constant says there is one, and then the two return
+    // value channels when the call is subscribed to. Nothing else may be in
+    // there, so a count that does not add up means the invocation was not
+    // built for this function, and reading the element out of it by index
+    // would bind an argument as `this`. Say so instead of running the call.
     // A function that gets the execution context takes it as its first
     // parameter, which counts towards its length but is not sent. A rest
     // parameter does not count, so a sent count is used as it is.
     const argumentCount = sentArgumentCount ?? (withExecutionContext === undefined ? fn.length : fn.length - 1);
-    const afterTheArguments = parameters.length - argumentCount;
-    if (afterTheArguments !== 1 && afterTheArguments !== 3) {
-      const message = `Expected ${argumentCount} arguments and the element for ${name} but the invocation carries ${parameters.length} parameters. Reload the page to pick up the current signature.`;
+    const contextCount = resolvesContext ? 1 : 0;
+    const afterTheArguments = parameters.length - argumentCount - contextCount;
+    const context = resolvesContext ? parameters[argumentCount + 1] : undefined;
+    if ((afterTheArguments !== 1 && afterTheArguments !== 3) || (resolvesContext && typeof context !== 'function')) {
+      const message = `Expected ${argumentCount} arguments and the element${resolvesContext ? ' and a context function' : ''} for ${name} but the invocation carries ${parameters.length} parameters. Reload the page to pick up the current signature.`;
       Console.error(message);
       reportThroughChannel(parameters, message);
       return;
     }
 
     const returns = afterTheArguments === 3;
-    const onSuccess = returns ? (parameters[argumentCount + 1] as ReturnChannel) : undefined;
-    const onError = returns ? (parameters[argumentCount + 2] as ReturnChannel) : undefined;
+    const channelIndex = argumentCount + contextCount + 1;
+    const onSuccess = returns ? (parameters[channelIndex] as ReturnChannel) : undefined;
+    const onError = returns ? (parameters[channelIndex + 1] as ReturnChannel) : undefined;
 
     // The element the definition was obtained from is the parameter after the
-    // arguments, and it is what the function runs against.
-    const thisArg = parameters[argumentCount];
+    // arguments. It is what the function runs against, unless a context
+    // function follows it, which resolves what to run against from it.
+    const element = parameters[argumentCount];
     const reportError = (exception: unknown): void => {
       Console.reportStacktrace(exception);
       Console.error(`Exception is thrown while running ${name}. Stacktrace will be dumped separately.`);
       onError?.(`${exception}`);
     };
     try {
+      // Resolved right before the call rather than when it was made, since
+      // the object, such as a connector, may be set up after that
+      const thisArg = context === undefined ? element : (context as (element: unknown) => unknown)(element);
+      if (resolvesContext && (thisArg === null || thisArg === undefined)) {
+        throw new Error(`The context function of ${name} returned ${thisArg}, so there is nothing to run it on`);
+      }
       const args = parameters.slice(0, argumentCount);
       const result = fn.apply(
         thisArg,
