@@ -343,15 +343,17 @@ class DefaultDeploymentConfigurationTest {
         assertEquals(60, config.getCloseSessionsWhenUIsClosedDelay());
     }
 
-    @Test
-    void closeSessionsWhenUIsClosed_configurableViaPropertyParameter() {
+    @ParameterizedTest
+    @CsvSource({ "never,NEVER", "heartbeat-timeout,HEARTBEAT_TIMEOUT",
+            "always,ALWAYS" })
+    void closeSessionsWhenUIsClosed_configurableViaPropertyParameter(
+            String value, SessionCloseTrigger expected) {
         Properties init = new Properties();
-        init.put("closeSessionsWhenUIsClosed", "heartbeat-timeout");
+        init.put("closeSessionsWhenUIsClosed", value);
         init.put("closeSessionsWhenUIsClosedDelay", "30");
         DefaultDeploymentConfiguration config = createDeploymentConfig(init);
 
-        assertEquals(SessionCloseTrigger.HEARTBEAT_TIMEOUT,
-                config.getCloseSessionsWhenUIsClosed());
+        assertEquals(expected, config.getCloseSessionsWhenUIsClosed());
         assertEquals(30, config.getCloseSessionsWhenUIsClosedDelay());
     }
 

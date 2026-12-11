@@ -273,6 +273,7 @@ public abstract class VaadinService implements Serializable {
      */
     private static final class PendingSessionClose {
         private volatile boolean restarted;
+        private volatile long scheduledAt = System.currentTimeMillis();
     }
 
     private volatile boolean destroyed;
@@ -1927,13 +1928,10 @@ public abstract class VaadinService implements Serializable {
                 // A UI has appeared since, or the last one was closed for a
                 // reason the configuration does not count
                 pendingSessionCloses.remove(session);
-            } else {
+            } else if (pendingSessionCloses.containsKey(session)) {
                 // Another request without a UI, possibly for a page that is
                 // about to create one, so the wait starts again
-                PendingSessionClose pending = pendingSessionCloses.get(session);
-                if (pending != null) {
-                    pending.restarted = true;
-                }
+                requestSessionClose(session);
             }
         } else {
             destroyInactiveSession(session);
@@ -1976,13 +1974,27 @@ public abstract class VaadinService implements Serializable {
      */
     private void requestSessionClose(VaadinSession session) {
         PendingSessionClose pending = pendingSessionCloses.get(session);
-        if (pending != null) {
+        if (pending != null && !isOverdue(pending)) {
             pending.restarted = true;
         } else {
+            // A check that is long overdue was lost, for example dropped by
+            // an executor, so a new one replaces it
             pending = new PendingSessionClose();
             pendingSessionCloses.put(session, pending);
             scheduleSessionCloseCheck(session, pending);
         }
+    }
+
+    private boolean isOverdue(PendingSessionClose pending) {
+        return System.currentTimeMillis() - pending.scheduledAt > 2000L
+                * getCloseSessionsDelay();
+    }
+
+    private int getCloseSessionsDelay() {
+        return Math.max(
+                DefaultDeploymentConfiguration.MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY,
+                getDeploymentConfiguration()
+                        .getCloseSessionsWhenUIsClosedDelay());
     }
 
     /**
@@ -1993,12 +2005,10 @@ public abstract class VaadinService implements Serializable {
             PendingSessionClose pending) {
         WeakReference<VaadinService> serviceRef = new WeakReference<>(this);
         WeakReference<VaadinSession> sessionRef = new WeakReference<>(session);
+        pending.scheduledAt = System.currentTimeMillis();
         scheduleSessionCloseCheck(
                 () -> runSessionCloseCheck(serviceRef, sessionRef, pending),
-                Math.max(
-                        DefaultDeploymentConfiguration.MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY,
-                        getDeploymentConfiguration()
-                                .getCloseSessionsWhenUIsClosedDelay()));
+                getCloseSessionsDelay());
     }
 
     /**

@@ -49,6 +49,7 @@ import kotlin.KotlinVersion;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -1755,6 +1756,74 @@ class VaadinServiceTest {
     }
 
     @Test
+    void cleanupSession_sessionEmptiedAgainWhileWaiting_oneCheckWaitsOnceMore() {
+        SessionClosingService service = createServiceClosingSessions(
+                SessionCloseTrigger.ALWAYS);
+        MockVaadinSession session = createSessionServedByRequest(service);
+        session.lock();
+        try {
+            addUI(session).close();
+            service.cleanupSession(session);
+            // A new UI comes and goes before the next request ends
+            addUI(session).close();
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        assertEquals(1, service.closeChecks.size());
+
+        service.closeChecks.remove().run();
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+        service.runCloseChecks();
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
+    void closeSessionCheck_executorRejectsOnce_sessionStillClosed()
+            throws InterruptedException {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setCloseSessionsWhenUIsClosed(SessionCloseTrigger.ALWAYS);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration, false) {
+            @Override
+            void scheduleSessionCloseCheck(Runnable check, int delaySeconds) {
+                // The real scheduling, without waiting for the delay
+                super.scheduleSessionCloseCheck(check, 0);
+            }
+        };
+        AtomicBoolean reject = new AtomicBoolean();
+        AtomicBoolean rejected = new AtomicBoolean();
+        service.init(new MockInstantiator(event -> event.setExecutor(task -> {
+            if (reject.compareAndSet(true, false)) {
+                rejected.set(true);
+                throw new RejectedExecutionException("Queue full");
+            }
+            task.run();
+        })));
+        try {
+            CountDownLatch destroyed = new CountDownLatch(1);
+            service.addSessionDestroyListener(event -> destroyed.countDown());
+            MockVaadinSession session = createSessionServedByRequest(service);
+            session.lock();
+            try {
+                addUI(session).close();
+                reject.set(true);
+                service.cleanupSession(session);
+            } finally {
+                session.unlock();
+                CurrentInstance.clearAll();
+            }
+
+            assertTrue(destroyed.await(10, TimeUnit.SECONDS),
+                    "A rejected close check should be scheduled again");
+            assertTrue(rejected.get());
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @Test
     void closeSessionCheck_serviceDestroyedMeanwhile_sessionStaysOpen() {
         SessionClosingService service = createServiceClosingSessions(
                 SessionCloseTrigger.ALWAYS);
@@ -1775,6 +1844,7 @@ class VaadinServiceTest {
     }
 
     @Test
+    @Timeout(10)
     void closeSessionCheck_sessionLockedByOtherThread_checkedAgainLater()
             throws InterruptedException {
         SessionClosingService service = createServiceClosingSessions(
