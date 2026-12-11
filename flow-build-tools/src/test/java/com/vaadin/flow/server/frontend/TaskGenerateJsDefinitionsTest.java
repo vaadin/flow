@@ -1970,6 +1970,38 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
+    void connectorModuleAddedByAHotswap_definitionFoundMissing()
+            throws IOException, ExecutionFailedException {
+        Files.writeString(new File(frontendFolder, "connector.js").toPath(),
+                "");
+        Options connectorOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(Set.of(ConnectorModuleJs.class)), null)
+                .withFrontendDirectory(frontendFolder)
+                .withProductionMode(false);
+        new TaskGenerateJsDefinitions(connectorOptions).execute();
+        // As written before the annotation was added: the functions of the
+        // methods, but not the initializer
+        File generated = new File(new File(frontendFolder, GENERATED),
+                JS_DEFINITIONS_FILE_NAME);
+        String functionId = JsConnectors.getInitializerFunctionId(
+                ConnectorModuleJs.class.getAnnotation(JsConnectorModule.class));
+        String content = Files.readString(generated.toPath());
+        String nameLine = "window.Vaadin.Flow.jsDefinitionNames[\"" + functionId
+                + "\"]";
+        int start = content.indexOf(
+                "window.Vaadin.Flow.jsSnippets[\"" + functionId + "\"]");
+        int end = content.indexOf(System.lineSeparator(),
+                content.indexOf(nameLine));
+        Files.writeString(generated.toPath(),
+                content.substring(0, start) + content.substring(end + 1));
+
+        assertEquals(List.of(ConnectorModuleJs.class),
+                TaskGenerateJsDefinitions.findMissingFromGeneratedFile(
+                        connectorOptions, List.of(ConnectorModuleJs.class)),
+                "the definition should be found missing, so that the initializer is written");
+    }
+
+    @Test
     void connectorModuleNotFound_failsTheBuildNamingTheInterface() {
         Options connectorOptions = new Options(mock(Lookup.class),
                 new DefaultClassFinder(Set.of(MissingConnectorJs.class)), null)

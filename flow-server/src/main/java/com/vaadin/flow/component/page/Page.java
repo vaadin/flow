@@ -618,7 +618,14 @@ public class Page implements Serializable {
      *     void alert(String message);
      * }
      *
-     * page.executeJs(WindowJs.class, windowFunction).alert("Hello!");
+     * &#64;JsDefinition
+     * public interface WindowLookupJs extends JsSnippets {
+     *     &#64;JsExpression("return window;")
+     *     JsFunction window();
+     * }
+     *
+     * page.executeJs(WindowJs.class,
+     *         JsSnippets.of(WindowLookupJs.class).window()).alert("Hello!");
      * </pre>
      *
      * A call fails if the function returns <code>null</code> or

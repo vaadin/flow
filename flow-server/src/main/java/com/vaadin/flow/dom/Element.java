@@ -2203,7 +2203,16 @@ public class Element extends Node<Element> {
      *     void doSomething(String a, int b);
      * }
      *
-     * getElement().executeJs(MyConnector.class, connectorFunction)
+     * &#64;JsDefinition
+     * public interface ConnectorLookupJs extends JsSnippets {
+     *     &#64;JsExpression("return element.$connector;")
+     *     &#64;JsFunctionParameterNames("element")
+     *     JsFunction connector();
+     * }
+     *
+     * getElement()
+     *         .executeJs(MyConnector.class,
+     *                 JsSnippets.of(ConnectorLookupJs.class).connector())
      *         .doSomething("foo", 42);
      * </pre>
      *
