@@ -1900,6 +1900,7 @@ class TaskGenerateJsDefinitionsTest {
     @JsDefinition
     @JsConnectorModule(value = "./connector.js", name = "$other")
     public interface SameModuleConnectorJs extends JsInvokers {
+        void doSomethingElse();
     }
 
     @JsDefinition
@@ -1946,6 +1947,26 @@ class TaskGenerateJsDefinitionsTest {
                         List.of("./connector.js")),
                 TaskGenerateJsDefinitions.collectModuleImports(List.of(
                         ConnectorModuleJs.class, SameModuleConnectorJs.class)));
+    }
+
+    @Test
+    void connectorModuleSharedByTwoDefinitions_bothFoundInTheGeneratedFile()
+            throws IOException, ExecutionFailedException {
+        Files.writeString(new File(frontendFolder, "connector.js").toPath(),
+                "");
+        Options connectorOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(Set.of(ConnectorModuleJs.class,
+                        SameModuleConnectorJs.class)),
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(false);
+        new TaskGenerateJsDefinitions(connectorOptions).execute();
+
+        // The file has the initializer once, so a hotswap should not find
+        // it missing for the definition it is not written next to
+        assertEquals(List.of(),
+                TaskGenerateJsDefinitions.findMissingFromGeneratedFile(
+                        connectorOptions, List.of(ConnectorModuleJs.class,
+                                SameModuleConnectorJs.class)));
     }
 
     @Test

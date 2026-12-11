@@ -2249,8 +2249,8 @@ public class Element extends Node<Element> {
      * The interface extends {@link JsInvokers} and is annotated with
      * {@link JsConnectorModule}, which names a module whose default export is
      * the connector class. Each time the browser creates a DOM node for this
-     * element, it constructs the class with the DOM node as its only argument
-     * and stores the instance in the property of the DOM node that
+     * element, it constructs the class with the node as its only argument. It
+     * stores the instance in the property of the node that
      * {@link JsConnectorModule#name()} names, <code>$connector</code> by
      * default. A method without {@link JsExpression} calls the method of the
      * same name on the connector:
@@ -2282,9 +2282,13 @@ public class Element extends Node<Element> {
      * connector is created, also when they are made in the same round trip as
      * this call.
      * <p>
-     * To remove the connector later, register the initializer with
-     * {@link #addJsInitializer(JsFunction)} and remove its registration, and
-     * call the connector through {@link #executeJs(Class, JsFunction)} instead.
+     * There is no way to remove the connector. A connector that has to be
+     * removed is created by an initializer of its own, declared as a snippet
+     * that imports the class with {@link com.vaadin.flow.js.JsDefinitionImport}
+     * and added with {@link #addJsInitializer(JsFunction)}, whose registration
+     * removes it. Its calls are then made through
+     * {@link #executeJs(Class, JsFunction)}, with an interface that is not
+     * annotated with {@link JsConnectorModule}.
      *
      * @param <T>
      *            the JavaScript definition type

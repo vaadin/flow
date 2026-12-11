@@ -301,9 +301,9 @@ wire shape:
   interface annotated with `@JsConnectorModule`. The module is registered
   like a `@JsDefinitionImport` module of the interface. The build also
   generates one snippet per connector module into
-  `window.Vaadin.Flow.jsSnippets`, as `JsConnectors` describes it: it
-  imports the default export, constructs it with the element and stores it
-  in the property whose name is its one capture. The server adds that
+  `window.Vaadin.Flow.jsSnippets`, as `JsConnectors` describes it. The
+  snippet imports the default export and constructs it with the element.
+  It stores the instance in the property named by its one capture. The server adds that
   snippet with `addJsInitializer` and sends the calls with the context
   `JsFunctions.elementProperty(name)`, as described below. The snippet is
   sent as `{"@v-fn": {"id": …, "captures": [name]}}`, like a declared

@@ -1445,15 +1445,26 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         boolean eventDataInFile = findFallbackEventData(definition).stream()
                 .allMatch(data -> generated.contains(renderEventDataFunction(
                         data.functionId(), data.expression())));
+        // The initializer of a connector is found on its own too: every
+        // definition with the same module renders the same text, which the
+        // file has once, next to the methods of the first of them
+        JsConnectorModule connectorModule = JsConnectors
+                .findConnectorModule(definition);
+        String initializerId = connectorModule == null ? null
+                : JsConnectors.getInitializerFunctionId(connectorModule);
+        boolean initializerInFile = functions.stream()
+                .filter(function -> function.id().equals(initializerId))
+                .allMatch(function -> generated.contains(function.text()));
         List<String> declared = functions.stream()
+                .filter(function -> !function.id().equals(initializerId))
                 .flatMap(function -> Arrays
                         .stream(function.text().split(System.lineSeparator())))
                 .toList();
         if (declared.isEmpty()) {
             // Declares no JavaScript of its own to carry
-            return eventDataInFile;
+            return eventDataInFile && initializerInFile;
         }
-        return eventDataInFile && generated
+        return eventDataInFile && initializerInFile && generated
                 .contains(String.join(System.lineSeparator(), declared));
     }
 

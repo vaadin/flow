@@ -51,6 +51,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
@@ -2843,17 +2844,37 @@ class ElementTest extends AbstractNodeTest {
                 "the call should run on the property the connector is stored in");
     }
 
-    @Test
-    void initializeConnector_withoutConnectorModule_throwsAndAddsNothing() {
+    @JsDefinition
+    @JsConnectorModule("./my-connector.js")
+    interface PageOnlyConnectorJs extends JsInvokers {
+        @OptionalElement
+        void doSomething();
+    }
+
+    static Stream<Arguments> connectorsThatCanNotWork() {
+        return Stream.of(
+                Arguments.of(ConnectorJs.class,
+                        "is not annotated with @JsConnectorModule"),
+                Arguments.of(PageOnlyConnectorJs.class,
+                        "annotated with @OptionalElement"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("connectorsThatCanNotWork")
+    void initializeConnector_definitionThatCanNotWork_throwsAndAddsNothing(
+            Class<? extends JsInvokers> connectorType, String reason) {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
         ui.getElement().appendChild(element);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> element.initializeConnector(ConnectorJs.class));
+        IllegalArgumentException e = assertThrows(
+                IllegalArgumentException.class,
+                () -> element.initializeConnector(connectorType));
+        assertTrue(e.getMessage().contains(reason), e.getMessage());
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
         assertEquals(List.of(),
-                ui.getInternals().dumpPendingJavaScriptInvocations());
+                ui.getInternals().dumpPendingJavaScriptInvocations(),
+                "no initializer should be added for a definition that can not work");
     }
 
     @Test

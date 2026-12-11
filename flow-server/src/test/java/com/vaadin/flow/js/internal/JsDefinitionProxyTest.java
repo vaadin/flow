@@ -1316,6 +1316,29 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
+    @JsConnectorModule("./connector.js")
+    public interface StatusConnectorJs extends JsInvokers {
+        void setStatus(String status);
+    }
+
+    @Test
+    void create_connector_checksTheInitializerIsBundled() {
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            JsDefinitionProxy.create(StatusConnectorJs.class,
+                    JsDefinitionProxy.Role.CONNECTOR, call -> null);
+
+            assertEquals(
+                    Set.of(JsCall.functionId("return this.setStatus($0);", 1,
+                            false),
+                            JsConnectors.getInitializerFunctionId(
+                                    StatusConnectorJs.class.getAnnotation(
+                                            JsConnectorModule.class))),
+                    captureCheckedIds(bundleUtils, StatusConnectorJs.class));
+        }
+    }
+
+    @JsDefinition
     @JsStringFallback
     public interface FocusFallbacks extends JsInvokers {
         @JsExpression("this.focus()")
