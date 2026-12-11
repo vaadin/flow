@@ -74,6 +74,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
@@ -609,6 +610,35 @@ public class ElementListenersTest
                 snippet.get(JsonConstants.EVENT_SETTINGS_SOURCE).asString());
         assertEquals("[\".container\"]",
                 snippet.get(JsonConstants.EVENT_SETTINGS_CAPTURES).toString());
+    }
+
+    @Test
+    void notBundled_sideEffectAndElementMappingCarriedByTheKey() {
+        String filter = "event.button === 0";
+        String conditional = "(" + filter + ") && event.preventDefault()";
+        String element = JsonConstants.MAP_STATE_NODE_EVENT_DATA
+                + "event.target";
+        DomListenerRegistration registration = ns.add("click", noOp);
+        ElementListenerMap.setBundledFilter(registration, filter);
+        registration.preventDefault();
+        ElementListenerMap.addBundledEventData(registration, List.of(element));
+
+        ObjectNode settings;
+        try (MockedStatic<JsDefinitionProxy> proxy = mockStatic(
+                JsDefinitionProxy.class, CALLS_REAL_METHODS)) {
+            proxy.when(() -> JsDefinitionProxy.isSentWithoutBundle(anyString()))
+                    .thenReturn(true);
+            settings = eventSettings(ns, "click");
+        }
+
+        // Sent as expressions, so the client runs the side effect and maps the
+        // element from the key alone
+        assertEquals(Set.of(filter, conditional, element),
+                Set.copyOf(JacksonUtils.getKeys(settings)));
+        for (String key : List.of(filter, conditional, element)) {
+            assertFalse(settings.get(key).isObject(),
+                    key + " should be sent as an expression: " + settings);
+        }
     }
 
     @Test
