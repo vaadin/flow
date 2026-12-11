@@ -356,6 +356,18 @@ class DefaultDeploymentConfigurationTest {
     }
 
     @Test
+    void closeSessionsWhenUIsClosed_unrecognizedValues_defaultsUsed() {
+        Properties init = new Properties();
+        init.put("closeSessionsWhenUIsClosed", "sometimes");
+        init.put("closeSessionsWhenUIsClosedDelay", "soon");
+        DefaultDeploymentConfiguration config = createDeploymentConfig(init);
+
+        assertEquals(SessionCloseTrigger.NEVER,
+                config.getCloseSessionsWhenUIsClosed());
+        assertEquals(60, config.getCloseSessionsWhenUIsClosedDelay());
+    }
+
+    @Test
     void closeSessionsWhenUIsClosedDelay_belowMinimum_raisedToMinimum() {
         Properties init = new Properties();
         init.put("closeSessionsWhenUIsClosedDelay", "1");

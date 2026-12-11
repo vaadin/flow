@@ -257,11 +257,13 @@ public abstract class VaadinService implements Serializable {
             .synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     /**
-     * The sessions to close once their delay has passed without a new UI, with
-     * the token of the check that is due to close each. A later request
-     * replaces the token, so that an older check does nothing.
+     * The sessions to close once their delay has passed without a new UI. Each
+     * has one pending check. The value tells whether a request without a UI has
+     * come since that check was scheduled, in which case the check waits once
+     * more instead of closing the session. Only changed with the session
+     * locked.
      */
-    private final transient Map<VaadinSession, Object> pendingSessionCloses = Collections
+    private final transient Map<VaadinSession, Boolean> pendingSessionCloses = Collections
             .synchronizedMap(new WeakHashMap<>());
 
     private volatile boolean destroyed;
@@ -1911,15 +1913,15 @@ public abstract class VaadinService implements Serializable {
             sessionsServed.add(session);
             boolean hadUIs = !session.getUIs().isEmpty();
             if (closeAndRemoveInactiveUIs(session)) {
-                scheduleSessionClose(session);
+                requestSessionClose(session);
             } else if (hadUIs) {
                 // A UI has appeared since, or the last one was closed for a
                 // reason the configuration does not count
                 pendingSessionCloses.remove(session);
-            } else if (pendingSessionCloses.containsKey(session)) {
+            } else {
                 // Another request without a UI, possibly for a page that is
                 // about to create one, so the wait starts again
-                scheduleSessionClose(session);
+                pendingSessionCloses.replace(session, Boolean.TRUE);
             }
         } else {
             destroyInactiveSession(session);
@@ -1955,25 +1957,38 @@ public abstract class VaadinService implements Serializable {
     }
 
     /**
-     * Schedules the given session to be closed once
+     * Schedules the given locked session to be closed once
      * {@link DeploymentConfiguration#getCloseSessionsWhenUIsClosedDelay()} has
-     * passed, replacing any check scheduled before. The check refers to the
-     * session and the service weakly, so that neither is kept for it.
+     * passed without a new UI. A session that is already waiting starts its
+     * wait again.
      */
-    private void scheduleSessionClose(VaadinSession session) {
-        Object token = new Object();
-        pendingSessionCloses.put(session, token);
+    private void requestSessionClose(VaadinSession session) {
+        if (pendingSessionCloses.putIfAbsent(session, Boolean.FALSE) == null) {
+            scheduleSessionCloseCheck(session);
+        } else {
+            pendingSessionCloses.replace(session, Boolean.TRUE);
+        }
+    }
+
+    /**
+     * Schedules the check that closes the given session. The check refers to
+     * the session and the service weakly, so that neither is kept for it.
+     */
+    private void scheduleSessionCloseCheck(VaadinSession session) {
         WeakReference<VaadinService> serviceRef = new WeakReference<>(this);
         WeakReference<VaadinSession> sessionRef = new WeakReference<>(session);
         scheduleSessionCloseCheck(
-                () -> runSessionCloseCheck(serviceRef, sessionRef, token),
-                getDeploymentConfiguration()
-                        .getCloseSessionsWhenUIsClosedDelay());
+                () -> runSessionCloseCheck(serviceRef, sessionRef),
+                Math.max(
+                        DefaultDeploymentConfiguration.MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY,
+                        getDeploymentConfiguration()
+                                .getCloseSessionsWhenUIsClosedDelay()));
     }
 
     /**
      * Runs the given check on the service executor once the given number of
-     * seconds has passed. Nothing is scheduled once the service has been
+     * seconds has passed. If the executor rejects or fails the check, it is
+     * scheduled again. Nothing is scheduled once the service has been
      * destroyed.
      *
      * @param check
@@ -1986,13 +2001,18 @@ public abstract class VaadinService implements Serializable {
         if (destroyed || serviceExecutor == null) {
             return;
         }
+        WeakReference<VaadinService> serviceRef = new WeakReference<>(this);
         CompletableFuture.runAsync(check, CompletableFuture.delayedExecutor(
-                delaySeconds, TimeUnit.SECONDS, serviceExecutor));
+                delaySeconds, TimeUnit.SECONDS,
+                task -> dispatchToExecutor(serviceRef, serviceExecutor, task,
+                        "closing a session without UIs",
+                        service -> service.scheduleSessionCloseCheck(check,
+                                delaySeconds))));
     }
 
     private static void runSessionCloseCheck(
             WeakReference<VaadinService> serviceRef,
-            WeakReference<VaadinSession> sessionRef, Object token) {
+            WeakReference<VaadinSession> sessionRef) {
         VaadinService service = serviceRef.get();
         VaadinSession session = sessionRef.get();
         if (service == null || session == null || service.destroyed) {
@@ -2000,41 +2020,46 @@ public abstract class VaadinService implements Serializable {
         }
         try {
             service.runWithServiceContext(
-                    () -> service.closeSessionIfStillEmpty(session, token));
+                    () -> service.closeSessionIfStillEmpty(session));
         } catch (Exception e) {
             getLogger().error("Closing a session without UIs failed", e);
         }
     }
 
     /**
-     * Closes the given session if it is still waiting for the check with the
-     * given token and has no UIs. A session whose lock is held is checked again
-     * after the delay.
+     * Closes the given session if it is still waiting to be closed and has no
+     * UIs. If a request has restarted the wait, or one is using the session or
+     * waiting for it, the session is checked again after the delay.
      */
-    private void closeSessionIfStillEmpty(VaadinSession session, Object token) {
-        if (pendingSessionCloses.get(session) != token) {
+    private void closeSessionIfStillEmpty(VaadinSession session) {
+        if (!pendingSessionCloses.containsKey(session)) {
             return;
         }
-        SessionLockScope lock = SessionLockScope.tryLock(session);
+        // A request waiting for the lock may be the one of a page about to
+        // create a UI, and the lock is not fair, so let it go first
+        Lock lockInstance = session.getLockInstance();
+        SessionLockScope lock = lockInstance instanceof ReentrantLock reentrant
+                && reentrant.hasQueuedThreads() ? null
+                        : SessionLockScope.tryLock(session);
         if (lock == null) {
-            WeakReference<VaadinService> serviceRef = new WeakReference<>(this);
-            WeakReference<VaadinSession> sessionRef = new WeakReference<>(
-                    session);
-            scheduleSessionCloseCheck(
-                    () -> runSessionCloseCheck(serviceRef, sessionRef, token),
-                    getDeploymentConfiguration()
-                            .getCloseSessionsWhenUIsClosedDelay());
+            scheduleSessionCloseCheck(session);
             return;
         }
         lock.onUnlockFailure(e -> getLogger()
                 .error("Unlocking a session after closing it failed", e));
         try (lock) {
             try {
-                if (pendingSessionCloses.remove(session, token)
-                        && session.getState() == VaadinSessionState.OPEN
-                        && session.getSession() != null
-                        && session.getUIs().isEmpty()) {
-                    destroyInactiveSession(session);
+                Boolean restarted = pendingSessionCloses.get(session);
+                if (Boolean.TRUE.equals(restarted)) {
+                    pendingSessionCloses.put(session, Boolean.FALSE);
+                    scheduleSessionCloseCheck(session);
+                } else if (restarted != null) {
+                    pendingSessionCloses.remove(session);
+                    if (session.getState() == VaadinSessionState.OPEN
+                            && session.getSession() != null
+                            && session.getUIs().isEmpty()) {
+                        destroyInactiveSession(session);
+                    }
                 }
             } catch (Exception e) {
                 session.getErrorHandler().error(new ErrorEvent(e));
@@ -2146,22 +2171,24 @@ public abstract class VaadinService implements Serializable {
         WeakReference<VaadinService> serviceRef = new WeakReference<>(this);
         CompletableFuture.runAsync(() -> runAbandonedUICleanup(serviceRef),
                 CompletableFuture.delayedExecutor(interval, TimeUnit.SECONDS,
-                        task -> dispatchAbandonedUICleanup(serviceRef,
-                                serviceExecutor, task)));
+                        task -> dispatchToExecutor(serviceRef, serviceExecutor,
+                                task, "closing abandoned UIs",
+                                VaadinService::scheduleAbandonedUICleanup)));
     }
 
     /**
-     * Hands the cleanup to the service executor. If the executor rejects or
-     * fails the cleanup, for example because its queue is full, the next
-     * cleanup is scheduled anyway. One failure thus does not end the cleanups
-     * for good. Nothing is scheduled once the service has been destroyed, which
-     * is also when the default executor starts rejecting.
+     * Hands a task to the service executor. If the executor rejects or fails
+     * it, for example because its queue is full, the given retry is called, so
+     * that one failure does not end a task that schedules itself again. Nothing
+     * is retried once the service has been garbage collected, and the retry
+     * itself does nothing once the service has been destroyed, which is also
+     * when the default executor starts rejecting.
      */
-    private static void dispatchAbandonedUICleanup(
+    private static void dispatchToExecutor(
             WeakReference<VaadinService> serviceRef, Executor serviceExecutor,
-            Runnable task) {
-        // Either the task runs and schedules the next cleanup itself, or the
-        // failure below does: an executor may throw after starting the task
+            Runnable task, String taskName, Consumer<VaadinService> retry) {
+        // Either the task runs, or the failure below retries it: an executor
+        // may throw after starting the task
         AtomicBoolean claimed = new AtomicBoolean();
         try {
             serviceExecutor.execute(() -> {
@@ -2176,15 +2203,13 @@ public abstract class VaadinService implements Serializable {
             boolean ran = !claimed.compareAndSet(false, true);
             if (ran || service == null || service.destroyed
                     || e instanceof RejectedExecutionException) {
-                getLogger().debug(ran
-                        ? "The executor threw after running closing abandoned UIs"
-                        : "The executor did not run closing abandoned UIs", e);
+                getLogger().debug(ran ? "The executor threw after running {}"
+                        : "The executor did not run {}", taskName, e);
             } else {
-                getLogger().error(
-                        "The executor failed to run closing abandoned UIs", e);
+                getLogger().error("The executor failed to run {}", taskName, e);
             }
             if (!ran && service != null) {
-                service.scheduleAbandonedUICleanup();
+                retry.accept(service);
             }
         }
     }
@@ -2272,7 +2297,7 @@ public abstract class VaadinService implements Serializable {
         if (uis.stream().anyMatch(this::isUIActive)) {
             pendingSessionCloses.remove(session);
         } else if (closeAndRemoveInactiveUIs(session)) {
-            scheduleSessionClose(session);
+            requestSessionClose(session);
         }
     }
 

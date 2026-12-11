@@ -176,7 +176,7 @@ public interface DeploymentConfiguration
      * UI is only created once the browser has loaded the page. A request that
      * creates no UI restarts the wait.
      *
-     * @return the delay in seconds, at least 5
+     * @return the delay in seconds; a value below 5 is treated as 5
      */
     default int getCloseSessionsWhenUIsClosedDelay() {
         return DefaultDeploymentConfiguration.DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY;

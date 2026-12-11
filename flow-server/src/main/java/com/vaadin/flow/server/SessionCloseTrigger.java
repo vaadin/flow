@@ -40,10 +40,10 @@ public enum SessionCloseTrigger {
     NEVER,
 
     /**
-     * A session is closed when all its UIs were closed because they missed
+     * A session is closed when its last UIs were closed because they missed
      * their heartbeats, for example because the browser was closed without
-     * notifying the server. A session where any UI was closed for another
-     * reason stays open.
+     * notifying the server. If any of those last UIs was closed for another
+     * reason, the session stays open.
      */
     HEARTBEAT_TIMEOUT,
 

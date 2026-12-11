@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -1705,6 +1706,69 @@ class VaadinServiceTest {
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
         service.runCloseChecks();
         assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+        assertEquals(List.of(60, 60), service.closeCheckDelays);
+    }
+
+    @Test
+    void closeSessionCheck_serviceDestroyedMeanwhile_sessionStaysOpen() {
+        SessionClosingService service = createServiceClosingSessions(
+                SessionCloseTrigger.ALWAYS);
+        MockVaadinSession session = createSessionServedByRequest(service);
+        session.lock();
+        try {
+            addUI(session).close();
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        service.destroy();
+        service.runCloseChecks();
+
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+    }
+
+    @Test
+    void closeSessionCheck_sessionLockedByOtherThread_checkedAgainLater()
+            throws InterruptedException {
+        SessionClosingService service = createServiceClosingSessions(
+                SessionCloseTrigger.ALWAYS);
+        MockVaadinSession session = createSessionServedByRequest(service);
+        session.lock();
+        try {
+            addUI(session).close();
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread holder = new Thread(() -> {
+            session.getLockInstance().lock();
+            try {
+                locked.countDown();
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                session.getLockInstance().unlock();
+            }
+        });
+        holder.start();
+        try {
+            assertTrue(locked.await(5, TimeUnit.SECONDS));
+            service.runCloseChecks();
+        } finally {
+            release.countDown();
+            holder.join();
+        }
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+
+        service.runCloseChecks();
+
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
     }
 
     @Test
@@ -1840,7 +1904,8 @@ class VaadinServiceTest {
 
     @Test
     void closeAbandonedUIs_closingSessionsNotEnabled_uisDetachedAndSessionStaysOpen() {
-        MockVaadinServletService service = createService();
+        SessionClosingService service = createServiceClosingSessions(
+                SessionCloseTrigger.NEVER);
         MockVaadinSession session = createSessionServedByRequest(service);
         AtomicInteger detachCount = new AtomicInteger();
         session.lock();
@@ -1858,6 +1923,7 @@ class VaadinServiceTest {
         service.closeAbandonedUIs();
 
         assertEquals(1, detachCount.get());
+        assertTrue(service.closeChecks.isEmpty());
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
     }
 
@@ -1925,6 +1991,8 @@ class VaadinServiceTest {
 
         private final BlockingQueue<Runnable> closeChecks = new LinkedBlockingQueue<>();
 
+        private final List<Integer> closeCheckDelays = new CopyOnWriteArrayList<>();
+
         private SessionClosingService(DeploymentConfiguration configuration,
                 boolean init) {
             super(configuration, init);
@@ -1932,6 +2000,7 @@ class VaadinServiceTest {
 
         @Override
         void scheduleSessionCloseCheck(Runnable check, int delaySeconds) {
+            closeCheckDelays.add(delaySeconds);
             closeChecks.add(check);
         }
 
