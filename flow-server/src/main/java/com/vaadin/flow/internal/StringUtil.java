@@ -184,6 +184,7 @@ public final class StringUtil {
      * @param code
      *            the JavaScript, not <code>null</code>
      * @return the code with comments and the contents of literals blanked
+     * @since 25.4
      */
     public static String blankCommentsAndStrings(String code) {
         StringBuilder result = new StringBuilder(code.length());
