@@ -100,10 +100,28 @@ public class DefaultDeploymentConfiguration
     public static final boolean DEFAULT_CLOSE_IDLE_SESSIONS = false;
 
     /**
-     * Default value for {@link #isCloseSessionsAfterHeartbeatTimeout()} =
+     * Default value for {@link #getCloseSessionsWhenUIsClosedDelay()} =
      * {@value} .
      */
-    public static final boolean DEFAULT_CLOSE_SESSIONS_AFTER_HEARTBEAT_TIMEOUT = false;
+    public static final int DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY = 60;
+
+    /**
+     * The smallest value {@link #getCloseSessionsWhenUIsClosedDelay()} returns,
+     * as a shorter wait can close the session of a page that is reloading.
+     */
+    public static final int MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY = 5;
+
+    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_NOT_RECOGNIZED = "WARNING: "
+            + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED
+            + " has been set to an unrecognized value.\n"
+            + "The permitted values are \"never\", \"heartbeat-timeout\" and \"always\".\n"
+            + "The default of \"never\" will be used.";
+
+    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_INVALID = "WARNING: "
+            + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
+            + " has to be a number of seconds of at least "
+            + MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY + ".\n"
+            + "A reloading page could otherwise lose its session.";
 
     /**
      * Default value for {@link #isSyncIdCheckEnabled()} = {@value} .
@@ -119,7 +137,8 @@ public class DefaultDeploymentConfiguration
     private int maxMessageSuspendTimeout;
     private int webComponentDisconnect;
     private boolean closeIdleSessions;
-    private boolean closeSessionsAfterHeartbeatTimeout;
+    private SessionCloseTrigger closeSessionsWhenUIsClosed;
+    private int closeSessionsWhenUIsClosedDelay;
     private PushMode pushMode;
     private String pushServletMapping;
     private boolean syncIdCheck;
@@ -161,7 +180,7 @@ public class DefaultDeploymentConfiguration
         checkMaxMessageSuspendTimeout();
         checkWebComponentDisconnectTimeout();
         checkCloseIdleSessions();
-        checkCloseSessionsAfterHeartbeatTimeout();
+        checkCloseSessionsWhenUIsClosed();
         checkPushMode();
         checkPushServletMapping();
         checkSyncIdCheck();
@@ -273,11 +292,22 @@ public class DefaultDeploymentConfiguration
     /**
      * {@inheritDoc}
      * <p>
-     * The default value is false.
+     * The default is {@link SessionCloseTrigger#NEVER}.
      */
     @Override
-    public boolean isCloseSessionsAfterHeartbeatTimeout() {
-        return closeSessionsAfterHeartbeatTimeout;
+    public SessionCloseTrigger getCloseSessionsWhenUIsClosed() {
+        return closeSessionsWhenUIsClosed;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The default is {@value #DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY}
+     * seconds.
+     */
+    @Override
+    public int getCloseSessionsWhenUIsClosedDelay() {
+        return closeSessionsWhenUIsClosedDelay;
     }
 
     /**
@@ -458,10 +488,32 @@ public class DefaultDeploymentConfiguration
                 DEFAULT_CLOSE_IDLE_SESSIONS);
     }
 
-    private void checkCloseSessionsAfterHeartbeatTimeout() {
-        closeSessionsAfterHeartbeatTimeout = getBooleanProperty(
-                InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_AFTER_HEARTBEAT_TIMEOUT,
-                DEFAULT_CLOSE_SESSIONS_AFTER_HEARTBEAT_TIMEOUT);
+    private void checkCloseSessionsWhenUIsClosed() {
+        try {
+            // The documented values use dashes, as in "heartbeat-timeout"
+            closeSessionsWhenUIsClosed = getApplicationOrSystemProperty(
+                    InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED,
+                    SessionCloseTrigger.NEVER,
+                    value -> parseEnum(SessionCloseTrigger.class,
+                            InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED,
+                            value.replace('-', '_')));
+        } catch (IllegalArgumentException e) {
+            warnings.add(WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_NOT_RECOGNIZED);
+            closeSessionsWhenUIsClosed = SessionCloseTrigger.NEVER;
+        }
+        try {
+            closeSessionsWhenUIsClosedDelay = getApplicationOrSystemProperty(
+                    InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY,
+                    DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY,
+                    Integer::parseInt);
+        } catch (NumberFormatException e) {
+            warnings.add(WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_INVALID);
+            closeSessionsWhenUIsClosedDelay = DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY;
+        }
+        if (closeSessionsWhenUIsClosedDelay < MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY) {
+            warnings.add(WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_INVALID);
+            closeSessionsWhenUIsClosedDelay = MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY;
+        }
     }
 
     private void checkPushMode() {

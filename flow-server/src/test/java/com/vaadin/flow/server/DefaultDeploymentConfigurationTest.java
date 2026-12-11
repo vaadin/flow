@@ -334,20 +334,34 @@ class DefaultDeploymentConfigurationTest {
     }
 
     @Test
-    void closeSessionsAfterHeartbeatTimeout_defaultsToFalse() {
+    void closeSessionsWhenUIsClosed_defaultsToNeverAfter60Seconds() {
         DefaultDeploymentConfiguration config = createDeploymentConfig(
                 new Properties());
 
-        assertFalse(config.isCloseSessionsAfterHeartbeatTimeout());
+        assertEquals(SessionCloseTrigger.NEVER,
+                config.getCloseSessionsWhenUIsClosed());
+        assertEquals(60, config.getCloseSessionsWhenUIsClosedDelay());
     }
 
     @Test
-    void closeSessionsAfterHeartbeatTimeout_configurableViaPropertyParameter() {
+    void closeSessionsWhenUIsClosed_configurableViaPropertyParameter() {
         Properties init = new Properties();
-        init.put("closeSessionsAfterHeartbeatTimeout", "true");
+        init.put("closeSessionsWhenUIsClosed", "heartbeat-timeout");
+        init.put("closeSessionsWhenUIsClosedDelay", "30");
         DefaultDeploymentConfiguration config = createDeploymentConfig(init);
 
-        assertTrue(config.isCloseSessionsAfterHeartbeatTimeout());
+        assertEquals(SessionCloseTrigger.HEARTBEAT_TIMEOUT,
+                config.getCloseSessionsWhenUIsClosed());
+        assertEquals(30, config.getCloseSessionsWhenUIsClosedDelay());
+    }
+
+    @Test
+    void closeSessionsWhenUIsClosedDelay_belowMinimum_raisedToMinimum() {
+        Properties init = new Properties();
+        init.put("closeSessionsWhenUIsClosedDelay", "1");
+        DefaultDeploymentConfiguration config = createDeploymentConfig(init);
+
+        assertEquals(5, config.getCloseSessionsWhenUIsClosedDelay());
     }
 
     @Test

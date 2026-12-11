@@ -28,6 +28,7 @@ import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.DefaultDeploymentConfiguration;
 import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.SessionCloseTrigger;
 import com.vaadin.flow.server.SessionLockCheckStrategy;
 import com.vaadin.flow.server.WrappedSession;
 import com.vaadin.flow.shared.communication.PushMode;
@@ -140,33 +141,45 @@ public interface DeploymentConfiguration
     boolean isCloseIdleSessions();
 
     /**
-     * Returns whether a Vaadin session should be closed once every one of its
-     * UIs has missed its heartbeats, for example because the browser was closed
-     * without notifying the server.
+     * Returns what closes a Vaadin session once all its UIs have been closed,
+     * without waiting for the HTTP session to expire.
      * <p>
-     * UIs that miss their heartbeats are closed in any case. When this is
-     * {@code true}, the Vaadin session is then closed too, without waiting for
-     * the HTTP session to expire. Its destroy listeners are called, and its
-     * attributes and session-scoped beans are dropped. The HTTP session itself
-     * is left open; invalidate it yourself if you do not want to wait for its
-     * own timeout. A tab whose timers were suspended for longer than the
-     * heartbeat timeout, such as on a sleeping laptop, also loses its Vaadin
-     * session.
+     * UIs that miss their heartbeats are closed in any case. Unless this is
+     * {@link SessionCloseTrigger#NEVER}, a session whose last UIs were closed
+     * for the configured reason is then closed too, once
+     * {@link #getCloseSessionsWhenUIsClosedDelay()} has passed without a new UI
+     * in it. Its destroy listeners are called, and its attributes and
+     * session-scoped beans are dropped. The HTTP session itself is left open;
+     * invalidate it yourself if you do not want to wait for its own timeout.
+     * <p>
+     * The server cannot tell a closed browser from a tab whose timers were
+     * suspended for longer than the heartbeat timeout, such as on a sleeping
+     * laptop. Such a tab also loses its Vaadin session.
      * <p>
      * A Vaadin session is not closed automatically while any of its UIs is
      * still active; use {@link #isCloseIdleSessions()} for that case instead.
-     * Closing UIs with {@link com.vaadin.flow.component.UI#close()} does not
-     * close the Vaadin session either. Neither does closing a tab or the
-     * browser when the browser notifies the server, as the UI is then closed
-     * right away instead of missing its heartbeats.
      *
-     * @return {@code true} to close a session whose UIs have all missed their
-     *         heartbeats, {@code false} to keep it until the HTTP session
-     *         expires
+     * @return what closes a session once all its UIs have been closed, not
+     *         {@code null}
      * @see #getHeartbeatInterval()
      */
-    default boolean isCloseSessionsAfterHeartbeatTimeout() {
-        return false;
+    default SessionCloseTrigger getCloseSessionsWhenUIsClosed() {
+        return SessionCloseTrigger.NEVER;
+    }
+
+    /**
+     * Returns how many seconds a Vaadin session whose UIs have all been closed
+     * waits for a new UI before it is closed, see
+     * {@link #getCloseSessionsWhenUIsClosed()}.
+     * <p>
+     * The wait lets a reloaded page or a reopened tab keep its session: its new
+     * UI is only created once the browser has loaded the page. A request that
+     * creates no UI restarts the wait.
+     *
+     * @return the delay in seconds, at least 5
+     */
+    default int getCloseSessionsWhenUIsClosedDelay() {
+        return DefaultDeploymentConfiguration.DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY;
     }
 
     /**

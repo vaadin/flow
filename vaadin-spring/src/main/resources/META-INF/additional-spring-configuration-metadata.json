@@ -24,10 +24,16 @@
       "defaultValue": false
     },
     {
-      "name": "vaadin.close-sessions-after-heartbeat-timeout",
-      "type": "java.lang.Boolean",
-      "description": "Whether a Vaadin session is closed once all its UIs have missed their heartbeats, for example because the browser was closed without notifying the server. A tab closed with a close notice does not close the session. The HTTP session itself stays open until it is invalidated or times out. UIs that miss their heartbeats are closed in any case.",
-      "defaultValue": false
+      "name": "vaadin.close-sessions-when-u-is-closed",
+      "type": "java.lang.String",
+      "description": "What closes a Vaadin session once all its UIs have been closed: never, heartbeat-timeout (only UIs that missed their heartbeats, for example because the browser was closed without notifying the server) or always (any closed UI). The session waits for close-sessions-when-u-is-closed-delay seconds for a new UI first. The HTTP session stays open until it is invalidated or times out.",
+      "defaultValue": "never"
+    },
+    {
+      "name": "vaadin.close-sessions-when-u-is-closed-delay",
+      "type": "java.lang.Integer",
+      "description": "Seconds that a Vaadin session whose UIs have all been closed waits for a new UI before it is closed, so that reloading a page keeps the session. At least 5.",
+      "defaultValue": 60
     },
     {
       "name": "vaadin.com.vaadin.safe-url-schemes",
@@ -266,6 +272,23 @@
     }
   ],
   "hints": [
+    {
+      "name": "vaadin.close-sessions-when-u-is-closed",
+      "values": [
+        {
+          "value": "never",
+          "description": "Sessions are not closed when their UIs are closed."
+        },
+        {
+          "value": "heartbeat-timeout",
+          "description": "Close a session when all its UIs missed their heartbeats."
+        },
+        {
+          "value": "always",
+          "description": "Close a session when all its UIs were closed, for any reason."
+        }
+      ]
+    },
     {
       "name": "vaadin.frame-options",
       "values": [

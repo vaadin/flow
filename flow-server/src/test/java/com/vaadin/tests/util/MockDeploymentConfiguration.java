@@ -24,6 +24,7 @@ import java.util.function.Function;
 
 import com.vaadin.flow.server.AbstractDeploymentConfiguration;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.SessionCloseTrigger;
 import com.vaadin.flow.server.SessionLockCheckStrategy;
 import com.vaadin.flow.shared.communication.PushMode;
 
@@ -44,7 +45,7 @@ public class MockDeploymentConfiguration
     private Map<String, String> applicationOrSystemProperty = new HashMap<>();
     private boolean syncIdCheckEnabled = true;
     private boolean sendUrlsAsParameters = true;
-    private boolean closeSessionsAfterHeartbeatTimeout;
+    private SessionCloseTrigger closeSessionsWhenUIsClosed = SessionCloseTrigger.NEVER;
     private boolean brotli = false;
     private boolean eagerServerLoad = false;
     private boolean devModeLiveReloadEnabled = false;
@@ -153,13 +154,13 @@ public class MockDeploymentConfiguration
     }
 
     @Override
-    public boolean isCloseSessionsAfterHeartbeatTimeout() {
-        return closeSessionsAfterHeartbeatTimeout;
+    public SessionCloseTrigger getCloseSessionsWhenUIsClosed() {
+        return closeSessionsWhenUIsClosed;
     }
 
-    public void setCloseSessionsAfterHeartbeatTimeout(
-            boolean closeSessionsAfterHeartbeatTimeout) {
-        this.closeSessionsAfterHeartbeatTimeout = closeSessionsAfterHeartbeatTimeout;
+    public void setCloseSessionsWhenUIsClosed(
+            SessionCloseTrigger closeSessionsWhenUIsClosed) {
+        this.closeSessionsWhenUIsClosed = closeSessionsWhenUIsClosed;
     }
 
     @Override

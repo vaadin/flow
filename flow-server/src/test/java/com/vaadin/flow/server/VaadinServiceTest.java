@@ -28,10 +28,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -1287,10 +1289,11 @@ class VaadinServiceTest {
     void closeAbandonedUIs_allUIsMissedHeartbeats_uisDetachedAndSessionDestroyedWithoutRequest()
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
-        configuration.setCloseSessionsAfterHeartbeatTimeout(true);
+        configuration.setCloseSessionsWhenUIsClosed(
+                SessionCloseTrigger.HEARTBEAT_TIMEOUT);
         configuration.setHeartbeatInterval(1);
-        MockVaadinServletService service = new MockVaadinServletService(
-                configuration);
+        SessionClosingService service = new SessionClosingService(configuration,
+                true);
         try {
             MockVaadinSession session = createSessionServedByRequest(service);
             List<Throwable> errors = Collections
@@ -1328,8 +1331,13 @@ class VaadinServiceTest {
             assertEquals(List.of(), errors);
             assertEquals(List.of("true,true,true", "true,true,true"),
                     detachContexts);
-            assertTrue(destroyed.await(10, TimeUnit.SECONDS),
-                    "The session should be destroyed once its UIs are gone");
+            Runnable closeCheck = service.closeChecks.poll(10,
+                    TimeUnit.SECONDS);
+            assertNotNull(closeCheck,
+                    "Closing the session should be scheduled once its UIs are gone");
+            assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+            closeCheck.run();
+            assertEquals(0, destroyed.getCount());
             assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
             verify(session.getSession())
                     .removeAttribute(service.getSessionAttributeName());
@@ -1340,7 +1348,7 @@ class VaadinServiceTest {
 
     @Test
     void closeAbandonedUIs_oneUIStillSendsHeartbeats_nothingClosedUntilItStops() {
-        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        SessionClosingService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         List<UI> detached = new ArrayList<>();
         UI alive;
@@ -1372,6 +1380,8 @@ class VaadinServiceTest {
         }
         service.closeAbandonedUIs();
         assertEquals(2, detached.size());
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+        service.runCloseChecks();
         assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
     }
 
@@ -1413,7 +1423,7 @@ class VaadinServiceTest {
 
     @Test
     void closeAbandonedUIs_abandonedUIHasActiveTransfer_sessionClosedByCheckAfterTransferEnds() {
-        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        SessionClosingService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         UI abandoned;
         Registration transfer;
@@ -1444,17 +1454,15 @@ class VaadinServiceTest {
             CurrentInstance.clearAll();
         }
 
-        // The first check after the request leaves the session open, the
-        // second one, a whole heartbeat interval later, closes it
-        service.closeAbandonedUIs();
+        // The session is only closed once its delay has passed
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
-        service.closeAbandonedUIs();
+        service.runCloseChecks();
         assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
     }
 
     @Test
     void cleanupSession_requestRemovesLastAbandonedUI_sessionClosedByLaterCheck() {
-        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        SessionClosingService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         session.lock();
         try {
@@ -1470,17 +1478,15 @@ class VaadinServiceTest {
             CurrentInstance.clearAll();
         }
 
-        // The first check after the request leaves the session open, the
-        // second one, a whole heartbeat interval later, closes it
-        service.closeAbandonedUIs();
+        // The session is only closed once its delay has passed
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
-        service.closeAbandonedUIs();
+        service.runCloseChecks();
         assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
     }
 
     @Test
     void closeAbandonedUIs_uiKeptForTransferByRequestThenOtherUIAbandoned_sessionClosedByCheckAfterTransferEnds() {
-        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        SessionClosingService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         UI other;
         Registration transfer;
@@ -1512,17 +1518,15 @@ class VaadinServiceTest {
             CurrentInstance.clearAll();
         }
 
-        // The first check after the request leaves the session open, the
-        // second one, a whole heartbeat interval later, closes it
-        service.closeAbandonedUIs();
+        // The session is only closed once its delay has passed
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
-        service.closeAbandonedUIs();
+        service.runCloseChecks();
         assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
     }
 
     @Test
     void cleanupSession_newUIClosedByApplicationAfterSessionEmptied_sessionStaysOpen() {
-        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        SessionClosingService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         session.lock();
         try {
@@ -1539,17 +1543,15 @@ class VaadinServiceTest {
             session.unlock();
             CurrentInstance.clearAll();
         }
-        // Two checks, so that a session emptied by a request would be closed
         service.closeAbandonedUIs();
-
-        service.closeAbandonedUIs();
+        service.runCloseChecks();
 
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
     }
 
     @Test
     void cleanupSession_requestWithoutUIAfterSessionEmptied_waitRestarts() {
-        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        SessionClosingService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         session.lock();
         try {
@@ -1562,7 +1564,7 @@ class VaadinServiceTest {
             session.unlock();
             CurrentInstance.clearAll();
         }
-        service.closeAbandonedUIs();
+        Runnable firstCheck = service.closeChecks.remove();
         // A page request that has not created its UI yet
         session.lock();
         try {
@@ -1572,15 +1574,15 @@ class VaadinServiceTest {
             CurrentInstance.clearAll();
         }
 
-        service.closeAbandonedUIs();
+        firstCheck.run();
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
-        service.closeAbandonedUIs();
+        service.runCloseChecks();
         assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
     }
 
     @Test
     void cleanupSession_sessionWithoutUIs_sessionStaysOpen() {
-        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        SessionClosingService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         session.lock();
         try {
@@ -1589,17 +1591,15 @@ class VaadinServiceTest {
             session.unlock();
             CurrentInstance.clearAll();
         }
-        // Two checks, so that a session emptied by a request would be closed
         service.closeAbandonedUIs();
-
-        service.closeAbandonedUIs();
+        service.runCloseChecks();
 
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
     }
 
     @Test
     void closeAbandonedUIs_userReturnsBeforeTransferEnds_sessionStaysOpenAfterLastUIRemoved() {
-        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        SessionClosingService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         Registration transfer;
         session.lock();
@@ -1638,16 +1638,15 @@ class VaadinServiceTest {
             session.unlock();
             CurrentInstance.clearAll();
         }
-        // Two checks, so that a session emptied by a request would be closed
         service.closeAbandonedUIs();
-        service.closeAbandonedUIs();
+        service.runCloseChecks();
 
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
     }
 
     @Test
     void closeAbandonedUIs_uiClosedByApplication_uiRemovedAndSessionStaysOpen() {
-        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        SessionClosingService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         session.lock();
         try {
@@ -1660,6 +1659,7 @@ class VaadinServiceTest {
         }
 
         service.closeAbandonedUIs();
+        service.runCloseChecks();
 
         session.lock();
         try {
@@ -1671,12 +1671,50 @@ class VaadinServiceTest {
     }
 
     @Test
+    void cleanupSession_triggerAlways_sessionClosedAfterDelayUnlessUIComesBack() {
+        SessionClosingService service = createServiceClosingSessions(
+                SessionCloseTrigger.ALWAYS);
+        MockVaadinSession session = createSessionServedByRequest(service);
+        UI reloaded;
+        session.lock();
+        try {
+            UI ui = addUI(session);
+            service.cleanupSession(session);
+            // The page is reloaded: the old tab sends its close notice
+            ui.close();
+            service.cleanupSession(session);
+            // The reloaded page creates its UI before the delay has passed
+            reloaded = addUI(session);
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        service.runCloseChecks();
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+
+        session.lock();
+        try {
+            // The application closes the last UI
+            reloaded.close();
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+        service.runCloseChecks();
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
     void closeAbandonedUIs_closeIdleSessionsTimeoutExpired_uisClosedAndSessionDestroyed() {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
-        configuration.setCloseSessionsAfterHeartbeatTimeout(true);
+        configuration.setCloseSessionsWhenUIsClosed(
+                SessionCloseTrigger.HEARTBEAT_TIMEOUT);
         configuration.setCloseIdleSessions(true);
-        MockVaadinServletService service = new MockVaadinServletService(
-                configuration);
+        SessionClosingService service = new SessionClosingService(configuration,
+                true);
         MockVaadinSession session = createSessionServedByRequest(service);
         when(session.getSession().getMaxInactiveInterval()).thenReturn(1800);
         AtomicInteger detachCount = new AtomicInteger();
@@ -1695,6 +1733,7 @@ class VaadinServiceTest {
         }
 
         service.closeAbandonedUIs();
+        service.runCloseChecks();
 
         assertEquals(1, detachCount.get());
         assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
@@ -1865,10 +1904,42 @@ class VaadinServiceTest {
         }
     }
 
-    private static MockVaadinServletService createServiceClosingAbandonedSessions() {
+    private static SessionClosingService createServiceClosingAbandonedSessions() {
+        return createServiceClosingSessions(
+                SessionCloseTrigger.HEARTBEAT_TIMEOUT);
+    }
+
+    private static SessionClosingService createServiceClosingSessions(
+            SessionCloseTrigger trigger) {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
-        configuration.setCloseSessionsAfterHeartbeatTimeout(true);
-        return new MockVaadinServletService(configuration);
+        configuration.setCloseSessionsWhenUIsClosed(trigger);
+        return new SessionClosingService(configuration, true);
+    }
+
+    /**
+     * Collects the checks that close a session once its delay has passed, so
+     * that a test runs them instead of waiting.
+     */
+    private static class SessionClosingService
+            extends MockVaadinServletService {
+
+        private final BlockingQueue<Runnable> closeChecks = new LinkedBlockingQueue<>();
+
+        private SessionClosingService(DeploymentConfiguration configuration,
+                boolean init) {
+            super(configuration, init);
+        }
+
+        @Override
+        void scheduleSessionCloseCheck(Runnable check, int delaySeconds) {
+            closeChecks.add(check);
+        }
+
+        private void runCloseChecks() {
+            List<Runnable> checks = new ArrayList<>();
+            closeChecks.drainTo(checks);
+            checks.forEach(Runnable::run);
+        }
     }
 
     private static MockVaadinSession createSessionServedByRequest(
