@@ -53,13 +53,12 @@ import com.vaadin.flow.js.internal.JsWithExecutionContext;
  * <p>
  * The call is what is scheduled, and what a driver of the client side that can
  * not run JavaScript sees in the pending invocation queue. A browser is sent
- * less than this: the identifier of the function to run and the arguments, not
- * the JavaScript itself, which it looks up in the bundle, and never the
- * interface or the method, which stay on the server. The JavaScript is sent
- * only when the bundle lacks it, as described for {@link JsDefinition}. Such a
- * driver can dispatch on the interface and the method, or hand the call to an
- * implementation of the same interface with {@link #invokeOn(Object)} and let
- * Java dispatch it:
+ * less than this: the identifier of the function to run and the arguments. It
+ * looks the JavaScript up in the bundle, and only when the bundle lacks it is
+ * the JavaScript sent, as described for {@link JsDefinition}. The interface and
+ * the method always stay on the server. Such a driver can dispatch on the
+ * interface and the method, or hand the call to an implementation of the same
+ * interface with {@link #invokeOn(Object)} and let Java dispatch it:
  *
  * <pre>
  * if (call.definitionType() == FocusJs.class) {
