@@ -61,6 +61,7 @@ import com.vaadin.flow.server.AppShellRegistry;
 import com.vaadin.flow.server.HandlerHelper.RequestType;
 import com.vaadin.flow.server.MockVaadinContext;
 import com.vaadin.flow.server.RouteRegistry;
+import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.AnonymousAllowed;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
@@ -109,7 +110,7 @@ class RequestUtilTest {
 
     @BeforeEach
     void setUp() {
-        SERVLET_CONTEXT.removeAttribute(SpringServlet.class.getName());
+        SERVLET_CONTEXT.removeAttribute(VaadinServlet.class.getName());
         accessControl.setEnabled(true);
         // Disable path checker
         when(accessPathChecker.check(any()))
@@ -622,7 +623,7 @@ class RequestUtilTest {
                 DeploymentConfiguration.class);
 
         new VaadinServletContext(SERVLET_CONTEXT)
-                .setAttribute(SpringServlet.class, servlet);
+                .setAttribute(VaadinServlet.class, servlet);
         if (inited) {
             when(servlet.getService()).thenReturn(service);
         }

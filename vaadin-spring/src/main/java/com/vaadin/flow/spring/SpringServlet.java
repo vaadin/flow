@@ -16,7 +16,6 @@
 package com.vaadin.flow.spring;
 
 import jakarta.servlet.DispatcherType;
-import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -38,7 +37,6 @@ import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.ServiceException;
 import com.vaadin.flow.server.VaadinServlet;
-import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.VaadinServletService;
 
 /**
@@ -109,36 +107,6 @@ public class SpringServlet extends VaadinServlet {
     public SpringServlet(ApplicationContext context, boolean rootMapping) {
         this.context = context;
         this.rootMapping = rootMapping;
-    }
-
-    @Override
-    public void init(ServletConfig servletConfig) throws ServletException {
-        super.init(servletConfig);
-        // Lets the Spring Security integration find the service also when the
-        // servlet is not registered through a Spring Boot registration bean.
-        // If an application registers more than one, the first servlet to
-        // start is kept: the supplier only runs, and its value is only
-        // stored, when no servlet is registered yet. The check and the store
-        // happen under the servlet context lock, so servlets started lazily
-        // on concurrent requests can't overwrite each other.
-        new VaadinServletContext(getServletContext())
-                .getAttribute(SpringServlet.class, () -> this);
-    }
-
-    @Override
-    public void destroy() {
-        try {
-            // A servlet that was never initialized has no servlet context
-            if (isServletInitialized()) {
-                VaadinServletContext vaadinContext = new VaadinServletContext(
-                        getServletContext());
-                if (vaadinContext.getAttribute(SpringServlet.class) == this) {
-                    vaadinContext.removeAttribute(SpringServlet.class);
-                }
-            }
-        } finally {
-            super.destroy();
-        }
     }
 
     @Override

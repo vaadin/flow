@@ -145,6 +145,12 @@ public class VaadinServlet extends HttpServlet {
 
             detectFrontendMapping();
             servletInitialized();
+
+            // Integrations that only have the servlet context, such as the
+            // Spring Security request checks, find the service through this
+            // attribute. The first servlet initialized in a context is kept:
+            // the check and the store run under the servlet context lock.
+            vaadinServletContext.getAttribute(VaadinServlet.class, () -> this);
         } finally {
             CurrentInstance.clearAll();
         }
@@ -232,21 +238,6 @@ public class VaadinServlet extends HttpServlet {
 
     private Logger getLogger() {
         return LoggerFactory.getLogger(getClass());
-    }
-
-    /**
-     * Checks whether this servlet has been initialized and not yet destroyed.
-     * <p>
-     * While this returns {@code false}, {@link #getServletConfig()} returns
-     * {@code null}, so methods that need the servlet config or the servlet
-     * context, such as {@link #getServletContext()}, cannot be used.
-     *
-     * @return {@code true} if {@link #init(ServletConfig)} has been called and
-     *         {@link #destroy()} has not been called since, {@code false}
-     *         otherwise
-     */
-    protected boolean isServletInitialized() {
-        return isServletInitialized;
     }
 
     @Override
@@ -653,7 +644,26 @@ public class VaadinServlet extends HttpServlet {
                 getService().destroy();
             }
         } finally {
-            isServletInitialized = false;
+            try {
+                unregisterFromContext();
+            } finally {
+                isServletInitialized = false;
+            }
+        }
+    }
+
+    private void unregisterFromContext() {
+        // A servlet that was never initialized has no servlet context
+        if (!isServletInitialized) {
+            return;
+        }
+        ServletContext servletContext = getServletContext();
+        synchronized (servletContext) {
+            VaadinServletContext vaadinContext = new VaadinServletContext(
+                    servletContext);
+            if (vaadinContext.getAttribute(VaadinServlet.class) == this) {
+                vaadinContext.removeAttribute(VaadinServlet.class);
+            }
         }
     }
 

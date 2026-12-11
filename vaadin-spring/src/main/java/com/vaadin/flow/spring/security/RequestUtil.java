@@ -48,6 +48,7 @@ import com.vaadin.flow.router.internal.RouteTarget;
 import com.vaadin.flow.server.HandlerHelper;
 import com.vaadin.flow.server.RouteRegistry;
 import com.vaadin.flow.server.VaadinService;
+import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.auth.AccessCheckDecision;
@@ -56,7 +57,6 @@ import com.vaadin.flow.server.auth.AnonymousAllowed;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import com.vaadin.flow.server.auth.NavigationContext;
 import com.vaadin.flow.spring.RootMappedCondition;
-import com.vaadin.flow.spring.SpringServlet;
 import com.vaadin.flow.spring.VaadinConfigurationProperties;
 
 /**
@@ -549,8 +549,8 @@ public class RequestUtil {
 
     private static VaadinServletService getVaadinService(
             HttpServletRequest request) {
-        SpringServlet servlet = new VaadinServletContext(
-                request.getServletContext()).getAttribute(SpringServlet.class);
+        VaadinServlet servlet = new VaadinServletContext(
+                request.getServletContext()).getAttribute(VaadinServlet.class);
         return servlet != null ? servlet.getService() : null;
     }
 

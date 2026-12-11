@@ -44,6 +44,7 @@ import com.vaadin.flow.router.Router;
 import com.vaadin.flow.server.HandlerHelper.RequestType;
 import com.vaadin.flow.server.MockVaadinContext;
 import com.vaadin.flow.server.RouteRegistry;
+import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.AccessPathChecker;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
@@ -84,7 +85,7 @@ class RequestUtilPathAccessTest {
 
     @BeforeEach
     void setupMockAccessPathChecker() {
-        SERVLET_CONTEXT.removeAttribute(SpringServlet.class.getName());
+        SERVLET_CONTEXT.removeAttribute(VaadinServlet.class.getName());
         Set<String> publicPaths = Set.of("", "alias/public", "other",
                 "alias/other");
         Set<String> publicPathsPrefix = Set.of("tpl/public/", "tpl/other/");
@@ -374,7 +375,7 @@ class RequestUtilPathAccessTest {
                 DeploymentConfiguration.class);
 
         new VaadinServletContext(SERVLET_CONTEXT)
-                .setAttribute(SpringServlet.class, servlet);
+                .setAttribute(VaadinServlet.class, servlet);
         if (inited) {
             when(servlet.getService()).thenReturn(service);
         }
