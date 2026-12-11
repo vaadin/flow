@@ -110,21 +110,19 @@ export class XhrResponseHandler {
     return this.#payload !== null && this.#registry.getMessageSender().isStale(this.#payload);
   }
 
-  // A resynchronization can drop a payload while its own request is still the
-  // active one, and is sent only once that request ends. Ending it here keeps
-  // the resynchronization from waiting forever.
-  #endRequestIfStillActive(): void {
-    if (this.#registry.getMessageSender().isActiveRequestFor(this.#payload!)) {
-      this.#registry.getRequestResponseTracker().endRequest();
-      this.#registry.getLoadingIndicatorStateHandler().stopLoading();
-    }
+  // A resynchronization can drop a payload while the active request still
+  // waits for its reply, and is sent only once that request ends. Ending it
+  // here keeps the resynchronization from waiting forever.
+  #endRequest(): void {
+    this.#registry.getRequestResponseTracker().endRequest();
+    this.#registry.getLoadingIndicatorStateHandler().stopLoading();
   }
 
   /**
    * Reports a failed request to the connection-state handler, unless the
    * message sender no longer waits for the payload (see
-   * {@link MessageSender.isStale}). If the request for such a payload is still
-   * the active one, it is ended.
+   * {@link MessageSender.isStale}). If the active request still waits for a
+   * reply to such a payload, it is ended.
    *
    * @param xhr - the request that failed
    * @param error - the exception that a synchronous failure threw, or `null` for
@@ -133,7 +131,9 @@ export class XhrResponseHandler {
   onFail(xhr: XMLHttpRequest, error: Error | null): void {
     if (this.#isStale()) {
       Console.debug('Ignoring a failed request for a payload that is no longer pending');
-      this.#endRequestIfStillActive();
+      if (this.#registry.getMessageSender().isAwaitingReply(this.#payload!)) {
+        this.#endRequest();
+      }
       return;
     }
     // Java passes the field, and documents the payload as never null: send()
@@ -151,7 +151,7 @@ export class XhrResponseHandler {
    * Routes a successful response to the message handler, or reports invalid
    * content when it does not parse. A response to a payload the message sender
    * no longer waits for (see {@link MessageSender.isStale}) is ignored. If the
-   * request for that payload is still the active one, it is ended.
+   * active request still waits for that reply, it is ended.
    *
    * @param xhr - the request that succeeded
    */
@@ -161,10 +161,17 @@ export class XhrResponseHandler {
     const responseText = xhr.responseText;
 
     const message = this.#registry.getMessageHandler().announceMessage();
+    const messageSender = this.#registry.getMessageSender();
+    const awaited = this.#payload !== null && messageSender.isAwaitingReply(this.#payload);
+    if (this.#payload !== null) {
+      messageSender.replyArrived(this.#payload);
+    }
     if (this.#isStale()) {
       Console.debug(`Ignoring a reply to a payload that is no longer pending: ${responseText}`);
       dispatchMessageEnd(message, 'discarded');
-      this.#endRequestIfStillActive();
+      if (awaited) {
+        this.#endRequest();
+      }
       return;
     }
     const json = parseJson(responseText);

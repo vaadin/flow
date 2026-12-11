@@ -84,10 +84,10 @@ export class MessageSender {
 
   #messageQueue: Payload[] = [];
 
-  // The payload transmitted last, over XHR or push. Each transmission either
-  // starts the active request or takes it over, so an active request belongs
-  // to this payload.
-  #lastTransmitted: Payload | null = null;
+  // The payload transmitted last over XHR, until a reply to it arrives. Each
+  // transmission starts the active request or takes it over, so while this is
+  // set, an active request is still waiting for that reply.
+  #awaitingReply: Payload | null = null;
 
   #resendMessageTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -328,7 +328,7 @@ export class MessageSender {
   // Every transmission of a payload goes through here, so that its request
   // counts each attempt, whatever made the client send it.
   #transmit(payload: Payload, overPush: boolean): void {
-    this.#lastTransmitted = payload;
+    this.#awaitingReply = overPush ? null : payload;
     const request = this.#requests.get(payload);
     if (request) {
       dispatchSent(request);
@@ -557,16 +557,30 @@ export class MessageSender {
   }
 
   /**
-   * Checks whether the active request was sent for the given payload. That is
-   * the case for a stale payload when a resynchronization dropped it while it
-   * was in flight: the resynchronization then waits for that request to end.
+   * Checks whether the active request is still waiting for a reply to the given
+   * payload. That can be the case for a stale payload when a resynchronization
+   * dropped it while it was in flight: the resynchronization then waits for
+   * that request to end.
    *
    * @param payload - a payload sent over XHR
-   * @returns true if a request is active and the payload was transmitted last;
-   *          false otherwise
+   * @returns true if a request is active, the payload was transmitted last, and
+   *          no reply to it has arrived since; false otherwise
    */
-  isActiveRequestFor(payload: Payload): boolean {
-    return payload === this.#lastTransmitted && this.#registry.getRequestResponseTracker().hasActiveRequest();
+  isAwaitingReply(payload: Payload): boolean {
+    return payload === this.#awaitingReply && this.#registry.getRequestResponseTracker().hasActiveRequest();
+  }
+
+  /**
+   * Records that a reply to a payload sent over XHR has arrived. The active
+   * request then no longer waits for a reply, even while the reply is still
+   * being applied.
+   *
+   * @param payload - the payload the reply answers
+   */
+  replyArrived(payload: Payload): void {
+    if (payload === this.#awaitingReply) {
+      this.#awaitingReply = null;
+    }
   }
 
   /**

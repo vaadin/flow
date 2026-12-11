@@ -37,7 +37,7 @@ function makeRegistry() {
         calls.push('handled');
       }
     }),
-    getMessageSender: () => ({ isStale: () => false }),
+    getMessageSender: () => ({ isStale: () => false, isAwaitingReply: () => false, replyArrived: () => {} }),
     getApplicationConfiguration: () => ({ getServiceUrl: () => '/app', getUIId: () => 7 })
   };
   return registry;
@@ -337,6 +337,44 @@ describe('XhrConnection', () => {
         expect(client.messages.at(-1)!.outcome).to.equal('applied');
         expect(client.registry.getMessageSender().hasQueuedMessages()).to.be.false;
         expect(client.registry.getUILifecycle().getState()).to.equal(UIState.RUNNING);
+      });
+
+      it('leaves the request active while the reply to the resent copy is still being applied', () => {
+        const original = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
+        let pendingUpdate: (() => void) | null = null;
+        // Like the real API, runs the update only once the snapshot is taken.
+        Object.defineProperty(document, 'startViewTransition', {
+          configurable: true,
+          writable: true,
+          value: (update: () => void) => {
+            pendingUpdate = update;
+            const done = Promise.resolve();
+            return { ready: done, updateCallbackDone: done, finished: done };
+          }
+        });
+        try {
+          const client = makeClient();
+          client.act(); // client id 0, held in the network
+          const held = client.xhrs[0];
+          client.registry.getMessageSender().resendQueuedMessages(1);
+          // The reply confirms the payload, then waits for the view transition.
+          client.reply(client.xhrs[1], { syncId: 0, clientId: 1, meta: { viewTransition: true } });
+          const tracker = client.registry.getRequestResponseTracker();
+          expect(tracker.hasActiveRequest()).to.be.true;
+
+          client.reply(held, SYNC_ERROR);
+          expect(tracker.hasActiveRequest()).to.be.true;
+
+          pendingUpdate!();
+          expect(tracker.hasActiveRequest()).to.be.false;
+          expect(client.registry.getUILifecycle().getState()).to.equal(UIState.RUNNING);
+        } finally {
+          if (original) {
+            Object.defineProperty(document, 'startViewTransition', original);
+          } else {
+            delete (document as { startViewTransition?: unknown }).startViewTransition;
+          }
+        }
       });
 
       for (const ending of ['reply', 'failure']) {
