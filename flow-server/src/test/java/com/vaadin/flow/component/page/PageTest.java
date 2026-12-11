@@ -485,6 +485,15 @@ class PageTest {
         assertEquals(Arrays.asList("hidden", null), invocation.getParameters(),
                 "a call through the page should have no element to pass to the context");
         assertSame(window, invocation.getContext());
+
+        hidden.setVisible(true);
+        List<PendingJavaScriptInvocation> released = mockUI
+                .dumpPendingJsInvocations();
+        assertEquals(1, released.size());
+        assertEquals(Arrays.asList(hidden, null),
+                released.get(0).getInvocation().getParameters());
+        assertSame(window, released.get(0).getInvocation().getContext(),
+                "a held call should keep its context");
     }
 
     private static <T extends JsInvokers> void assertRefusedForThePageButRunOnAnElement(

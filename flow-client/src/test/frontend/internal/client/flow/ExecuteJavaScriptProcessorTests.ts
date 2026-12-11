@@ -279,18 +279,69 @@ describe('ExecuteJavaScriptProcessor', () => {
       });
     });
 
-    it('does not run a call flagged with a context that it does not carry', () => {
+    it('runs a variadic call that is not subscribed to on the resolved object', () => {
+      const calls: Array<{ thisArg: unknown; args: unknown[] }> = [];
+      registerDefinition(GREETING, function (this: unknown, name: unknown, ...rest: unknown[]) {
+        calls.push({ thisArg: this, args: [name, rest] });
+      });
+      const connector = { name: 'connector' };
+
+      run(['greet', 'Alice', 'Bob', { tagName: 'div' }, () => connector, { f: GREETING, n: 3, c: true }]);
+
+      expect(calls).to.have.lengthOf(1);
+      expect(calls[0].thisArg).to.equal(connector);
+      expect(calls[0].args).to.eql(['greet', ['Alice', 'Bob']]);
+    });
+
+    it('fails the call when the context throws', () => {
+      sinon.stub(Console, 'reportStacktrace');
+      sinon.stub(Console, 'error');
       let calls = 0;
       registerDefinition(GREETING, (_greeting: unknown) => {
         calls += 1;
       });
       const errors: unknown[] = [];
-
-      // The element and both channels, but no context function between them
-      run(['Hello', { tagName: 'div' }, () => {}, (error: unknown) => errors.push(error), { f: GREETING, c: true }]);
+      try {
+        run([
+          'Hello',
+          { tagName: 'div' },
+          () => {
+            throw new Error('no connector');
+          },
+          () => {},
+          (error: unknown) => errors.push(error),
+          { f: GREETING, c: true }
+        ]);
+      } finally {
+        sinon.restore();
+      }
 
       expect(calls).to.equal(0);
-      expect(errors).to.have.lengthOf(1);
+      expect(errors).to.eql(['Error: no connector']);
+    });
+
+    [
+      { description: 'without a context function', parameters: ['Hello', { tagName: 'div' }] },
+      { description: 'with something else than a function', parameters: ['Hello', { tagName: 'div' }, 'notAFunction'] }
+    ].forEach(({ description, parameters }) => {
+      it(`does not run a call flagged with a context ${description}`, () => {
+        const logged = sinon.stub(Console, 'error');
+        let calls = 0;
+        registerDefinition(GREETING, (_greeting: unknown) => {
+          calls += 1;
+        });
+        const errors: unknown[] = [];
+        try {
+          run([...parameters, () => {}, (error: unknown) => errors.push(error), { f: GREETING, c: true }]);
+        } finally {
+          sinon.restore();
+        }
+
+        expect(calls).to.equal(0);
+        expect(logged.callCount).to.equal(1);
+        expect(errors).to.have.lengthOf(1);
+        expect(String(errors[0])).to.contain('a context function');
+      });
     });
 
     it('passes the return value to the success channel', async () => {

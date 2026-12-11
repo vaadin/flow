@@ -2762,15 +2762,21 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    void executeJsWithContext_methodWithoutExpression_carriesTheElementAndTheContext() {
+    void executeJsWithContext_heldWhileHidden_thenCarriesTheElementAndTheContext() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
         ui.getElement().appendChild(element);
+        element.setVisible(false);
         JsFunction connector = JsFunctions.elementProperty("$connector");
 
         element.executeJs(ConnectorJs.class, connector).doSomething("foo", 42);
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertEquals(List.of(),
+                ui.getInternals().dumpPendingJavaScriptInvocations(),
+                "the call should be held while the element is hidden");
 
+        element.setVisible(true);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
         List<PendingJavaScriptInvocation> pendingJs = ui.getInternals()
                 .dumpPendingJavaScriptInvocations();
         assertEquals(1, pendingJs.size());

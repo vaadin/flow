@@ -82,10 +82,13 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link PendingJavaScriptResult}. For an implementation obtained from
  * {@link Element#executeJs(Class)}, <code>this</code> is the element; one
  * obtained from {@link Page#executeJs(Class)} runs on nothing in particular.
+ * With {@link Element#executeJs(Class, com.vaadin.flow.dom.JsFunction)} or
+ * {@link Page#executeJs(Class, com.vaadin.flow.dom.JsFunction)},
+ * <code>this</code> is the object that the given function resolves.
  * <p>
  * A method of a {@link JsInvokers} interface that is not annotated with
- * {@link JsExpression} calls the method of the same name on the element, with
- * the arguments of the call, so <code>void showPopover();</code> runs
+ * {@link JsExpression} calls the method of the same name on <code>this</code>,
+ * with the arguments of the call, so <code>void showPopover();</code> runs
  * <code>return this.showPopover();</code>. See {@link JsExpression} for where
  * that applies.
  * <p>

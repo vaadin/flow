@@ -455,13 +455,13 @@ public class UidlWriter implements Serializable {
      * and what declared the JavaScript in Java stays on the server.
      * <p>
      * The parameters are the arguments of the call, then the element to apply
-     * the function to, the function that resolves what to apply it to instead
-     * when the call has one, and the two return value channels when the call is
-     * subscribed to. A call with such a function says so in the constant, so
-     * the client knows how many parameters follow the arguments. The client
-     * reads them the other way around: the function it looks up takes the
-     * arguments, so what follows them is the element and the channels, if any.
-     * A function that collects a variable number of arguments into a rest
+     * the function to. A call with a context function, which resolves what to
+     * apply it to instead, carries that function next and says so in the
+     * constant. The two return value channels follow when the call is
+     * subscribed to. The client reads them the other way around: the function
+     * it looks up takes the arguments, so what follows them is the element, the
+     * context function if the constant says so, and the channels, if any. A
+     * function that collects a variable number of arguments into a rest
      * parameter does not report them in its length, so such a call carries how
      * many arguments it has for the client to split the parameters by.
      */

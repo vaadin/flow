@@ -2232,11 +2232,10 @@ public class Element extends Node<Element> {
     public <T extends JsInvokers> T executeJs(Class<T> definitionType,
             JsFunction context) {
         Objects.requireNonNull(context, "Context cannot be null");
-        return JsDefinitionProxy.create(definitionType,
-                JsDefinitionProxy.Role.ELEMENT,
-                call -> PendingJavaScriptInvocation.schedule(getNode(),
-                        new JavaScriptInvocation(call, context,
-                                call.getExpression(),
+        return JsDefinitionProxy
+                .create(definitionType, JsDefinitionProxy.Role.ELEMENT,
+                        call -> scheduleJsCall(new JavaScriptInvocation(call,
+                                context, call.getExpression(),
                                 call.parametersFor(this))));
     }
 
@@ -2261,9 +2260,13 @@ public class Element extends Node<Element> {
      * expression.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
-        return PendingJavaScriptInvocation.schedule(getNode(),
-                new JavaScriptInvocation(call, call.getExpression(),
-                        call.parametersFor(this)));
+        return scheduleJsCall(new JavaScriptInvocation(call,
+                call.getExpression(), call.parametersFor(this)));
+    }
+
+    private PendingJavaScriptResult scheduleJsCall(
+            JavaScriptInvocation invocation) {
+        return PendingJavaScriptInvocation.schedule(getNode(), invocation);
     }
 
     private @Nullable Object[] withElementAsLastParameter(
