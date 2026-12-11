@@ -165,10 +165,12 @@ public final class DomEventData<T> implements JsSnippet {
     }
 
     /**
-     * Creates event data that sends the data of the given MIME type from the
-     * clipboard of a <code>paste</code>, <code>copy</code> or <code>cut</code>
-     * event, such as <code>text/plain</code> or <code>text/html</code>. The
-     * value is <code>null</code> if the event has no data of that type:
+     * Creates event data that sends the pasted data of the given MIME type,
+     * such as <code>text/plain</code> or <code>text/html</code>, from a
+     * <code>paste</code> event. The value is <code>null</code> if the event has
+     * no data of that type. It is always <code>null</code> for
+     * <code>copy</code> and <code>cut</code> events, because their clipboard
+     * data is empty while the event is handled:
      *
      * <pre>
      * DomEventData&lt;String&gt; pasted = DomEventData.clipboardData("text/plain");

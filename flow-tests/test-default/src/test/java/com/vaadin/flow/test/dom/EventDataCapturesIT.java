@@ -134,4 +134,18 @@ public class EventDataCapturesIT extends AbstractDefaultIT {
         waitUntil(driver -> "pasted text|null"
                 .equals(findElement(By.id("pasteResult")).getText()));
     }
+
+    @BrowserTest
+    public void builtInButtonFiltersPassOnlyTheirButton() {
+        open();
+        WebElement button = findElement(By.id("builtInButton"));
+
+        new Actions(getDriver()).click(button).perform();
+        waitUntil(driver -> "primary"
+                .equals(findElement(By.id("buttonResult")).getText()));
+
+        new Actions(getDriver()).contextClick(button).perform();
+        waitUntil(driver -> "primary secondary"
+                .equals(findElement(By.id("buttonResult")).getText()));
+    }
 }

@@ -79,6 +79,21 @@ public class EventDataCapturesView extends Div {
     }
 
     private void addBuiltInSnippets() {
+        Div buttonResult = new Div();
+        buttonResult.setId("buttonResult");
+        NativeButton builtInButton = new NativeButton(
+                "Built-in button filters");
+        builtInButton.setId("builtInButton");
+        builtInButton.getElement()
+                .addEventListener("mousedown",
+                        event -> append(buttonResult, "primary"))
+                .setFilterExpression(DomEventFilter.isPrimaryButton());
+        builtInButton.getElement()
+                .addEventListener("mousedown",
+                        event -> append(buttonResult, "secondary"))
+                .setFilterExpression(DomEventFilter.isButton(2));
+        add(builtInButton, buttonResult);
+
         Div keyResult = new Div();
         keyResult.setId("keyResult");
         Input keyField = new Input();
@@ -191,9 +206,12 @@ public class EventDataCapturesView extends Div {
     }
 
     private void appendTarget(Div result, String listener, DomEvent event) {
-        result.setText((result.getText() + " " + listener + ":"
-                + event.getEventData().get("event.target.id").asString())
-                .strip());
+        append(result, listener + ":"
+                + event.getEventData().get("event.target.id").asString());
+    }
+
+    private void append(Div result, String text) {
+        result.setText((result.getText() + " " + text).strip());
     }
 
     private void showCounts(Div filterResult) {
