@@ -104,36 +104,28 @@ export class XhrResponseHandler {
 
   // A delayed copy of a payload the client no longer waits for, typically
   // resent after a reconnect and confirmed already. The server refuses it as
-  // out of sync, and the request now active, if any, usually belongs to a newer
-  // payload, so how the copy ends must not affect that request.
-  #isStale(): boolean {
-    return this.#payload !== null && this.#registry.getMessageSender().isStale(this.#payload);
-  }
-
-  // A resynchronization can drop a payload while the active request still
-  // waits for its reply, and is sent only once that request ends. Ending it
-  // here keeps the resynchronization from waiting forever.
-  #endRequest(): void {
-    this.#registry.getRequestResponseTracker().endRequest();
-    this.#registry.getLoadingIndicatorStateHandler().stopLoading();
+  // out of sync, and the request now active, if any, belongs to a newer
+  // payload, so how the copy ends must not affect that request. A stale
+  // payload whose reply the active request still waits for is handled as
+  // usual: it was confirmed by a message pushed before its reply, or dropped by
+  // a resynchronization that waits for that request to end.
+  #isIgnored(awaited: boolean): boolean {
+    return !awaited && this.#payload !== null && this.#registry.getMessageSender().isStale(this.#payload);
   }
 
   /**
    * Reports a failed request to the connection-state handler, unless the
    * message sender no longer waits for the payload (see
-   * {@link MessageSender.isStale}). If the active request still waits for a
-   * reply to such a payload, it is ended.
+   * {@link MessageSender.isStale}) and the active request no longer waits for
+   * it.
    *
    * @param xhr - the request that failed
    * @param error - the exception that a synchronous failure threw, or `null` for
    *          a response other than 200
    */
   onFail(xhr: XMLHttpRequest, error: Error | null): void {
-    if (this.#isStale()) {
+    if (this.#isIgnored(this.#payload !== null && this.#registry.getMessageSender().isAwaitingReply(this.#payload))) {
       Console.debug('Ignoring a failed request for a payload that is no longer pending');
-      if (this.#registry.getMessageSender().isAwaitingReply(this.#payload!)) {
-        this.#endRequest();
-      }
       return;
     }
     // Java passes the field, and documents the payload as never null: send()
@@ -150,8 +142,8 @@ export class XhrResponseHandler {
   /**
    * Routes a successful response to the message handler, or reports invalid
    * content when it does not parse. A response to a payload the message sender
-   * no longer waits for (see {@link MessageSender.isStale}) is ignored. If the
-   * active request still waits for that reply, it is ended.
+   * no longer waits for (see {@link MessageSender.isStale}) is ignored, unless
+   * the active request still waits for that reply.
    *
    * @param xhr - the request that succeeded
    */
@@ -166,12 +158,9 @@ export class XhrResponseHandler {
     if (this.#payload !== null) {
       messageSender.replyArrived(this.#payload);
     }
-    if (this.#isStale()) {
+    if (this.#isIgnored(awaited)) {
       Console.debug(`Ignoring a reply to a payload that is no longer pending: ${responseText}`);
       dispatchMessageEnd(message, 'discarded');
-      if (awaited) {
-        this.#endRequest();
-      }
       return;
     }
     const json = parseJson(responseText);

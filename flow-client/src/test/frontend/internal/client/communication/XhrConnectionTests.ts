@@ -7,7 +7,10 @@ import {
 } from '../../../../../main/frontend/internal/client/communication/XhrConnection';
 import { VaadinServerMessage } from '../../../../../main/frontend/internal/client/communication/VaadinServerMessage';
 import { MessageHandler } from '../../../../../main/frontend/internal/client/communication/MessageHandler';
-import { MessageSender } from '../../../../../main/frontend/internal/client/communication/MessageSender';
+import {
+  MessageSender,
+  ResynchronizationState
+} from '../../../../../main/frontend/internal/client/communication/MessageSender';
 import { RequestResponseTracker } from '../../../../../main/frontend/internal/client/communication/RequestResponseTracker';
 import { ClientEvents } from '../../../../../main/frontend/internal/client/ClientEvents';
 import { UILifecycle, UIState } from '../../../../../main/frontend/internal/client/UILifecycle';
@@ -49,7 +52,6 @@ function makeRegistry() {
 function makeClient() {
   const log = { stopLoadings: 0, unrecoverableErrors: 0, connectionOks: 0, connectionFailures: 0 };
   const xhrs: XhrResponseHandler[] = [];
-  const sent: Array<Record<string, unknown>> = [];
   let invocations: unknown[] = [];
   const registry: TestRegistry = testRegistry({
     ClientEvents: new ClientEvents(),
@@ -63,7 +65,6 @@ function makeClient() {
     },
     XhrConnection: {
       send: (payload: Record<string, unknown>) => {
-        sent.push(payload);
         const handler = new XhrResponseHandler(registry);
         handler.setPayload(payload);
         xhrs.push(handler);
@@ -120,7 +121,6 @@ function makeClient() {
       invocations.push({ type: 'event' });
       registry.getMessageSender().sendInvocationsToServer();
     },
-    messageSent: (index: number) => sent[index],
     reply: (xhr: XhrResponseHandler, json: Record<string, unknown>) =>
       xhr.onSuccess({ responseText: JSON.stringify(json) } as XMLHttpRequest)
   };
@@ -384,29 +384,45 @@ describe('XhrConnection', () => {
         });
       }
 
-      for (const ending of ['reply', 'failure']) {
-        it(`sends the resync once a payload it dropped in flight ends with a ${ending}`, () => {
-          const client = makeClient();
-          client.act(); // client id 0, in flight
-          // As after giving up on an out-of-order message: the resync drops the
-          // payload and waits for its request to end.
-          client.registry.getMessageSender().resynchronize();
-          expect(client.xhrs).to.have.length(1);
-          const stopLoadings = client.log.stopLoadings;
+      it('applies the reply of a payload a resync dropped in flight, ending its request', () => {
+        const client = makeClient();
+        client.act(); // client id 0, in flight
+        // As after giving up on an out-of-order message: the resync drops the
+        // payload and waits for its request to end.
+        client.registry.getMessageSender().resynchronize();
+        expect(client.xhrs).to.have.length(1);
 
-          if (ending === 'reply') {
-            client.reply(client.xhrs[0], { syncId: 0, clientId: 1 });
-          } else {
-            client.xhrs[0].onFail({ status: 0 } as XMLHttpRequest, null);
-          }
+        client.reply(client.xhrs[0], { syncId: 0, clientId: 1 });
 
-          expect(client.xhrs).to.have.length(2);
-          expect(client.messageSent(1).resynchronize).to.be.true;
-          expect(client.registry.getRequestResponseTracker().hasActiveRequest()).to.be.true;
-          expect(client.log.connectionFailures).to.equal(0);
-          expect(client.log.stopLoadings).to.equal(stopLoadings + 1);
-        });
-      }
+        expect(client.messages.at(-1)!.outcome).to.equal('applied');
+        expect(client.registry.getRequestResponseTracker().hasActiveRequest()).to.be.false;
+      });
+
+      it('reports the failure of a payload a resync dropped in flight', () => {
+        const client = makeClient();
+        client.act(); // client id 0, in flight
+        client.registry.getMessageSender().resynchronize();
+
+        client.xhrs[0].onFail({ status: 0 } as XMLHttpRequest, null);
+
+        expect(client.log.connectionFailures).to.equal(1);
+      });
+
+      it('applies the reply to a payload a pushed message confirmed first', () => {
+        const client = makeClient();
+        client.act(); // client id 0, in flight
+        // Pushed by the server while it handled the payload, so it arrives first.
+        client.registry.getMessageHandler().handleMessage({ syncId: 0, clientId: 1, meta: { async: true } });
+        const sender = client.registry.getMessageSender();
+        expect(sender.hasQueuedMessages()).to.be.false;
+
+        client.reply(client.xhrs[0], { syncId: 1, clientId: 1 });
+
+        expect(client.messages.at(-1)!.outcome).to.equal('applied');
+        expect(client.registry.getRequestResponseTracker().hasActiveRequest()).to.be.false;
+        expect(sender.getResynchronizationState()).to.equal(ResynchronizationState.NOT_ACTIVE);
+        expect(client.xhrs).to.have.length(1);
+      });
 
       it('still stops the UI on an application error replying to a pending payload', () => {
         const client = makeClient();

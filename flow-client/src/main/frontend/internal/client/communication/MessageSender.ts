@@ -558,9 +558,9 @@ export class MessageSender {
 
   /**
    * Checks whether the active request is still waiting for a reply to the given
-   * payload. That can be the case for a stale payload when a resynchronization
-   * dropped it while it was in flight: the resynchronization then waits for
-   * that request to end.
+   * payload. That can be the case for a stale payload too: a message pushed
+   * before the reply can confirm it, and a resynchronization can drop it while
+   * it is in flight.
    *
    * @param payload - a payload sent over XHR
    * @returns true if a request is active, the payload was transmitted last, and
