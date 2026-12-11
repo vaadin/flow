@@ -1550,6 +1550,32 @@ class VaadinServiceTest {
     }
 
     @Test
+    void cleanupSession_newUIClosedByApplicationAfterSessionEmptied_sessionStaysOpen() {
+        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        MockVaadinSession session = createSessionServedByRequest(service);
+        session.lock();
+        try {
+            UI abandoned = addUI(session);
+            service.cleanupSession(session);
+            abandoned.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+            service.cleanupSession(session);
+            // A request whose new UI the application closes right away
+            addUI(session).close();
+            service.cleanupSession(session);
+            assertTrue(session.getUIs().isEmpty());
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        letHeartbeatIntervalPass(service);
+
+        service.closeAbandonedUIs();
+
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+    }
+
+    @Test
     void cleanupSession_sessionWithoutUIs_sessionStaysOpen() {
         MockVaadinServletService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
@@ -1608,6 +1634,7 @@ class VaadinServiceTest {
             session.unlock();
             CurrentInstance.clearAll();
         }
+        letHeartbeatIntervalPass(service);
         service.closeAbandonedUIs();
 
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));

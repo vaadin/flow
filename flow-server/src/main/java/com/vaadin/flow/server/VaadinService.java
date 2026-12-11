@@ -1908,10 +1908,13 @@ public abstract class VaadinService implements Serializable {
     void cleanupSession(VaadinSession session) {
         if (isSessionActive(session)) {
             sessionsServed.add(session);
+            boolean hadUIs = !session.getUIs().isEmpty();
             if (closeAndRemoveInactiveUIs(session)) {
                 sessionsEmptiedByRequest.put(session,
                         System.currentTimeMillis());
-            } else if (!session.getUIs().isEmpty()) {
+            } else if (hadUIs) {
+                // A UI has appeared since, or the last one was closed for
+                // another reason, so the session is no longer abandoned
                 sessionsEmptiedByRequest.remove(session);
             }
         } else {
