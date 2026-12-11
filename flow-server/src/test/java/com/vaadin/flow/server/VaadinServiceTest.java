@@ -1735,6 +1735,31 @@ class VaadinServiceTest {
     }
 
     @Test
+    void init_heartbeatsDisabled_noCleanupScheduled()
+            throws InterruptedException {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setHeartbeatInterval(-1);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration, false);
+        AtomicInteger executed = new AtomicInteger();
+        CountDownLatch manyExecuted = new CountDownLatch(100);
+        service.init(new MockInstantiator(event -> event.setExecutor(task -> {
+            executed.incrementAndGet();
+            manyExecuted.countDown();
+            task.run();
+        })));
+        try {
+            // A cleanup scheduled without a delay would reschedule itself
+            // right away, over and over
+            assertFalse(manyExecuted.await(1, TimeUnit.SECONDS),
+                    "No cleanup should run while heartbeats are disabled, but the executor ran "
+                            + executed.get() + " tasks");
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @Test
     void closeAbandonedUIs_executorRejectsOrFails_cleanupStillRuns()
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
