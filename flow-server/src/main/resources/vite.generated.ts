@@ -812,30 +812,20 @@ export const vaadinConfig: UserConfigFn = (env) => {
       },
       //#vitePluginFileSystemRouter#
       checker({
-        // A build starts tsc in this folder and passes it the tsconfig path
-        // relative to it. It defaults to Vite's root, the frontend folder.
-        // When that folder is a symlink, tsc resolves the relative path from
-        // the symlink's target and misses the project's tsconfig.json.
+        // tsconfig.json is generated next to package.json, so run the checker
+        // from this folder rather than from Vite's root, the frontend folder.
+        // A build passes tsc the tsconfig path relative to the folder tsc
+        // starts in. From a symlinked frontend folder, that path would start
+        // with "..", which the OS resolves from the symlink's target.
         root: dirname,
         typescript: {
-          // tsconfig.json is generated next to package.json, not in the
-          // frontend folder Vite uses as its root. TypeScript 7 no longer
-          // exposes the compiler API to Node, so the checker falls back to
-          // running tsc as a separate process and resolves the config
-          // strictly against this root without searching parent folders.
-          // The two commands need a different root because the checker
-          // starts tsc differently in each. A build assembles one command
-          // string and hands it to a shell, which splits it on spaces, so an
-          // absolute root breaks for a project directory containing a space.
-          // Vite is always spawned with the project root as its working
-          // directory, which is this directory, so "." resolves to the same
-          // tsconfig. The dev server instead locates the tsc binary with
-          // Node's require relative to this root. We point it at the alias
-          // Flow ships TypeScript under (@typescript/native) so the checker
-          // spawns the native compiler through its bin/tsc entry point.
-          // The separate typescript alias provides the classic TS6 compiler
-          // API for tools such as eslint.
-          root: env.command === 'build' ? '.' : dirname,
+          // TypeScript 7 no longer exposes the compiler API to Node, so the
+          // checker runs tsc as a separate process. The dev server locates
+          // the tsc binary with Node's require relative to the root. We point
+          // it at the alias Flow ships TypeScript under (@typescript/native)
+          // so the checker spawns the native compiler through its bin/tsc
+          // entry point. The separate typescript alias provides the classic
+          // TS6 compiler API for tools such as eslint.
           typescriptPath: '@typescript/native',
         }
       }),
