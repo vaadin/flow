@@ -28,22 +28,24 @@ import org.slf4j.LoggerFactory;
 
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.base.devserver.hotswap.VaadinHotswapper;
-import com.vaadin.base.devserver.startup.DevModeInitializer;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
+import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
+import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractConfiguration;
 import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.TaskGenerateJsDefinitions;
+import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 
 /**
@@ -64,6 +66,12 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * it just read. Without the dev server, a bundle is what the browser runs and
  * only a build produces a new one, so the change is reported instead.
  * <p>
+ * A module that a definition now imports with {@link JsDefinitionImport} is
+ * different. The imports of the application load such modules, as they load a
+ * {@code @JsModule}, and only a restart writes them again. So a definition that
+ * imports a module the application did not load when it started is reported as
+ * needing a restart, also with the dev server.
+ * <p>
  * The comparison is against the generated file the bundle was built from, which
  * is what the browser can run, and it uses the same rendering the build wrote,
  * so the declared JavaScript of every method and the number of arguments it
@@ -81,6 +89,11 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * generated as part of every definition that extends it. Redefining such an
  * interface is handled the same way: the definitions the generated file names
  * that extend it are written again or reported.
+ * <p>
+ * A method whose imports name a module that can not be found is not written to
+ * the file, as the frontend dev server would stop on the import. The module is
+ * logged with the error a build stops with, rather than reported as a change a
+ * restart applies: the restart stops on it too, until the module is there.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  * 
@@ -130,6 +143,11 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             // so what comes back is what could not be applied
             missing = TaskGenerateJsDefinitions.updateJsDefinitions(options,
                     definitions);
+            List<Class<?>> unregistered = TaskGenerateJsDefinitions
+                    .findUnregisteredImports(options, definitions);
+            if (!unregistered.isEmpty()) {
+                warnAboutUnregisteredImports(unregistered);
+            }
         } else {
             // What a browser has without the dev server is a bundle, which
             // only a build produces, so a change can only be reported
@@ -151,10 +169,11 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
     private static void updateStringFallbacks(VaadinService service,
             Set<Class<?>> changed) {
         try {
-            if (TaskGenerateJsDefinitions.updateStringFallbacks(
-                    DevModeInitializer.getServletResourceOutputDirectory(
-                            service.getDeploymentConfiguration()),
-                    changed)) {
+            if (TaskGenerateJsDefinitions
+                    .updateStringFallbacks(
+                            FrontendUtils.getServletResourceOutputDirectory(
+                                    service.getDeploymentConfiguration()),
+                            changed)) {
                 JsStringFallbacks.reloadFallbacks(service);
             }
         } catch (UncheckedIOException e) {
@@ -170,9 +189,9 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      * it, whether or not it is a definition itself.
      */
     private static boolean declaresJavaScript(Class<?> type) {
-        return type.isInterface() && ReflectTools.getCurrentPublicMethods(type)
-                .stream().anyMatch(method -> method
-                        .isAnnotationPresent(JsExpression.class));
+        return type.isInterface()
+                && ReflectTools.getCurrentPublicMethods(type).stream().anyMatch(
+                        method -> JsCall.declaredExpression(method) != null);
     }
 
     /**
@@ -234,14 +253,17 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
 
     /**
      * The least the generated file needs to be read and written: where the
-     * project is and where its frontend folder is. No class finder, since what
-     * the file has to hold is passed in rather than scanned for.
+     * project is and where its frontend folder is, and a class finder that only
+     * finds resources, which tell whether the module of an import is a frontend
+     * file of a jar. It finds no classes, since what the file has to hold is
+     * passed in rather than scanned for.
      */
     private static Options buildOptions(VaadinService service) {
         AbstractConfiguration configuration = service
                 .getDeploymentConfiguration();
         return new Options(service.getContext().getAttribute(Lookup.class),
-                null, configuration.getProjectFolder()).withFrontendDirectory(
+                new ClassFinder.DefaultClassFinder(service.getClassLoader()),
+                configuration.getProjectFolder()).withFrontendDirectory(
                         FrontendUtils.getProjectFrontendDir(configuration));
     }
 
@@ -258,6 +280,28 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
         getLogger().warn(
                 "The JavaScript declared by {} is not the JavaScript the frontend bundle carries. "
                         + "It is collected into the bundle when the frontend is built, so a call made through the definition keeps running the previous version, or finds no function at all, until the application is restarted.",
+                definitions.stream().map(Class::getName)
+                        .collect(Collectors.joining(", ")));
+    }
+
+    /**
+     * Warns that the given interfaces import modules that the application did
+     * not load when it started.
+     * <p>
+     * Package-private so that what a change is warned about can be asserted.
+     *
+     * @param definitions
+     *            the JavaScript definitions whose modules are not loaded, never
+     *            empty
+     */
+    void warnAboutUnregisteredImports(List<Class<?>> definitions) {
+        Logger logger = getLogger();
+        if (!logger.isWarnEnabled()) {
+            return;
+        }
+        logger.warn(
+                "{} imports a module that the application did not load when it started. "
+                        + "Modules imported with @JsDefinitionImport are loaded with the views, as a @JsModule is, so a call made through the definition fails until the application is restarted.",
                 definitions.stream().map(Class::getName)
                         .collect(Collectors.joining(", ")));
     }

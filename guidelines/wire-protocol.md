@@ -282,12 +282,21 @@ wire shape:
 - **Declared JavaScript** — `Page.executeJs(Class)` and
   `Element.executeJs(Class)` with an interface annotated with
   `@JsDefinition` that extends `JsInvokers`, whose methods carry their JavaScript in
-  `@JsExpression`. The build collects every such method into the bundle as
+  `@JsExpression`, and `Page.executeModuleJs(Class)` with one that extends
+  `JsModuleInvokers`, whose methods run with a module as `this`: the one
+  the declaring interface imports with a `@JsDefinitionImport` without
+  names. There a method without `@JsExpression` calls the module's export
+  of the same name. The build collects every such method into the bundle as
   a function, so nothing is compiled in the browser: this is the path that
   works under a content security policy without `unsafe-eval`. An optimized
   production build collects only the definitions the bytecode scanner
   reaches, plus those in flow-server's jar and the `@JsStringFallback`
   interfaces; `@Uses` on a reached class keeps one it does not reach.
+  The modules a definition imports with `@JsDefinitionImport` go into the
+  chunks of the views that reach it, as a `@JsModule` of a reached class
+  does. A chunk registers them in `window.Vaadin.Flow.jsDefinitionModules`
+  when it loads, and a function takes them from there. A call whose module
+  no loaded chunk registered fails through its error channel.
 
 ### Server side
 
@@ -311,6 +320,19 @@ and for declared JavaScript also the `JsCall` it came from — wrap it in a
   and retains the rest; detaching the owner discards them. **New code
   must not assume an `executeJs` issued during a request is sent in that
   request's response.**
+- The owner of a call of declared JavaScript made through the page is the
+  first `Element`, other `Node` or `Component` parameter of the method
+  that is not annotated with `@OptionalElement`, so
+  `module.method(element)` is held the same way as
+  `element.executeJs(Class)`: it is scheduled through the same path and
+  queued when the response is written. A connector setup call that has to
+  run before the element's other calls marks its element parameter with
+  `@OptionalElement`, so it is owned by the root node and queued when made.
+  A call without such a parameter, or of a method annotated with
+  `@OptionalElement`, is owned by the root node and sent with the next
+  response. `Element.executeJs(Class)` refuses an interface with a method
+  annotated with `@OptionalElement`, since its calls are always owned by
+  the element.
 - `then(...)` subscribes to the return value and throws
   `IllegalStateException` once the invocation has been sent. When there
   is a subscriber, `UidlWriter` appends two return-channel parameters,
@@ -350,11 +372,14 @@ parameters. The constant is one of two things:
   `this.scrollTop = $0`. `n` (`UIDL_KEY_JS_ARGUMENT_COUNT`) is added only
   for a variadic method, whose rest parameter the client cannot count.
   The parameters are `[arguments…, element, success?, error?]`, with
-  `null` as the element for `Page.executeJs(Class)`.
+  `null` as the element for `Page.executeJs(Class)` and
+  `Page.executeModuleJs(Class)`. For the latter the generated function,
+  not the wire, supplies the module as `this`.
 
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step
-further and sends no JavaScript at all.
+further and sends no JavaScript code over the wire at all; the code ships in
+the frontend bundle.
 
 Parameters are encoded by `JacksonCodec.encodeWithTypeInfo`. Native JSON
 types travel as themselves; everything JSON has no representation for
@@ -431,14 +456,15 @@ it, and by its function id otherwise.
 
 ### Constraints this puts on new code
 
-- **Prefer declared JavaScript for new framework code.** It works without
-  `unsafe-eval`, sends no JavaScript, and keeps Java names off the wire.
-- **Never concatenate values into an expression** — pass them as
-  parameters. See [Browser Integration](browser-integration.md) for the
-  full set of rules around calling into the browser. On the wire this is
-  also a leak: every distinct expression string becomes a pool entry
-  that is never evicted, so an expression with a value baked in adds one
-  per call for the lifetime of the UI.
+- **Declared JavaScript** is what the Client-Side JavaScript section of
+  [`CONVENTIONS.md`](../CONVENTIONS.md#client-side-javascript) asks for in
+  new framework code, because of the properties above: it works without
+  `unsafe-eval`, sends no JavaScript code over the wire at runtime, and keeps
+  Java names off the wire.
+- **A value concatenated into an expression is a leak.** Every distinct
+  expression string becomes a pool entry that is never evicted, so an
+  expression with a value baked in adds one per call for the lifetime of
+  the UI.
 - **Keep what an invocation runs stable.** For the same reason, do not
   generate expression variants per case — one expression with parameters
   is one constant, sent once.

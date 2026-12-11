@@ -33,8 +33,8 @@ import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.js.JsCall;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 
 /**
  * Utility for encoding objects to and from JSON.
@@ -123,7 +123,6 @@ public class JacksonCodec {
         return obj;
     }
 
-    @SuppressWarnings("removal")
     private static JsonNode encodeJsFunction(JsFunction value) {
         JsCall declaredCall = value.getDeclaredCall();
         if (declaredCall != null) {

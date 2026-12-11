@@ -19,6 +19,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,7 @@ import java.util.regex.Pattern;
 import org.apache.commons.io.IOUtils;
 import org.hamcrest.Matcher;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
@@ -37,6 +39,11 @@ import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.StringUtil;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.internal.DependencyTrigger;
 import com.vaadin.flow.server.LoadDependenciesOnStartup;
@@ -413,6 +420,143 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     @JavaScript("./lazy-component-javascript.js")
     public static class CloneView extends Component {
 
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./connector.js")
+    // Without an extension, as the bundler finds it
+    @JsDefinitionImport(from = "./connector-helper", exports = "format")
+    // A file of a jar
+    @JsDefinitionImport(from = "./jar-exact.js", exports = "exact")
+    // Files of an npm package, one found as pkg-connector.ts and one not
+    // installed, which is imported anyway, as a @JsModule is
+    @JsDefinitionImport(from = "@vaadin/test-pkg/pkg-connector", exports = "pkg")
+    @JsDefinitionImport(from = "@vaadin/test-pkg/missing-connector", exports = "missingPkg")
+    // A quote, which ended the string in the generated chunk
+    @JsDefinitionImport(from = "./it's-connector.js", exports = "quoted")
+    public interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(String id);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./project.js", namespace = "project")
+    public interface ProjectJs extends JsInvokers {
+        @JsExpression("project.run(this)")
+        void run();
+    }
+
+    // Reached by no route, so no chunk registers its module
+    @JsDefinition
+    @JsDefinitionImport(from = "./unreached.js", exports = "unreached")
+    public interface UnreachedJs extends JsInvokers {
+        @JsExpression("unreached(this)")
+        void run();
+    }
+
+    @Route("connector")
+    public static class ConnectorView extends Component {
+        ConnectorJs connector;
+        ProjectJs project;
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./root-connector.js")
+    public interface RootConnectorJs extends JsModuleInvokers {
+        void initLazy(String id);
+    }
+
+    // Eager, as the root route is by default
+    @Route("")
+    public static class RootConnectorView extends Component {
+        RootConnectorJs connector;
+    }
+
+    @Test
+    void definitionImports_registeredByTheChunkOfTheRouteReachingIt()
+            throws Exception {
+        createExpectedLazyImports();
+        for (String module : List.of("./connector.js", "./connector-helper.ts",
+                "./project.js", "./it's-connector.js",
+                "@vaadin/test-pkg/pkg-connector.ts", "./root-connector.js",
+                "./unreached.js")) {
+            createExpectedImport(frontendDirectory, nodeModulesPath, module);
+        }
+        Class<?>[] testClasses = { ConnectorJs.class, ProjectJs.class,
+                ConnectorView.class, RootConnectorJs.class,
+                RootConnectorView.class, OtherView.class, UI.class };
+        // As the jars hold them and the build copies them
+        File jarResources = new File(
+                new File(frontendDirectory, FrontendUtils.GENERATED),
+                FrontendUtils.JAR_RESOURCES_FOLDER);
+        ClassFinder classFinder = Mockito.spy(getClassFinder(testClasses));
+        File copied = new File(jarResources, "jar-exact.js");
+        Files.writeString(copied.toPath(), "");
+        Mockito.doReturn(copied.toURI().toURL()).when(classFinder)
+                .getResource("META-INF/resources/frontend/jar-exact.js");
+
+        Options options = createOptions(classFinder);
+        updater = new UpdateImports(options);
+        updater.run();
+
+        Map<File, List<String>> output = updater.getOutput();
+        // What tells a hotswapped definition whose module is not registered
+        // reads the files as they are written
+        for (Map.Entry<File, List<String>> file : output.entrySet()) {
+            Files.createDirectories(file.getKey().getParentFile().toPath());
+            Files.write(file.getKey().toPath(), file.getValue());
+        }
+        assertEquals(List.of(UnreachedJs.class),
+                TaskGenerateJsDefinitions.findUnregisteredImports(options,
+                        List.of(ConnectorJs.class, ProjectJs.class,
+                                RootConnectorJs.class, UnreachedJs.class)));
+        List<String> connectorChunk = output.entrySet().stream()
+                .filter(entry -> entry.getKey().getName().contains("chunk-"))
+                .map(Map.Entry::getValue)
+                .filter(lines -> lines.stream().anyMatch(
+                        line -> line.contains("\"Frontend/connector.js\"")))
+                .findAny().orElseThrow();
+        // The imports of the definitions the route reaches, by definition
+        // and then by module, also those of a definition that runs on an
+        // element
+        List<String> registrations = List.of("Frontend/connector-helper",
+                "Frontend/connector.js", "Frontend/it's-connector.js",
+                "Frontend/generated/jar-resources/jar-exact.js",
+                "@vaadin/test-pkg/missing-connector",
+                "@vaadin/test-pkg/pkg-connector", "Frontend/project.js");
+        for (int i = 0; i < registrations.size(); i++) {
+            // Written as the generated functions write the key they look up
+            String path = "\"" + registrations.get(i) + "\"";
+            assertOnce("import * as $jsDefinitionModule_" + i + " from " + path
+                    + ";", connectorChunk);
+            assertOnce(
+                    "window.Vaadin.Flow.jsDefinitionModules[" + path
+                            + "] = $jsDefinitionModule_" + i + ";",
+                    connectorChunk);
+        }
+        List<String> mainLines = output
+                .get(FrontendUtils.getFlowGeneratedImports(frontendDirectory));
+        assertOnce(
+                "import * as $jsDefinitionModule_0 from \"Frontend/root-connector.js\";",
+                mainLines);
+        assertOnce(
+                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/root-connector.js\"] = $jsDefinitionModule_0;",
+                mainLines);
+        output.forEach((file, lines) -> {
+            // Neither the main imports nor the chunk of the other route
+            if (lines != connectorChunk) {
+                assertFalse(lines.stream().anyMatch(
+                        line -> line.contains("\"Frontend/connector.js\"")
+                                || line.contains("\"Frontend/project.js\"")),
+                        file.getName());
+            }
+            // Not in a chunk, since the root route is loaded eagerly
+            if (lines != mainLines) {
+                assertFalse(
+                        lines.stream().anyMatch(
+                                line -> line.contains("root-connector.js")),
+                        file.getName());
+            }
+        });
     }
 
     @Test

@@ -19,6 +19,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -164,6 +166,89 @@ public final class StringUtil {
                     String.valueOf(entry.getValue()));
         }
         return handled;
+    }
+
+    /**
+     * Replaces the comments of the given JavaScript and the contents of its
+     * string and template literals with spaces, so that a pattern can be
+     * matched against the code alone. The result has the same length as the
+     * code, so a match is at the same index in both. Quotes and line breaks are
+     * kept. The code inside <code>${&hellip;}</code> of a template literal is
+     * kept, as it is code. A regular expression literal is not recognized, so a
+     * quote in one is taken for the start of a literal and a <code>//</code>
+     * for the start of a comment.
+     * <p>
+     * Unlike {@link #removeComments(String, boolean)}, this keeps the length of
+     * the code and knows template literals.
+     *
+     * @param code
+     *            the JavaScript, not <code>null</code>
+     * @return the code with comments and the contents of literals blanked
+     * @since 25.4
+     */
+    public static String blankCommentsAndStrings(String code) {
+        StringBuilder result = new StringBuilder(code.length());
+        // The open braces of each enclosing ${...}, innermost last
+        Deque<Integer> substitutions = new ArrayDeque<>();
+        int braces = 0;
+        char quote = 0;
+        int index = 0;
+        while (index < code.length()) {
+            char c = code.charAt(index);
+            char next = index + 1 < code.length() ? code.charAt(index + 1) : 0;
+            if (quote == 0 && c == '/' && next == '/') {
+                int end = code.indexOf('\n', index);
+                end = (end < 0) ? code.length() : end;
+                blank(code, index, end, result);
+                index = end;
+            } else if (quote == 0 && c == '/' && next == '*') {
+                int end = code.indexOf("*/", index + 2);
+                end = (end < 0) ? code.length() : (end + 2);
+                blank(code, index, end, result);
+                index = end;
+            } else if (quote == 0) {
+                if (c == '\'' || c == '"' || c == '`') {
+                    quote = c;
+                } else if (c == '{') {
+                    braces++;
+                } else if (c == '}') {
+                    if (braces == 0 && !substitutions.isEmpty()) {
+                        braces = substitutions.pop();
+                        quote = '`';
+                    } else {
+                        braces--;
+                    }
+                }
+                result.append(c);
+                index++;
+            } else if (c == '\\') {
+                int end = Math.min(index + 2, code.length());
+                blank(code, index, end, result);
+                index = end;
+            } else if (c == quote || (c == '\n' && quote != '`')) {
+                // A line break ends a string that is not closed
+                quote = 0;
+                result.append(c);
+                index++;
+            } else if (quote == '`' && c == '$' && next == '{') {
+                substitutions.push(braces);
+                braces = 0;
+                quote = 0;
+                result.append("${");
+                index += 2;
+            } else {
+                blank(code, index, index + 1, result);
+                index++;
+            }
+        }
+        return result.toString();
+    }
+
+    private static void blank(String code, int start, int end,
+            StringBuilder result) {
+        for (int index = start; index < end; index++) {
+            result.append(code.charAt(index) == '\n' ? '\n' : ' ');
+        }
     }
 
     private static String normalize(String str,

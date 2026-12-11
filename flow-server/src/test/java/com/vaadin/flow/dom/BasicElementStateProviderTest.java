@@ -99,6 +99,26 @@ class BasicElementStateProviderTest {
     }
 
     @Test
+    void attachExistingElement_hiddenParent_asksTheClientAnyway() {
+        MockUI ui = new MockUI();
+        Element parent = ElementFactory.createDiv();
+        ui.getElement().appendChild(parent);
+        parent.setVisible(false);
+
+        BasicElementStateProvider.get().attachExistingElement(parent.getNode(),
+                "label", null, child -> {
+                });
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        assertEquals(List.of("attachExistingElement"),
+                ui.getInternals().dumpPendingJavaScriptInvocations().stream()
+                        .map(invocation -> invocation.getInvocation()
+                                .getJsCall().methodName())
+                        .toList(),
+                "the server waits for the answer, so the call must not wait for the parent to be shown");
+    }
+
+    @Test
     void attachExistingElement_asksTheClientWithTheProposedNode() {
         MockUI ui = new MockUI();
         Element parent = ElementFactory.createDiv();

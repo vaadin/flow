@@ -15,6 +15,15 @@ env:
   # The native image build needs GraalVM, and the one for JDK 21 rejects the
   # AOT output of Spring Boot 4. The classes are still compiled for 21.
   GRAALVM_VERSION: '25'
+  # The same Maven flags validation.yml sets, for the same reasons. See the
+  # note there. Artifacts the mirror lacked are cached under the
+  # central-direct id from the global settings file. A build without that file
+  # treats them as unavailable and checks each one again online.
+  MAVEN_ARGS: >-
+    -gs ${{ github.workspace }}/.github/maven/settings.xml
+    -Daether.connector.http.retryHandler.count=3
+    -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504,403
+    -Daether.connector.http.connectionMaxTtl=25
 jobs:
   native-tests:
     # The Spring Boot test application packaged as a native image. Building it
@@ -62,7 +71,7 @@ jobs:
         run: |
           # -Dnative compiles the application to a native binary and starts
           # that binary for the ITs instead of the application on the JVM.
-          cmd="mvn -V -B -ntp -e -pl flow-tests/vaadin-spring-tests/test-spring-native \
+          cmd="mvn -V -B -ntp -e -pl flow-tests/vaadin-spring-tests/test-spring-native-addon,flow-tests/vaadin-spring-tests/test-spring-native \
             -Dnative -Dcom.vaadin.testbench.Parameters.maxAttempts=2"
           set -x -e
           LOG=mvn-spring-native.out
@@ -145,14 +154,15 @@ jobs:
           reflection, proxy or resource hint in
           \`vaadin-spring/src/main/java/com/vaadin/flow/spring/springnative\`.
           Building the module's pom directly runs the same tests on the JVM,
-          which tells the two apart:
-          \`mvn verify -f flow-tests/vaadin-spring-tests/test-spring-native/pom.xml\`.
+          which tells the two apart, once its add-on is installed:
+          \`mvn install -f flow-tests/vaadin-spring-tests/test-spring-native-addon/pom.xml\`,
+          then \`mvn verify -f flow-tests/vaadin-spring-tests/test-spring-native/pom.xml\`.
 
           Reproduce locally with GraalVM on the path:
 
           \`\`\`sh
           mvn install -DskipTests -DskipITs -pl '!flow-plugins/flow-gradle-plugin'
-          mvn verify -pl flow-tests/vaadin-spring-tests/test-spring-native -Dnative
+          mvn verify -pl flow-tests/vaadin-spring-tests/test-spring-native-addon,flow-tests/vaadin-spring-tests/test-spring-native -Dnative
           \`\`\`
 
           This issue is updated by each nightly run and closed automatically

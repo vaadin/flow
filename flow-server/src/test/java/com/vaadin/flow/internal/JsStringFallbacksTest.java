@@ -37,6 +37,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.Key;
+import com.vaadin.flow.component.Shortcuts;
 import com.vaadin.flow.component.internal.BundledEventData;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.dom.DomListenerRegistration;
@@ -57,6 +59,7 @@ import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.ContentSecurityPolicyViolationException;
 import com.vaadin.flow.server.MockServletServiceSessionSetup;
 import com.vaadin.flow.shared.JsonConstants;
+import com.vaadin.tests.util.MockDeploymentConfiguration;
 import com.vaadin.tests.util.MockUI;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -91,6 +94,9 @@ class JsStringFallbacksTest {
 
         @JsExpression(IMPORT)
         JsFunction load();
+
+        @JsExpression("return (this.firstElementChild);")
+        JsFunction locateFirstChild();
     }
 
     @JsDefinition
@@ -216,6 +222,25 @@ class JsStringFallbacksTest {
         JsCall call = ui.onlyScheduledJsCall();
         assertEquals("setTitle", call.methodName());
         assertEquals(List.of("Inbox", 3), call.arguments());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentSecurityPolicyMode.class, names = { "WARN",
+            "STRICT" })
+    void reportingMode_matchingShortcutLocator_delegatesThroughDeclaredFunction(
+            ContentSecurityPolicyMode mode) {
+        setup.getDeploymentConfiguration().setContentSecurityPolicyMode(mode);
+
+        Shortcuts.setShortcutListenOnElement("this.firstElementChild", ui);
+        ui.addShortcutListener(() -> {
+        }, Key.ENTER).listenOn(ui);
+
+        JsCall delegate = ui.onlyScheduledJsCall();
+        assertEquals("registerKeydownDelegate", delegate.methodName());
+        JsCall locator = ((JsFunction) delegate.arguments().get(0))
+                .getDeclaredCall();
+        assertEquals(FunctionFallbacks.class, locator.definitionType());
+        assertEquals("locateFirstChild", locator.methodName());
     }
 
     @Test
@@ -354,6 +379,47 @@ class JsStringFallbacksTest {
     }
 
     @Test
+    void developmentMode_listWrittenToProject_readInsteadOfClassPathCopy(
+            @TempDir File project) throws IOException {
+        // As when the application runs from a packaged jar: the class path
+        // has another list than the one development mode wrote to the project
+        MockDeploymentConfiguration configuration = setup
+                .getDeploymentConfiguration();
+        configuration.setProductionMode(false);
+        configuration.setProjectFolder(project);
+        configuration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+        writeProjectList(project,
+                "[\"" + FocusFallbacks.class.getName() + "\"]");
+
+        ui.getElement().executeJs("this.focus()");
+
+        assertEquals(FocusFallbacks.class,
+                ui.onlyScheduledJsCall().definitionType());
+        Element element = ui.getElement();
+        assertThrows(ContentSecurityPolicyViolationException.class,
+                () -> element.executeJs("return this.scrollTop"));
+    }
+
+    @Test
+    void productionMode_listInProject_classPathListRead(@TempDir File project)
+            throws IOException {
+        MockDeploymentConfiguration configuration = setup
+                .getDeploymentConfiguration();
+        configuration.setProductionMode(true);
+        configuration.setProjectFolder(project);
+        configuration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+        writeProjectList(project,
+                "[\"" + FocusFallbacks.class.getName() + "\"]");
+
+        ui.getElement().executeJs("return this.scrollTop");
+
+        assertEquals(AddonFallbacks.class,
+                ui.onlyScheduledJsCall().definitionType());
+    }
+
+    @Test
     void strict_matchingFunctionBody_usesDeclaredFunction() {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
@@ -444,7 +510,6 @@ class JsStringFallbacksTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void warn_functionWithOtherNames_withArguments_sendsTheString() {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
@@ -520,6 +585,18 @@ class JsStringFallbacksTest {
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("readScrollTop"),
                 exception.getMessage());
+    }
+
+    /**
+     * Writes a list where development mode writes it in a Maven project.
+     */
+    private static void writeProjectList(File project, String json)
+            throws IOException {
+        File list = new File(project,
+                "target/classes/" + Constants.VAADIN_SERVLET_RESOURCES
+                        + Constants.JS_STRING_FALLBACKS_FILE);
+        list.getParentFile().mkdirs();
+        Files.writeString(list.toPath(), json);
     }
 
     /**
