@@ -6,7 +6,8 @@ const {
   selectReferenceVersion,
   collectChanges,
   findPullRequestChanges,
-  checkAgainstJapicmp
+  checkAgainstJapicmp,
+  fetchWithRetry
 } = require('./apiDiff');
 
 const PUBLISHED = [
@@ -191,4 +192,41 @@ test('the changes are checked against the semantic version japicmp reports', () 
   assert.strictEqual(checkAgainstJapicmp(new Map(), html('0.0.0')), null);
   assert.match(checkAgainstJapicmp(new Map(), html('0.0.1')), /add up to \+0\.0\.0/);
   assert.match(checkAgainstJapicmp(changes, '<html></html>'), /no semantic version/);
+});
+
+// Answers the requests in order with the given statuses, or throws for an Error
+function fakeFetch(...answers) {
+  const calls = [];
+  const fetchUrl = async (url, options) => {
+    calls.push(options.signal instanceof AbortSignal);
+    const answer = answers.shift();
+    if (answer instanceof Error) {
+      throw answer;
+    }
+    return { status: answer, ok: answer < 300 };
+  };
+  const delays = [];
+  return { calls, delays, options: { fetchUrl, sleep: async (ms) => delays.push(ms) } };
+}
+
+test('a download is tried again after a rate limit, a server error or a network error', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const fake = fakeFetch(429, new Error('socket hang up'), 503, 200);
+  assert.strictEqual((await fetchWithRetry('https://repo/a.jar', fake.options)).status, 200);
+  assert.deepStrictEqual(fake.calls, [true, true, true, true]);
+  assert.deepStrictEqual(fake.delays, [2000, 4000, 8000]);
+});
+
+test('a missing file is not downloaded again', async () => {
+  const fake = fakeFetch(404);
+  assert.strictEqual((await fetchWithRetry('https://repo/a.jar', fake.options)).status, 404);
+  assert.deepStrictEqual(fake.delays, []);
+});
+
+test('a download gives up after four attempts', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const failing = fakeFetch(502, 502, 502, 502, 200);
+  assert.strictEqual((await fetchWithRetry('https://repo/a.jar', failing.options)).status, 502);
+  const throwing = fakeFetch(...[1, 2, 3, 4].map((i) => new Error(`timeout ${i}`)));
+  await assert.rejects(fetchWithRetry('https://repo/a.jar', throwing.options), /timeout 4/);
 });

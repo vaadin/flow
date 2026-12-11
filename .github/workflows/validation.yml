@@ -1568,7 +1568,7 @@ jobs:
         run: node scripts/autoMerge.js
   api-diff-labeling:
     if: github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
-    timeout-minutes: 15
+    timeout-minutes: 20
     runs-on: ubuntu-26.04
     outputs:
       node-version: ${{ steps.frontend-tools.outputs.node-version }}
@@ -1576,12 +1576,18 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
+    env:
+      # scripts/apiDiff.js downloads the reference release and japicmp from
+      # the same mirror as the Maven builds, see MAVEN_ARGS
+      API_DIFF_MAVEN_REPOSITORY: https://maven-central.storage-download.googleapis.com/maven2
     steps:
       # Keep in sync with the job's timeout-minutes. Both builds below run
       # whole reactors and retry a transfer error. A retry that the job
-      # timeout cuts off would hide that error, so a retry must end a minute
-      # before the timeout. That minute is for the report, upload and
-      # cache-save steps that run after the builds.
+      # timeout cuts off would hide that error, so a retry must end well
+      # before the timeout. The six minutes left are for the steps that run
+      # after the builds: the API comparison, which takes about 20 seconds but
+      # may retry each download for up to two minutes, and the report, upload
+      # and cache-save steps, which take about 15 seconds.
       - name: Set retry deadline
         run: echo "MAVEN_RETRY_DEADLINE=$(( $(date +%s) + 14 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
@@ -1661,7 +1667,8 @@ jobs:
           echo "Building base version ${{ steps.base-version.outputs.BASE_API_VERSION }} from merge base ${{ steps.merge-base.outputs.merge_base_sha }} with ${{ env._BASE_REF }}"
           echo "Running in $(pwd)"
           "$GITHUB_WORKSPACE/scripts/runMavenWithRetry.sh" mvn-api-diff-base.out \
-            clean install -B -ntp -DskipTests
+            clean install dependency:build-classpath -B -ntp -DskipTests \
+            -Dmdep.includeScope=compile -Dmdep.outputFile=target/apidiff-classpath.txt
       - name: Use temporary flow version for PR
         # working-directory is not set, so it defaults back to the PR branch checkout
         run: |
@@ -1669,7 +1676,8 @@ jobs:
           mvn versions:set -DnewVersion=1111.3.2-SNAPSHOT -B
       - name: Build PR version
         # Only the top-level modules that produce a jar and do not set
-        # flow.apicmp.skip are compared, see scripts/apiDiff.js.
+        # flow.apicmp.skip are compared, see scripts/apiDiff.js, which also
+        # reads the classpath files that both builds write.
         # A full run's expected length, as in the Unit Test step.
         env:
           MAVEN_RETRY_DURATION: 240
@@ -1677,7 +1685,8 @@ jobs:
           MODULES=$(node scripts/apiDiff.js modules)
           echo "Building $MODULES"
           scripts/runMavenWithRetry.sh mvn-api-diff.out \
-            clean install -B -ntp -e -V -pl "$MODULES" -am -DskipTests -Dtest.use.hub=true
+            clean install dependency:build-classpath -B -ntp -e -V -pl "$MODULES" -am -DskipTests -Dtest.use.hub=true \
+            -Dmdep.includeScope=compile -Dmdep.outputFile=target/apidiff-classpath.txt
       - name: Calculate API version difference
         # Compares both the merge base and the PR against the reference
         # release, and counts only the changes found for the PR.

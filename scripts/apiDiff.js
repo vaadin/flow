@@ -29,15 +29,40 @@
  *     current directory (the pull request) against the reference version.
  *     Writes the japicmp reports and summary.md to <out> and appends
  *     `level=<x.y.z>` to $GITHUB_OUTPUT (printed if not set).
+ *
+ * If a build wrote the compile classpath of a module with
+ *   mvn dependency:build-classpath -Dmdep.includeScope=compile
+ *       -Dmdep.outputFile=target/apidiff-classpath.txt
+ * japicmp gets it as the classpath of both jars it compares, as with the
+ * japicmp Maven plugin before, so that it can follow superclasses and
+ * interfaces into other jars. The merge base jar is compared with the
+ * classpath of the merge base build, the pull request jar with that of the
+ * pull request build.
+ *
+ * Artifacts are downloaded from Maven Central, or from the repository that the
+ * API_DIFF_MAVEN_REPOSITORY environment variable names, such as a mirror.
  */
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { parseArgs } = require('util');
 
-const MAVEN_CENTRAL = 'https://repo1.maven.org/maven2';
+const MAVEN_REPOSITORY = (process.env.API_DIFF_MAVEN_REPOSITORY || 'https://repo1.maven.org/maven2').replace(/\/$/, '');
 const JAPICMP_VERSION = '0.22.0';
+// SHA-256 of japicmp-0.22.0-jar-with-dependencies.jar, whose SHA-1 matches
+// the one Maven Central publishes for it
+const JAPICMP_SHA256 = 'aa2a4d65323771d9b2f7702c1f33791ff4f848583d7299a8c1bf1373e5e2f64c';
+const CLASSPATH_FILE = 'apidiff-classpath.txt';
+// Statuses that Maven Central and its mirrors answer while overloaded or
+// rate limiting, as for the Maven builds in validation.yml
+const RETRIED_STATUSES = new Set([403, 429, 500, 502, 503, 504]);
+// The retries of one file take at most about two minutes, as the job has
+// little time left after its builds, see validation.yml
+const DOWNLOAD_ATTEMPTS = 4;
+const DOWNLOAD_TIMEOUT_MS = 25_000;
+const DOWNLOAD_BACKOFF_MS = 2_000;
 // The module whose releases decide the reference version. Every Flow release
 // publishes it.
 const REFERENCE_ARTIFACT = 'flow-server';
@@ -289,29 +314,66 @@ function findPullRequestChanges(baseChanges, headChanges) {
   return new Map([...headChanges].filter(([description]) => !baseChanges.has(description)));
 }
 
-async function download(url, file) {
-  if (fs.existsSync(file)) {
-    return file;
+/**
+ * Fetches a URL, and tries again after a growing delay when the request times
+ * out, fails on the network or gets one of RETRIED_STATUSES. Returns the last
+ * response, which may be an error; throws the last error if no response came.
+ */
+async function fetchWithRetry(url, { fetchUrl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    let failure;
+    try {
+      const response = await fetchUrl(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+      if (!RETRIED_STATUSES.has(response.status) || attempt === DOWNLOAD_ATTEMPTS) {
+        return response;
+      }
+      failure = `HTTP ${response.status}`;
+    } catch (error) {
+      if (attempt === DOWNLOAD_ATTEMPTS) {
+        throw error;
+      }
+      failure = error.message;
+    }
+    const delay = DOWNLOAD_BACKOFF_MS * 2 ** (attempt - 1);
+    console.error(`Fetching ${url} failed with ${failure}, trying again in ${delay / 1000} s`);
+    await sleep(delay);
   }
-  const response = await fetch(url);
+}
+
+/** Downloads a file, or returns null if the repository does not have it. */
+async function download(url, file, sha256) {
+  const response = await fetchWithRetry(url);
   if (response.status === 404) {
     return null;
   }
   if (!response.ok) {
     throw new Error(`Downloading ${url} failed with HTTP ${response.status}`);
   }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, Buffer.from(await response.arrayBuffer()));
+  const content = Buffer.from(await response.arrayBuffer());
+  if (sha256 && crypto.createHash('sha256').update(content).digest('hex') !== sha256) {
+    throw new Error(`${url} does not have the expected SHA-256 checksum`);
+  }
+  fs.writeFileSync(file, content);
   return file;
 }
 
 function buildArtifactUrl(groupId, artifactId, version, classifier) {
   const suffix = classifier ? `-${classifier}` : '';
-  return `${MAVEN_CENTRAL}/${groupId.replace(/\./g, '/')}/${artifactId}/${version}/${artifactId}-${version}${suffix}.jar`;
+  return `${MAVEN_REPOSITORY}/${groupId.replace(/\./g, '/')}/${artifactId}/${version}/${artifactId}-${version}${suffix}.jar`;
 }
 
-function runJapicmp(japicmp, changeTypeLevels, oldJar, newJar, xmlFile, htmlFile) {
+/** The classpath a build wrote for a module, see the top of the file, or null. */
+function readClasspath(dir, module) {
+  return readSource(path.join(dir, module, 'target', CLASSPATH_FILE))?.trim() || null;
+}
+
+function runJapicmp(japicmp, changeTypeLevels, classpath, oldJar, newJar, xmlFile, htmlFile) {
+  // Classes that are still missing, such as optional dependencies of a
+  // dependency, must not stop the comparison
   const args = ['-jar', japicmp, '-o', oldJar, '-n', newJar, '-m', '--ignore-missing-classes', '-x', xmlFile];
+  if (classpath) {
+    args.push('--old-classpath', classpath, '--new-classpath', classpath);
+  }
   if (htmlFile) {
     args.push('--html-file', htmlFile);
   }
@@ -354,13 +416,27 @@ function formatSummary(reference, results, level) {
 }
 
 async function compare(options) {
+  // A new directory for each run, so that no file left by an earlier run or
+  // by another user is used. Kept out of the reports, which the workflow
+  // uploads.
+  const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-api-diff-'));
+  try {
+    await compareModules(options, downloads);
+  } finally {
+    fs.rmSync(downloads, { recursive: true, force: true });
+  }
+}
+
+async function compareModules(options, downloads) {
   const out = path.resolve(options.out);
-  // Kept out of the reports, which the workflow uploads
-  const cache = path.join(os.tmpdir(), 'flow-api-diff');
   const japicmp = await download(
     buildArtifactUrl('com.github.siom79.japicmp', 'japicmp', JAPICMP_VERSION, 'jar-with-dependencies'),
-    path.join(cache, `japicmp-${JAPICMP_VERSION}.jar`)
+    path.join(downloads, `japicmp-${JAPICMP_VERSION}.jar`),
+    JAPICMP_SHA256
   );
+  if (!japicmp) {
+    throw new Error(`japicmp ${JAPICMP_VERSION} was not found in ${MAVEN_REPOSITORY}`);
+  }
   const changeTypeLevels = readChangeTypeLevels(japicmp);
 
   const results = [];
@@ -382,7 +458,7 @@ async function compare(options) {
     const referenceJar =
       (await download(
         buildArtifactUrl(groupId, artifactId, options.reference),
-        path.join(cache, `${artifactId}-${options.reference}.jar`)
+        path.join(downloads, `${artifactId}-${options.reference}.jar`)
       )) || baseJar;
     const reportDir = path.join(out, module);
     fs.mkdirSync(reportDir, { recursive: true });
@@ -392,12 +468,20 @@ async function compare(options) {
       continue;
     }
     const baseChanges = baseJar
-      ? runJapicmp(japicmp, changeTypeLevels, referenceJar, baseJar, path.join(reportDir, 'base.xml'))
+      ? runJapicmp(
+          japicmp,
+          changeTypeLevels,
+          readClasspath(options['base-dir'], module),
+          referenceJar,
+          baseJar,
+          path.join(reportDir, 'base.xml')
+        )
       : new Map();
     const headHtml = path.join(reportDir, 'japicmp.html');
     const headChanges = runJapicmp(
       japicmp,
       changeTypeLevels,
+      readClasspath('.', module),
       referenceJar,
       headJar,
       path.join(reportDir, 'japicmp.xml'),
@@ -430,8 +514,11 @@ async function compare(options) {
 }
 
 async function printReferenceVersion(branchVersion) {
-  const url = `${MAVEN_CENTRAL}/com/vaadin/${REFERENCE_ARTIFACT}/maven-metadata.xml`;
-  const response = await fetch(url);
+  // A mirror may list the latest release a few days late. The reference is
+  // then an older release, which still works: both the merge base and the
+  // pull request are compared against the same one.
+  const url = `${MAVEN_REPOSITORY}/com/vaadin/${REFERENCE_ARTIFACT}/maven-metadata.xml`;
+  const response = await fetchWithRetry(url);
   if (!response.ok) {
     throw new Error(`Downloading ${url} failed with HTTP ${response.status}`);
   }
@@ -478,5 +565,6 @@ module.exports = {
   collectChanges,
   findPullRequestChanges,
   findHighestLevel,
-  checkAgainstJapicmp
+  checkAgainstJapicmp,
+  fetchWithRetry
 };
