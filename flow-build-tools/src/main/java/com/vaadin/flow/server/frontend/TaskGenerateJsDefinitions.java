@@ -1251,7 +1251,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * only works from the bundle, which the server never sends as a string, see
      * {@link Rendered#requiringBundle()}. That is the case for a definition
      * that can not run without the bundle at all, and for one with a dynamic
-     * import of a <code>./</code> path, which only the build resolves.
+     * import of a literal path that only the build resolves, see
+     * {@link #hasImportOnlyTheBuildResolves(String)}.
      *
      * @param definitions
      *            the JavaScript definitions to check, not <code>null</code>

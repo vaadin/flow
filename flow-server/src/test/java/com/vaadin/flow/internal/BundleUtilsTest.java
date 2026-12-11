@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -286,11 +287,12 @@ class BundleUtilsTest {
         writeDevBundleStats(projectFolder, "f00d");
         assertTrue(BundleUtils.isJsFunctionBundled("f00d", configuration));
 
-        writeDevBundleStats(projectFolder, "beef");
+        // Without the stats, every function would count as bundled
+        FileUtils.deleteDirectory(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"));
 
-        assertTrue(BundleUtils.isJsFunctionBundled("f00d", configuration),
-                "the bundle is not rebuilt while the application runs, so it should not be read again for every call");
-        verify(configuration, times(1)).getMode();
+        assertFalse(BundleUtils.isJsFunctionBundled("dead", configuration),
+                "the bundle is not rebuilt while the application runs, so its stats should not be read again for every call");
     }
 
     private static DeploymentConfiguration developmentConfiguration(Mode mode,

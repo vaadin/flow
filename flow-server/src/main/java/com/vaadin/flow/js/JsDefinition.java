@@ -77,9 +77,9 @@ import com.vaadin.flow.dom.JsFunction;
  * call of the interface needs the bundle, and so does every call of an
  * interface that extends {@link JsModuleInvokers}. The browser does not
  * transpile the string. A dynamic <code>import()</code> in it must use a URL
- * the browser can load, such as an absolute path. A <code>./</code> path or a
- * package name fails, since only the build resolves those. The build finds a
- * <code>./</code> path and then requires the bundle for the method.
+ * the browser can load, such as an absolute path. Only the build resolves
+ * another path, such as a <code>./</code> path or a package name. The build
+ * finds such a literal path and then requires the bundle for the method.
  * <p>
  * A production build still puts every definition it reaches into the bundle, so
  * the application works with every Content Security Policy mode. The
