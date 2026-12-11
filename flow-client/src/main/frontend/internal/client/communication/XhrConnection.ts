@@ -106,9 +106,9 @@ export class XhrResponseHandler {
   // resent after a reconnect and confirmed already. The server refuses it as
   // out of sync, and the request now active, if any, belongs to a newer
   // payload, so how the copy ends must not affect that request. A stale
-  // payload whose reply the active request still waits for is handled as
-  // usual: it was confirmed by a message pushed before its reply, or dropped by
-  // a resynchronization that waits for that request to end.
+  // payload the active request still waits for is handled as usual. A message
+  // pushed before its reply may have confirmed it, or a resynchronization may
+  // have dropped it.
   #isIgnored(awaited: boolean): boolean {
     return !awaited && this.#payload !== null && this.#registry.getMessageSender().isStale(this.#payload);
   }
@@ -124,7 +124,8 @@ export class XhrResponseHandler {
    *          a response other than 200
    */
   onFail(xhr: XMLHttpRequest, error: Error | null): void {
-    if (this.#isIgnored(this.#payload !== null && this.#registry.getMessageSender().isAwaitingReply(this.#payload))) {
+    const awaited = this.#payload !== null && this.#registry.getMessageSender().isAwaitingReply(this.#payload);
+    if (this.#isIgnored(awaited)) {
       Console.debug('Ignoring a failed request for a payload that is no longer pending');
       return;
     }

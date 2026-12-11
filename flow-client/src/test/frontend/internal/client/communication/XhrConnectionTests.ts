@@ -384,7 +384,7 @@ describe('XhrConnection', () => {
         });
       }
 
-      it('applies the reply of a payload a resync dropped in flight, ending its request', () => {
+      it('applies the reply of a payload a resync dropped in flight, ending its request and cancelling the resync', () => {
         const client = makeClient();
         client.act(); // client id 0, in flight
         // As after giving up on an out-of-order message: the resync drops the
@@ -396,6 +396,10 @@ describe('XhrConnection', () => {
 
         expect(client.messages.at(-1)!.outcome).to.equal('applied');
         expect(client.registry.getRequestResponseTracker().hasActiveRequest()).to.be.false;
+        // As before this check existed: an applied message ends a pending resync.
+        const sender = client.registry.getMessageSender();
+        expect(sender.getResynchronizationState()).to.equal(ResynchronizationState.NOT_ACTIVE);
+        expect(client.xhrs).to.have.length(1);
       });
 
       it('reports the failure of a payload a resync dropped in flight', () => {
