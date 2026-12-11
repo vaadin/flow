@@ -27,9 +27,11 @@ import com.vaadin.flow.js.JsSnippets;
  * listener. Use it with
  * {@link DomListenerRegistration#setFilterExpression(DomEventFilter)}.
  * <p>
- * To declare a filter, add a method that returns this type to a
- * {@link JsSnippets} interface. To create a filter, call that method on the
- * object that {@link JsSnippets#of(Class)} returns.
+ * The static methods of this class create filters for common cases, such as
+ * {@link #isKey(String, String...)} and {@link #isPrimaryButton()}. To declare
+ * another filter, add a method that returns this type to a {@link JsSnippets}
+ * interface. To create a filter, call that method on the object that
+ * {@link JsSnippets#of(Class)} returns.
  * <p>
  * The expression is the body of a function. The function gets two parameters:
  * the DOM <code>event</code>, and the <code>element</code> that the listener is
@@ -41,22 +43,22 @@ import com.vaadin.flow.js.JsSnippets;
  * &#64;JsDefinition
  * public interface KeyFilters extends JsSnippets {
  *
- *     &#64;JsExpression("return event.key === $0 &amp;&amp; !event.repeat;")
- *     DomEventFilter isKey(String key);
+ *     &#64;JsExpression("return event.ctrlKey &amp;&amp; event.key === $0;")
+ *     DomEventFilter isCtrlKey(String key);
  * }
  *
  * static final KeyFilters FILTERS = JsSnippets.of(KeyFilters.class);
  *
  * field.getElement().addEventListener("keydown", event -&gt; submit())
- *         .setFilterExpression(FILTERS.isKey("Enter"));
+ *         .setFilterExpression(FILTERS.isCtrlKey("Enter"));
  * </pre>
  * <p>
  * The build adds the expression to the bundle, so the browser does not compile
  * any JavaScript from a string. Filters from the same method share one function
  * in the browser, also when the arguments are different. Each one still checks
- * its own arguments: one listener can have <code>isKey("Enter")</code> and
- * another listener of the same element <code>isKey("Escape")</code>. The first
- * listener then gets only Enter, and the second only Escape.
+ * its own arguments: one listener can have <code>isCtrlKey("Enter")</code> and
+ * another listener of the same element <code>isCtrlKey("s")</code>. The first
+ * listener then gets only Ctrl+Enter, and the second only Ctrl+S.
  * <p>
  * When all arguments are plain values (strings, numbers, booleans, characters,
  * enums or <code>null</code>), the settings of the listener are stored in a
@@ -96,6 +98,139 @@ public final class DomEventFilter implements JsSnippet {
     private DomEventFilter(JsCall declaredCall) {
         this.declaredCall = declaredCall;
         this.snippetKey = declaredCall.createSnippetKey();
+    }
+
+    /**
+     * Creates a filter that passes a mouse or pointer event only when the given
+     * button is the one that changed state, as the <code>button</code> property
+     * of the event tells: <code>0</code> for the primary button, usually the
+     * left one, <code>1</code> for the middle one and <code>2</code> for the
+     * secondary one. A secondary click fires no <code>click</code> event, so
+     * use <code>mousedown</code>, <code>mouseup</code> or <code>auxclick</code>
+     * for buttons other than the primary one.
+     *
+     * @param button
+     *            the button to pass events for
+     * @return a new filter, not <code>null</code>
+     * @see #isPrimaryButton()
+     */
+    public static DomEventFilter isButton(int button) {
+        return builtIns().isButton(button);
+    }
+
+    /**
+     * Creates a filter that passes a mouse or pointer event only when the
+     * primary button, usually the left one, is the one that changed state:
+     *
+     * <pre>
+     * button.getElement().addEventListener("mousedown", event -&gt; save())
+     *         .setFilterExpression(DomEventFilter.isPrimaryButton());
+     * </pre>
+     *
+     * @return a new filter, not <code>null</code>
+     * @see #isButton(int)
+     */
+    public static DomEventFilter isPrimaryButton() {
+        return isButton(0);
+    }
+
+    /**
+     * Creates a filter that passes a keyboard event only for one of the given
+     * keys, as the <code>key</code> property of the event names them, such as
+     * <code>"Enter"</code>, <code>"Escape"</code> or <code>"a"</code>. The
+     * names are case-sensitive. Events that the browser repeats while a key is
+     * held down pass too.
+     *
+     * <pre>
+     * field.getElement().addEventListener("keydown", event -&gt; submit())
+     *         .setFilterExpression(DomEventFilter.isKey("Enter"));
+     * </pre>
+     *
+     * @param key
+     *            a key to pass events for, not <code>null</code>
+     * @param moreKeys
+     *            more keys to pass events for, not <code>null</code>
+     * @return a new filter, not <code>null</code>
+     */
+    public static DomEventFilter isKey(String key, String... moreKeys) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(moreKeys, "moreKeys");
+        for (String moreKey : moreKeys) {
+            Objects.requireNonNull(moreKey, "moreKeys must not contain null");
+        }
+        return builtIns().isKey(key, moreKeys);
+    }
+
+    /**
+     * Creates a filter that passes a mouse event only when its click count, the
+     * <code>detail</code> property of the event, is within the given range. For
+     * example, <code>isClickCountBetween(2, 2)</code> passes the second click
+     * of a double click. A click that is not made with a pointing device, such
+     * as one from the keyboard or from the <code>click()</code> method, has a
+     * click count of <code>0</code>.
+     *
+     * @param min
+     *            the lowest click count to pass, inclusive
+     * @param max
+     *            the highest click count to pass, inclusive
+     * @return a new filter, not <code>null</code>
+     */
+    public static DomEventFilter isClickCountBetween(int min, int max) {
+        return builtIns().isClickCountBetween(min, max);
+    }
+
+    /**
+     * Creates a filter that passes an event only when it was dispatched to the
+     * listener's element itself, not to one of its children. A child in the
+     * shadow DOM of the element counts as a child, even though the
+     * <code>target</code> of the event is the element there.
+     *
+     * @return a new filter, not <code>null</code>
+     */
+    public static DomEventFilter isTargetSelf() {
+        return builtIns().isTargetSelf();
+    }
+
+    /**
+     * Creates a filter that passes an event only when its target, or an
+     * ancestor of the target up to and including the listener's element,
+     * matches the given CSS selector. The search looks into open shadow roots
+     * and never goes past the listener's element:
+     *
+     * <pre>
+     * list.getElement().addEventListener("click", event -&gt; remove())
+     *         .setFilterExpression(DomEventFilter.isTargetMatching(".remove"));
+     * </pre>
+     * <p>
+     * The selector is checked in the browser. An invalid selector makes the
+     * filter fail there, so the event is not sent.
+     *
+     * @param selector
+     *            the CSS selector to match, not <code>null</code>
+     * @return a new filter, not <code>null</code>
+     */
+    public static DomEventFilter isTargetMatching(String selector) {
+        return builtIns()
+                .isTargetMatching(Objects.requireNonNull(selector, "selector"));
+    }
+
+    /**
+     * Creates a filter that passes an event only when it does not come from a
+     * form field: an <code>input</code>, a <code>textarea</code> or an editable
+     * element. This includes a field inside the open shadow DOM of a web
+     * component. Use it, for example, for a keyboard shortcut that should not
+     * fire while the user is typing.
+     *
+     * @return a new filter, not <code>null</code>
+     */
+    public static DomEventFilter isOutsideEditableField() {
+        return builtIns().isOutsideEditableField();
+    }
+
+    private static BuiltInDomEventJs builtIns() {
+        // Not kept in a constant: creating the implementation checks the
+        // production bundle of the current service
+        return JsSnippets.of(BuiltInDomEventJs.class);
     }
 
     /**

@@ -32,7 +32,9 @@ import com.vaadin.flow.js.JsSnippets;
  * the expression and sends its value to the server together with the event. Use
  * it with {@link DomListenerRegistration#addEventData(DomEventData)}.
  * <p>
- * To declare event data, add a method that returns this type to a
+ * The static methods of this class create event data for common cases, such as
+ * {@link #closestAttribute(String, String)} and {@link #clipboardData(String)}.
+ * To declare other event data, add a method that returns this type to a
  * {@link JsSnippets} interface. To create event data, call that method on the
  * object that {@link JsSnippets#of(Class)} returns.
  * <p>
@@ -51,27 +53,26 @@ import com.vaadin.flow.js.JsSnippets;
  *
  * <pre>
  * &#64;JsDefinition
- * public interface ClipboardJs extends JsSnippets {
+ * public interface StyleJs extends JsSnippets {
  *
- *     &#64;JsExpression("return event.clipboardData?.getData($0) || null;")
- *     DomEventData&lt;String&gt; clipboardData(String mimeType);
+ *     &#64;JsExpression("return getComputedStyle(element).getPropertyValue($0);")
+ *     DomEventData&lt;String&gt; computedStyle(String property);
  * }
  *
- * static final ClipboardJs CLIPBOARD = JsSnippets.of(ClipboardJs.class);
+ * static final StyleJs STYLE = JsSnippets.of(StyleJs.class);
  *
- * DomEventData&lt;String&gt; pasted = CLIPBOARD.clipboardData("text/plain");
- * field.getElement()
- *         .addEventListener("paste",
- *                 event -&gt; handle(event.getEventData(pasted)))
- *         .addEventData(pasted);
+ * DomEventData&lt;String&gt; color = STYLE.computedStyle("color");
+ * button.getElement()
+ *         .addEventListener("click", event -&gt; show(event.getEventData(color)))
+ *         .addEventData(color);
  * </pre>
  * <p>
  * The build adds the expression to the bundle, so the browser does not compile
  * any JavaScript from a string. Event data from the same method shares one
  * function in the browser, also when the arguments are different. Each one
  * still sends its own value: a listener can have both
- * <code>clipboardData("text/plain")</code> and
- * <code>clipboardData("text/html")</code>, and
+ * <code>computedStyle("color")</code> and
+ * <code>computedStyle("font-size")</code>, and
  * {@link DomEvent#getEventData(DomEventData)} returns the value of the one that
  * you pass to it.
  * <p>
@@ -125,6 +126,70 @@ public final class DomEventData<T> implements JsSnippet {
         this.declaredCall = declaredCall;
         this.snippetKey = declaredCall.createSnippetKey();
         this.valueType = valueType;
+    }
+
+    /**
+     * Creates event data that sends the value of an attribute of the closest
+     * element that matches the given CSS selector. The search starts at the
+     * target of the event and goes up through its ancestors, up to and
+     * including the listener's element. It looks into open shadow roots and
+     * never goes past the listener's element. The value is <code>null</code> if
+     * no element matches or if the matching element has no such attribute.
+     * <p>
+     * One listener on a list can then tell which row was clicked, without a
+     * listener per row:
+     *
+     * <pre>
+     * DomEventData&lt;String&gt; rowId = DomEventData.closestAttribute("[data-row]",
+     *         "data-row");
+     * list.getElement()
+     *         .addEventListener("click", event -&gt; open(event.getEventData(rowId)))
+     *         .addEventData(rowId);
+     * </pre>
+     * <p>
+     * The selector is checked in the browser. An invalid selector makes the
+     * expression fail there.
+     *
+     * @param selector
+     *            the CSS selector of the element to read, not <code>null</code>
+     * @param attribute
+     *            the name of the attribute to read, not <code>null</code>
+     * @return new event data, not <code>null</code>
+     */
+    public static DomEventData<String> closestAttribute(String selector,
+            String attribute) {
+        return builtIns().closestAttribute(
+                Objects.requireNonNull(selector, "selector"),
+                Objects.requireNonNull(attribute, "attribute"));
+    }
+
+    /**
+     * Creates event data that sends the data of the given MIME type from the
+     * clipboard of a <code>paste</code>, <code>copy</code> or <code>cut</code>
+     * event, such as <code>text/plain</code> or <code>text/html</code>. The
+     * value is <code>null</code> if the event has no data of that type:
+     *
+     * <pre>
+     * DomEventData&lt;String&gt; pasted = DomEventData.clipboardData("text/plain");
+     * field.getElement()
+     *         .addEventListener("paste",
+     *                 event -&gt; handle(event.getEventData(pasted)))
+     *         .addEventData(pasted);
+     * </pre>
+     *
+     * @param mimeType
+     *            the MIME type of the data to send, not <code>null</code>
+     * @return new event data, not <code>null</code>
+     */
+    public static DomEventData<String> clipboardData(String mimeType) {
+        return builtIns()
+                .clipboardData(Objects.requireNonNull(mimeType, "mimeType"));
+    }
+
+    private static BuiltInDomEventJs builtIns() {
+        // Not kept in a constant: creating the implementation checks the
+        // production bundle of the current service
+        return JsSnippets.of(BuiltInDomEventJs.class);
     }
 
     /**

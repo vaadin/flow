@@ -16,9 +16,12 @@
 package com.vaadin.flow.test.dom;
 
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.Input;
 import com.vaadin.flow.component.html.NativeButton;
+import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.DomEventFilter;
+import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsSnippets;
@@ -40,6 +43,8 @@ public class EventDataCapturesView extends Div {
 
     private int primaryCount;
     private int secondaryCount;
+    private int matchingCount;
+    private int selfCount;
 
     public EventDataCapturesView() {
         Div dataResult = new Div();
@@ -71,6 +76,86 @@ public class EventDataCapturesView extends Div {
         }).setFilterExpression(JS.isButton(2));
 
         add(dataButton, filterButton, dataResult, filterResult);
+        addBuiltInSnippets();
+    }
+
+    private void addBuiltInSnippets() {
+        Div keyResult = new Div();
+        keyResult.setId("keyResult");
+        Input keyField = new Input();
+        keyField.setId("keyField");
+        keyField.getElement().addEventListener("keydown",
+                event -> keyResult.setText((keyResult.getText() + " "
+                        + event.getEventData().get("event.key").asString())
+                        .strip()))
+                .addEventDataPath("event.key")
+                .setFilterExpression(DomEventFilter.isKey("Enter", "Escape"));
+
+        // The match inside the shadow root proves that the search walks the
+        // composed path, and the attribute of the outer element that the
+        // search must not reach shows when it goes past the listener's element
+        Div rowResult = new Div();
+        rowResult.setId("rowResult");
+        Div outer = new Div();
+        outer.getElement().setAttribute("data-row", "outside");
+        Div rows = new Div();
+        Div row = new Div(new Span("Row label"));
+        row.getElement().setAttribute("data-row", "light-row");
+        row.getChildren().findFirst().orElseThrow().setId("rowLabel");
+        Div shadowHost = new Div();
+        Element shadowRow = new Element("div");
+        shadowRow.setAttribute("id", "shadowRow");
+        shadowRow.setAttribute("data-row", "shadow-row");
+        shadowRow.setText("Row in shadow root");
+        shadowHost.getElement().attachShadow().appendChild(shadowRow);
+        shadowHost.setId("shadowRowHost");
+        Div noRow = new Div("Not in a row");
+        noRow.setId("noRow");
+        rows.add(row, shadowHost, noRow);
+        outer.add(rows);
+        DomEventData<String> rowId = DomEventData.closestAttribute("[data-row]",
+                "data-row");
+        rows.getElement()
+                .addEventListener("click",
+                        event -> rowResult.setText(
+                                String.valueOf(event.getEventData(rowId))))
+                .addEventData(rowId);
+
+        Div targetResult = new Div();
+        targetResult.setId("targetResult");
+        Div matching = new Div();
+        matching.setId("matching");
+        NativeButton remove = new NativeButton();
+        remove.addClassName("remove");
+        Span removeLabel = new Span("Remove");
+        removeLabel.setId("removeLabel");
+        remove.add(removeLabel);
+        Span other = new Span("Other");
+        other.setId("other");
+        matching.add(remove, other);
+        matching.getElement().addEventListener("click", event -> {
+            matchingCount++;
+            showTargetCounts(targetResult);
+        }).setFilterExpression(DomEventFilter.isTargetMatching(".remove"));
+
+        Div self = new Div();
+        self.setId("self");
+        Element selfShadowChild = new Element("span");
+        selfShadowChild.setAttribute("id", "selfShadowChild");
+        selfShadowChild.setText("Child in shadow root");
+        self.getElement().attachShadow().appendChild(selfShadowChild);
+        self.getElement().addEventListener("click", event -> {
+            selfCount++;
+            showTargetCounts(targetResult);
+        }).setFilterExpression(DomEventFilter.isTargetSelf());
+
+        add(keyField, keyResult, outer, rowResult, matching, self,
+                targetResult);
+    }
+
+    private void showTargetCounts(Div targetResult) {
+        targetResult
+                .setText("matching=" + matchingCount + " self=" + selfCount);
     }
 
     private void showCounts(Div filterResult) {

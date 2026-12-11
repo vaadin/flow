@@ -16,9 +16,12 @@
 package com.vaadin.flow.test.dom;
 
 import org.openqa.selenium.By;
+import org.openqa.selenium.Keys;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.interactions.Actions;
 
+import com.vaadin.flow.component.html.testbench.DivElement;
+import com.vaadin.flow.component.html.testbench.SpanElement;
 import com.vaadin.flow.test.AbstractDefaultIT;
 import com.vaadin.flow.test.TestFor;
 import com.vaadin.testbench.BrowserTest;
@@ -50,5 +53,53 @@ public class EventDataCapturesIT extends AbstractDefaultIT {
         new Actions(getDriver()).contextClick(button).perform();
         waitUntil(driver -> "primary=1 secondary=1"
                 .equals(findElement(By.id("filterResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInKeyFilterPassesEachGivenKey() {
+        open();
+
+        findElement(By.id("keyField")).sendKeys("a", Keys.ENTER, "b",
+                Keys.ESCAPE);
+
+        waitUntil(driver -> "Enter Escape"
+                .equals(findElement(By.id("keyResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInClosestAttributeSearchesUpToTheListenersElement() {
+        open();
+
+        findElement(By.id("rowLabel")).click();
+        waitUntil(driver -> "light-row"
+                .equals(findElement(By.id("rowResult")).getText()));
+
+        $(DivElement.class).id("shadowRowHost").$(DivElement.class)
+                .id("shadowRow").click();
+        waitUntil(driver -> "shadow-row"
+                .equals(findElement(By.id("rowResult")).getText()));
+
+        findElement(By.id("noRow")).click();
+        waitUntil(driver -> "null"
+                .equals(findElement(By.id("rowResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInTargetFiltersPassOnlyMatchingTargets() {
+        open();
+
+        // Neither passes: not inside .remove, and a child in the shadow root
+        // is not the element itself even though the event is retargeted to it
+        findElement(By.id("other")).click();
+        $(DivElement.class).id("self").$(SpanElement.class)
+                .id("selfShadowChild").click();
+        // An ancestor of the target matches
+        findElement(By.id("removeLabel")).click();
+        waitUntil(driver -> "matching=1 self=0"
+                .equals(findElement(By.id("targetResult")).getText()));
+
+        executeScript("arguments[0].click()", findElement(By.id("self")));
+        waitUntil(driver -> "matching=1 self=1"
+                .equals(findElement(By.id("targetResult")).getText()));
     }
 }

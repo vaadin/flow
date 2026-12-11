@@ -1,0 +1,81 @@
+/*
+ * Copyright 2000-2026 Vaadin Ltd.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy of
+ * the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations under
+ * the License.
+ */
+package com.vaadin.flow.dom;
+
+import org.jspecify.annotations.NullMarked;
+
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsSnippets;
+
+/**
+ * The JavaScript of the built-in filters of {@link DomEventFilter} and the
+ * built-in event data of {@link DomEventData}. Only the static methods of those
+ * classes are API, so that these expressions can change.
+ * <p>
+ * The expressions that take a selector walk <code>event.composedPath()</code>
+ * from the target up to the listener's <code>element</code>, so they look into
+ * open shadow roots and never match an ancestor of the listener's element.
+ */
+@NullMarked
+@JsDefinition
+interface BuiltInDomEventJs extends JsSnippets {
+
+    @JsExpression("return event.button === $0;")
+    DomEventFilter isButton(int button);
+
+    @JsExpression("return event.key === $0 || $1.includes(event.key);")
+    DomEventFilter isKey(String key, String... moreKeys);
+
+    @JsExpression("return event.detail >= $0 && event.detail <= $1;")
+    DomEventFilter isClickCountBetween(int min, int max);
+
+    @JsExpression("return event.composedPath()[0] === element;")
+    DomEventFilter isTargetSelf();
+
+    @JsExpression("""
+            for (const node of event.composedPath()) {
+                if (node instanceof Element && node.matches($0)) {
+                    return true;
+                }
+                if (node === element) {
+                    break;
+                }
+            }
+            return false;""")
+    DomEventFilter isTargetMatching(String selector);
+
+    @JsExpression("""
+            return !event.composedPath().some(e => e.tagName
+                    && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA'
+                            || e.isContentEditable === true));""")
+    DomEventFilter isOutsideEditableField();
+
+    @JsExpression("""
+            for (const node of event.composedPath()) {
+                if (node instanceof Element && node.matches($0)) {
+                    return node.getAttribute($1);
+                }
+                if (node === element) {
+                    break;
+                }
+            }
+            return null;""")
+    DomEventData<String> closestAttribute(String selector, String attribute);
+
+    @JsExpression("return event.clipboardData?.getData($0) || null;")
+    DomEventData<String> clipboardData(String mimeType);
+}
