@@ -38,6 +38,7 @@ import org.jspecify.annotations.NullUnmarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -1319,6 +1320,21 @@ class JsDefinitionProxyTest {
     @JsConnectorModule("./connector.js")
     public interface StatusConnectorJs extends JsInvokers {
         void setStatus(String status);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = JsDefinitionProxy.Role.class, names = { "ELEMENT",
+            "PAGE", "PAGE_WITH_CONTEXT" })
+    void create_connectorOutsideTheConnectorRole_throws(
+            JsDefinitionProxy.Role role) {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .create(StatusConnectorJs.class, role, call -> null));
+
+        assertTrue(
+                exception.getMessage().contains(
+                        "Use it through Element.initializeConnector(Class)"),
+                exception.getMessage());
     }
 
     @Test
