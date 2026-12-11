@@ -586,8 +586,21 @@ public final class JsDefinitionProxy {
     /**
      * Tells whether the JavaScript of every method of the given definition can
      * be sent as a string, see {@link #canRunWithoutBundle(Class)}.
+     * <p>
+     * Not cached, so that the build, which checks every definition once, holds
+     * no reference to the classes of the project it builds.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @param kind
+     *            what the definition declares, as
+     *            {@link #checkDefinition(Class)} tells it, not
+     *            <code>null</code>
+     * @return <code>true</code> if the definition can run without the bundle
      */
-    private static boolean collectRunsWithoutBundle(Class<?> definitionType,
+    public static boolean canRunWithoutBundle(Class<?> definitionType,
             Kind kind) {
         if (kind == Kind.MODULE_CALLS) {
             return false;
@@ -808,12 +821,12 @@ public final class JsDefinitionProxy {
         if (kind == Kind.SNIPPETS) {
             return new Definition(kind, Map.of(),
                     new CallOwners(Map.of(), List.of(), List.of()), List.of(),
-                    collectRunsWithoutBundle(definitionType, kind));
+                    canRunWithoutBundle(definitionType, kind));
         }
         return new Definition(kind, collectResultTypes(definitionType),
                 collectCallOwners(definitionType),
                 collectShorthandMethods(definitionType),
-                collectRunsWithoutBundle(definitionType, kind));
+                canRunWithoutBundle(definitionType, kind));
     }
 
     private static List<String> collectShorthandMethods(

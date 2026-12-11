@@ -438,10 +438,12 @@ class UidlWriterTest {
 
     static Stream<Arguments> unbundledCalls() {
         return Stream.of(Arguments.of(TestJs.class, "reset", List.of(), """
+                'use strict';
                 return (async function () {
                 this.reset()
                 }).apply($0, [])"""),
                 Arguments.of(TestJs.class, "method", List.of("foo"), """
+                        'use strict';
                         return (async function ($0) {
                         this.method($0)
                         }).apply($1, [$0])"""),
@@ -449,12 +451,14 @@ class UidlWriterTest {
                 // declared JavaScript reads
                 Arguments.of(TestJs.class, "methodWithMany",
                         List.of("foo", new Object[] { 1, 2 }), """
+                                'use strict';
                                 return (async function ($0, ...$1) {
                                 this.method($0, ...$1)
                                 }).apply($3, [$0, $1, $2])"""),
                 // Sees the element after the arguments of the method, as the
                 // string it stands in for does
                 Arguments.of(FallbackJs.class, "method", List.of("foo"), """
+                        'use strict';
                         return (async function ($0) {
                           return (async function ($1) {
                         $1.method($0)
@@ -513,6 +517,7 @@ class UidlWriterTest {
         assertEquals(7, encoded.size(), encoded.toString());
         String script = """
                 try{Promise.resolve((async function(){\
+                'use strict';
                 return (async function ($0, ...$1) {
                 this.method($0, ...$1)
                 }).apply($3, [$0, $1, $2])\

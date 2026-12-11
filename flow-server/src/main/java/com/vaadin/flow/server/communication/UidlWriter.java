@@ -448,7 +448,8 @@ public class UidlWriter implements Serializable {
      * ones collected into an array for a variadic method, and then the element
      * that is <code>this</code>. The JavaScript of a {@link JsStringFallback}
      * interface also sees the element as the parameter after the arguments of
-     * its method, as the string it stands in for does.
+     * its method, as the string it stands in for does. The script runs in
+     * strict mode, as the bundled function does.
      */
     private static String wrapDeclaredExpression(JsCall call) {
         int lastParameter = call.arguments().size() - 1;
@@ -472,8 +473,11 @@ public class UidlWriter implements Serializable {
                                         call.getExpression(),
                                         call.arguments().size()))
                         : call.getExpression();
-        return "return (async function (" + parameters + ") {\n" + body
-                + "\n}).apply($" + argumentCount + ", [" + arguments + "])";
+        // Strict, as the module the build generates the function in is, so
+        // that the JavaScript behaves the same whether the bundle has it or not
+        return "'use strict';\nreturn (async function (" + parameters + ") {\n"
+                + body + "\n}).apply($" + argumentCount + ", [" + arguments
+                + "])";
     }
 
     /**

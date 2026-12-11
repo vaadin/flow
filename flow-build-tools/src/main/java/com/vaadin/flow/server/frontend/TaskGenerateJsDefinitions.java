@@ -1631,7 +1631,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         }
         boolean snippets = kind == Kind.SNIPPETS;
         boolean runsWithoutBundle = JsDefinitionProxy
-                .canRunWithoutBundle(definition);
+                .canRunWithoutBundle(definition, kind);
         List<Method> methods = new ArrayList<>();
         // Not getMethods(), whose inherited methods keep the annotations they
         // had before the interface declaring them was hotswapped
