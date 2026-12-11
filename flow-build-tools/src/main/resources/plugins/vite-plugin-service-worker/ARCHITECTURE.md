@@ -147,13 +147,15 @@ knows everything:
   to the browser. Firefox stops a worker that streams a response for too
   long, which aborted long downloads (#27811). They are never cached, and
   the offline page is no use for a download. Offline, the browser shows its
-  own error page for them. No other path that Flow serves needs this. Init,
-  UIDL, heartbeat and push requests are not navigations, or are POSTs or
-  WebSockets, so the navigation route never sees them. PWA resources and
-  build files are precached. Endpoints the application adds itself in the
-  worker scope, such as a servlet or Spring controller that streams a file,
-  are unknown to the worker. They still go through the navigation route, so
-  a long download from them can fail in Firefox the same way.
+  own error page for them. Flow's own client requests don't need this:
+  init, UIDL, heartbeat, push and upload requests are not navigations, so
+  the navigation route never sees them. Bundle files, PWA resources and
+  stylesheets are small subresource requests. Other downloads in the worker
+  scope still go through the navigation route, so a long one can fail in
+  Firefox the same way. Examples are large static files (`src/main/webapp`,
+  `META-INF/resources`) and endpoints the application adds itself, such as
+  a servlet or Spring controller that streams a file. The worker can't tell
+  them apart from a page.
 - **Spring Security** needs to permit the PWA resources without login.
   `PwaResourcesRequestMatcher` in `vaadin-spring` lists them.
 
