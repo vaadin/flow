@@ -289,7 +289,7 @@ public abstract class VaadinService implements Serializable {
      * comes before it is due makes it wait once more instead of closing the
      * session.
      */
-    private static final class PendingSessionClose {
+    private static final class PendingSessionClose implements Serializable {
         private volatile boolean restarted;
         private volatile long scheduledAt = System.currentTimeMillis();
     }
