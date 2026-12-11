@@ -16,9 +16,6 @@
 package com.vaadin.flow.server.frontend;
 
 import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -27,11 +24,8 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
-import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.internal.FrontendUtils;
-import com.vaadin.flow.internal.JacksonUtils;
-import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 
 import static com.vaadin.flow.internal.FrontendUtils.FRONTEND_FOLDER_ALIAS;
@@ -257,82 +251,6 @@ class FrontendModuleResolver {
             packagesFound = true;
         }
         return packages;
-    }
-
-    /**
-     * Tells whether an installed npm package exports the subpath that the given
-     * path names, such as <code>@scope/pkg/connector</code>, through the
-     * <code>exports</code> field of its package.json. When a package has that
-     * field, the bundler resolves a subpath only through it, whatever files the
-     * package holds: an exact key decides, and otherwise the matching pattern
-     * with the longest part before its <code>*</code>, where a
-     * <code>null</code> value hides the subpath.
-     *
-     * @param nodeModulesFolder
-     *            the node_modules folder of the project, not <code>null</code>
-     * @param modulePath
-     *            the path as it is declared, not <code>null</code>
-     * @return whether the package exports the subpath, or <code>null</code>
-     *         when the path names no subpath of an installed package whose
-     *         package.json has an <code>exports</code> object, so that the
-     *         files of the package decide
-     */
-    static @Nullable Boolean findSubpathExport(File nodeModulesFolder,
-            String modulePath) {
-        String path = stripQuery(modulePath);
-        if (path.startsWith(".") || path.startsWith("/")) {
-            return null;
-        }
-        String packageName = getPackageName(path);
-        if (path.length() <= packageName.length() + 1) {
-            return null;
-        }
-        String subpath = "." + path.substring(packageName.length());
-        File packageJson = new File(new File(nodeModulesFolder, packageName),
-                Constants.PACKAGE_JSON);
-        if (!packageJson.isFile()) {
-            return null;
-        }
-        JsonNode exports;
-        try {
-            exports = JacksonUtils.readTree(Files
-                    .readString(packageJson.toPath(), StandardCharsets.UTF_8))
-                    .get("exports");
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
-        if (exports == null || exports.isNull()) {
-            return null;
-        }
-        if (!exports.isObject()) {
-            // A string or an array is what the package itself resolves to
-            return false;
-        }
-        JsonNode exact = exports.get(subpath);
-        if (exact != null) {
-            return !exact.isNull();
-        }
-        String bestKey = null;
-        for (String key : JacksonUtils.getKeys(exports)) {
-            int star = key.indexOf('*');
-            if (star < 0 || key.indexOf('*', star + 1) >= 0) {
-                continue;
-            }
-            String prefix = key.substring(0, star);
-            String suffix = key.substring(star + 1);
-            boolean matches = subpath.length() > prefix.length()
-                    + suffix.length() && subpath.startsWith(prefix)
-                    && subpath.endsWith(suffix);
-            if (matches && (bestKey == null
-                    || prefix.length() > bestKey.indexOf('*')
-                    || (prefix.length() == bestKey.indexOf('*')
-                            && key.length() > bestKey.length()))) {
-                bestKey = key;
-            }
-        }
-        // Keys that are conditions rather than subpaths export only the
-        // package itself
-        return bestKey != null && !exports.get(bestKey).isNull();
     }
 
     private static String getPackageName(String path) {

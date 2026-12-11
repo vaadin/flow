@@ -16,6 +16,7 @@
 package com.vaadin.flow.test.cspstrict.js;
 
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
@@ -33,7 +34,7 @@ public class DeclaredJsModuleOtherView extends Div {
     @JsDefinition
     @JsDefinitionImport(from = "./js-definition-unregistered-connector.js")
     public interface UnregisteredConnectorJs extends JsModuleInvokers {
-        void initLazy(Element element);
+        PendingJavaScriptResult initLazy(Element element);
     }
 
     public DeclaredJsModuleOtherView() {
