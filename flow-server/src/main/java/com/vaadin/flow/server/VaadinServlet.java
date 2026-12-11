@@ -657,13 +657,12 @@ public class VaadinServlet extends HttpServlet {
         if (!isServletInitialized) {
             return;
         }
-        ServletContext servletContext = getServletContext();
-        synchronized (servletContext) {
-            VaadinServletContext vaadinContext = new VaadinServletContext(
-                    servletContext);
-            if (vaadinContext.getAttribute(VaadinServlet.class) == this) {
-                vaadinContext.removeAttribute(VaadinServlet.class);
-            }
+        // No lock needed: other servlets only store the attribute when it is
+        // empty, so once it holds this servlet only this servlet changes it.
+        VaadinServletContext vaadinContext = new VaadinServletContext(
+                getServletContext());
+        if (vaadinContext.getAttribute(VaadinServlet.class) == this) {
+            vaadinContext.removeAttribute(VaadinServlet.class);
         }
     }
 
