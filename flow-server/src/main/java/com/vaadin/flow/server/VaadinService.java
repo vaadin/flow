@@ -51,6 +51,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -2067,13 +2068,20 @@ public abstract class VaadinService implements Serializable {
     private static void dispatchAbandonedUICleanup(
             WeakReference<VaadinService> serviceRef, Executor serviceExecutor,
             Runnable task) {
+        // Either the task runs and schedules the next cleanup itself, or the
+        // failure below does: an executor may throw after starting the task
+        AtomicBoolean claimed = new AtomicBoolean();
         try {
-            serviceExecutor.execute(task);
+            serviceExecutor.execute(() -> {
+                if (claimed.compareAndSet(false, true)) {
+                    task.run();
+                }
+            });
         } catch (Exception e) {
             // The executor can be one the application provides, so any
             // failure is handled, not only a rejection
             VaadinService service = serviceRef.get();
-            if (service != null) {
+            if (service != null && claimed.compareAndSet(false, true)) {
                 if (e instanceof RejectedExecutionException) {
                     getLogger().debug(
                             "The executor rejected closing abandoned UIs, trying again later",
