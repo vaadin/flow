@@ -375,8 +375,10 @@ class UidlWriterTest {
                         + encoded);
     }
 
-    @Test
-    void encodeExecuteJavaScript_callWithContext_sendsTheContextBeforeTheElementAndFlagsIt() {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void encodeExecuteJavaScript_callWithContext_sendsTheContextBeforeTheElementAndFlagsIt(
+            boolean subscribed) {
         Element element = ElementFactory.createDiv();
         JsFunction context = JsFunctions.elementProperty("$connector");
 
@@ -385,25 +387,30 @@ class UidlWriterTest {
                 context, call.getExpression(), "foo", element);
         PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
                 element.getNode(), invocation);
-        pending.then(value -> {
-        });
+        if (subscribed) {
+            pending.then(value -> {
+            });
+        }
 
         ConstantPool constantPool = new ConstantPool();
         ArrayNode json = UidlWriter
                 .encodeExecuteJavaScriptList(List.of(pending), constantPool);
 
         ArrayNode encoded = (ArrayNode) json.get(0);
-        assertEquals(6, encoded.size(),
-                "the argument, the context and the element should be followed by the two channels and the function to run: "
+        assertEquals(subscribed ? 6 : 4, encoded.size(),
+                "the argument, the context and the element should be followed by the channels, if any, and the function to run: "
                         + encoded);
         assertTrue(JacksonUtils.jsonEquals(
                 JacksonCodec.encodeWithTypeInfo(context), encoded.get(1)),
-                "the context should come right before the element, so that a call that is not subscribed to still ends in the element rather than in a function: "
+                "the context should come right before the element, so that a call that is not subscribed to ends in the element rather than in a function, which the client would take for the error channel: "
                         + encoded);
+        assertTrue(JacksonUtils.jsonEquals(
+                JacksonCodec.encodeWithTypeInfo(element), encoded.get(2)),
+                "the element should follow the context: " + encoded);
         ObjectNode constant = functionConstant("this.method($0)", 1);
         constant.put("c", true);
         assertEquals(nameOfWhatRuns(constant, constantPool.dumpConstants()),
-                encoded.get(5).asString(),
+                encoded.get(encoded.size() - 1).asString(),
                 "the function constant should tell the client that the call carries a context: "
                         + encoded);
     }

@@ -469,21 +469,16 @@ public class UidlWriter implements Serializable {
     private static ArrayNode encodeJsCall(
             PendingJavaScriptInvocation invocation, JsCall call,
             ConstantPool constantPool) {
-        List<Object> invocationParameters = invocation.getInvocation()
-                .getParameters();
-        Stream<Object> parameters = invocationParameters.stream();
+        List<Object> invocationParameters = new ArrayList<>(
+                invocation.getInvocation().getParameters());
         JsFunction context = invocation.getInvocation().getContext();
         if (context != null) {
             // Ahead of the element rather than after it, so the last parameter
             // of a call that is not subscribed to is still never a function,
             // which the client relies on to find the error channel
-            int elementIndex = invocationParameters.size() - 1;
-            parameters = Stream
-                    .of(invocationParameters.subList(0, elementIndex).stream(),
-                            Stream.of(context),
-                            Stream.of(invocationParameters.get(elementIndex)))
-                    .flatMap(stream -> stream);
+            invocationParameters.add(invocationParameters.size() - 1, context);
         }
+        Stream<Object> parameters = invocationParameters.stream();
 
         if (invocation.isSubscribed()) {
             StateNode owner = invocation.getOwner();

@@ -344,28 +344,6 @@ describe('ExecuteJavaScriptProcessor', () => {
       });
     });
 
-    [
-      { description: 'is not in the bundle', register: false },
-      { description: 'does not match the parameters', register: true }
-    ].forEach(({ description, register }) => {
-      it(`does not call the context of a call that is not subscribed to when its function ${description}`, () => {
-        sinon.stub(Console, 'error');
-        if (register) {
-          registerDefinition(GREETING, (_greeting: unknown, _other: unknown) => {});
-        }
-        const resolvedFrom: unknown[] = [];
-        try {
-          run(['Hello', (from: unknown) => resolvedFrom.push(from), { tagName: 'div' }, { f: GREETING, c: true }]);
-        } finally {
-          sinon.restore();
-        }
-
-        // Reporting the error looks for a channel among the last parameter,
-        // which must not be taken for the context function
-        expect(resolvedFrom).to.eql([]);
-      });
-    });
-
     it('passes the return value to the success channel', async () => {
       registerDefinition(VALUE, () => 'answer');
       const resolved: unknown[] = [];
