@@ -241,9 +241,12 @@ describe('ExecuteJavaScriptProcessor', () => {
       await Promise.resolve();
       await Promise.resolve();
 
+      // The parameters are decoded into new objects, so the context gets a
+      // copy of the element, and the call runs on what it returned
       expect(resolvedFrom).to.eql([element]);
       expect(calls).to.have.lengthOf(1);
-      expect(calls[0].thisArg).to.equal(connector);
+      expect(calls[0].thisArg).to.equal((resolvedFrom[0] as { $connector: unknown }).$connector);
+      expect(calls[0].thisArg).to.eql(connector);
       expect(calls[0].args).to.eql(['Hello']);
       expect(resolved).to.eql(['done']);
     });
