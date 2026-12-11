@@ -238,7 +238,15 @@ public abstract class VaadinService implements Serializable {
      * The sessions that have served a request through this service and have not
      * been destroyed, so that their UIs, and then the sessions, can be closed
      * when no request comes anymore. Weak, so that a session the container has
-     * dropped or swapped out to disk can still be garbage collected.
+     * dropped or swapped out to disk can still be garbage collected. Only
+     * filled when
+     * {@link DeploymentConfiguration#getCloseSessionsWhenUIsClosed()} is not
+     * {@link SessionCloseTrigger#NEVER}.
+     * <p>
+     * <b>Security:</b> this collection reaches state of other users' sessions.
+     * It must stay private: never expose it through API, events or logging, as
+     * code running for one session could otherwise reach all others, which is
+     * why the servlet specification removed {@code HttpSessionContext}.
      * <p>
      * Transient for the same reason as {@link #initCompleted}.
      */
@@ -252,6 +260,11 @@ public abstract class VaadinService implements Serializable {
      * {@link SessionCloseTrigger#HEARTBEAT_TIMEOUT}, only a session whose UIs
      * all ended this way is closed. Weak, as a closed UI is soon removed from
      * its session.
+     * <p>
+     * <b>Security:</b> this collection reaches state of other users' sessions.
+     * It must stay private: never expose it through API, events or logging, as
+     * code running for one session could otherwise reach all others, which is
+     * why the servlet specification removed {@code HttpSessionContext}.
      */
     private final transient Set<UI> uisClosedAsInactive = Collections
             .synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
@@ -262,6 +275,11 @@ public abstract class VaadinService implements Serializable {
      * entry is still the one in this map, so a check left over from before a
      * new UI appeared does nothing. Entries are only added with the session
      * locked.
+     * <p>
+     * <b>Security:</b> this collection reaches state of other users' sessions.
+     * It must stay private: never expose it through API, events or logging, as
+     * code running for one session could otherwise reach all others, which is
+     * why the servlet specification removed {@code HttpSessionContext}.
      */
     private final transient Map<VaadinSession, PendingSessionClose> pendingSessionCloses = Collections
             .synchronizedMap(new WeakHashMap<>());
@@ -1920,7 +1938,9 @@ public abstract class VaadinService implements Serializable {
      */
     void cleanupSession(VaadinSession session) {
         if (isSessionActive(session)) {
-            sessionsServed.add(session);
+            if (isClosingSessionsWhenUIsClosed()) {
+                sessionsServed.add(session);
+            }
             boolean hadUIs = !session.getUIs().isEmpty();
             if (closeAndRemoveInactiveUIs(session)) {
                 requestSessionClose(session);
@@ -1983,6 +2003,11 @@ public abstract class VaadinService implements Serializable {
             pendingSessionCloses.put(session, pending);
             scheduleSessionCloseCheck(session, pending);
         }
+    }
+
+    private boolean isClosingSessionsWhenUIsClosed() {
+        return getDeploymentConfiguration()
+                .getCloseSessionsWhenUIsClosed() != SessionCloseTrigger.NEVER;
     }
 
     private boolean isOverdue(PendingSessionClose pending) {
@@ -2185,7 +2210,8 @@ public abstract class VaadinService implements Serializable {
     /**
      * Schedules the next {@link #closeAbandonedUIs()} one heartbeat interval
      * from now, on the service executor. Nothing is scheduled when heartbeats
-     * are disabled or the service has been destroyed.
+     * are disabled, when sessions are not closed when their UIs are closed, or
+     * when the service has been destroyed.
      * <p>
      * The scheduled task refers to the service weakly, so that a service that
      * is no longer used, such as one that was not destroyed when its
@@ -2195,7 +2221,8 @@ public abstract class VaadinService implements Serializable {
     private void scheduleAbandonedUICleanup() {
         int interval = getDeploymentConfiguration().getHeartbeatInterval();
         Executor serviceExecutor = getExecutor();
-        if (interval <= 0 || destroyed || serviceExecutor == null) {
+        if (interval <= 0 || destroyed || serviceExecutor == null
+                || !isClosingSessionsWhenUIsClosed()) {
             return;
         }
         WeakReference<VaadinService> serviceRef = new WeakReference<>(this);

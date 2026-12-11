@@ -144,9 +144,10 @@ public interface DeploymentConfiguration
      * Returns what closes a Vaadin session once all its UIs have been closed,
      * without waiting for the HTTP session to expire.
      * <p>
-     * UIs that miss their heartbeats are closed in any case. Unless this is
-     * {@link SessionCloseTrigger#NEVER}, a session whose last UIs were closed
-     * for the configured reason is then closed too, once
+     * Unless this is {@link SessionCloseTrigger#NEVER}, UIs that miss their
+     * heartbeats are closed by a periodic check, without waiting for another
+     * request to their session. A session whose last UIs were closed for the
+     * configured reason is then closed too, once
      * {@link #getCloseSessionsWhenUIsClosedDelay()} has passed without a new UI
      * in it. Its destroy listeners are called, and its attributes and
      * session-scoped beans are dropped. The HTTP session itself is left open;
@@ -158,6 +159,11 @@ public interface DeploymentConfiguration
      * <p>
      * A Vaadin session is not closed automatically while any of its UIs is
      * still active; use {@link #isCloseIdleSessions()} for that case instead.
+     * <p>
+     * Unless this is {@link SessionCloseTrigger#NEVER}, the service keeps a
+     * private, weak list of the sessions it has served, so that the periodic
+     * check can find them. Code in one session cannot reach that list, but it
+     * is a service-wide collection of sessions, which the default avoids.
      *
      * @return what closes a session once all its UIs have been closed, not
      *         {@code null}

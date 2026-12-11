@@ -35,7 +35,9 @@ public enum SessionCloseTrigger {
 
     /**
      * Sessions are not closed when their UIs are closed. They stay until the
-     * HTTP session expires or the application closes them. This is the default.
+     * HTTP session expires or the application closes them. UIs that missed
+     * their heartbeats are only closed at the end of a later request to their
+     * session. This is the default.
      */
     NEVER,
 

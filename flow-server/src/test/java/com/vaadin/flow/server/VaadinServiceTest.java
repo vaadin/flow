@@ -1392,6 +1392,8 @@ class VaadinServiceTest {
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
         configuration.setHeartbeatInterval(1);
+        configuration.setCloseSessionsWhenUIsClosed(
+                SessionCloseTrigger.HEARTBEAT_TIMEOUT);
         MockVaadinServletService service = new MockVaadinServletService(
                 configuration, false);
         // An executor that destroy() does not shut down, as an application
@@ -1923,6 +1925,8 @@ class VaadinServiceTest {
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
         configuration.setHeartbeatInterval(1);
+        configuration.setCloseSessionsWhenUIsClosed(
+                SessionCloseTrigger.HEARTBEAT_TIMEOUT);
         MockVaadinServletService service = new MockVaadinServletService(
                 configuration, false);
         CountDownLatch firstCleanupDone = new CountDownLatch(1);
@@ -1959,6 +1963,8 @@ class VaadinServiceTest {
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
         configuration.setHeartbeatInterval(heartbeatInterval);
+        configuration.setCloseSessionsWhenUIsClosed(
+                SessionCloseTrigger.HEARTBEAT_TIMEOUT);
         MockVaadinServletService service = new MockVaadinServletService(
                 configuration, false);
         AtomicInteger executed = new AtomicInteger();
@@ -1984,6 +1990,8 @@ class VaadinServiceTest {
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
         configuration.setHeartbeatInterval(1);
+        configuration.setCloseSessionsWhenUIsClosed(
+                SessionCloseTrigger.HEARTBEAT_TIMEOUT);
         MockVaadinServletService service = new MockVaadinServletService(
                 configuration, false);
         AtomicInteger failures = new AtomicInteger();
@@ -2018,7 +2026,7 @@ class VaadinServiceTest {
     }
 
     @Test
-    void closeAbandonedUIs_closingSessionsNotEnabled_uisDetachedAndSessionStaysOpen() {
+    void closeAbandonedUIs_triggerNever_noBackgroundCleanup() {
         SessionClosingService service = createServiceClosingSessions(
                 SessionCloseTrigger.NEVER);
         MockVaadinSession session = createSessionServedByRequest(service);
@@ -2037,7 +2045,7 @@ class VaadinServiceTest {
 
         service.closeAbandonedUIs();
 
-        assertEquals(1, detachCount.get());
+        assertEquals(0, detachCount.get());
         assertTrue(service.closeChecks.isEmpty());
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
     }
@@ -2045,7 +2053,7 @@ class VaadinServiceTest {
     @Test
     void closeAbandonedUIs_sessionLockedByOtherThread_noUIDetached()
             throws InterruptedException {
-        MockVaadinServletService service = createService();
+        SessionClosingService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         AtomicInteger detachCount = new AtomicInteger();
         session.lock();
