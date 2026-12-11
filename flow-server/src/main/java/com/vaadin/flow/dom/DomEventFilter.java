@@ -28,8 +28,8 @@ import com.vaadin.flow.js.JsSnippets;
  * {@link DomListenerRegistration#setFilterExpression(DomEventFilter)}.
  * <p>
  * The static methods of this class create filters for common cases, such as
- * {@link #isKey(String, String...)} and {@link #isPrimaryButton()}. To declare
- * another filter, add a method that returns this type to a {@link JsSnippets}
+ * {@link #isKey(String...)} and {@link #isPrimaryButton()}. To declare another
+ * filter, add a method that returns this type to a {@link JsSnippets}
  * interface. To create a filter, call that method on the object that
  * {@link JsSnippets#of(Class)} returns.
  * <p>
@@ -135,30 +135,61 @@ public final class DomEventFilter implements JsSnippet {
     }
 
     /**
-     * Creates a filter that passes a keyboard event only for one of the given
-     * keys, as the <code>key</code> property of the event names them, such as
+     * Creates a filter that passes a keyboard event only when its
+     * <code>key</code> property is one of the given values, such as
      * <code>"Enter"</code>, <code>"Escape"</code> or <code>"a"</code>. The
-     * names are case-sensitive. Events that the browser repeats while a key is
-     * held down pass too.
+     * <code>key</code> is the character or action that the key produces, so it
+     * depends on the keyboard layout. Use this filter for keys with a meaning,
+     * such as submitting on Enter. The values are case-sensitive. Events that
+     * the browser repeats while a key is held down pass too.
      *
      * <pre>
      * field.getElement().addEventListener("keydown", event -&gt; submit())
      *         .setFilterExpression(DomEventFilter.isKey("Enter"));
      * </pre>
      *
-     * @param key
-     *            a key to pass events for, not <code>null</code>
-     * @param moreKeys
-     *            more keys to pass events for, not <code>null</code>
+     * @param keys
+     *            the <code>key</code> values to pass events for, not
+     *            <code>null</code> and not empty
      * @return a new filter, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if no values are given
+     * @see #isCode(String...)
      */
-    public static DomEventFilter isKey(String key, String... moreKeys) {
-        Objects.requireNonNull(key, "key");
-        Objects.requireNonNull(moreKeys, "moreKeys");
-        for (String moreKey : moreKeys) {
-            Objects.requireNonNull(moreKey, "moreKeys must not contain null");
+    public static DomEventFilter isKey(String... keys) {
+        return builtIns().isKey(requireValues(keys, "keys"));
+    }
+
+    /**
+     * Creates a filter that passes a keyboard event only when its
+     * <code>code</code> property is one of the given values, such as
+     * <code>"KeyW"</code> or <code>"NumpadEnter"</code>. The <code>code</code>
+     * names the physical key after its place on a US keyboard, and it does not
+     * change with the keyboard layout. Use this filter when the position of the
+     * key matters, such as for moving with W, A, S and D. Events that the
+     * browser repeats while a key is held down pass too.
+     *
+     * @param codes
+     *            the <code>code</code> values to pass events for, not
+     *            <code>null</code> and not empty
+     * @return a new filter, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if no values are given
+     * @see #isKey(String...)
+     */
+    public static DomEventFilter isCode(String... codes) {
+        return builtIns().isCode(requireValues(codes, "codes"));
+    }
+
+    private static String[] requireValues(String[] values, String name) {
+        Objects.requireNonNull(values, name);
+        if (values.length == 0) {
+            throw new IllegalArgumentException(name + " must not be empty");
         }
-        return builtIns().isKey(key, moreKeys);
+        for (String value : values) {
+            Objects.requireNonNull(value, name + " must not contain null");
+        }
+        return values;
     }
 
     /**

@@ -56,13 +56,13 @@ public class EventDataCapturesIT extends AbstractDefaultIT {
     }
 
     @BrowserTest
-    public void builtInKeyFilterPassesEachGivenKey() {
+    public void builtInKeyAndCodeFiltersPassEachGivenValue() {
         open();
 
         findElement(By.id("keyField")).sendKeys("a", Keys.ENTER, "b",
                 Keys.ESCAPE);
 
-        waitUntil(driver -> "Enter Escape"
+        waitUntil(driver -> "key:Enter code:KeyB key:Escape"
                 .equals(findElement(By.id("keyResult")).getText()));
     }
 

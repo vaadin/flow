@@ -37,8 +37,11 @@ interface BuiltInDomEventJs extends JsSnippets {
     @JsExpression("return event.button === $0;")
     DomEventFilter isButton(int button);
 
-    @JsExpression("return event.key === $0 || $1.includes(event.key);")
-    DomEventFilter isKey(String key, String... moreKeys);
+    @JsExpression("return $0.includes(event.key);")
+    DomEventFilter isKey(String... keys);
+
+    @JsExpression("return $0.includes(event.code);")
+    DomEventFilter isCode(String... codes);
 
     @JsExpression("return event.detail >= $0 && event.detail <= $1;")
     DomEventFilter isClickCountBetween(int min, int max);

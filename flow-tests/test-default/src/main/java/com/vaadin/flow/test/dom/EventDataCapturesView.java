@@ -98,12 +98,20 @@ public class EventDataCapturesView extends Div {
         keyResult.setId("keyResult");
         Input keyField = new Input();
         keyField.setId("keyField");
-        keyField.getElement().addEventListener("keydown",
-                event -> keyResult.setText((keyResult.getText() + " "
-                        + event.getEventData().get("event.key").asString())
-                        .strip()))
+        keyField.getElement()
+                .addEventListener("keydown",
+                        event -> append(keyResult,
+                                "key:" + event.getEventData().get("event.key")
+                                        .asString()))
                 .addEventDataPath("event.key")
                 .setFilterExpression(DomEventFilter.isKey("Enter", "Escape"));
+        keyField.getElement()
+                .addEventListener("keydown",
+                        event -> append(keyResult,
+                                "code:" + event.getEventData().get("event.code")
+                                        .asString()))
+                .addEventDataPath("event.code")
+                .setFilterExpression(DomEventFilter.isCode("KeyB", "Digit1"));
 
         // The match inside the shadow root proves that the search walks the
         // composed path, and the attribute of the outer element that the
