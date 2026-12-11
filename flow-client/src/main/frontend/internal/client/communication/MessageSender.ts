@@ -84,6 +84,11 @@ export class MessageSender {
 
   #messageQueue: Payload[] = [];
 
+  // The payload transmitted last, over XHR or push. Each transmission either
+  // starts the active request or takes it over, so an active request belongs
+  // to this payload.
+  #lastTransmitted: Payload | null = null;
+
   #resendMessageTimer: ReturnType<typeof setTimeout> | null = null;
 
   // The request tracking each payload, from the first send until the payload is
@@ -323,6 +328,7 @@ export class MessageSender {
   // Every transmission of a payload goes through here, so that its request
   // counts each attempt, whatever made the client send it.
   #transmit(payload: Payload, overPush: boolean): void {
+    this.#lastTransmitted = payload;
     const request = this.#requests.get(payload);
     if (request) {
       dispatchSent(request);
@@ -548,6 +554,19 @@ export class MessageSender {
       payload !== this.#pushPendingMessage &&
       !this.#messageQueue.includes(payload)
     );
+  }
+
+  /**
+   * Checks whether the active request was sent for the given payload. That is
+   * the case for a stale payload when a resynchronization dropped it while it
+   * was in flight: the resynchronization then waits for that request to end.
+   *
+   * @param payload - a payload sent over XHR
+   * @returns true if a request is active and the payload was transmitted last;
+   *          false otherwise
+   */
+  isActiveRequestFor(payload: Payload): boolean {
+    return payload === this.#lastTransmitted && this.#registry.getRequestResponseTracker().hasActiveRequest();
   }
 
   /**

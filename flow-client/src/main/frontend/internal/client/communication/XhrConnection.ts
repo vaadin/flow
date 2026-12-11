@@ -104,10 +104,20 @@ export class XhrResponseHandler {
 
   // A delayed copy of a payload the client no longer waits for, typically
   // resent after a reconnect and confirmed already. The server refuses it as
-  // out of sync, and the request now active, if any, belongs to a newer
+  // out of sync, and the request now active, if any, usually belongs to a newer
   // payload, so how the copy ends must change nothing.
   #isStale(): boolean {
     return this.#payload !== null && this.#registry.getMessageSender().isStale(this.#payload);
+  }
+
+  // A resynchronization can drop a payload while its own request is still the
+  // active one, and is sent only once that request ends. Ending it here keeps
+  // the resynchronization from waiting forever.
+  #endRequestIfStillActive(): void {
+    if (this.#registry.getMessageSender().isActiveRequestFor(this.#payload!)) {
+      this.#registry.getRequestResponseTracker().endRequest();
+      this.#registry.getLoadingIndicatorStateHandler().stopLoading();
+    }
   }
 
   /**
@@ -122,6 +132,7 @@ export class XhrResponseHandler {
   onFail(xhr: XMLHttpRequest, error: Error | null): void {
     if (this.#isStale()) {
       Console.debug('Ignoring a failed request for a payload that is no longer pending');
+      this.#endRequestIfStillActive();
       return;
     }
     // Java passes the field, and documents the payload as never null: send()
@@ -151,6 +162,7 @@ export class XhrResponseHandler {
     if (this.#isStale()) {
       Console.debug(`Ignoring a reply to a payload that is no longer pending: ${responseText}`);
       dispatchMessageEnd(message, 'discarded');
+      this.#endRequestIfStillActive();
       return;
     }
     const json = parseJson(responseText);

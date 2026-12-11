@@ -49,6 +49,7 @@ function makeRegistry() {
 function makeClient() {
   const log = { stopLoadings: 0, unrecoverableErrors: 0, connectionOks: 0, connectionFailures: 0 };
   const xhrs: XhrResponseHandler[] = [];
+  const sent: Array<Record<string, unknown>> = [];
   let invocations: unknown[] = [];
   const registry: TestRegistry = testRegistry({
     ClientEvents: new ClientEvents(),
@@ -62,6 +63,7 @@ function makeClient() {
     },
     XhrConnection: {
       send: (payload: Record<string, unknown>) => {
+        sent.push(payload);
         const handler = new XhrResponseHandler(registry);
         handler.setPayload(payload);
         xhrs.push(handler);
@@ -118,6 +120,7 @@ function makeClient() {
       invocations.push({ type: 'event' });
       registry.getMessageSender().sendInvocationsToServer();
     },
+    messageSent: (index: number) => sent[index],
     reply: (xhr: XhrResponseHandler, json: Record<string, unknown>) =>
       xhr.onSuccess({ responseText: JSON.stringify(json) } as XMLHttpRequest)
   };
@@ -335,6 +338,28 @@ describe('XhrConnection', () => {
         expect(client.registry.getMessageSender().hasQueuedMessages()).to.be.false;
         expect(client.registry.getUILifecycle().getState()).to.equal(UIState.RUNNING);
       });
+
+      for (const ending of ['reply', 'failure']) {
+        it(`sends the resync once a payload it dropped in flight ends with a ${ending}`, () => {
+          const client = makeClient();
+          client.act(); // client id 0, in flight
+          // As after giving up on an out-of-order message: the resync drops the
+          // payload and waits for its request to end.
+          client.registry.getMessageSender().resynchronize();
+          expect(client.xhrs).to.have.length(1);
+
+          if (ending === 'reply') {
+            client.reply(client.xhrs[0], { syncId: 0, clientId: 1 });
+          } else {
+            client.xhrs[0].onFail({ status: 0 } as XMLHttpRequest, null);
+          }
+
+          expect(client.xhrs).to.have.length(2);
+          expect(client.messageSent(1).resynchronize).to.be.true;
+          expect(client.registry.getRequestResponseTracker().hasActiveRequest()).to.be.true;
+          expect(client.log.connectionFailures).to.equal(0);
+        });
+      }
 
       it('still stops the UI on an application error replying to a pending payload', () => {
         const client = makeClient();
