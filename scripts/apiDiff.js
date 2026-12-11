@@ -315,17 +315,24 @@ function findPullRequestChanges(baseChanges, headChanges) {
 }
 
 /**
- * Fetches a URL, and tries again after a growing delay when the request times
- * out, fails on the network or gets one of RETRIED_STATUSES. Returns the last
- * response, which may be an error; throws the last error if no response came.
+ * Fetches a URL and reads a successful response with read, and tries again
+ * after a growing delay when the request or the reading times out or fails on
+ * the network, or when the response has one of RETRIED_STATUSES. Returns the
+ * last status, with what read returned for a successful response; throws the
+ * last error if no attempt got that far.
  */
-async function fetchWithRetry(url, { fetchUrl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+async function fetchWithRetry(
+  url,
+  read,
+  { fetchUrl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}
+) {
   for (let attempt = 1; ; attempt++) {
     let failure;
     try {
+      // The timeout also covers reading the body
       const response = await fetchUrl(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
       if (!RETRIED_STATUSES.has(response.status) || attempt === DOWNLOAD_ATTEMPTS) {
-        return response;
+        return { status: response.status, body: response.ok ? await read(response) : null };
       }
       failure = `HTTP ${response.status}`;
     } catch (error) {
@@ -342,14 +349,15 @@ async function fetchWithRetry(url, { fetchUrl = fetch, sleep = (ms) => new Promi
 
 /** Downloads a file, or returns null if the repository does not have it. */
 async function download(url, file, sha256) {
-  const response = await fetchWithRetry(url);
-  if (response.status === 404) {
+  const { status, body: content } = await fetchWithRetry(url, async (response) =>
+    Buffer.from(await response.arrayBuffer())
+  );
+  if (status === 404) {
     return null;
   }
-  if (!response.ok) {
-    throw new Error(`Downloading ${url} failed with HTTP ${response.status}`);
+  if (!content) {
+    throw new Error(`Downloading ${url} failed with HTTP ${status}`);
   }
-  const content = Buffer.from(await response.arrayBuffer());
   if (sha256 && crypto.createHash('sha256').update(content).digest('hex') !== sha256) {
     throw new Error(`${url} does not have the expected SHA-256 checksum`);
   }
@@ -362,9 +370,18 @@ function buildArtifactUrl(groupId, artifactId, version, classifier) {
   return `${MAVEN_REPOSITORY}/${groupId.replace(/\./g, '/')}/${artifactId}/${version}/${artifactId}-${version}${suffix}.jar`;
 }
 
-/** The classpath a build wrote for a module, see the top of the file, or null. */
-function readClasspath(dir, module) {
-  return readSource(path.join(dir, module, 'target', CLASSPATH_FILE))?.trim() || null;
+/**
+ * The classpath a build wrote for a module, see the top of the file. Without
+ * it, japicmp still runs, but cannot follow the module's types into other
+ * jars, so a warning is added.
+ */
+function readClasspath(dir, module, warnings) {
+  const file = path.join(dir, module, 'target', CLASSPATH_FILE);
+  const classpath = readSource(file)?.trim();
+  if (!classpath) {
+    warnings.push(`${file} is missing or empty, so japicmp compared ${module} without its dependencies.`);
+  }
+  return classpath || null;
 }
 
 function runJapicmp(japicmp, changeTypeLevels, classpath, oldJar, newJar, xmlFile, htmlFile) {
@@ -387,14 +404,12 @@ function runJapicmp(japicmp, changeTypeLevels, classpath, oldJar, newJar, xmlFil
 
 function formatSummary(reference, results, level) {
   const lines = [`### API changes against ${reference}: +${level}`, ''];
-  for (const { module, note, warning, added, reverted } of results) {
-    if (!note && !warning && !added.size && !reverted.size) {
+  for (const { module, note, warnings = [], added, reverted } of results) {
+    if (!note && !warnings.length && !added.size && !reverted.size) {
       continue;
     }
     lines.push(`#### ${module}`, '');
-    if (warning) {
-      lines.push(`> [!WARNING]\n> ${warning}`, '');
-    }
+    warnings.forEach((warning) => lines.push(`> [!WARNING]\n> ${warning}`, ''));
     if (note) {
       lines.push(note, '');
     }
@@ -467,11 +482,13 @@ async function compareModules(options, downloads) {
       results.push({ module, note: 'New module.', added: new Map([[`${module}: NEW`, MINOR]]), reverted: new Map() });
       continue;
     }
+    // Warnings rather than failures, so that the label is still updated
+    const warnings = [];
     const baseChanges = baseJar
       ? runJapicmp(
           japicmp,
           changeTypeLevels,
-          readClasspath(options['base-dir'], module),
+          readClasspath(options['base-dir'], module, warnings),
           referenceJar,
           baseJar,
           path.join(reportDir, 'base.xml')
@@ -481,20 +498,20 @@ async function compareModules(options, downloads) {
     const headChanges = runJapicmp(
       japicmp,
       changeTypeLevels,
-      readClasspath('.', module),
+      readClasspath('.', module, warnings),
       referenceJar,
       headJar,
       path.join(reportDir, 'japicmp.xml'),
       headHtml
     );
-    // A warning rather than a failure, so that the label is still updated
-    const warning = checkAgainstJapicmp(headChanges, fs.readFileSync(headHtml, 'utf8'));
-    if (warning) {
-      console.log(`::warning title=API diff ${module}::${warning}`);
+    const mismatch = checkAgainstJapicmp(headChanges, fs.readFileSync(headHtml, 'utf8'));
+    if (mismatch) {
+      warnings.push(mismatch);
     }
+    warnings.forEach((warning) => console.log(`::warning title=API diff ${module}::${warning}`));
     results.push({
       module,
-      warning,
+      warnings,
       note: referenceJar === baseJar ? `Not released in ${options.reference}, compared against the merge base.` : null,
       added: findPullRequestChanges(baseChanges, headChanges),
       reverted: findPullRequestChanges(headChanges, baseChanges)
@@ -518,11 +535,11 @@ async function printReferenceVersion(branchVersion) {
   // then an older release, which still works: both the merge base and the
   // pull request are compared against the same one.
   const url = `${MAVEN_REPOSITORY}/com/vaadin/${REFERENCE_ARTIFACT}/maven-metadata.xml`;
-  const response = await fetchWithRetry(url);
-  if (!response.ok) {
-    throw new Error(`Downloading ${url} failed with HTTP ${response.status}`);
+  const { status, body: metadata } = await fetchWithRetry(url, (response) => response.text());
+  if (metadata === null) {
+    throw new Error(`Downloading ${url} failed with HTTP ${status}`);
   }
-  const versions = [...(await response.text()).matchAll(/<version>([^<]*)<\/version>/g)].map((match) => match[1]);
+  const versions = [...metadata.matchAll(/<version>([^<]*)<\/version>/g)].map((match) => match[1]);
   console.log(selectReferenceVersion(branchVersion, versions));
 }
 
@@ -566,5 +583,6 @@ module.exports = {
   findPullRequestChanges,
   findHighestLevel,
   checkAgainstJapicmp,
-  fetchWithRetry
+  fetchWithRetry,
+  readClasspath
 };

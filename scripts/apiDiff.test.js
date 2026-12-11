@@ -7,8 +7,12 @@ const {
   collectChanges,
   findPullRequestChanges,
   checkAgainstJapicmp,
-  fetchWithRetry
+  fetchWithRetry,
+  readClasspath
 } = require('./apiDiff');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 const PUBLISHED = [
   '24.10.14',
@@ -194,7 +198,8 @@ test('the changes are checked against the semantic version japicmp reports', () 
   assert.match(checkAgainstJapicmp(changes, '<html></html>'), /no semantic version/);
 });
 
-// Answers the requests in order with the given statuses, or throws for an Error
+// Answers the requests in order with the given statuses. An Error is thrown
+// by the request, and the status 'broken' gives a 200 whose body fails to read.
 function fakeFetch(...answers) {
   const calls = [];
   const fetchUrl = async (url, options) => {
@@ -203,30 +208,80 @@ function fakeFetch(...answers) {
     if (answer instanceof Error) {
       throw answer;
     }
-    return { status: answer, ok: answer < 300 };
+    const status = answer === 'broken' ? 200 : answer;
+    return {
+      status,
+      ok: status < 300,
+      text: async () => {
+        if (answer === 'broken') {
+          throw new Error('terminated');
+        }
+        return `body ${calls.length}`;
+      }
+    };
   };
   const delays = [];
   return { calls, delays, options: { fetchUrl, sleep: async (ms) => delays.push(ms) } };
 }
+const readText = (response) => response.text();
 
 test('a download is tried again after a rate limit, a server error or a network error', async (t) => {
   t.mock.method(console, 'error', () => {});
   const fake = fakeFetch(429, new Error('socket hang up'), 503, 200);
-  assert.strictEqual((await fetchWithRetry('https://repo/a.jar', fake.options)).status, 200);
+  assert.deepStrictEqual(await fetchWithRetry('https://repo/a.jar', readText, fake.options), {
+    status: 200,
+    body: 'body 4'
+  });
   assert.deepStrictEqual(fake.calls, [true, true, true, true]);
   assert.deepStrictEqual(fake.delays, [2000, 4000, 8000]);
 });
 
+test('a download is tried again when reading the body fails', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const fake = fakeFetch('broken', 200);
+  assert.deepStrictEqual(await fetchWithRetry('https://repo/a.jar', readText, fake.options), {
+    status: 200,
+    body: 'body 2'
+  });
+  assert.deepStrictEqual(fake.delays, [2000]);
+});
+
 test('a missing file is not downloaded again', async () => {
   const fake = fakeFetch(404);
-  assert.strictEqual((await fetchWithRetry('https://repo/a.jar', fake.options)).status, 404);
+  assert.deepStrictEqual(await fetchWithRetry('https://repo/a.jar', readText, fake.options), {
+    status: 404,
+    body: null
+  });
   assert.deepStrictEqual(fake.delays, []);
 });
 
 test('a download gives up after four attempts', async (t) => {
   t.mock.method(console, 'error', () => {});
   const failing = fakeFetch(502, 502, 502, 502, 200);
-  assert.strictEqual((await fetchWithRetry('https://repo/a.jar', failing.options)).status, 502);
+  assert.deepStrictEqual(await fetchWithRetry('https://repo/a.jar', readText, failing.options), {
+    status: 502,
+    body: null
+  });
   const throwing = fakeFetch(...[1, 2, 3, 4].map((i) => new Error(`timeout ${i}`)));
-  await assert.rejects(fetchWithRetry('https://repo/a.jar', throwing.options), /timeout 4/);
+  await assert.rejects(fetchWithRetry('https://repo/a.jar', readText, throwing.options), /timeout 4/);
+  const broken = fakeFetch('broken', 'broken', 'broken', 'broken');
+  await assert.rejects(fetchWithRetry('https://repo/a.jar', readText, broken.options), /terminated/);
+});
+
+test('a missing or empty classpath file gives a warning', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'api-diff-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'a', 'target'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'a', 'target', 'apidiff-classpath.txt'), '/x.jar:/y.jar\n');
+  fs.mkdirSync(path.join(dir, 'b', 'target'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'b', 'target', 'apidiff-classpath.txt'), '\n');
+
+  const warnings = [];
+  assert.strictEqual(readClasspath(dir, 'a', warnings), '/x.jar:/y.jar');
+  assert.deepStrictEqual(warnings, []);
+  assert.strictEqual(readClasspath(dir, 'b', warnings), null);
+  assert.strictEqual(readClasspath(dir, 'c', warnings), null);
+  assert.strictEqual(warnings.length, 2);
+  assert.match(warnings[0], /b\/target\/apidiff-classpath\.txt is missing or empty, so japicmp compared b without/);
+  assert.match(warnings[1], /c\/target\/apidiff-classpath\.txt is missing or empty/);
 });
