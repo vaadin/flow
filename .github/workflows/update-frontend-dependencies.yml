@@ -7,9 +7,12 @@ on:
   workflow_dispatch:  # Allow manual trigger
 
 env:
-  # The same flags validation.yml sets, for the same reason: a 403 from Central
-  # is retried rather than failing the build outright. See the note there.
+  # The same Maven flags validation.yml sets, for the same reasons. See the
+  # note there. Artifacts the mirror lacked are cached under the
+  # central-direct id from the global settings file. A build without that file
+  # treats them as unavailable and checks each one again online.
   MAVEN_ARGS: >-
+    -gs ${{ github.workspace }}/.github/maven/settings.xml
     -Daether.connector.http.retryHandler.count=3
     -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504,403
     -Daether.connector.http.connectionMaxTtl=25
