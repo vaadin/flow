@@ -455,7 +455,7 @@ class ComputedSignalTest extends SignalTestBase {
     }
 
     @Test
-    void cached_dependsOnCachedWithoutSignalUsage_throwsUntilRecovered() {
+    void cached_dependsOnCachedWithoutSignalUsage_exceptionHandledInComputation() {
         ValueSignal<Integer> source = new ValueSignal<>(1);
         Signal<Integer> inner = Signal
                 .cached(() -> source.peek() > 0 ? source.get() : 0);
@@ -470,12 +470,60 @@ class ComputedSignalTest extends SignalTestBase {
 
         assertEquals(1, outer.peek());
 
-        // Thrown while revalidating the dependency, before the computation
         source.set(-1);
-        assertThrows(MissingSignalUsageException.class, outer::peek);
+        assertEquals(-1, outer.peek());
 
         source.set(2);
         assertEquals(2, outer.peek());
+    }
+
+    @Test
+    void cached_readsNoSignalWhileFailing_dependentNotComputedOnEveryRead() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> inner = Signal
+                .cached(() -> source.peek() > 0 ? source.get() : 0);
+        AtomicInteger outerCount = new AtomicInteger();
+        Signal<String> outer = Signal.cached(() -> {
+            outerCount.incrementAndGet();
+            try {
+                return "value " + inner.get();
+            } catch (MissingSignalUsageException e) {
+                return "missing";
+            }
+        });
+
+        assertEquals("value 1", outer.peek());
+        assertEquals(1, outerCount.intValue());
+
+        source.set(-1);
+        assertEquals("missing", outer.peek());
+        assertEquals("missing", outer.peek());
+        assertEquals("missing", outer.peek());
+        assertEquals(2, outerCount.intValue());
+    }
+
+    @Test
+    void cached_storesMissingSignalUsageOfDependency_readerRunAgainOnRecovery() {
+        ValueSignal<Integer> a = new ValueSignal<>(1);
+        ValueSignal<Integer> other = new ValueSignal<>(0);
+        Signal<Integer> noUsage = Signal.cached(() -> 5);
+        Signal<Integer> outer = Signal
+                .cached(() -> a.get() > 0 ? noUsage.get() : 42);
+        List<Object> seen = new ArrayList<>();
+
+        new Effect(() -> {
+            other.get();
+            try {
+                seen.add(outer.get());
+            } catch (MissingSignalUsageException e) {
+                seen.add("missing signal usage");
+            }
+        }, Runnable::run);
+        assertEquals(List.of("missing signal usage"), seen);
+
+        a.set(0);
+        assertEquals(42, outer.peek());
+        assertEquals(List.of("missing signal usage", 42), seen);
     }
 
     @Test
@@ -487,15 +535,19 @@ class ComputedSignalTest extends SignalTestBase {
             }
             return source.get();
         });
-        DeniedSignalUsageException denied = new DeniedSignalUsageException(
-                "denied");
 
-        ArithmeticException thrown = assertThrows(ArithmeticException.class,
-                () -> UsageTracker.track(cached::get, usage -> {
-                    throw denied;
-                }));
+        for (int i = 0; i < 3; i++) {
+            ArithmeticException thrown = assertThrows(ArithmeticException.class,
+                    () -> UsageTracker.track(cached::get, usage -> {
+                        throw new DeniedSignalUsageException("denied");
+                    }));
+            // The stored exception is not changed by the denied registration
+            assertEquals(0, thrown.getSuppressed().length);
+        }
 
-        assertEquals(List.of(denied), Arrays.asList(thrown.getSuppressed()));
+        ArithmeticException plain = assertThrows(ArithmeticException.class,
+                cached::peek);
+        assertEquals(0, plain.getSuppressed().length);
     }
 
     @Test

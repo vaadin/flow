@@ -709,6 +709,66 @@ class EffectTest extends SignalTestBase {
     }
 
     @Test
+    void passivateActivate_cachedReadsNoSignalOnActivate_effectRecovers() {
+        ValueSignal<Boolean> enabled = new ValueSignal<>(true);
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> cached = Signal
+                .cached(() -> enabled.peek() ? source.get() : 0);
+        ArrayList<Object> invocations = new ArrayList<>();
+
+        Effect effect = new Effect(() -> {
+            try {
+                invocations.add(cached.get());
+            } catch (MissingSignalUsageException e) {
+                invocations.add("missing signal usage");
+            }
+        });
+        assertEquals(List.of(1), invocations);
+
+        effect.passivate();
+        enabled.set(false);
+        source.set(2);
+        effect.activate();
+        assertEquals(List.of(1, "missing signal usage"), invocations);
+
+        enabled.set(true);
+        source.set(3);
+        assertEquals(List.of(1, "missing signal usage", 3), invocations);
+
+        source.set(4);
+        assertEquals(List.of(1, "missing signal usage", 3, 4), invocations);
+    }
+
+    @Test
+    void cachedReadsNoSignalWhileListened_effectRecovers() {
+        ValueSignal<Boolean> enabled = new ValueSignal<>(true);
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> cached = Signal
+                .cached(() -> enabled.peek() ? source.get() : 0);
+        ArrayList<Object> invocations = new ArrayList<>();
+
+        new Effect(() -> {
+            try {
+                invocations.add(cached.get());
+            } catch (MissingSignalUsageException e) {
+                invocations.add("missing signal usage");
+            }
+        });
+
+        enabled.set(false);
+        source.set(2);
+        assertEquals(List.of(1, "missing signal usage"), invocations);
+
+        // Still reads no signal: the same exception, no new invocation
+        source.set(3);
+        assertEquals(List.of(1, "missing signal usage"), invocations);
+
+        enabled.set(true);
+        source.set(4);
+        assertEquals(List.of(1, "missing signal usage", 4), invocations);
+    }
+
+    @Test
     void passivateActivate_noOpChangeThroughNestedCached_callbackNotReRun() {
         ValueSignal<Integer> source = new ValueSignal<>(1);
         Signal<Integer> inner = Signal.cached(source.map(value -> value % 10));
