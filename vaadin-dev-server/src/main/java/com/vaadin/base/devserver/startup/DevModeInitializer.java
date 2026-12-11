@@ -15,6 +15,7 @@
  */
 package com.vaadin.base.devserver.startup;
 
+import jakarta.servlet.ServletRegistration;
 import jakarta.servlet.annotation.HandlesTypes;
 
 import java.io.File;
@@ -32,6 +33,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -406,23 +408,37 @@ public class DevModeInitializer implements Serializable {
      * {@link ContentSecurityPolicyMode#OFF OFF}. A servlet can set the mode
      * with an init parameter, which only its deployment configuration reads, so
      * the mode counts as off only when no servlet sets another. A servlet
-     * registered after the startup listeners run is not seen.
+     * registered after the startup listeners run is not seen, and neither are
+     * the servlets of a context that does not list them to this listener.
      */
     private static boolean isContentSecurityPolicyOff(
             ApplicationConfiguration config, VaadinContext context) {
-        Stream<String> servletModes = context instanceof VaadinServletContext servletContext
-                ? servletContext.getContext().getServletRegistrations().values()
-                        .stream()
-                        .map(registration -> registration.getInitParameter(
-                                InitParameters.CONTENT_SECURITY_POLICY))
-                        .filter(Objects::nonNull)
-                : Stream.empty();
-        return Stream
-                .concat(Stream.of(config.getStringProperty(
+        return Stream.concat(
+                Stream.of(config.getStringProperty(
                         InitParameters.CONTENT_SECURITY_POLICY,
-                        ContentSecurityPolicyMode.OFF.name())), servletModes)
-                .allMatch(
+                        ContentSecurityPolicyMode.OFF.name())),
+                getServletContentSecurityPolicyModes(context)).allMatch(
                         ContentSecurityPolicyMode.OFF.name()::equalsIgnoreCase);
+    }
+
+    private static Stream<String> getServletContentSecurityPolicyModes(
+            VaadinContext context) {
+        if (!(context instanceof VaadinServletContext servletContext)) {
+            return Stream.empty();
+        }
+        Map<String, ? extends ServletRegistration> registrations;
+        try {
+            registrations = servletContext.getContext()
+                    .getServletRegistrations();
+        } catch (UnsupportedOperationException e) {
+            // Refused to a listener added programmatically, such as the one
+            // Spring adds, whose configuration has the servlet parameters
+            return Stream.empty();
+        }
+        return registrations.values().stream()
+                .map(registration -> registration.getInitParameter(
+                        InitParameters.CONTENT_SECURITY_POLICY))
+                .filter(Objects::nonNull);
     }
 
     static List<String> parsePackageList(String property) {

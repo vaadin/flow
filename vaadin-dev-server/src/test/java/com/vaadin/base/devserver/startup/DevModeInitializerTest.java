@@ -314,6 +314,15 @@ class DevModeInitializerTest extends DevModeInitializerTestBase {
                 captureNodeTasksOptions().isUnbundledJsDefinitionsAllowed());
     }
 
+    @Test
+    void contentSecurityPolicy_servletsNotListed_readFromTheApplication()
+            throws Exception {
+        when(servletContext.getServletRegistrations())
+                .thenThrow(UnsupportedOperationException.class);
+
+        assertTrue(captureNodeTasksOptions().isUnbundledJsDefinitionsAllowed());
+    }
+
     private Options captureNodeTasksOptions() throws Exception {
         List<Options> captured = new ArrayList<>();
         try (MockedConstruction<NodeTasks> ignored = mockConstruction(

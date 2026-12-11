@@ -613,7 +613,7 @@ public class ElementListenersTest
     }
 
     @Test
-    void notBundled_sideEffectAndElementMappingCarriedByTheKey() {
+    void notBundled_sideEffectAndElementEntriesSentAsExpressions() {
         String filter = "event.button === 0";
         String conditional = "(" + filter + ") && event.preventDefault()";
         String element = JsonConstants.MAP_STATE_NODE_EVENT_DATA
@@ -635,10 +635,11 @@ public class ElementListenersTest
         // element from the key alone
         assertEquals(Set.of(filter, conditional, element),
                 Set.copyOf(JacksonUtils.getKeys(settings)));
-        for (String key : List.of(filter, conditional, element)) {
-            assertFalse(settings.get(key).isObject(),
-                    key + " should be sent as an expression: " + settings);
-        }
+        // Only the debounce settings, as for any other expression: the filter
+        // is the one that holds the event back
+        assertEquals("true", settings.get(filter).toString());
+        assertEquals("false", settings.get(conditional).toString());
+        assertEquals("false", settings.get(element).toString());
     }
 
     @Test
