@@ -2059,9 +2059,9 @@ public abstract class VaadinService implements Serializable {
     }
 
     /**
-     * Hands the cleanup to the service executor. If the executor turns it down
-     * or fails, for example because its queue is full, the next cleanup is
-     * scheduled anyway, so that a single rejection does not end the cleanups
+     * Hands the cleanup to the service executor. If the executor rejects or
+     * fails the cleanup, for example because its queue is full, the next
+     * cleanup is scheduled anyway. One failure thus does not end the cleanups
      * for good. Nothing is scheduled once the service has been destroyed, which
      * is also when the default executor starts rejecting.
      */
@@ -2081,16 +2081,15 @@ public abstract class VaadinService implements Serializable {
             // The executor can be one the application provides, so any
             // failure is handled, not only a rejection
             VaadinService service = serviceRef.get();
+            if (service == null || service.destroyed
+                    || e instanceof RejectedExecutionException) {
+                getLogger().debug(
+                        "The executor did not run closing abandoned UIs", e);
+            } else {
+                getLogger().error(
+                        "The executor failed to run closing abandoned UIs", e);
+            }
             if (service != null && claimed.compareAndSet(false, true)) {
-                if (e instanceof RejectedExecutionException) {
-                    getLogger().debug(
-                            "The executor rejected closing abandoned UIs, trying again later",
-                            e);
-                } else {
-                    getLogger().error(
-                            "The executor failed to run closing abandoned UIs, trying again later",
-                            e);
-                }
                 service.scheduleAbandonedUICleanup();
             }
         }
