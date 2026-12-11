@@ -117,11 +117,18 @@ public class DefaultDeploymentConfiguration
             + "The permitted values are \"never\", \"heartbeat-timeout\" and \"always\".\n"
             + "The default of \"never\" will be used.";
 
-    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_INVALID = "WARNING: "
+    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_NOT_NUMERIC = "WARNING: "
             + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
-            + " has to be a number of seconds of at least "
-            + MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY + ".\n"
-            + "A reloading page could otherwise lose its session.";
+            + " has been set to a non integer value.\n" + "The default of "
+            + DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
+            + " seconds will be used.";
+
+    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_TOO_SHORT = "WARNING: "
+            + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
+            + " has been set below " + MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
+            + " seconds, which could close the session of a reloading page.\n"
+            + MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
+            + " seconds will be used.";
 
     /**
      * Default value for {@link #isSyncIdCheckEnabled()} = {@value} .
@@ -507,11 +514,13 @@ public class DefaultDeploymentConfiguration
                     DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY,
                     Integer::parseInt);
         } catch (NumberFormatException e) {
-            warnings.add(WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_INVALID);
+            warnings.add(
+                    WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_NOT_NUMERIC);
             closeSessionsWhenUIsClosedDelay = DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY;
         }
         if (closeSessionsWhenUIsClosedDelay < MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY) {
-            warnings.add(WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_INVALID);
+            warnings.add(
+                    WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_TOO_SHORT);
             closeSessionsWhenUIsClosedDelay = MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY;
         }
     }

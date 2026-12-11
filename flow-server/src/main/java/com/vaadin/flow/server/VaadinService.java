@@ -2210,9 +2210,9 @@ public abstract class VaadinService implements Serializable {
      * Hands a task to the service executor. If the executor rejects or fails
      * it, for example because its queue is full, the given retry is called, so
      * that one failure does not end a task that schedules itself again. Nothing
-     * is retried once the service has been garbage collected, and the retry
-     * itself does nothing once the service has been destroyed, which is also
-     * when the default executor starts rejecting.
+     * is retried once the service has been garbage collected. The retry itself
+     * does nothing once the service has been destroyed, which is also when the
+     * default executor starts rejecting.
      */
     private static void dispatchToExecutor(
             WeakReference<VaadinService> serviceRef, Executor serviceExecutor,
@@ -2322,6 +2322,11 @@ public abstract class VaadinService implements Serializable {
         }
         Collection<UI> uis = session.getUIs();
         if (uis.isEmpty()) {
+            PendingSessionClose pending = pendingSessionCloses.get(session);
+            if (pending != null && isOverdue(pending)) {
+                // The check was lost, and no request may come to notice it
+                requestSessionClose(session);
+            }
             return;
         }
         if (uis.stream().anyMatch(this::isUIActive)) {
