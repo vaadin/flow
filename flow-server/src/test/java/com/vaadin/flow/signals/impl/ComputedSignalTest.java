@@ -31,6 +31,7 @@ import java.util.concurrent.locks.LockSupport;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
+import com.vaadin.flow.signals.DeniedSignalUsageException;
 import com.vaadin.flow.signals.MissingSignalUsageException;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.SignalTestBase;
@@ -45,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -176,6 +178,19 @@ class ComputedSignalTest extends SignalTestBase {
     }
 
     @Test
+    void cached_constantCallbackReadInEffect_effectCreationThrows() {
+        Signal<String> signal = Signal.cached(() -> "const");
+
+        MissingSignalUsageException thrown = assertThrows(
+                MissingSignalUsageException.class,
+                () -> new Effect(signal::get, Runnable::run));
+        assertEquals("Effect action must read at least one signal value.",
+                thrown.getMessage());
+        // The exception from reading the cached signal inside the action
+        assertUncaughtException(MissingSignalUsageException.class);
+    }
+
+    @Test
     void cached_constantCallback_runOnceAndConstantSignalValue() {
         var dependency = createDependency();
         AtomicInteger count = new AtomicInteger();
@@ -274,6 +289,303 @@ class ComputedSignalTest extends SignalTestBase {
 
         signal.peek();
         assertEquals(1, count.intValue());
+    }
+
+    @Test
+    void cached_dependsOnCachedWithoutListeners_peekReturnsCurrentValue() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> inner = Signal.cached(source.map(value -> value * 10));
+        Signal<Integer> outer = Signal
+                .cached(Signal.computed(() -> inner.get() + 1));
+
+        assertEquals(11, outer.peek());
+
+        source.set(2);
+        assertEquals(21, outer.peek());
+    }
+
+    @Test
+    void cached_dependsOnCachedWithSharedSource_peekReturnsCurrentValue() {
+        SharedValueSignal<Integer> source = new SharedValueSignal<>(1);
+        Signal<Integer> inner = Signal.cached(source.map(value -> value * 10));
+        Signal<Integer> outer = Signal.cached(() -> inner.get() + 1);
+
+        assertEquals(11, outer.peek());
+
+        source.set(2);
+        assertEquals(21, outer.peek());
+    }
+
+    @Test
+    void cached_threeLevelChain_peekReturnsCurrentValue() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> first = Signal.cached(() -> source.get() * 10);
+        Signal<Integer> second = Signal.cached(() -> first.get() + 1);
+        Signal<Integer> third = Signal.cached(() -> second.get() * 2);
+
+        assertEquals(22, third.peek());
+
+        source.set(2);
+        assertEquals(42, third.peek());
+    }
+
+    @Test
+    void cached_dependsOnCachedNoOpChange_outerNotRunAgain() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        AtomicInteger innerCount = new AtomicInteger();
+        AtomicInteger outerCount = new AtomicInteger();
+
+        Signal<Integer> inner = Signal.cached(() -> {
+            innerCount.incrementAndGet();
+            return source.get() % 10;
+        });
+        Signal<Integer> outer = Signal.cached(() -> {
+            outerCount.incrementAndGet();
+            return inner.get() + 1;
+        });
+
+        assertEquals(2, outer.peek());
+        assertEquals(1, innerCount.intValue());
+        assertEquals(1, outerCount.intValue());
+
+        source.set(11);
+        assertEquals(2, outer.peek());
+        assertEquals(2, innerCount.intValue());
+        assertEquals(1, outerCount.intValue());
+    }
+
+    @Test
+    void cached_diamondGraph_eachComputationRunsOncePerChange() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        AtomicInteger count = new AtomicInteger();
+        int depth = 30;
+
+        Signal<Integer> level = Signal.cached(() -> {
+            count.incrementAndGet();
+            return source.get();
+        });
+        for (int i = 0; i < depth; i++) {
+            Signal<Integer> previous = level;
+            Signal<Integer> left = Signal.cached(() -> {
+                count.incrementAndGet();
+                return previous.get() + 1;
+            });
+            Signal<Integer> right = Signal.cached(() -> {
+                count.incrementAndGet();
+                return previous.get() + 2;
+            });
+            level = Signal.cached(() -> {
+                count.incrementAndGet();
+                return (left.get() + right.get()) % 1000;
+            });
+        }
+        Signal<Integer> top = level;
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            top.peek();
+            assertEquals(1 + 3 * depth, count.intValue());
+
+            // Nothing changed, nothing is computed again
+            top.peek();
+            assertEquals(1 + 3 * depth, count.intValue());
+
+            source.set(2);
+            top.peek();
+            assertEquals(2 * (1 + 3 * depth), count.intValue());
+        });
+    }
+
+    @Test
+    void cached_cachedDependencyNoLongerRead_notComputedAgain() {
+        ValueSignal<Boolean> flag = new ValueSignal<>(false);
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        AtomicInteger innerCount = new AtomicInteger();
+
+        Signal<Boolean> cachedFlag = Signal.cached(flag::get);
+        Signal<Integer> inner = Signal.cached(() -> {
+            innerCount.incrementAndGet();
+            return source.get();
+        });
+        Signal<Integer> outer = Signal
+                .cached(() -> cachedFlag.get() ? 0 : inner.get());
+
+        assertEquals(1, outer.peek());
+        assertEquals(1, innerCount.intValue());
+
+        flag.set(true);
+        source.set(2);
+        assertEquals(0, outer.peek());
+        assertEquals(1, innerCount.intValue());
+    }
+
+    @Test
+    void cached_dependsOnCachedThatThrows_exceptionRethrownAndRecovered() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<@Nullable Integer> inner = Signal.cached(() -> {
+            int value = source.get();
+            if (value < 0) {
+                throw new ArithmeticException("negative " + value);
+            }
+            return value == 0 ? null : value;
+        });
+        Signal<@Nullable Integer> outer = Signal.cached(inner::get);
+
+        assertEquals(1, outer.peek());
+
+        source.set(-1);
+        assertEquals("negative -1",
+                assertThrows(ArithmeticException.class, outer::peek)
+                        .getMessage());
+
+        source.set(0);
+        assertNull(outer.peek());
+
+        source.set(-2);
+        assertEquals("negative -2",
+                assertThrows(ArithmeticException.class, outer::peek)
+                        .getMessage());
+
+        source.set(-3);
+        assertEquals("negative -3",
+                assertThrows(ArithmeticException.class, outer::peek)
+                        .getMessage());
+
+        source.set(5);
+        assertEquals(5, outer.peek());
+    }
+
+    @Test
+    void cached_dependsOnCachedWithoutSignalUsage_exceptionHandledInComputation() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> inner = Signal
+                .cached(() -> source.peek() > 0 ? source.get() : 0);
+        ValueSignal<Integer> fallback = new ValueSignal<>(-1);
+        Signal<Integer> outer = Signal.cached(() -> {
+            try {
+                return inner.get();
+            } catch (MissingSignalUsageException e) {
+                return fallback.get();
+            }
+        });
+
+        assertEquals(1, outer.peek());
+
+        source.set(-1);
+        assertEquals(-1, outer.peek());
+
+        source.set(2);
+        assertEquals(2, outer.peek());
+    }
+
+    @Test
+    void cached_readsNoSignalWhileFailing_dependentNotComputedOnEveryRead() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> inner = Signal
+                .cached(() -> source.peek() > 0 ? source.get() : 0);
+        AtomicInteger outerCount = new AtomicInteger();
+        Signal<String> outer = Signal.cached(() -> {
+            outerCount.incrementAndGet();
+            try {
+                return "value " + inner.get();
+            } catch (MissingSignalUsageException e) {
+                return "missing";
+            }
+        });
+
+        assertEquals("value 1", outer.peek());
+        assertEquals(1, outerCount.intValue());
+
+        source.set(-1);
+        assertEquals("missing", outer.peek());
+        assertEquals("missing", outer.peek());
+        assertEquals("missing", outer.peek());
+        assertEquals(2, outerCount.intValue());
+    }
+
+    @Test
+    void cached_readsNoSignalThenSharedSourceBackToOldValue_recomputed() {
+        ValueSignal<Boolean> enabled = new ValueSignal<>(true);
+        SharedValueSignal<Integer> source = new SharedValueSignal<>(1);
+        Signal<Integer> cached = Signal
+                .cached(() -> enabled.peek() ? source.get() : 0);
+
+        assertEquals(1, cached.peek());
+
+        enabled.set(false);
+        source.set(2);
+        assertThrows(MissingSignalUsageException.class, cached::peek);
+
+        // The source has again the value of the last successful computation
+        enabled.set(true);
+        source.set(1);
+        assertEquals(1, cached.peek());
+    }
+
+    @Test
+    void cached_storesMissingSignalUsageOfDependency_readerRunAgainOnRecovery() {
+        ValueSignal<Integer> a = new ValueSignal<>(1);
+        ValueSignal<Integer> other = new ValueSignal<>(0);
+        Signal<Integer> noUsage = Signal.cached(() -> 5);
+        Signal<Integer> outer = Signal
+                .cached(() -> a.get() > 0 ? noUsage.get() : 42);
+        List<Object> seen = new ArrayList<>();
+
+        new Effect(() -> {
+            other.get();
+            try {
+                seen.add(outer.get());
+            } catch (MissingSignalUsageException e) {
+                seen.add("missing signal usage");
+            }
+        }, Runnable::run);
+        assertEquals(List.of("missing signal usage"), seen);
+
+        a.set(0);
+        assertEquals(42, outer.peek());
+        assertEquals(List.of("missing signal usage", 42), seen);
+    }
+
+    @Test
+    void cached_readThrowsAndUsageDenied_originalExceptionPropagated() {
+        ValueSignal<Integer> source = new ValueSignal<>(-1);
+        Signal<Integer> cached = Signal.cached(() -> {
+            if (source.get() < 0) {
+                throw new ArithmeticException("negative");
+            }
+            return source.get();
+        });
+
+        for (int i = 0; i < 3; i++) {
+            ArithmeticException thrown = assertThrows(ArithmeticException.class,
+                    () -> UsageTracker.track(cached::get, usage -> {
+                        throw new DeniedSignalUsageException("denied");
+                    }));
+            // The stored exception is not changed by the denied registration
+            assertEquals(0, thrown.getSuppressed().length);
+        }
+
+        ArithmeticException plain = assertThrows(ArithmeticException.class,
+                cached::peek);
+        assertEquals(0, plain.getSuppressed().length);
+    }
+
+    @Test
+    void cached_dependsOnCachedInAbortedTransaction_valueRestoredAfterRejection() {
+        SharedValueSignal<Integer> source = new SharedValueSignal<>(1);
+        Signal<Integer> inner = Signal.cached(source.map(value -> value * 10));
+        Signal<Integer> outer = Signal.cached(() -> inner.get() + 1);
+
+        assertEquals(11, outer.peek());
+
+        Transaction.runInTransaction(() -> {
+            source.set(2);
+
+            assertEquals(21, outer.get());
+
+            source.verifyValue(3);
+        });
+
+        assertEquals(11, outer.peek());
     }
 
     @Test
