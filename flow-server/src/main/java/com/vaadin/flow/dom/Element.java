@@ -2309,7 +2309,8 @@ public class Element extends Node<Element> {
      * @throws IllegalArgumentException
      *             if the interface is not annotated with
      *             {@link JsConnectorModule}, or for the same reasons as
-     *             {@link #executeJs(Class)}
+     *             {@link #executeJs(Class)}, except that the annotation is
+     *             required here rather than refused
      */
     public <T extends JsInvokers> T initializeConnector(
             Class<T> connectorType) {
