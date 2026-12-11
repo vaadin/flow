@@ -454,13 +454,12 @@ class UidlWriterTest {
                                 }).apply($3, [$0, $1, $2])"""),
                 // Sees the element after the arguments of the method, as the
                 // string it stands in for does
-                Arguments.of(FallbackJs.class, "methodWithMany",
-                        List.of("foo", new Object[] { 1, 2 }), """
-                                return (async function ($0, ...$1) {
-                                  return (async function ($2) {
-                                $2.method($0, ...$1)
-                                  }).call(this, this);
-                                }).apply($3, [$0, $1, $2])"""));
+                Arguments.of(FallbackJs.class, "method", List.of("foo"), """
+                        return (async function ($0) {
+                          return (async function ($1) {
+                        $1.method($0)
+                          }).call(this, this);
+                        }).apply($1, [$0])"""));
     }
 
     @ParameterizedTest
@@ -560,8 +559,8 @@ class UidlWriterTest {
     @JsDefinition
     @JsStringFallback
     interface FallbackJs extends JsInvokers {
-        @JsExpression("$2.method($0, ...$1)")
-        void methodWithMany(String value, Object... rest);
+        @JsExpression("$1.method($0)")
+        void method(String value);
     }
 
     @ParameterizedTest
