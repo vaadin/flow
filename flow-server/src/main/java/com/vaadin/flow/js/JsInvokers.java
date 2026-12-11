@@ -26,11 +26,12 @@ import com.vaadin.flow.dom.Element;
  * calls the method of the same name on <code>this</code>: the element, or the
  * object that the function given to
  * {@link Element#executeJs(Class, com.vaadin.flow.dom.JsFunction)} or
- * {@link Page#executeJs(Class, com.vaadin.flow.dom.JsFunction)} resolves. An
- * implementation is obtained from one of these methods,
- * {@link Element#executeJs(Class)} or {@link Page#executeJs(Class)}, and
- * calling a method of it schedules the declared JavaScript to run on the
- * client.
+ * {@link Page#executeJs(Class, com.vaadin.flow.dom.JsFunction)} resolves, or
+ * the connector that {@link Element#initializeConnector(Class)} creates for an
+ * interface annotated with {@link JsConnectorModule}. An implementation is
+ * obtained from one of these methods, {@link Element#executeJs(Class)} or
+ * {@link Page#executeJs(Class)}, and calling a method of it schedules the
+ * declared JavaScript to run on the client.
  * <p>
  * A call through {@link Page#executeJs(Class)} runs on no element, so it can
  * not call a method on one. An interface that has a method without

@@ -84,7 +84,10 @@ import com.vaadin.flow.dom.JsFunction;
  * obtained from {@link Page#executeJs(Class)} runs on nothing in particular.
  * With {@link Element#executeJs(Class, com.vaadin.flow.dom.JsFunction)} or
  * {@link Page#executeJs(Class, com.vaadin.flow.dom.JsFunction)},
- * <code>this</code> is the object that the given function resolves.
+ * <code>this</code> is the object that the given function resolves. An
+ * interface annotated with {@link JsConnectorModule} is obtained from
+ * {@link Element#initializeConnector(Class)} instead, and <code>this</code> is
+ * the connector that it creates on the element.
  * <p>
  * A method of a {@link JsInvokers} interface that is not annotated with
  * {@link JsExpression} calls the method of the same name on <code>this</code>,
@@ -164,6 +167,7 @@ import com.vaadin.flow.dom.JsFunction;
  * @see JsSnippets
  * @see JsExpression
  * @see JsDefinitionImport
+ * @see JsConnectorModule
  * @see Element#executeJs(Class)
  * @see Page#executeJs(Class)
  * @see Page#executeModuleJs(Class)

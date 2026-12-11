@@ -59,6 +59,7 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsConnectorModule;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
@@ -68,6 +69,7 @@ import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsConnectors;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.communication.UidlRequestHandler.MprPushStateJs;
@@ -1887,6 +1889,80 @@ class TaskGenerateJsDefinitionsTest {
                 message);
         assertFalse(new File(new File(frontendFolder, GENERATED),
                 JS_DEFINITIONS_FILE_NAME).exists());
+    }
+
+    @JsDefinition
+    @JsConnectorModule("./connector.js")
+    public interface ConnectorModuleJs extends JsInvokers {
+        void doSomething(String a);
+    }
+
+    @JsDefinition
+    @JsConnectorModule(value = "./connector.js", name = "$other")
+    public interface SameModuleConnectorJs extends JsInvokers {
+    }
+
+    @JsDefinition
+    @JsConnectorModule("./missing/connector.js")
+    public interface MissingConnectorJs extends JsInvokers {
+    }
+
+    @Test
+    void connectorModule_rendersOneInitializerPerModuleUnderTheServerId()
+            throws IOException {
+        Files.writeString(new File(frontendFolder, "connector.js").toPath(),
+                "");
+        Options connectorOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(Set.of(ConnectorModuleJs.class,
+                        SameModuleConnectorJs.class)),
+                null).withFrontendDirectory(frontendFolder)
+                .withProductionMode(true);
+
+        TaskGenerateJsDefinitions.Rendered rendered = new TaskGenerateJsDefinitions(
+                connectorOptions).render();
+
+        // The name is a capture, so connectors of the same module with other
+        // names share the function
+        String functionId = JsConnectors.getInitializerFunctionId(
+                ConnectorModuleJs.class.getAnnotation(JsConnectorModule.class));
+        String function = String.join(System.lineSeparator(),
+                "window.Vaadin.Flow.jsSnippets[\"" + functionId
+                        + "\"] = function ($0) {",
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules([\"Frontend/connector.js\"]);",
+                "  return (function (Connector) {", "    return function () {",
+                JsConnectors.INITIALIZER_EXPRESSION, "    };",
+                "  })($modules[0][\"default\"]);", "};");
+        String content = rendered.content();
+        assertEquals(2, content.split(Pattern.quote(function), -1).length,
+                "the initializer should be written once: " + content);
+        assertTrue(rendered.functionIds().containsKey(functionId),
+                "the bundle should list the initializer, so a stale bundle is noticed");
+        assertEquals(List.of("Frontend/connector.js"), rendered.imports());
+        // The chunks reaching the definitions register the module
+        assertEquals(
+                Map.of(ConnectorModuleJs.class.getName(),
+                        List.of("./connector.js"),
+                        SameModuleConnectorJs.class.getName(),
+                        List.of("./connector.js")),
+                TaskGenerateJsDefinitions.collectModuleImports(List.of(
+                        ConnectorModuleJs.class, SameModuleConnectorJs.class)));
+    }
+
+    @Test
+    void connectorModuleNotFound_failsTheBuildNamingTheInterface() {
+        Options connectorOptions = new Options(mock(Lookup.class),
+                new DefaultClassFinder(Set.of(MissingConnectorJs.class)), null)
+                .withFrontendDirectory(frontendFolder).withProductionMode(true);
+
+        ExecutionFailedException exception = assertThrows(
+                ExecutionFailedException.class,
+                new TaskGenerateJsDefinitions(connectorOptions)::execute);
+
+        String message = exception.getMessage();
+        assertTrue(message.contains(MissingConnectorJs.class.getName()
+                + " (method initializeConnector): the module"
+                + " './missing/connector.js' that it imports with"
+                + " @JsConnectorModule can not be found"), message);
     }
 
     @Test

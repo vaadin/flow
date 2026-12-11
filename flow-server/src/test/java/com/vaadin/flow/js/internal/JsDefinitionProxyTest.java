@@ -59,6 +59,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsConnectorModule;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
@@ -887,6 +888,49 @@ class JsDefinitionProxyTest {
                 "extends JsModuleInvokers and is annotated with @JsStringFallback"),
                 exception.getMessage());
         assertFalse(exception.getMessage().contains("@JsDefinitionImport"),
+                exception.getMessage());
+    }
+
+    @JsDefinition
+    @JsConnectorModule("./connector.js")
+    interface ConnectorSnippetsJs extends JsSnippets {
+        @JsExpression("return 1;")
+        JsFunction one();
+    }
+
+    @JsDefinition
+    @JsConnectorModule(" ")
+    interface ConnectorWithoutModuleJs extends JsInvokers {
+        void doSomething();
+    }
+
+    @JsDefinition
+    @JsConnectorModule(value = "./connector.js", name = "")
+    interface ConnectorWithoutNameJs extends JsInvokers {
+        void doSomething();
+    }
+
+    static Stream<Arguments> connectorModulesThatCanNotWork() {
+        return Stream.of(
+                Arguments.of(ConnectorSnippetsJs.class,
+                        "only to an interface that extends JsInvokers"),
+                Arguments.of(ConnectorWithoutModuleJs.class,
+                        "without a module"),
+                Arguments.of(ConnectorWithoutNameJs.class,
+                        "with an empty name"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("connectorModulesThatCanNotWork")
+    void checkDefinition_connectorModuleThatCanNotWork_throws(Class<?> type,
+            String reason) {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> JsDefinitionProxy.checkDefinition(type));
+
+        assertTrue(exception.getMessage().contains(type.getName()),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains(reason),
                 exception.getMessage());
     }
 

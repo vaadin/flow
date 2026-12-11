@@ -297,6 +297,17 @@ wire shape:
   does. A chunk registers them in `window.Vaadin.Flow.jsDefinitionModules`
   when it loads, and a function takes them from there. A call whose module
   no loaded chunk registered fails through its error channel.
+- **Connectors** — `Element.initializeConnector(Class)` with a `JsInvokers`
+  interface annotated with `@JsConnectorModule`. The module is registered
+  like a `@JsDefinitionImport` module of the interface. The build also
+  generates one snippet per connector module into
+  `window.Vaadin.Flow.jsSnippets`, as `JsConnectors` describes it: it
+  imports the default export, constructs it with the element and stores it
+  in the property whose name is its one capture. The server adds that
+  snippet with `addJsInitializer` and sends the calls with the context
+  `JsFunctions.elementProperty(name)`, as described below. The snippet is
+  sent as `{"@v-fn": {"id": …, "captures": [name]}}`, like a declared
+  snippet, though no `JsSnippets` method declares it.
 
 ### Server side
 

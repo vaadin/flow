@@ -96,13 +96,23 @@ public final class JsFunction implements JsSnippet {
 
     private final @Nullable String body;
     private final @Nullable JsCall declaredCall;
+    // The function of the bundle that no JsSnippets method declares, such as
+    // the initializer of a connector, which the build generates on its own
+    private final @Nullable String bundledFunctionId;
     private final List<@Nullable Object> captures;
     private final List<String> argumentNames;
 
     private JsFunction(@Nullable String body, @Nullable JsCall declaredCall,
             List<@Nullable Object> captures, List<String> argumentNames) {
+        this(body, declaredCall, null, captures, argumentNames);
+    }
+
+    private JsFunction(@Nullable String body, @Nullable JsCall declaredCall,
+            @Nullable String bundledFunctionId, List<@Nullable Object> captures,
+            List<String> argumentNames) {
         this.body = body;
         this.declaredCall = declaredCall;
+        this.bundledFunctionId = bundledFunctionId;
         this.captures = captures;
         this.argumentNames = argumentNames;
     }
@@ -193,6 +203,39 @@ public final class JsFunction implements JsSnippet {
     }
 
     /**
+     * Creates a function of the bundle that the build generates without a
+     * {@link JsSnippets} method declaring it, such as the initializer of a
+     * {@link com.vaadin.flow.js.JsConnectorModule connector}. The client calls
+     * the function registered under the identifier with the captures, and calls
+     * what that returns, as for a function a snippet declares.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param functionId
+     *            the identifier the bundle registers the function under, not
+     *            <code>null</code>
+     * @param captures
+     *            the values to capture, not <code>null</code>
+     * @return a new {@code JsFunction} instance
+     * @throws IllegalArgumentException
+     *             if any capture has a type that cannot be sent to the client
+     */
+    public static JsFunction ofBundledFunction(String functionId,
+            @Nullable Object... captures) {
+        Objects.requireNonNull(functionId, "functionId");
+        Objects.requireNonNull(captures, "captures");
+        @Nullable
+        Object[] copy = captures.clone();
+        for (@Nullable
+        Object capture : copy) {
+            JacksonCodec.encodeWithTypeInfo(capture);
+        }
+        return new JsFunction(null, null, functionId,
+                Collections.unmodifiableList(Arrays.asList(copy)),
+                Collections.emptyList());
+    }
+
+    /**
      * Gets the call of a {@link JsSnippets} method that declared this function,
      * which names the function of the bundle it runs.
      * <p>
@@ -247,7 +290,7 @@ public final class JsFunction implements JsSnippet {
                     captures.size(), names);
             return new JsFunction(body, null, captures, names);
         }
-        if (declaredCall != null) {
+        if (declaredCall != null || bundledFunctionId != null) {
             throw new IllegalStateException(
                     "The arguments of a function declared by a JsSnippets"
                             + " interface are declared with @JsFunctionParameterNames,"
@@ -333,7 +376,17 @@ public final class JsFunction implements JsSnippet {
                 Arrays.deepHashCode(captures.toArray()));
     }
 
-    private @Nullable String getFunctionId() {
-        return declaredCall == null ? null : declaredCall.getFunctionId();
+    /**
+     * Gets the identifier of the function of the bundle that this function
+     * runs, which the client is sent with the captures instead of a body.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @return the identifier, or <code>null</code> for a function created from
+     *         a body with {@link #of(String, Object...)}
+     */
+    public @Nullable String getFunctionId() {
+        return declaredCall == null ? bundledFunctionId
+                : declaredCall.getFunctionId();
     }
 }

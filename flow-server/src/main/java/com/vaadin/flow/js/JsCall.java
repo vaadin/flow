@@ -181,16 +181,9 @@ public record JsCall(Class<?> definitionType, String methodName,
      *             names that can not be generated
      */
     public static String functionId(Method method) {
-        String functionId = functionIdWithoutImports(method);
-        String imports = JsDefinitionImports.describe(
+        return JsDefinitionImports.functionIdWithImports(
+                functionIdWithoutImports(method),
                 JsDefinitionImports.collect(method.getDeclaringClass()));
-        if (imports.isEmpty()) {
-            return functionId;
-        }
-        // Nothing else is hashed from what starts with "imports", and the
-        // identifier it ends with tells apart the kinds of function
-        return StringUtil.getHash("imports" + imports + ":" + functionId,
-                StandardCharsets.UTF_8);
     }
 
     private static String functionIdWithoutImports(Method method) {

@@ -133,7 +133,8 @@ public class JacksonCodec {
             return encodeJsFunction((JsFunction) value);
         } else if (value instanceof JsSnippet snippet && JsDefinitionProxy
                 .findDeclaredCall(snippet) instanceof JsCall declaredCall) {
-            return encodeDeclaredSnippet(declaredCall);
+            return encodeDeclaredSnippet(declaredCall.getFunctionId(),
+                    declaredCall.flattenArguments());
         } else if (value instanceof JsonNode json) {
             return prefixUserKeys(json, true);
         } else if (canEncodeWithoutTypeInfo(value.getClass())) {
@@ -290,7 +291,13 @@ public class JacksonCodec {
     private static JsonNode encodeJsFunction(JsFunction value) {
         JsCall declaredCall = value.getDeclaredCall();
         if (declaredCall != null) {
-            return encodeDeclaredSnippet(declaredCall);
+            return encodeDeclaredSnippet(declaredCall.getFunctionId(),
+                    declaredCall.flattenArguments());
+        }
+        String bundledFunctionId = value.getFunctionId();
+        if (bundledFunctionId != null) {
+            return encodeDeclaredSnippet(bundledFunctionId,
+                    value.getCaptures());
         }
         ObjectMapper mapper = JacksonUtils.getMapper();
         ObjectNode obj = mapper.createObjectNode();
@@ -313,16 +320,17 @@ public class JacksonCodec {
     /**
      * Encodes a snippet that a {@link com.vaadin.flow.js.JsSnippets JsSnippets}
      * interface declares, a {@link JsFunction} or one of a type that a
-     * component or an application declares. The bundle has the JavaScript and
-     * the parameter names, so all the client needs is which function to call
-     * with the captures.
+     * component or an application declares, or another function of the bundle.
+     * The bundle has the JavaScript and the parameter names, so all the client
+     * needs is which function to call with the captures.
      */
-    private static JsonNode encodeDeclaredSnippet(JsCall declaredCall) {
+    private static JsonNode encodeDeclaredSnippet(String functionId,
+            List<?> capturedValues) {
         ObjectMapper mapper = JacksonUtils.getMapper();
         ObjectNode payload = mapper.createObjectNode();
-        payload.put("id", declaredCall.getFunctionId());
+        payload.put("id", functionId);
         ArrayNode captures = mapper.createArrayNode();
-        for (Object capture : declaredCall.flattenArguments()) {
+        for (Object capture : capturedValues) {
             captures.add(encodeWithTypeInfo(capture));
         }
         payload.set("captures", captures);

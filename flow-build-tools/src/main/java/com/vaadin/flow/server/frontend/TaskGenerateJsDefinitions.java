@@ -66,6 +66,7 @@ import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsConnectorModule;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsInvokers;
@@ -73,6 +74,7 @@ import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsConnectors;
 import com.vaadin.flow.js.internal.JsDefinitionImports;
 import com.vaadin.flow.js.internal.JsDefinitionImports.ModuleImport;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
@@ -250,6 +252,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      */
     static final String IMPORTS_KEY = "imports";
 
+    // What a message about the module of a connector names as the method that
+    // uses it, as no method of the definition declares the import
+    private static final String CONNECTOR_METHOD = "initializeConnector";
+
     /**
      * What turns the module of a {@link JsDefinitionImport} into the path the
      * generated file imports it by, and tells why a module can not be found.
@@ -347,7 +353,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      */
     enum ImportKind {
         ANNOTATION("@JsDefinitionImport"),
-        EXPRESSION("import() in @JsExpression");
+        EXPRESSION("import() in @JsExpression"),
+        CONNECTOR("@JsConnectorModule");
 
         private final String description;
 
@@ -435,7 +442,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 groupByMethods(undeclaredPackages).forEach((issue,
                         methods) -> logger.debug(String.format(
                                 "The module '%s' that %s imports with"
-                                        + " @JsDefinitionImport for %s (%s)"
+                                        + " %s for %s (%s)"
                                         + " names the npm package '%s', which"
                                         + " is not a dependency of the project."
                                         + " Keeping the JavaScript, as the"
@@ -444,8 +451,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                                         + " Vite alias. If it is needed, add it"
                                         + " with @NpmPackage or to package.json",
                                 issue.module(), issue.importedBy(),
-                                issue.definition(), describeMethods(methods),
-                                issue.detail())));
+                                issue.declaredWith(), issue.definition(),
+                                describeMethods(methods), issue.detail())));
             }
         }
 
@@ -783,9 +790,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
     /**
      * Collects the modules that the given JavaScript definitions import, as
-     * declared, from every interface that declares a method of the definition,
-     * so that the chunks reaching a definition can register them. A definition
-     * that imports nothing, or that does not pass
+     * declared, from every interface that declares a method of the definition
+     * and from the {@link JsConnectorModule} of the definition, so that the
+     * chunks reaching a definition can register them. A definition that imports
+     * nothing, or that does not pass
      * {@link JsDefinitionProxy#checkDefinition(Class)}, is left out:
      * {@link #render()} reports the latter.
      *
@@ -810,6 +818,11 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     .flatMap(declaring -> JsDefinitionImports.collect(declaring)
                             .stream())
                     .map(ModuleImport::from).forEach(from::add);
+            JsConnectorModule connectorModule = JsConnectors
+                    .findConnectorModule(definition);
+            if (connectorModule != null) {
+                from.add(connectorModule.value());
+            }
             if (!from.isEmpty()) {
                 modules.put(definition.getName(), List.copyOf(from));
             }
@@ -1717,7 +1730,62 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     String.join(System.lineSeparator(), function), importPaths,
                     unresolved, undeclaredPackages));
         }
+        JsConnectorModule connectorModule = JsConnectors
+                .findConnectorModule(definition);
+        if (connectorModule != null) {
+            functions.add(renderConnectorInitializer(definition,
+                    connectorModule, withNames, importResolver));
+        }
         return functions;
+    }
+
+    /**
+     * Renders the snippet function that creates the connector of a definition
+     * annotated with {@link JsConnectorModule}, the way a snippet method that
+     * declares {@link JsConnectors#INITIALIZER_EXPRESSION} with the module as
+     * its import is rendered, under the identifier the server sends for it.
+     * Definitions with the same module share the function.
+     */
+    private static RenderedFunction renderConnectorInitializer(
+            Class<?> definition, JsConnectorModule connectorModule,
+            boolean withNames, ImportResolver importResolver) {
+        String rawId = JsConnectors.getInitializerFunctionId(connectorModule);
+        String functionId = quote(rawId);
+        String from = connectorModule.value();
+        List<ModuleImport> imports = JsConnectors
+                .collectImports(connectorModule);
+        String importPath = importResolver.toImport().apply(from);
+        List<String> function = new ArrayList<>();
+        function.add(String.format(
+                "window.Vaadin.Flow.jsSnippets[%s] = function ($0) {",
+                functionId));
+        function.addAll(
+                renderImportingSnippetBody(JsConnectors.INITIALIZER_EXPRESSION,
+                        "", List.of(importPath), imports));
+        function.add("};");
+        // Named after the connector module rather than after a definition,
+        // since every definition with the module runs the same function
+        String name = "@JsConnectorModule(" + from + ")";
+        if (withNames) {
+            function.add(String.format(
+                    "window.Vaadin.Flow.jsDefinitionNames[%s] = %s;",
+                    functionId, quote(name)));
+        }
+        String reason = importResolver.findUnresolvableReason().apply(from);
+        String undeclaredPackage = importResolver.findUndeclaredPackage()
+                .apply(from);
+        return new RenderedFunction(rawId, definition.getName(),
+                withNames ? name : null,
+                String.join(System.lineSeparator(), function),
+                List.of(importPath),
+                reason == null ? null
+                        : new ImportIssue(definition.getName(),
+                                CONNECTOR_METHOD, definition.getName(), from,
+                                reason, ImportKind.CONNECTOR),
+                undeclaredPackage == null ? List.of()
+                        : List.of(new ImportIssue(definition.getName(),
+                                CONNECTOR_METHOD, definition.getName(), from,
+                                undeclaredPackage, ImportKind.CONNECTOR)));
     }
 
     /**
