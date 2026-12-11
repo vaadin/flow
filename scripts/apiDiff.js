@@ -120,7 +120,19 @@ function decodeEntities(value) {
   );
 }
 
-/** Parses the elements and attributes of an XML document; japicmp reports have no text content. */
+/**
+ * Parses the elements and attributes of an XML document; japicmp reports have
+ * no text content.
+ *
+ * Tags are found with a regular expression that ends a tag at the first `>`,
+ * so it relies on japicmp always escaping `<` and `>` in attribute values,
+ * which it does: a generic type is written as nested genericType elements, so
+ * a type attribute only holds the erased name, and the free text of an
+ * annotation value is escaped. The check against japicmp's own semantic
+ * version in compare() is there to catch a report where this is not true. Only the five
+ * named entities are decoded: the attributes this script reads hold Java
+ * names, which never need a numeric character reference.
+ */
 function parseXml(xml) {
   const root = { tag: '#document', attrs: {}, children: [] };
   const stack = [root];
@@ -252,6 +264,26 @@ function findHighestLevel(levels) {
   return [...levels].reduce((highest, level) => (level > highest ? level : highest), PATCH);
 }
 
+/**
+ * Checks the changes the script read from a japicmp report against the
+ * semantic version japicmp itself writes to the HTML report of the same
+ * comparison. A mismatch means that the XML parsing or the level of a change
+ * type is wrong, for example after a japicmp upgrade, and so may be the label.
+ * Returns a description of the mismatch, or null if the levels agree.
+ */
+function checkAgainstJapicmp(changes, html) {
+  const japicmpLevel = html.match(/id="semver-version">\s*(\d+\.\d+\.\d+)/)?.[1];
+  if (!japicmpLevel) {
+    return 'The japicmp HTML report has no semantic version to check the changes against.';
+  }
+  // japicmp reports 0.0.0 when nothing changed
+  const level = changes.size ? findHighestLevel(changes.values()) : '0.0.0';
+  if (level === japicmpLevel) {
+    return null;
+  }
+  return `The changes read from the japicmp report add up to +${level}, but japicmp reports +${japicmpLevel}. The label may be wrong.`;
+}
+
 /** The changes found against the reference for the pull request and not for the merge base. */
 function findPullRequestChanges(baseChanges, headChanges) {
   return new Map([...headChanges].filter(([description]) => !baseChanges.has(description)));
@@ -293,11 +325,14 @@ function runJapicmp(japicmp, changeTypeLevels, oldJar, newJar, xmlFile, htmlFile
 
 function formatSummary(reference, results, level) {
   const lines = [`### API changes against ${reference}: +${level}`, ''];
-  for (const { module, note, added, reverted } of results) {
-    if (!note && !added.size && !reverted.size) {
+  for (const { module, note, warning, added, reverted } of results) {
+    if (!note && !warning && !added.size && !reverted.size) {
       continue;
     }
     lines.push(`#### ${module}`, '');
+    if (warning) {
+      lines.push(`> [!WARNING]\n> ${warning}`, '');
+    }
     if (note) {
       lines.push(note, '');
     }
@@ -359,16 +394,23 @@ async function compare(options) {
     const baseChanges = baseJar
       ? runJapicmp(japicmp, changeTypeLevels, referenceJar, baseJar, path.join(reportDir, 'base.xml'))
       : new Map();
+    const headHtml = path.join(reportDir, 'japicmp.html');
     const headChanges = runJapicmp(
       japicmp,
       changeTypeLevels,
       referenceJar,
       headJar,
       path.join(reportDir, 'japicmp.xml'),
-      path.join(reportDir, 'japicmp.html')
+      headHtml
     );
+    // A warning rather than a failure, so that the label is still updated
+    const warning = checkAgainstJapicmp(headChanges, fs.readFileSync(headHtml, 'utf8'));
+    if (warning) {
+      console.log(`::warning title=API diff ${module}::${warning}`);
+    }
     results.push({
       module,
+      warning,
       note: referenceJar === baseJar ? `Not released in ${options.reference}, compared against the merge base.` : null,
       added: findPullRequestChanges(baseChanges, headChanges),
       reverted: findPullRequestChanges(headChanges, baseChanges)
@@ -435,5 +477,6 @@ module.exports = {
   selectReferenceVersion,
   collectChanges,
   findPullRequestChanges,
-  findHighestLevel
+  findHighestLevel,
+  checkAgainstJapicmp
 };

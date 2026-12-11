@@ -1,7 +1,13 @@
 // Run with: node --test scripts/apiDiff.test.js
 const test = require('node:test');
 const assert = require('node:assert');
-const { findComparedModules, selectReferenceVersion, collectChanges, findPullRequestChanges } = require('./apiDiff');
+const {
+  findComparedModules,
+  selectReferenceVersion,
+  collectChanges,
+  findPullRequestChanges,
+  checkAgainstJapicmp
+} = require('./apiDiff');
 
 const PUBLISHED = [
   '24.10.14',
@@ -69,7 +75,12 @@ const method = (name, status, change, binaryCompatible, sourceCompatible = binar
             <compatibilityChange binaryCompatible="${binaryCompatible}" sourceCompatible="${sourceCompatible}" type="${change}"/>
           </compatibilityChanges>
           <parameters>
-            <parameter changeStatus="${status}" type="java.lang.String&lt;T&gt;"/>
+            <parameter changeStatus="${status}" type="java.util.Map">
+              <newGenericTypes>
+                <newGenericType genericWildCard="NONE" type="java.lang.String"><genericTypes/></newGenericType>
+                <newGenericType genericWildCard="NONE" type="T"><genericTypes/></newGenericType>
+              </newGenericTypes>
+            </parameter>
           </parameters>
         </method>`;
 // The levels japicmp gives the change types used here
@@ -88,7 +99,7 @@ test('removing a method added after the release is not a change', () => {
   assert.deepStrictEqual([...findPullRequestChanges(base, head)], []);
   assert.deepStrictEqual(
     [...findPullRequestChanges(head, base).keys()],
-    ['com.example.Widget#unreleased(java.lang.String<T>): METHOD_ADDED_TO_PUBLIC_CLASS']
+    ['com.example.Widget#unreleased(java.util.Map): METHOD_ADDED_TO_PUBLIC_CLASS']
   );
 });
 
@@ -98,8 +109,8 @@ test('only the changes the pull request adds on top of the merge base count', ()
   assert.deepStrictEqual(
     [...findPullRequestChanges(base, head)],
     [
-      ['com.example.Widget#added(java.lang.String<T>): METHOD_ADDED_TO_PUBLIC_CLASS', '0.0.1'],
-      ['com.example.Widget#released(java.lang.String<T>): METHOD_REMOVED', '1.0.0']
+      ['com.example.Widget#added(java.util.Map): METHOD_ADDED_TO_PUBLIC_CLASS', '0.0.1'],
+      ['com.example.Widget#released(java.util.Map): METHOD_REMOVED', '1.0.0']
     ]
   );
 });
@@ -144,4 +155,40 @@ test('a change without a compatibility change is a patch, and a new class is one
       ['com.example.Widget#size: MODIFIED', '0.0.1']
     ]
   );
+});
+
+test('an escaped annotation value does not break the parsing', () => {
+  // As japicmp 0.22.0 writes the value a>b <c>, escaped twice
+  const annotated = `
+        <method changeStatus="MODIFIED" name="annotated">
+          <compatibilityChanges/>
+          <annotations>
+            <annotation changeStatus="MODIFIED" fullyQualifiedName="com.example.Note">
+              <elements>
+                <element changeStatus="MODIFIED" name="value">
+                  <newElementValues>
+                    <newElementValue type="String" value="a&amp;gt;b &amp;lt;c&amp;gt;"><values/></newElementValue>
+                  </newElementValues>
+                </element>
+              </elements>
+            </annotation>
+          </annotations>
+        </method>`;
+  assert.deepStrictEqual(
+    [...collectChanges(report(annotated, added('next')), LEVELS).keys()],
+    ['com.example.Widget#annotated(): MODIFIED', 'com.example.Widget#next(java.util.Map): METHOD_ADDED_TO_PUBLIC_CLASS']
+  );
+});
+
+test('the changes are checked against the semantic version japicmp reports', () => {
+  const html = (level) => `<tr><td id="semver-version">
+\t\t\t\t${level}
+\t\t\t</td></tr>`;
+  const changes = collectChanges(report(added('added'), removed('released')), LEVELS);
+  assert.strictEqual(checkAgainstJapicmp(changes, html('1.0.0')), null);
+  assert.match(checkAgainstJapicmp(changes, html('0.1.0')), /add up to \+1\.0\.0, but japicmp reports \+0\.1\.0/);
+  // japicmp reports 0.0.0 when nothing changed, where the label is a patch
+  assert.strictEqual(checkAgainstJapicmp(new Map(), html('0.0.0')), null);
+  assert.match(checkAgainstJapicmp(new Map(), html('0.0.1')), /add up to \+0\.0\.0/);
+  assert.match(checkAgainstJapicmp(changes, '<html></html>'), /no semantic version/);
 });
