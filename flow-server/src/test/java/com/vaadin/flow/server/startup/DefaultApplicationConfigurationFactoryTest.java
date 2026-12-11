@@ -182,6 +182,13 @@ class DefaultApplicationConfigurationFactoryTest {
     }
 
     @Test
+    void create_tokenFileWithReuseProductionBundle_flagIsPropagatedToDeploymentConfiguration()
+            throws IOException {
+        assertTokenAttributeIsPropagatedToDeploymentConfiguration(
+                InitParameters.REUSE_PRODUCTION_BUNDLE, true);
+    }
+
+    @Test
     void create_tokenFileWithCommercialBannerFlag_commercialBannerFlagIsPropagatedToDeploymentConfiguration()
             throws IOException {
         assertTokenAttributeIsPropagatedToDeploymentConfiguration(

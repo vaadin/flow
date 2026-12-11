@@ -332,11 +332,20 @@ class JsDefinitionHotswapperTest {
         ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.OFF);
 
-        classesChanged(GreeterJs.class, ImportingGreeterJs.class);
+        classesChanged(GreeterJs.class, ImportingGreeterJs.class,
+                DynamicImportGreeterJs.class);
 
-        assertEquals(List.of(ImportingGreeterJs.class.getName()),
-                hotswapper.reported,
-                "the server sends the JavaScript of the other as a string");
+        assertEquals(
+                Set.of(ImportingGreeterJs.class.getName(),
+                        DynamicImportGreeterJs.class.getName()),
+                Set.copyOf(hotswapper.reported),
+                "only the build resolves what these import, while the server sends the JavaScript of the other as a string");
+    }
+
+    @JsDefinition
+    interface DynamicImportGreeterJs extends JsInvokers {
+        @JsExpression("import('./greeting.js').then(module => module.greet(this))")
+        void greet();
     }
 
     @Test

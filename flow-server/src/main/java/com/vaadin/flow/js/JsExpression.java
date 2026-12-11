@@ -74,9 +74,9 @@ import com.vaadin.flow.dom.Element;
  * <p>
  * When the bundle lacks the JavaScript of a method, it may be sent to the
  * browser as a string instead, as described for {@link JsDefinition}. The
- * browser then runs the expression as it is written, so an expression that only
- * works after the build has processed it, such as one with syntax that has to
- * be transpiled for the supported browsers, sets {@link #requiresBundle()}.
+ * browser then runs the expression as it is written. Set
+ * {@link #requiresBundle()} for an expression that the build has to process,
+ * such as one with syntax that has to be transpiled.
  *
  * @see Element#executeJs(Class)
  * @see JsSnippets#of(Class)

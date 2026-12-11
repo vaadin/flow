@@ -16,6 +16,8 @@
 package com.vaadin.flow.internal;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -38,8 +40,10 @@ import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -249,37 +253,74 @@ class BundleUtilsTest {
             "DEVELOPMENT_FRONTEND_LIVERELOAD, dead, true" })
     void isJsFunctionBundled_developmentMode_answersFromTheDevelopmentBundle(
             Mode mode, String functionId, boolean expected,
-            @TempDir File projectFolder) {
+            @TempDir File projectFolder) throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(mode,
+                projectFolder);
+        writeDevBundleStats(projectFolder, "f00d", 1_000_000L);
+
+        assertEquals(expected,
+                BundleUtils.isJsFunctionBundled(functionId, configuration));
+    }
+
+    @Test
+    void isJsFunctionBundled_developmentBundleRebuilt_answersFromTheNewBundle(
+            @TempDir File projectFolder) throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(
+                Mode.DEVELOPMENT_BUNDLE, projectFolder);
+        writeDevBundleStats(projectFolder, "f00d", 1_000_000L);
+        assertFalse(BundleUtils.isJsFunctionBundled("beef", configuration));
+
+        writeDevBundleStats(projectFolder, "beef", 2_000_000L);
+
+        assertTrue(BundleUtils.isJsFunctionBundled("beef", configuration));
+    }
+
+    private static DeploymentConfiguration developmentConfiguration(Mode mode,
+            File projectFolder) {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
         when(configuration.getMode()).thenReturn(mode);
         when(configuration.getProjectFolder()).thenReturn(projectFolder);
         when(configuration.getBuildFolder()).thenReturn("target");
-        try (MockedStatic<DevBundleUtils> devBundleUtils = mockStatic(
-                DevBundleUtils.class)) {
-            devBundleUtils
-                    .when(() -> DevBundleUtils
-                            .findBundleStatsJson(projectFolder, "target"))
-                    .thenReturn("{\"jsDefinitionFunctionIds\":[\"f00d\"]}");
-
-            assertEquals(expected,
-                    BundleUtils.isJsFunctionBundled(functionId, configuration));
-        }
+        return configuration;
     }
 
-    @Test
-    void checkJsFunctionsBundled_runsWithoutBundleWithoutPolicy_logsNothing() {
+    private static void writeDevBundleStats(File projectFolder,
+            String functionId, long lastModified) throws IOException {
+        File stats = new File(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"),
+                "config/stats.json");
+        stats.getParentFile().mkdirs();
+        Files.writeString(stats.toPath(),
+                "{\"jsDefinitionFunctionIds\":[\"" + functionId + "\"]}");
+        stats.setLastModified(lastModified);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "OFF, false", "WARN, true", "STRICT, true" })
+    void checkJsFunctionsBundled_runsWithoutBundle_logsOnlyWhenStringsAreRefused(
+            ContentSecurityPolicyMode mode, boolean logged) {
         Logger logger = mock(Logger.class);
 
         runCheck(logger, true, true, () -> {
             when(VaadinService.getCurrent().getDeploymentConfiguration()
-                    .getContentSecurityPolicyMode())
-                    .thenReturn(ContentSecurityPolicyMode.OFF);
-            BundleUtils.checkJsFunctionsBundled(StringCapableJs.class,
-                    () -> List.of("dead"), true);
+                    .getContentSecurityPolicyMode()).thenReturn(mode);
+            // A class of its own per mode, as each class is checked once
+            BundleUtils.checkJsFunctionsBundled(switch (mode) {
+            case OFF -> StringCapableJs.class;
+            case WARN -> WarnedStringJs.class;
+            case STRICT -> RefusedStringJs.class;
+            }, () -> List.of("dead"), true);
         });
 
-        verifyNoInteractions(logger);
+        verify(logger, times(logged ? 1 : 0)).error(contains("@Uses({}.class)"),
+                any(), any(), any());
+    }
+
+    interface WarnedStringJs {
+    }
+
+    interface RefusedStringJs {
     }
 
     interface StringCapableJs {

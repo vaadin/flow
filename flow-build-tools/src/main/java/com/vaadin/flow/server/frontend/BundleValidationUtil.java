@@ -1114,9 +1114,10 @@ public final class BundleValidationUtil {
      * do not list the identifiers is accepted only if it was built from the
      * same generated file.
      * <p>
-     * When {@link Options#isUnbundledJsDefinitionsAllowed()} holds, a bundle
-     * that lacks a function is still accepted when the server can send its
-     * JavaScript as a string instead, see
+     * When {@link Options#isUnbundledJsDefinitionsAllowed()} holds, or a
+     * production build reuses its bundle, a bundle that lacks a function is
+     * still accepted when the server can send its JavaScript as a string
+     * instead, see
      * {@link TaskGenerateJsDefinitions.Rendered#requiringBundle()}.
      */
     private static boolean jsDefinitionsChanged(Options options,
@@ -1143,8 +1144,9 @@ public final class BundleValidationUtil {
                             .map(JsonNode::asString).toList());
             // JavaScript that the server sends as a string when the bundle
             // lacks it does not need a new bundle, when strings are allowed
-            boolean unbundledAllowed = options
-                    .isUnbundledJsDefinitionsAllowed();
+            boolean unbundledAllowed = options.isUnbundledJsDefinitionsAllowed()
+                    || (options.isProductionMode()
+                            && options.isReuseProductionBundle());
             Set<String> missingFrom = new TreeSet<>();
             Set<String> sentAsStrings = new TreeSet<>();
             rendered.functionIds().forEach((id, declaredBy) -> {

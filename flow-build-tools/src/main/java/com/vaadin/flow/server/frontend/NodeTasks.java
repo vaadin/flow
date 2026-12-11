@@ -141,6 +141,11 @@ public class NodeTasks implements FallibleCommand {
         if (options.isEnablePackagesUpdate() || options.isEnableImportsUpdate()
                 || options.isEnableConfigUpdate()) {
             if (options.isProductionMode()) {
+                if (options.isForceProductionBuild()
+                        && options.isReuseProductionBundle()) {
+                    throw new IllegalStateException(
+                            "'forceProductionBuild' and 'reuseProductionBundle' can not both be set: one builds a production bundle, the other never does.");
+                }
                 boolean needBuild = BundleValidationUtil.needsBuild(options,
                         frontendDependencies,
                         Mode.PRODUCTION_PRECOMPILED_BUNDLE);

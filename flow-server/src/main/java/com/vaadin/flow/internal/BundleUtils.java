@@ -19,6 +19,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -26,7 +28,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -77,10 +78,10 @@ public final class BundleUtils {
     private static final AtomicReference<@Nullable BundledJsFunctionIds> cachedJsFunctionIds = new AtomicReference<>();
 
     /**
-     * The function identifiers that the development bundle of a project lists,
-     * by the project and build folder, empty when it lists none.
+     * The function identifiers that a development bundle lists, by the URL of
+     * its stats file.
      */
-    private static final Map<String, Optional<Set<String>>> devBundleJsFunctionIds = new ConcurrentHashMap<>();
+    private static final Map<String, DevBundleJsFunctionIds> devBundleJsFunctionIds = new ConcurrentHashMap<>();
 
     private BundleUtils() {
         // Util methods only
@@ -328,27 +329,42 @@ public final class BundleUtils {
      * given application registers, or <code>null</code> when its stats do not
      * list them or there is no development bundle.
      * <p>
-     * The set is read once per project, since the development bundle is only
-     * built when the application starts.
+     * The set is read again when the stats file of the bundle changes, such as
+     * when an application that restarts in the same JVM rebuilds its bundle.
+     * The stats of the default bundle in a jar do not change.
      */
     private static @Nullable Set<String> loadDevBundleJsFunctionIds(
             AbstractConfiguration configuration) {
-        File projectFolder = configuration.getProjectFolder();
-        String buildFolder = configuration.getBuildFolder();
-        String key = projectFolder + File.pathSeparator + buildFolder;
-        return devBundleJsFunctionIds.computeIfAbsent(key, ignore -> {
-            try {
-                String stats = DevBundleUtils.findBundleStatsJson(projectFolder,
-                        buildFolder);
-                return Optional.ofNullable(stats == null ? null
-                        : readJsFunctionIds(JacksonUtils.readTree(stats)));
-            } catch (IOException e) {
-                getLogger().debug(
-                        "Could not read the stats of the development bundle",
-                        e);
-                return Optional.empty();
+        try {
+            URL stats = DevBundleUtils.findBundleFile(
+                    configuration.getProjectFolder(),
+                    configuration.getBuildFolder(), "config/stats.json");
+            if (stats == null) {
+                return null;
             }
-        }).orElse(null);
+            long lastModified = "file".equals(stats.getProtocol())
+                    ? new File(stats.toURI()).lastModified()
+                    : 0;
+            String key = stats.toExternalForm();
+            DevBundleJsFunctionIds cached = devBundleJsFunctionIds.get(key);
+            if (cached != null && cached.lastModified() == lastModified) {
+                return cached.ids();
+            }
+            Set<String> ids = readJsFunctionIds(
+                    JacksonUtils.readTree(FileIOUtils.urlToString(stats)));
+            devBundleJsFunctionIds.put(key,
+                    new DevBundleJsFunctionIds(lastModified, ids));
+            return ids;
+        } catch (IOException | URISyntaxException e) {
+            // Not cached, so that the next call tries again
+            getLogger().debug(
+                    "Could not read the stats of the development bundle", e);
+            return null;
+        }
+    }
+
+    private record DevBundleJsFunctionIds(long lastModified,
+            @Nullable Set<String> ids) {
     }
 
     /**

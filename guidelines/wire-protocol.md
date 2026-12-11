@@ -383,10 +383,10 @@ bundle lacks, when `JsDefinitionProxy.isSentAsExpression` allows it. The string
 wraps the JavaScript the way the build generates the function, so the
 parameters are the same as for the object form.
 
-A snippet whose function the bundle lacks is sent the same way: `@v-fn`
-carries `src`, the source of the function the bundle would register (rendered
-by `JsDefinitionProxy.renderSnippetFunction`, which the build uses too),
-instead of `id`. The settings of a declared snippet of an event listener carry
+A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
+carries `src` instead of `id`: the source of the function the bundle would
+register. `JsDefinitionProxy.renderSnippetFunction` renders it, and the build
+uses the same method. The settings of a declared snippet of an event listener carry
 `EVENT_SETTINGS_SOURCE` instead of `EVENT_SETTINGS_FUNCTION`, and an
 `@EventData` value or `@DomEvent` filter is sent as a plain expression. The
 client compiles a source once and keeps it by its text. Unlike an expression,

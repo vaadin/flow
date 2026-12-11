@@ -156,10 +156,9 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
                     .findMissingFromGeneratedFile(options, definitions);
             if (service.getDeploymentConfiguration()
                     .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF) {
-                // The server sends their JavaScript as a string instead
-                missing = missing.stream()
-                        .filter(definition -> !canRunWithoutBundle(definition))
-                        .toList();
+                // The server sends the JavaScript of the others as a string
+                missing = TaskGenerateJsDefinitions
+                        .findRequiringBundle(missing);
             }
         }
 
@@ -250,15 +249,6 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             }
         }
         return null;
-    }
-
-    private static boolean canRunWithoutBundle(Class<?> definition) {
-        try {
-            return JsDefinitionProxy.canRunWithoutBundle(definition);
-        } catch (IllegalArgumentException e) {
-            // Not a valid definition, which using it reports
-            return false;
-        }
     }
 
     private static boolean canReplaceInTheBrowser(VaadinService service) {

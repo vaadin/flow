@@ -1437,6 +1437,30 @@ class BundleValidationTest {
                 Arguments.of(mode, true, TranspiledJs.class, true)));
     }
 
+    @Test
+    void productionBuildReusingTheBundle_rebuildOnlyForWhatCannotRunAsString()
+            throws IOException {
+        setupMode(Mode.PRODUCTION_PRECOMPILED_BUNDLE);
+        options.withReuseProductionBundle(true);
+        createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
+        createProjectFrontendFileStub();
+        doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
+        ObjectNode stats = getBasicStats();
+        ((ArrayNode) stats.get(BUNDLE_IMPORTS))
+                .add("Frontend/views/lit-view.ts");
+        ((ObjectNode) stats.get(FRONTEND_HASHES)).put("views/lit-view.ts",
+                BundleValidationUtil.calculateHash("Some codes"));
+        stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        setupFrontendUtilsMock(stats);
+
+        doReturn(Set.of(BundledJs.class)).when(finder)
+                .getAnnotatedClasses(JsDefinition.class);
+        assertFalse(BundleValidationUtil.needsBuild(options, depScanner, mode));
+        doReturn(Set.of(TranspiledJs.class)).when(finder)
+                .getAnnotatedClasses(JsDefinition.class);
+        assertTrue(BundleValidationUtil.needsBuild(options, depScanner, mode));
+    }
+
     @ParameterizedTest
     @MethodSource("unbundledDefinitions")
     void definitionMissingFromBundle_rebuiltUnlessItCanRunAsString(Mode mode,

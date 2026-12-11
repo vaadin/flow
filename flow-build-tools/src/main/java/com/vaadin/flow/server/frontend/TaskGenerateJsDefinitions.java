@@ -1243,6 +1243,29 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
+     * The JavaScript definitions of the given ones that declare JavaScript that
+     * only works from the bundle, which the server never sends as a string, see
+     * {@link Rendered#requiringBundle()}. That is the case for a definition
+     * that can not run without the bundle at all, and for one with a dynamic
+     * import of a <code>./</code> path, which only the build resolves.
+     *
+     * @param definitions
+     *            the JavaScript definitions to check, not <code>null</code>
+     * @return those that need the bundle or declare no JavaScript that can be
+     *         rendered, empty when none does
+     */
+    public static List<Class<?>> findRequiringBundle(
+            Collection<Class<?>> definitions) {
+        return definitions.stream().filter(definition -> {
+            Rendered rendered = render(List.of(definition), List.of(), false);
+            // One that is left out as invalid is kept, so it is not taken
+            // for one that runs without the bundle
+            return rendered.functionIds().isEmpty()
+                    || !rendered.requiringBundle().isEmpty();
+        }).toList();
+    }
+
+    /**
      * The JavaScript definitions of the given ones whose JavaScript the
      * generated file does not carry, which is the JavaScript a browser can run
      * of them. Logs why a definition is left out and which modules can not be
