@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.jspecify.annotations.Nullable;
@@ -63,6 +64,11 @@ public final class BundleUtils {
     private static final Set<String> checkedJsFunctionDeclarers = ConcurrentHashMap
             .newKeySet();
 
+    /**
+     * The function identifiers that the loaded stats list, read from them once.
+     */
+    private static final AtomicReference<@Nullable BundledJsFunctionIds> cachedJsFunctionIds = new AtomicReference<>();
+
     private BundleUtils() {
         // Util methods only
     }
@@ -74,12 +80,6 @@ public final class BundleUtils {
      * indefinitely.
      */
     private static volatile ObjectNode cachedStatsJson = null;
-
-    /**
-     * The function identifiers that {@link #cachedStatsJson} lists, read from
-     * it once.
-     */
-    private static volatile @Nullable BundledJsFunctionIds cachedJsFunctionIds;
 
     /**
      * Loads stats.json from the classpath (from the production bundle) and
@@ -278,7 +278,7 @@ public final class BundleUtils {
      */
     private static @Nullable Set<String> loadBundledJsFunctionIds() {
         ObjectNode stats = loadStatsJson();
-        BundledJsFunctionIds cached = cachedJsFunctionIds;
+        BundledJsFunctionIds cached = cachedJsFunctionIds.get();
         if (cached != null && cached.stats() == stats) {
             return cached.ids();
         }
@@ -289,7 +289,7 @@ public final class BundleUtils {
             bundled.forEach(id -> collected.add(id.asString()));
             ids = Collections.unmodifiableSet(collected);
         }
-        cachedJsFunctionIds = new BundledJsFunctionIds(stats, ids);
+        cachedJsFunctionIds.set(new BundledJsFunctionIds(stats, ids));
         return ids;
     }
 
