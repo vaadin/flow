@@ -30,8 +30,11 @@ import com.vaadin.flow.server.VaadinService;
  * <p>
  * It is always fired after the matching {@link NavigationStartedEvent}, on the
  * same thread, also when the navigation throws. A listener can therefore keep
- * timing state in a {@link ThreadLocal}. Both events are fired on the request
- * thread while the session is locked. The listeners of this event are called in
+ * timing state in a {@link ThreadLocal}. Both events are fired while the
+ * session is locked and the navigating UI is current. The executing thread is
+ * the request thread for request-triggered navigations, but may be another
+ * thread for programmatic navigation such as {@link UI#navigate(String)} inside
+ * {@link UI#access}. The listeners of this event are called in
  * the reverse order of registration, so that they nest around the listeners of
  * the started event.
  * <p>

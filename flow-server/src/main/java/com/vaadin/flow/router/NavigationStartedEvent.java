@@ -30,7 +30,10 @@ import com.vaadin.flow.server.VaadinService;
  * {@link NavigationEndedEvent} for the same navigation, fired on the same
  * thread when the handling has finished, whatever the outcome. A listener can
  * therefore keep timing state in a {@link ThreadLocal}. Both events are fired
- * on the request thread while the session is locked.
+ * while the session is locked and the navigating UI is current. The executing
+ * thread is the request thread for request-triggered navigations, but may be
+ * another thread for programmatic navigation such as {@link UI#navigate(String)}
+ * inside {@link UI#access}.
  * <p>
  * Only the outermost navigation is reported. The navigations that Flow runs
  * while handling it are part of it and fire no events of their own: a
