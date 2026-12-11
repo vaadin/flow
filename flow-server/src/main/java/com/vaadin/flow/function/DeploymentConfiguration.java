@@ -141,8 +141,8 @@ public interface DeploymentConfiguration
 
     /**
      * Returns whether a Vaadin session should be closed once every one of its
-     * UIs has missed its heartbeats, for example because the user closed the
-     * browser.
+     * UIs has missed its heartbeats, for example because the browser was closed
+     * without notifying the server.
      * <p>
      * UIs that miss their heartbeats are closed in any case. When this is
      * {@code true}, the Vaadin session is then closed too, without waiting for
@@ -156,7 +156,9 @@ public interface DeploymentConfiguration
      * A Vaadin session is not closed automatically while any of its UIs is
      * still active; use {@link #isCloseIdleSessions()} for that case instead.
      * Closing UIs with {@link com.vaadin.flow.component.UI#close()} does not
-     * close the Vaadin session either.
+     * close the Vaadin session either. Neither does closing a tab or the
+     * browser when the browser notifies the server, as the UI is then closed
+     * right away instead of missing its heartbeats.
      *
      * @return {@code true} to close a session whose UIs have all missed their
      *         heartbeats, {@code false} to keep it until the HTTP session

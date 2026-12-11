@@ -26,7 +26,7 @@
     {
       "name": "vaadin.close-sessions-after-heartbeat-timeout",
       "type": "java.lang.Boolean",
-      "description": "Whether a Vaadin session is closed once all its UIs have missed their heartbeats, for example because the browser was closed. The HTTP session itself stays open until it is invalidated or times out. UIs that miss their heartbeats are closed in any case.",
+      "description": "Whether a Vaadin session is closed once all its UIs have missed their heartbeats, for example because the browser was closed without notifying the server. A tab closed with a close notice does not close the session. The HTTP session itself stays open until it is invalidated or times out. UIs that miss their heartbeats are closed in any case.",
       "defaultValue": false
     },
     {

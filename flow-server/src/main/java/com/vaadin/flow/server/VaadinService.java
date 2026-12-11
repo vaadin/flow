@@ -52,6 +52,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -257,13 +258,19 @@ public abstract class VaadinService implements Serializable {
             .synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     /**
-     * When the cleanup at the end of a request removed the last, inactive UIs
-     * of a session, keyed by session. Such a session is closed by a later
-     * periodic check if no UI has appeared by then, as the request may be the
-     * first one of a page that is about to create a new UI.
+     * The number of the periodic check that was due when the cleanup at the end
+     * of a request removed the last, inactive UIs of a session, keyed by
+     * session. Such a session is closed by the second check after that, if no
+     * UI has appeared by then, as the request may be the first one of a page
+     * that is about to create a new UI.
      */
     private final transient Map<VaadinSession, Long> sessionsEmptiedByRequest = Collections
             .synchronizedMap(new WeakHashMap<>());
+
+    /**
+     * The number of periodic checks for abandoned UIs that have run.
+     */
+    private final transient AtomicLong abandonedUIChecks = new AtomicLong();
 
     private volatile boolean destroyed;
 
@@ -1911,8 +1918,7 @@ public abstract class VaadinService implements Serializable {
             sessionsServed.add(session);
             boolean hadUIs = !session.getUIs().isEmpty();
             if (closeAndRemoveInactiveUIs(session)) {
-                sessionsEmptiedByRequest.put(session,
-                        System.currentTimeMillis());
+                sessionsEmptiedByRequest.put(session, abandonedUIChecks.get());
             } else if (hadUIs) {
                 // A UI has appeared since, or the last one was closed for
                 // another reason, so the session is no longer abandoned
@@ -1921,7 +1927,7 @@ public abstract class VaadinService implements Serializable {
                 // Another request without a UI, possibly for a page that is
                 // about to create one, so the wait starts again
                 sessionsEmptiedByRequest.computeIfPresent(session,
-                        (s, emptiedAt) -> System.currentTimeMillis());
+                        (s, emptiedAt) -> abandonedUIChecks.get());
             }
         } else {
             destroyInactiveSession(session);
@@ -2145,16 +2151,17 @@ public abstract class VaadinService implements Serializable {
      * {@link UI#close()}: those UIs are only removed.
      */
     void closeAbandonedUIs() {
+        long check = abandonedUIChecks.incrementAndGet();
         List<VaadinSession> sessions;
         synchronized (sessionsServed) {
             sessions = new ArrayList<>(sessionsServed);
         }
         for (VaadinSession session : sessions) {
-            closeAbandonedUIs(session);
+            closeAbandonedUIs(session, check);
         }
     }
 
-    private void closeAbandonedUIs(VaadinSession session) {
+    private void closeAbandonedUIs(VaadinSession session, long check) {
         SessionLockScope lock = SessionLockScope.tryLock(session);
         if (lock == null) {
             return;
@@ -2164,14 +2171,14 @@ public abstract class VaadinService implements Serializable {
                 e));
         try (lock) {
             try {
-                closeAbandonedUIsWithLock(session);
+                closeAbandonedUIsWithLock(session, check);
             } catch (Exception e) {
                 session.getErrorHandler().error(new ErrorEvent(e));
             }
         }
     }
 
-    private void closeAbandonedUIsWithLock(VaadinSession session) {
+    private void closeAbandonedUIsWithLock(VaadinSession session, long check) {
         // Not isSessionActive: with closeIdleSessions, an expired UIDL timeout
         // would otherwise keep abandoned UIs until the HTTP session expires
         if (session.getState() != VaadinSessionState.OPEN
@@ -2181,9 +2188,9 @@ public abstract class VaadinService implements Serializable {
         Collection<UI> uis = session.getUIs();
         if (uis.isEmpty()) {
             Long emptiedAt = sessionsEmptiedByRequest.get(session);
-            if (emptiedAt != null && System.currentTimeMillis()
-                    - emptiedAt >= getDeploymentConfiguration()
-                            .getHeartbeatInterval() * 1000L) {
+            // The first check after the request can come at any time, so
+            // only the second one is a whole heartbeat interval later
+            if (emptiedAt != null && check - emptiedAt >= 2) {
                 sessionsEmptiedByRequest.remove(session);
                 destroyInactiveSession(session);
             }
