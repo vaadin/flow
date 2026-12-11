@@ -2012,8 +2012,16 @@ public abstract class VaadinService implements Serializable {
     }
 
     private boolean isOverdue(PendingSessionClose pending) {
-        return System.currentTimeMillis() - pending.scheduledAt > 2000L
+        return getCloseCheckTime() - pending.scheduledAt > 2000L
                 * getCloseSessionsDelay();
+    }
+
+    /**
+     * Returns the current time in milliseconds for telling whether a check that
+     * closes a session has been lost. Tests override this to move time forward.
+     */
+    long getCloseCheckTime() {
+        return System.currentTimeMillis();
     }
 
     private int getCloseSessionsDelay() {
@@ -2031,7 +2039,7 @@ public abstract class VaadinService implements Serializable {
             PendingSessionClose pending) {
         WeakReference<VaadinService> serviceRef = new WeakReference<>(this);
         WeakReference<VaadinSession> sessionRef = new WeakReference<>(session);
-        pending.scheduledAt = System.currentTimeMillis();
+        pending.scheduledAt = getCloseCheckTime();
         scheduleSessionCloseCheck(
                 () -> runSessionCloseCheck(serviceRef, sessionRef, pending),
                 getCloseSessionsDelay());

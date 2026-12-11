@@ -1826,6 +1826,33 @@ class VaadinServiceTest {
     }
 
     @Test
+    void closeSessionCheck_lostCheck_replacedOnceOverdue() {
+        SessionClosingService service = createServiceClosingSessions(
+                SessionCloseTrigger.ALWAYS);
+        MockVaadinSession session = createSessionServedByRequest(service);
+        session.lock();
+        try {
+            addUI(session).close();
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        // An executor accepted the check but never ran it
+        service.closeChecks.clear();
+
+        service.closeAbandonedUIs();
+        assertTrue(service.closeChecks.isEmpty(),
+                "A check that is not overdue yet should not be replaced");
+
+        service.timeOffset = TimeUnit.SECONDS.toMillis(121);
+        service.closeAbandonedUIs();
+        service.runCloseChecks();
+
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
     void closeSessionCheck_serviceDestroyedMeanwhile_sessionStaysOpen() {
         SessionClosingService service = createServiceClosingSessions(
                 SessionCloseTrigger.ALWAYS);
@@ -2135,6 +2162,8 @@ class VaadinServiceTest {
 
         private final List<Integer> closeCheckDelays = new CopyOnWriteArrayList<>();
 
+        private volatile long timeOffset;
+
         private SessionClosingService(DeploymentConfiguration configuration,
                 boolean init) {
             super(configuration, init);
@@ -2144,6 +2173,11 @@ class VaadinServiceTest {
         void scheduleSessionCloseCheck(Runnable check, int delaySeconds) {
             closeCheckDelays.add(delaySeconds);
             closeChecks.add(check);
+        }
+
+        @Override
+        long getCloseCheckTime() {
+            return super.getCloseCheckTime() + timeOffset;
         }
 
         private void runCloseChecks() {

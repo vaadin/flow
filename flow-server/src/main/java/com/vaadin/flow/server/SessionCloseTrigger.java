@@ -18,8 +18,9 @@ package com.vaadin.flow.server;
 import org.jspecify.annotations.NullMarked;
 
 /**
- * When a Vaadin session is closed after all its UIs have been closed. Without
- * this, the Vaadin session stays open until the HTTP session expires.
+ * When a Vaadin session is closed after all its UIs have been closed. With
+ * {@link #NEVER}, the default, the Vaadin session stays open until the HTTP
+ * session expires.
  * <p>
  * Set it with
  * {@link InitParameters#SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED}. Read

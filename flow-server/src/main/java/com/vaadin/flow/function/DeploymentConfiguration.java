@@ -142,8 +142,8 @@ public interface DeploymentConfiguration
 
     /**
      * Returns when a Vaadin session is closed after all its UIs have been
-     * closed. Without this, the Vaadin session stays open until the HTTP
-     * session expires.
+     * closed. With {@link SessionCloseTrigger#NEVER}, the default, the Vaadin
+     * session stays open until the HTTP session expires.
      * <p>
      * If this is not {@link SessionCloseTrigger#NEVER}:
      * <ul>
@@ -170,8 +170,7 @@ public interface DeploymentConfiguration
      * If this is not {@link SessionCloseTrigger#NEVER}, the service keeps a
      * private list of the sessions it has served, so that the background check
      * can find them. The list holds weak references, so it does not keep
-     * sessions in memory. Code in one session cannot read the list. With
-     * {@link SessionCloseTrigger#NEVER}, no such list exists.
+     * sessions in memory. Code in one session cannot read the list.
      *
      * @return what closes a session once all its UIs have been closed, not
      *         {@code null}
