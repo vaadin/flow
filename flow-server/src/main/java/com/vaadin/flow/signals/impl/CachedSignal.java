@@ -66,7 +66,8 @@ public class CachedSignal<T extends @Nullable Object>
      */
     private record CacheState(@Nullable Object value,
             @Nullable Exception exception, Usage dependencies,
-            List<CachedSignal<?>> cachedDependencies) implements Serializable {
+            List<CachedSignal<?>> cachedDependencies,
+            boolean withoutUsage) implements Serializable {
     }
 
     /*
@@ -195,10 +196,20 @@ public class CachedSignal<T extends @Nullable Object>
         // so this must likewise run without the monitor held.
         CacheState state = getValidState(data(Transaction.getCurrent()));
 
+        /*
+         * When the computation read no signal, the stored dependencies are the
+         * previous ones and have already changed, so they report that change
+         * right away. Skip that immediate notification and wait for their next
+         * change instead.
+         */
+        boolean skipImmediate = state.withoutUsage;
         // avoid lambda to allow proper deserialization
         TransientListener usageListener = new TransientListener() {
             @Override
             public boolean invoke(boolean immediate) {
+                if (immediate && skipImmediate) {
+                    return true;
+                }
                 revalidateAndListen();
                 return false;
             }
@@ -234,16 +245,10 @@ public class CachedSignal<T extends @Nullable Object>
         try (var ignored = lock.lock()) {
             startListening = dependentCount++ == 0;
         }
-        // Start listening outside the monitor: revalidateAndListen acquires
-        // dependency tree locks (see #25166).
-        if (startListening) {
-            revalidateAndListen();
-        }
-
         // Avoid counting down multiple times
         AtomicBoolean removed = new AtomicBoolean();
 
-        return () -> {
+        Registration uncount = () -> {
             if (!removed.getAndSet(true)) {
                 /*
                  * Decrease the number of active external listeners and stop
@@ -267,6 +272,19 @@ public class CachedSignal<T extends @Nullable Object>
                 }
             }
         };
+
+        // Start listening outside the monitor: revalidateAndListen acquires
+        // dependency tree locks (see #25166).
+        if (startListening) {
+            try {
+                revalidateAndListen();
+            } catch (RuntimeException e) {
+                // Count down again so that the next listener starts listening
+                uncount.remove();
+                throw e;
+            }
+        }
+        return uncount;
     }
 
     /**
@@ -317,23 +335,44 @@ public class CachedSignal<T extends @Nullable Object>
             });
             Usage dependencies = UsageTracker.combine(usages);
             if (dependencies == UsageTracker.NO_USAGE) {
-                if (holder[1] != null) {
-                    // A computation that failed before reading any signal
-                    // cannot be cached, but its exception is still what the
-                    // caller needs to see
-                    throw CachedSignal
-                            .<RuntimeException> rethrow((Exception) holder[1]);
+                /*
+                 * Without a previous state there is nothing to depend on, so
+                 * nothing is stored and readers do not register a usage: a
+                 * computation that failed before reading any signal rethrows
+                 * its exception. Otherwise the exception is stored together
+                 * with the previous dependencies: they are the only signals
+                 * whose change can make the computation read signals again.
+                 * They have already changed, so every read computes again
+                 * until it succeeds. While the computation keeps reading no
+                 * signal, the stored state is kept, so that readers are not
+                 * invalidated on every read.
+                 */
+                if (state == null) {
+                    if (holder[1] != null) {
+                        throw CachedSignal.<RuntimeException> rethrow(
+                                (Exception) holder[1]);
+                    }
+                    throw new MissingSignalUsageException(
+                            "A computing inner signal must read at least one other signal value.");
                 }
-                throw new MissingSignalUsageException(
-                        "A computing inner signal must read at least one other signal value.");
-            }
-            @Nullable
-            Object value = holder[0];
-            @Nullable
-            Exception exception = (Exception) holder[1];
+                if (state.withoutUsage) {
+                    return state;
+                }
+                Exception exception = holder[1] != null
+                        ? (Exception) holder[1]
+                        : new MissingSignalUsageException(
+                                "A computing inner signal must read at least one other signal value.");
+                state = new CacheState(null, exception, state.dependencies,
+                        state.cachedDependencies, true);
+            } else {
+                @Nullable
+                Object value = holder[0];
+                @Nullable
+                Exception exception = (Exception) holder[1];
 
-            state = new CacheState(value, exception, dependencies,
-                    List.copyOf(cachedDependencies));
+                state = new CacheState(value, exception, dependencies,
+                        List.copyOf(cachedDependencies), false);
+            }
 
             CacheState finalState = state;
             Effect.runInReadTriggeredUpdateContext(
@@ -350,10 +389,9 @@ public class CachedSignal<T extends @Nullable Object>
      * dependencies.hasChanges() misses a change that comes through it.
      * Revalidate cached dependencies in the order they were read, each at most
      * once per read, and stop at the first change so that dependencies that the
-     * computation will no longer read are not revalidated. If revalidating a
-     * dependency throws, e.g. because its computation reads no signal, then
-     * this read throws as well. Nothing is stored in that case, so the
-     * dependency is kept and revalidated again on the next read.
+     * computation will no longer read are not revalidated. A dependency whose
+     * computation reads no signal stores the exception as its state, so the
+     * change reaches this computation like any other exception.
      */
     private static boolean refreshCachedDependencies(CacheState state,
             Set<CachedSignal<?>> refreshed) {
@@ -416,6 +454,19 @@ public class CachedSignal<T extends @Nullable Object>
         @SuppressWarnings("unchecked")
         T value = (T) state.value;
         return value;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * A cached signal depends on whether it has a state. When it has one, the
+     * exception is either the result of the computation or comes from a
+     * dependency, and a later change of the state can fix it. Without a state,
+     * the first computation read no signal, and there is nothing to depend on.
+     */
+    @Override
+    protected boolean dependsOnFailedRead(Transaction transaction) {
+        return readState(data(transaction)) != null;
     }
 
     @Override

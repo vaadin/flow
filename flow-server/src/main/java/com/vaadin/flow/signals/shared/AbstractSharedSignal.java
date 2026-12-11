@@ -30,7 +30,6 @@ import com.vaadin.flow.internal.UsageStatistics;
 import com.vaadin.flow.shared.Registration;
 import com.vaadin.flow.signals.Id;
 import com.vaadin.flow.signals.InvalidSignalValueTypeException;
-import com.vaadin.flow.signals.MissingSignalUsageException;
 import com.vaadin.flow.signals.Node;
 import com.vaadin.flow.signals.Node.Data;
 import com.vaadin.flow.signals.Signal;
@@ -196,18 +195,20 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
             value = extractValue(data);
         } catch (RuntimeException e) {
             /*
-             * The caller still depends on the value, e.g. for a cached signal
-             * holding an exception, so register the usage also in this case. A
-             * failing registration must not hide the original exception. A
-             * signal that could not compute any value has nothing to depend on,
-             * so its usage is not registered.
+             * The caller still depends on the value, e.g. for a value that
+             * cannot be converted or a cached signal holding an exception, so
+             * register the usage also in this case. A failing registration,
+             * e.g. a tracker that denies reading signals, must not hide the
+             * original exception. It is not attached to it either: a cached
+             * signal throws the same stored instance on every read, so the
+             * attached failures would pile up there and show up in unrelated
+             * reads.
              */
-            if (UsageTracker.isActive()
-                    && !(e instanceof MissingSignalUsageException)) {
+            if (UsageTracker.isActive() && dependsOnFailedRead(transaction)) {
                 try {
                     UsageTracker.registerUsage(createUsage(transaction));
                 } catch (RuntimeException registrationFailure) {
-                    e.addSuppressed(registrationFailure);
+                    // Ignored, the original exception is thrown below
                 }
             }
             throw e;
@@ -291,6 +292,25 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
      *         <code>null</code>
      */
     protected abstract @Nullable Object usageChangeValue(Data data);
+
+    /**
+     * Checks whether a caller still depends on this signal after reading its
+     * value has thrown an exception. In that case, the usage of this signal is
+     * registered so that the caller is invalidated when the value changes, e.g.
+     * when it can be read again.
+     * <p>
+     * The default implementation returns <code>true</code>. A signal that could
+     * not produce any state has nothing to depend on and can return
+     * <code>false</code>.
+     *
+     * @param transaction
+     *            the transaction of the read, not <code>null</code>
+     * @return <code>true</code> to register the usage of this signal,
+     *         <code>false</code> to not register it
+     */
+    protected boolean dependsOnFailedRead(Transaction transaction) {
+        return true;
+    }
 
     /**
      * Checks if the given command is valid according to this signal's
