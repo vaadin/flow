@@ -1310,37 +1310,44 @@ class JsDefinitionProxyTest {
 
     static Stream<Arguments> sentAsExpression() {
         return Stream.of(
-                Arguments.of(GreeterJs.class, true,
+                Arguments.of(GreeterJs.class, "showGreeting", true,
                         ContentSecurityPolicyMode.OFF, false, true),
                 // The browser may not compile the string
-                Arguments.of(GreeterJs.class, true,
+                Arguments.of(GreeterJs.class, "showGreeting", true,
                         ContentSecurityPolicyMode.WARN, false, false),
-                Arguments.of(GreeterJs.class, true,
+                Arguments.of(GreeterJs.class, "showGreeting", true,
                         ContentSecurityPolicyMode.STRICT, false, false),
                 // Development mode builds what the application declares
-                Arguments.of(GreeterJs.class, false,
+                Arguments.of(GreeterJs.class, "showGreeting", false,
                         ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(GreeterJs.class, true,
+                Arguments.of(GreeterJs.class, "showGreeting", true,
                         ContentSecurityPolicyMode.OFF, true, false),
                 // Only the generated function gets the imports or the context
-                Arguments.of(ImportingJs.class, true,
+                Arguments.of(ImportingJs.class, "init", true,
                         ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(ContextJs.class, true,
+                Arguments.of(ImportingChildJs.class, "refresh", true,
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ContextJs.class, "log", true,
+                        ContentSecurityPolicyMode.OFF, false, false),
+                // Calls what only the bundle imports
+                Arguments.of(ModuleChildJs.class, "refresh", true,
                         ContentSecurityPolicyMode.OFF, false, false));
     }
 
     @ParameterizedTest
     @MethodSource("sentAsExpression")
     void isSentAsExpression_onlyUnbundledCallThatCanRunAsString(
-            Class<?> definition, boolean productionMode,
+            Class<?> definition, String methodName, boolean productionMode,
             ContentSecurityPolicyMode mode, boolean bundled, boolean expected) {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
         when(configuration.isProductionMode()).thenReturn(productionMode);
         when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
-        Method method = definition.getMethods()[0];
-        JsCall call = new JsCall(definition, method.getName(),
-                Collections.nCopies(method.getParameterCount(), "value"));
+        int parameterCount = Stream.of(definition.getMethods())
+                .filter(method -> method.getName().equals(methodName))
+                .findFirst().orElseThrow().getParameterCount();
+        JsCall call = new JsCall(definition, methodName,
+                Collections.nCopies(parameterCount, "value"));
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
             bundleUtils.when(

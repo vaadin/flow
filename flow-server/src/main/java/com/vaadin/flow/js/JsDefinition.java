@@ -33,10 +33,11 @@ import com.vaadin.flow.dom.JsFunction;
  * Marks an interface that declares JavaScript, so that the build and the
  * development server find it. Every annotated interface is collected into the
  * generated bundle as a function per method, so the JavaScript an application
- * can invoke from the server is known before it runs and the client never has
- * to build a function from a string. That is what keeps a server-initiated call
- * compatible with a content security policy that does not allow
- * <code>unsafe-eval</code>.
+ * can invoke from the server is known before it runs and the client does not
+ * have to build a function from a string. That is what keeps a server-initiated
+ * call compatible with a content security policy that does not allow
+ * <code>unsafe-eval</code>. Only a call whose JavaScript the bundle lacks may
+ * be sent as a string, as described below.
  * <p>
  * What the interface declares is up to the marker interface it extends: an
  * interface that extends {@link JsInvokers} declares, with
@@ -60,14 +61,14 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link com.vaadin.flow.component.dependency.Uses} on a class that is reached
  * to keep it. Development mode collects every definition.
  * <p>
- * In production mode with the
- * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} Content
- * Security Policy mode, a call of an interface that extends {@link JsInvokers}
- * and has no {@link JsDefinitionImport} works even when the bundle lacks its
- * JavaScript: the JavaScript is then sent as a string, the way
+ * In production mode with the Content Security Policy mode
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, some calls
+ * still work when the bundle lacks their JavaScript. This applies to an
+ * interface that extends {@link JsInvokers} and has no
+ * {@link JsDefinitionImport}. Its JavaScript is then sent as a string, as
  * {@link Element#executeJs(String, Object...)} sends one. The browser does not
- * transpile it, and a dynamic <code>import()</code> of a <code>./</code> path
- * in it fails, since only the build resolves such a path.
+ * transpile it. A dynamic <code>import()</code> of a <code>./</code> path in it
+ * fails, since only the build resolves such a path.
  * <p>
  * The annotation, rather than the marker interface, is what the interface is
  * found by, since a servlet container is not required to report the interfaces

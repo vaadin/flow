@@ -52,6 +52,7 @@ import com.vaadin.flow.internal.ConstantPoolKey;
 import com.vaadin.flow.internal.CssBundler;
 import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ResourceContentHash;
 import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.internal.StateTree;
@@ -63,6 +64,7 @@ import com.vaadin.flow.internal.nodefeature.ComponentMapping;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelMap;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.DependencyFilter;
 import com.vaadin.flow.server.SystemMessages;
@@ -444,10 +446,9 @@ public class UidlWriter implements Serializable {
      * the function that the build would generate for it, applied to the
      * parameters the call is sent with: the arguments of the call, the last
      * ones collected into an array for a variadic method, and then the element
-     * that is <code>this</code>. As for a string given to
-     * {@code Element.executeJs(String, Object...)}, the JavaScript of a method
-     * that is not variadic also sees the element as the parameter after its
-     * arguments, which a {@code @JsStringFallback} declaration relies on.
+     * that is <code>this</code>. The JavaScript of a {@link JsStringFallback}
+     * interface also sees the element as the parameter after the arguments of
+     * its method, as the string it stands in for does.
      */
     private static String wrapDeclaredExpression(JsCall call) {
         int lastParameter = call.arguments().size() - 1;
@@ -462,9 +463,17 @@ public class UidlWriter implements Serializable {
                 .collect(Collectors.joining(", "));
         // On lines of its own, so that a trailing line comment in the
         // JavaScript does not swallow the closing brace
-        return "return (async function (" + parameters + ") {\n"
-                + call.getExpression() + "\n}).apply($" + argumentCount + ", ["
-                + arguments + "])";
+        // A call is never a snippet, so every call of a fallback interface
+        // stands in for a string
+        String body = call.definitionType()
+                .isAnnotationPresent(JsStringFallback.class)
+                        ? String.join("\n",
+                                JsStringFallbacks.stringFallbackBody(
+                                        call.getExpression(),
+                                        call.arguments().size()))
+                        : call.getExpression();
+        return "return (async function (" + parameters + ") {\n" + body
+                + "\n}).apply($" + argumentCount + ", [" + arguments + "])";
     }
 
     /**

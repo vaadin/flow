@@ -30,6 +30,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
@@ -61,6 +63,7 @@ import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.router.ParentLayout;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouteConfiguration;
@@ -432,8 +435,38 @@ class UidlWriterTest {
                         + encoded);
     }
 
-    @Test
-    void encodeExecuteJavaScript_unbundledCallWithoutPolicy_sendsTheDeclaredScript() {
+    static Stream<Arguments> unbundledCalls() {
+        return Stream.of(Arguments.of(TestJs.class, "reset", List.of(), """
+                return (async function () {
+                this.reset()
+                }).apply($0, [])"""),
+                Arguments.of(TestJs.class, "method", List.of("foo"), """
+                        return (async function ($0) {
+                        this.method($0)
+                        }).apply($1, [$0])"""),
+                // The spread arguments are collected back into the array the
+                // declared JavaScript reads
+                Arguments.of(TestJs.class, "methodWithMany",
+                        List.of("foo", new Object[] { 1, 2 }), """
+                                return (async function ($0, ...$1) {
+                                this.method($0, ...$1)
+                                }).apply($3, [$0, $1, $2])"""),
+                // Sees the element after the arguments of the method, as the
+                // string it stands in for does
+                Arguments.of(FallbackJs.class, "methodWithMany",
+                        List.of("foo", new Object[] { 1, 2 }), """
+                                return (async function ($0, ...$1) {
+                                  return (async function ($2) {
+                                $2.method($0, ...$1)
+                                  }).call(this, this);
+                                }).apply($3, [$0, $1, $2])"""));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unbundledCalls")
+    void encodeExecuteJavaScript_unbundledCallWithoutPolicy_sendsTheDeclaredScript(
+            Class<?> definition, String methodName, List<Object> arguments,
+            String script) {
         Element element = ElementFactory.createDiv();
         DeploymentConfiguration productionMode = mock(
                 DeploymentConfiguration.class);
@@ -441,8 +474,7 @@ class UidlWriterTest {
         when(productionMode.getContentSecurityPolicyMode())
                 .thenReturn(ContentSecurityPolicyMode.OFF);
 
-        JsCall call = new JsCall(TestJs.class, "methodWithMany",
-                List.of("foo", new Object[] { 1, 2 }));
+        JsCall call = new JsCall(definition, methodName, arguments);
         JavaScriptInvocation invocation = new JavaScriptInvocation(call,
                 call.getExpression(), call.parametersFor(element));
 
@@ -461,19 +493,16 @@ class UidlWriterTest {
         }
         ObjectNode constants = constantPool.dumpConstants();
 
-        // The spread arguments are collected back into the array the
-        // declared JavaScript reads, and the element is this
-        String script = """
-                return (async function ($0, ...$1) {
-                this.method($0, ...$1)
-                }).apply($3, [$0, $1, $2])""";
-        ArrayNode expectedJson = JacksonUtils.createArray(
-                JacksonUtils.createArray(JacksonUtils.createNode("foo"),
-                        JacksonUtils.createNode(1), JacksonUtils.createNode(2),
-                        // Null since element is not attached
-                        JacksonUtils.nullNode(),
-                        JacksonUtils.createNode(nameOfWhatRuns(
-                                JacksonUtils.createNode(script), constants))));
+        // The parameters stay those of the call, followed by the element,
+        // which is null since it is not attached
+        ArrayNode expectedJson = JacksonUtils.createArray(Stream
+                .concat(call.flattenArguments().stream()
+                        .map(JacksonCodec::encodeWithTypeInfo),
+                        Stream.of(JacksonUtils.nullNode(),
+                                JacksonUtils.createNode(nameOfWhatRuns(
+                                        JacksonUtils.createNode(script),
+                                        constants))))
+                .collect(JacksonUtils.asArray()));
         assertTrue(JacksonUtils.jsonEquals(expectedJson, json),
                 "a call whose function the bundle lacks should run its JavaScript the way a string does: "
                         + json + " " + constants);
@@ -485,6 +514,16 @@ class UidlWriterTest {
         void method(String value);
 
         @JsExpression("this.method($0, ...$1)")
+        void methodWithMany(String value, Object... rest);
+
+        @JsExpression("this.reset()")
+        void reset();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface FallbackJs extends JsInvokers {
+        @JsExpression("$2.method($0, ...$1)")
         void methodWithMany(String value, Object... rest);
     }
 

@@ -567,10 +567,11 @@ public record JsCall(Class<?> definitionType, String methodName,
      * Gets the JavaScript that this call runs in a browser, as
      * {@link #declaredExpression(Method) declared} by the called method.
      * <p>
-     * The expression is not sent to the client, which runs the function that
-     * the build generated from the same declaration. It is available here for
-     * the server side, for instance for a test that asserts what a browser
-     * would run.
+     * The expression is usually not sent to the client, which runs the function
+     * that the build generated from the same declaration. See
+     * {@link JsDefinition} for when it is sent. It is available here for the
+     * server side, for instance for a test that asserts what a browser would
+     * run.
      *
      * @return the JavaScript expression, not <code>null</code>
      */

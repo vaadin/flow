@@ -57,9 +57,9 @@ import com.vaadin.flow.dom.Element;
  * {@link Page#executeJs(Class)} must itself be annotated with
  * {@link JsDefinition}, since annotations on interfaces are not inherited. The
  * annotation is what makes the interface findable during the build: its
- * JavaScript is collected into the generated bundle, so the client never has to
- * build a function from a string. That is what keeps a server-initiated call
- * compatible with a content security policy that does not allow
+ * JavaScript is collected into the generated bundle, so the client does not
+ * have to build a function from a string. That is what keeps a server-initiated
+ * call compatible with a content security policy that does not allow
  * <code>unsafe-eval</code>. See {@link JsDefinition} for how a definition that
  * extends another interface is declared.
  * <p>
