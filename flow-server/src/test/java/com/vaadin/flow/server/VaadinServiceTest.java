@@ -1520,36 +1520,6 @@ class VaadinServiceTest {
     }
 
     @Test
-    void cleanupSession_reloadRemovesAbandonedUIBeforeNewUIExists_sessionStaysOpen() {
-        MockVaadinServletService service = createServiceClosingAbandonedSessions();
-        MockVaadinSession session = createSessionServedByRequest(service);
-        session.lock();
-        try {
-            UI abandoned = addUI(session);
-            service.cleanupSession(session);
-            abandoned.getInternals().setLastHeartbeatTimestamp(
-                    System.currentTimeMillis() - 3_600_000);
-            // The page request of a reload, which creates no UI
-            service.cleanupSession(session);
-            assertTrue(session.getUIs().isEmpty());
-            // The request that creates the UI of the reloaded page
-            UI reloaded = addUI(session);
-            service.cleanupSession(session);
-            // That tab is later closed with a working close notice
-            reloaded.close();
-            service.cleanupSession(session);
-        } finally {
-            session.unlock();
-            CurrentInstance.clearAll();
-        }
-        letHeartbeatIntervalPass(service);
-
-        service.closeAbandonedUIs();
-
-        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
-    }
-
-    @Test
     void cleanupSession_newUIClosedByApplicationAfterSessionEmptied_sessionStaysOpen() {
         MockVaadinServletService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);

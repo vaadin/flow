@@ -1916,6 +1916,11 @@ public abstract class VaadinService implements Serializable {
                 // A UI has appeared since, or the last one was closed for
                 // another reason, so the session is no longer abandoned
                 sessionsEmptiedByRequest.remove(session);
+            } else {
+                // Another request without a UI, possibly for a page that is
+                // about to create one, so the wait starts again
+                sessionsEmptiedByRequest.computeIfPresent(session,
+                        (s, emptiedAt) -> System.currentTimeMillis());
             }
         } else {
             destroyInactiveSession(session);
@@ -3076,6 +3081,7 @@ public abstract class VaadinService implements Serializable {
         destroyed = true;
         sessionsServed.clear();
         sessionsEmptiedByRequest.clear();
+        uisClosedAsInactive.clear();
         ServiceDestroyEvent event = new ServiceDestroyEvent(this);
         if (defaultExecutorInUse && executor instanceof ExecutorService cast) {
             cast.shutdownNow();
