@@ -58,7 +58,7 @@ public class DefaultDeploymentConfiguration
             + "The permitted values are \"disabled\", \"manual\",\n"
             + "and \"automatic\". The default of \"disabled\" will be used.";
 
-    public static final String WARNING_SESSION_LOCK_CHECK_STRATEGY_NOT_RECOGNIZED = WARNING_PREFIX
+    public static final String WARNING_SESSION_LOCK_CHECK_STRATEGY_NOT_RECOGNIZED = "WARNING: "
             + InitParameters.SERVLET_PARAMETER_SESSION_LOCK_CHECK_STRATEGY
             + " has been set to an unrecognized value.\n"
             + "The permitted values are "
@@ -507,7 +507,7 @@ public class DefaultDeploymentConfiguration
                             InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED,
                             value.replace('-', '_')));
         } catch (IllegalArgumentException e) {
-            LoggerFactory.getLogger(DefaultDeploymentConfiguration.class).debug(
+            LoggerFactory.getLogger(getClass().getName()).debug(
                     "Unrecognized value for {}",
                     InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED,
                     e);
