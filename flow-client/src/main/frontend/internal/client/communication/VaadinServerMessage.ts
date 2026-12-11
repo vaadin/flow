@@ -90,7 +90,9 @@ export class VaadinServerMessage extends TypedEventTarget<VaadinServerMessageEve
   /**
    * The request this message replies to, set before `parsed`. `undefined` if
    * the server sent the message on its own, or if it repeats a reply to a
-   * request the client no longer knows.
+   * request the client no longer knows. Also `undefined` for a reply the client
+   * discards without parsing it, such as a late reply to a request the client
+   * no longer waits for.
    */
   get request(): VaadinRequest | undefined {
     return states.get(this)!.request;
