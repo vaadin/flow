@@ -47,6 +47,8 @@ public class DefaultDeploymentConfiguration
 
     private static final String DEPLOYMENT_WARNINGS = "Following issues were discovered with deployment configuration:";
 
+    private static final String WARNING_PREFIX = "WARNING: ";
+
     public static final String WARNING_XSRF_PROTECTION_DISABLED = "WARNING: Cross-site request forgery protection is disabled!";
 
     public static final String WARNING_HEARTBEAT_INTERVAL_NOT_NUMERIC = "WARNING: heartbeatInterval has been set to a non integer value."
@@ -56,7 +58,7 @@ public class DefaultDeploymentConfiguration
             + "The permitted values are \"disabled\", \"manual\",\n"
             + "and \"automatic\". The default of \"disabled\" will be used.";
 
-    public static final String WARNING_SESSION_LOCK_CHECK_STRATEGY_NOT_RECOGNIZED = "WARNING: "
+    public static final String WARNING_SESSION_LOCK_CHECK_STRATEGY_NOT_RECOGNIZED = WARNING_PREFIX
             + InitParameters.SERVLET_PARAMETER_SESSION_LOCK_CHECK_STRATEGY
             + " has been set to an unrecognized value.\n"
             + "The permitted values are "
@@ -111,19 +113,19 @@ public class DefaultDeploymentConfiguration
      */
     public static final int MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY = 5;
 
-    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_NOT_RECOGNIZED = "WARNING: "
+    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_NOT_RECOGNIZED = WARNING_PREFIX
             + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED
             + " has been set to an unrecognized value.\n"
             + "The permitted values are \"never\", \"heartbeat-timeout\" and \"always\".\n"
             + "The default of \"never\" will be used.";
 
-    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_NOT_NUMERIC = "WARNING: "
+    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_NOT_NUMERIC = WARNING_PREFIX
             + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
             + " has been set to a non integer value.\n" + "The default of "
             + DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
             + " seconds will be used.";
 
-    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_TOO_SHORT = "WARNING: "
+    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY_TOO_SHORT = WARNING_PREFIX
             + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
             + " has been set below " + MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
             + " seconds, which could close the session of a reloading page.\n"
@@ -505,6 +507,10 @@ public class DefaultDeploymentConfiguration
                             InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED,
                             value.replace('-', '_')));
         } catch (IllegalArgumentException e) {
+            LoggerFactory.getLogger(DefaultDeploymentConfiguration.class).debug(
+                    "Unrecognized value for {}",
+                    InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED,
+                    e);
             warnings.add(WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_NOT_RECOGNIZED);
             closeSessionsWhenUIsClosed = SessionCloseTrigger.NEVER;
         }
