@@ -2058,23 +2058,31 @@ public abstract class VaadinService implements Serializable {
     }
 
     /**
-     * Hands the cleanup to the service executor. If the executor turns it down,
-     * for example because its queue is full, the next cleanup is scheduled
-     * anyway, so that a single rejection does not end the cleanups for good.
-     * Nothing is scheduled once the service has been destroyed, which is also
-     * when the default executor starts rejecting.
+     * Hands the cleanup to the service executor. If the executor turns it down
+     * or fails, for example because its queue is full, the next cleanup is
+     * scheduled anyway, so that a single rejection does not end the cleanups
+     * for good. Nothing is scheduled once the service has been destroyed, which
+     * is also when the default executor starts rejecting.
      */
     private static void dispatchAbandonedUICleanup(
             WeakReference<VaadinService> serviceRef, Executor serviceExecutor,
             Runnable task) {
         try {
             serviceExecutor.execute(task);
-        } catch (RejectedExecutionException e) {
+        } catch (Exception e) {
+            // The executor can be one the application provides, so any
+            // failure is handled, not only a rejection
             VaadinService service = serviceRef.get();
             if (service != null) {
-                getLogger().debug(
-                        "The executor rejected closing abandoned UIs, trying again later",
-                        e);
+                if (e instanceof RejectedExecutionException) {
+                    getLogger().debug(
+                            "The executor rejected closing abandoned UIs, trying again later",
+                            e);
+                } else {
+                    getLogger().error(
+                            "The executor failed to run closing abandoned UIs, trying again later",
+                            e);
+                }
                 service.scheduleAbandonedUICleanup();
             }
         }

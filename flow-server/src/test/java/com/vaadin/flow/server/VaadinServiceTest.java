@@ -1701,18 +1701,19 @@ class VaadinServiceTest {
     }
 
     @Test
-    void closeAbandonedUIs_executorRejectsOnce_cleanupStillRuns()
+    void closeAbandonedUIs_executorRejectsOrFails_cleanupStillRuns()
             throws InterruptedException {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
         configuration.setHeartbeatInterval(1);
         MockVaadinServletService service = new MockVaadinServletService(
                 configuration, false);
-        AtomicBoolean rejected = new AtomicBoolean();
+        AtomicInteger failures = new AtomicInteger();
         service.init(new MockInstantiator(event -> event.setExecutor(task -> {
-            if (rejected.compareAndSet(false, true)) {
-                throw new RejectedExecutionException("Queue full");
+            switch (failures.getAndIncrement()) {
+            case 0 -> throw new RejectedExecutionException("Queue full");
+            case 1 -> throw new IllegalStateException("Not initialized");
+            default -> task.run();
             }
-            task.run();
         })));
         try {
             MockVaadinSession session = createSessionServedByRequest(service);
@@ -1730,8 +1731,8 @@ class VaadinServiceTest {
             }
 
             assertTrue(detached.await(10, TimeUnit.SECONDS),
-                    "Cleanups should continue after the executor rejected one");
-            assertTrue(rejected.get());
+                    "Cleanups should continue after the executor rejected or failed one");
+            assertTrue(failures.get() > 2);
         } finally {
             service.destroy();
         }
