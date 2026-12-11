@@ -812,6 +812,11 @@ export const vaadinConfig: UserConfigFn = (env) => {
       },
       //#vitePluginFileSystemRouter#
       checker({
+        // A build starts tsc in this folder and passes it the tsconfig path
+        // relative to it. It defaults to Vite's root, the frontend folder.
+        // When that folder is a symlink, tsc resolves the relative path from
+        // the symlink's target and misses the project's tsconfig.json.
+        root: dirname,
         typescript: {
           // tsconfig.json is generated next to package.json, not in the
           // frontend folder Vite uses as its root. TypeScript 7 no longer
