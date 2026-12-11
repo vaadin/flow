@@ -111,7 +111,10 @@ public class JacksonCodec {
      * by Jackson serialization with custom serializers for {@link Component}
      * and Node types. Object keys of user data that start with {@code @} are
      * prefixed with another {@code @} so that they cannot be confused with the
-     * internal data types.
+     * internal data types. A declared {@link JsSnippet} held in a
+     * {@link POJONode} of a JSON tree is encoded as a function, the same as a
+     * snippet given as the value itself; any other snippet in a JSON tree is
+     * refused.
      * <p>
      * The given value is never modified. When it is a {@link JsonNode}, its
      * objects and arrays are always copied, so the returned JSON never is or

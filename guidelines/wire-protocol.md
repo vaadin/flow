@@ -419,8 +419,15 @@ codec itself: the wrapper keys above, and any other `@v-` key is rejected
 outright. The codec tells its own node references apart from user data by
 type, not by key: while encoding, `JacksonUtils.NodeSerializer` writes a
 node as an embedded `NodeReference` that only the codec turns into
-`@v-node`. A new wrapper type has to be added to both codecs at once,
-under a new `@v-` key.
+`@v-node`. Declared snippets follow the same rule: a `JsSnippet` or
+`JsFunction` that server code puts into a JSON parameter with `putPOJO`
+is written as an unescaped `@v-fn` with its id and captures, so a library
+configuration can carry functions at nested paths. Only a snippet declared
+by a `@JsDefinition` qualifies, and any other snippet in a JSON tree, such
+as a `JsFunction` with a body, fails to encode. Parsing JSON text never
+creates a POJO, so data can not produce this marker. This applies only to
+parameters of JavaScript calls, not to property values. A new wrapper type
+has to be added to both codecs at once, under a new `@v-` key.
 
 ### Client side
 
