@@ -171,7 +171,10 @@ public class StreamReceiverHandler implements Serializable {
 
     private static void callErrorHandler(VaadinSession session, StateNode node,
             Exception exception) {
-        try (SessionLockScope lock = SessionLockScope.lock(session)) {
+        // With UI locking, the owner's UI is locked instead of the session
+        UI lockedUI = session.isUILockingEnabled() ? getUI(node) : null;
+        try (SessionLockScope lock = SessionLockScope.lockForUI(session,
+                lockedUI)) {
             // The owner of the node is read with the lock held
             UI.setCurrent(getUI(node));
             session.getErrorHandler().error(new ErrorEvent(exception));
@@ -347,7 +350,9 @@ public class StreamReceiverHandler implements Serializable {
             String filename, String mimeType, long contentLength,
             StateNode node) throws UploadException {
         UI ui;
-        session.lock();
+        // With UI locking, the owner's UI is locked instead of the session
+        Runnable releaseLock = VaadinSession.lockForUI(session,
+                session.isUILockingEnabled() ? getUI(node) : null);
         try {
             if (node == null) {
                 throw new UploadException(
@@ -359,7 +364,7 @@ public class StreamReceiverHandler implements Serializable {
                         + node.getId() + " because the component was disabled");
             }
         } finally {
-            session.unlock();
+            releaseLock.run();
         }
         try (InputStream handledStream = inputStream) {
             // Store ui reference so we can do cleanup even if node is
@@ -376,7 +381,8 @@ public class StreamReceiverHandler implements Serializable {
             // close
             getLogger().debug("Exception closing inputStream", ioe);
         } catch (UploadException e) {
-            try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
+            try (SessionLockScope lock = SessionLockScope.lockForUI(session,
+                    ui)) {
                 session.getErrorHandler().error(new ErrorEvent(e));
             }
         }
@@ -440,7 +446,7 @@ public class StreamReceiverHandler implements Serializable {
 
     private void cleanStreamVariable(VaadinSession session,
             StreamReceiver streamReceiver, UI ui) {
-        try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
+        try (SessionLockScope lock = SessionLockScope.lockForUI(session, ui)) {
             session.getResourceRegistry().unregisterResource(streamReceiver);
         }
     }
@@ -462,7 +468,8 @@ public class StreamReceiverHandler implements Serializable {
         boolean success = false;
         try {
             boolean listenProgress;
-            try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
+            try (SessionLockScope lock = SessionLockScope.lockForUI(session,
+                    ui)) {
                 streamVariable.streamingStarted(startedEvent);
                 out = streamVariable.getOutputStream();
                 listenProgress = streamVariable.listenProgress();
@@ -511,7 +518,8 @@ public class StreamReceiverHandler implements Serializable {
             out.close();
             StreamVariable.StreamingEndEvent event = new StreamingEndEventImpl(
                     filename, type, totalBytes);
-            try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
+            try (SessionLockScope lock = SessionLockScope.lockForUI(session,
+                    ui)) {
                 streamVariable.streamingFinished(event);
             }
             success = true;
@@ -545,7 +553,7 @@ public class StreamReceiverHandler implements Serializable {
             StreamVariable streamVariable, OutputStream out, long totalBytes,
             final Exception exception) {
         tryToCloseStream(out);
-        try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
+        try (SessionLockScope lock = SessionLockScope.lockForUI(session, ui)) {
             streamVariable.streamingFailed(new StreamingErrorEventImpl(filename,
                     type, contentLength, totalBytes, exception));
         }
@@ -560,7 +568,8 @@ public class StreamReceiverHandler implements Serializable {
         // events are sent in intervals, or at the end of the file.
         if (lastStreamingEvent + getProgressEventInterval() <= now
                 || bytesReadToBuffer <= 0) {
-            try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
+            try (SessionLockScope lock = SessionLockScope.lockForUI(session,
+                    ui)) {
                 streamVariable.onProgress(progressEvent);
             }
             return now;

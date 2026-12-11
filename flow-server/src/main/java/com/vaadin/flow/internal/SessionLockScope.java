@@ -38,13 +38,13 @@ import com.vaadin.flow.server.VaadinSession;
  */
 public final class SessionLockScope implements AutoCloseable {
 
-    private final VaadinSession session;
+    private final Runnable unlock;
     private final Map<Class<?>, CurrentInstance> instances;
     private Consumer<RuntimeException> unlockFailureHandler;
 
-    private SessionLockScope(VaadinSession session,
+    private SessionLockScope(Runnable unlock,
             Map<Class<?>, CurrentInstance> instances) {
-        this.session = session;
+        this.unlock = unlock;
         this.instances = instances;
     }
 
@@ -62,7 +62,32 @@ public final class SessionLockScope implements AutoCloseable {
                 .getInstances();
         session.lock();
         VaadinSession.setCurrent(session);
-        return new SessionLockScope(session, instances);
+        return new SessionLockScope(session::unlock, instances);
+    }
+
+    /**
+     * Acquires the lock needed for accessing the state of the given UI and
+     * makes the session and the UI current until the scope is closed. With
+     * {@link VaadinSession#isUILockingEnabled() UI locking}, only the lock of
+     * the UI is acquired, otherwise, or if the UI is <code>null</code> or not
+     * attached to the session, the session lock is acquired, see
+     * {@link VaadinSession#lockForUI(VaadinSession, UI)}.
+     *
+     * @param session
+     *            the session of the UI, not <code>null</code>
+     * @param ui
+     *            the UI to lock and make current, or <code>null</code> to lock
+     *            the session without a current UI
+     * @return the scope that releases the lock when closed, not
+     *         <code>null</code>
+     */
+    public static SessionLockScope lockForUI(VaadinSession session, UI ui) {
+        Map<Class<?>, CurrentInstance> instances = CurrentInstance
+                .getInstances();
+        Runnable unlock = VaadinSession.lockForUI(session, ui);
+        VaadinSession.setCurrent(session);
+        UI.setCurrent(ui);
+        return new SessionLockScope(unlock, instances);
     }
 
     /**
@@ -109,7 +134,7 @@ public final class SessionLockScope implements AutoCloseable {
     @Override
     public void close() {
         try {
-            session.unlock();
+            unlock.run();
         } catch (RuntimeException e) {
             if (unlockFailureHandler == null) {
                 throw e;
