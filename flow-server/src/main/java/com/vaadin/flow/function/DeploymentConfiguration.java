@@ -148,11 +148,10 @@ public interface DeploymentConfiguration
      * {@code true}, the Vaadin session is then closed too, without waiting for
      * the HTTP session to expire. Its destroy listeners are called, and its
      * attributes and session-scoped beans are dropped. The HTTP session itself
-     * is left open: invalidate it yourself, for example in a
-     * {@link com.vaadin.flow.server.SessionDestroyListener}, if you do not want
-     * to wait for its own timeout. A tab whose timers were suspended for longer
-     * than the heartbeat timeout, such as on a sleeping laptop, also loses its
-     * Vaadin session.
+     * is left open; invalidate it yourself if you do not want to wait for its
+     * own timeout. A tab whose timers were suspended for longer than the
+     * heartbeat timeout, such as on a sleeping laptop, also loses its Vaadin
+     * session.
      * <p>
      * A Vaadin session is not closed automatically while any of its UIs is
      * still active; use {@link #isCloseIdleSessions()} for that case instead.

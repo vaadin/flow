@@ -245,10 +245,10 @@ public abstract class VaadinService implements Serializable {
             .synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     /**
-     * The UIs closed by the cleanup because {@link #isUIActive(UI)} considered
-     * them inactive, normally because they missed their heartbeats, as opposed
-     * to closed by the application or by the browser reporting that the page
-     * was left. Only a session whose UIs all ended this way is closed with
+     * The UIs that the cleanup closed because {@link #isUIActive(UI)}
+     * considered them inactive, normally for missed heartbeats. UIs closed by
+     * the application or by the browser's close notice are not in it. Only a
+     * session whose UIs all ended this way is closed with
      * {@link DeploymentConfiguration#isCloseSessionsAfterHeartbeatTimeout()}.
      * Weak, as a closed UI is soon removed from its session.
      */
@@ -1943,7 +1943,8 @@ public abstract class VaadinService implements Serializable {
 
     /**
      * Closes the given session, removes it from its HTTP session and fires the
-     * session destroy event. The HTTP session itself stays valid.
+     * session destroy event. The HTTP session itself stays open until it is
+     * invalidated or times out.
      *
      * @param session
      *            the locked session to destroy
@@ -2111,12 +2112,12 @@ public abstract class VaadinService implements Serializable {
      * called. This happens whatever
      * {@link DeploymentConfiguration#isCloseIdleSessions()} says, as no UI is
      * left to use the session. The HTTP session itself, with any other state
-     * stored in it, is left to the container. When the cleanup at the end of a
-     * request removes the last UIs instead, for example a UI kept for an
-     * ongoing upload or download until the transfer ends, the session is closed
-     * by a check at least one heartbeat interval later, unless a UI has
-     * appeared by then. A session is not closed when the application closed any
-     * of its UIs with {@link UI#close()}: those UIs are only removed.
+     * stored in it, is left to the container. The cleanup at the end of a
+     * request can also remove the last UIs, for example a UI kept until its
+     * upload or download ends. The session is then closed by a check at least
+     * one heartbeat interval later, unless a UI has appeared by then. A session
+     * is not closed when the application closed any of its UIs with
+     * {@link UI#close()}: those UIs are only removed.
      */
     void closeAbandonedUIs() {
         List<VaadinSession> sessions;

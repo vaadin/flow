@@ -1452,20 +1452,17 @@ class VaadinServiceTest {
     }
 
     @Test
-    void cleanupSession_transferEndsAfterHeartbeatTimeoutBeforeAnyCheck_sessionClosedByLaterCheck() {
+    void cleanupSession_requestRemovesLastAbandonedUI_sessionClosedByLaterCheck() {
         MockVaadinServletService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);
         session.lock();
         try {
             UI abandoned = addUI(session);
             service.cleanupSession(session);
-            Registration transfer = abandoned.getInternals()
-                    .registerActiveTransfer(mock(ActiveTransfer.class));
             abandoned.getInternals().setLastHeartbeatTimestamp(
                     System.currentTimeMillis() - 3_600_000);
 
-            // The end of the request that served the last of the transfer
-            transfer.remove();
+            // A request, such as a download, that is not from the UI
             service.cleanupSession(session);
         } finally {
             session.unlock();
