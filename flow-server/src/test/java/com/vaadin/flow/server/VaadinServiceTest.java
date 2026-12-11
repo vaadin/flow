@@ -1447,6 +1447,67 @@ class VaadinServiceTest {
     }
 
     @Test
+    void cleanupSession_transferEndsAfterHeartbeatTimeoutBeforeAnyCheck_sessionClosed() {
+        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        MockVaadinSession session = createSessionServedByRequest(service);
+        session.lock();
+        try {
+            UI abandoned = addUI(session);
+            service.cleanupSession(session);
+            Registration transfer = abandoned.getInternals()
+                    .registerActiveTransfer(mock(ActiveTransfer.class));
+            abandoned.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+
+            // The end of the request that served the last of the transfer
+            transfer.remove();
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
+    void closeAbandonedUIs_uiKeptForTransferByRequestThenOtherUIAbandoned_sessionClosedOnceTransferEnds() {
+        MockVaadinServletService service = createServiceClosingAbandonedSessions();
+        MockVaadinSession session = createSessionServedByRequest(service);
+        UI other;
+        Registration transfer;
+        session.lock();
+        try {
+            UI uploading = addUI(session);
+            other = addUI(session);
+            transfer = uploading.getInternals()
+                    .registerActiveTransfer(mock(ActiveTransfer.class));
+            uploading.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+            // A request from the other tab closes the uploading one, which
+            // stays for its transfer
+            service.cleanupSession(session);
+            other.getInternals().setLastHeartbeatTimestamp(
+                    System.currentTimeMillis() - 3_600_000);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        service.closeAbandonedUIs();
+
+        session.lock();
+        try {
+            transfer.remove();
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
     void closeAbandonedUIs_userReturnsBeforeTransferEnds_sessionStaysOpenAfterLastUIRemoved() {
         MockVaadinServletService service = createServiceClosingAbandonedSessions();
         MockVaadinSession session = createSessionServedByRequest(service);

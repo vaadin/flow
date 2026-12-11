@@ -245,11 +245,13 @@ public abstract class VaadinService implements Serializable {
             .synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     /**
-     * The sessions whose abandoned UIs have been closed while a UI was kept for
-     * an ongoing upload or download, so that the request that removes that UI
-     * also closes the session.
+     * The UIs closed because they missed their heartbeats, as opposed to closed
+     * by the application or by the browser reporting that the page was left.
+     * Only a session whose UIs all ended this way is closed with
+     * {@link DeploymentConfiguration#isCloseSessionsAfterHeartbeatTimeout()}.
+     * Weak, as a closed UI is soon removed from its session.
      */
-    private final transient Set<VaadinSession> sessionsAbandoned = Collections
+    private final transient Set<UI> uisClosedForMissedHeartbeats = Collections
             .synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     private volatile boolean destroyed;
@@ -1168,7 +1170,6 @@ public abstract class VaadinService implements Serializable {
     public void fireSessionDestroy(VaadinSession vaadinSession) {
         final VaadinSession session = vaadinSession;
         sessionsServed.remove(session);
-        sessionsAbandoned.remove(session);
         session.access(() -> {
             if (session.getState() == VaadinSessionState.CLOSED) {
                 return;
@@ -1886,34 +1887,45 @@ public abstract class VaadinService implements Serializable {
      * <p>
      * A session that stays active is remembered, so that
      * {@link #closeAbandonedUIs()} can close its UIs if no request comes
-     * anymore.
+     * anymore. With
+     * {@link DeploymentConfiguration#isCloseSessionsAfterHeartbeatTimeout()},
+     * the session is also closed when this removes its last UIs and they all
+     * missed their heartbeats.
      *
      * @param session
      */
     void cleanupSession(VaadinSession session) {
         if (isSessionActive(session)) {
             sessionsServed.add(session);
-            closeInactiveUIs(session);
-            removeClosedUIs(session);
-            if (sessionsAbandoned.contains(session)) {
-                destroyIfAbandonedUIsRemoved(session);
-            }
+            closeAndRemoveInactiveUIs(session);
         } else {
             destroyInactiveSession(session);
         }
     }
 
     /**
-     * Destroys a session whose abandoned UIs have been closed, once the UI kept
-     * for an ongoing transfer has been removed too. A session that has an
-     * active UI again is no longer considered abandoned.
+     * Closes the inactive UIs of the given locked session and removes the
+     * closed ones. If that removes the last UI, and every UI removed had missed
+     * its heartbeats, the session is closed too when
+     * {@link DeploymentConfiguration#isCloseSessionsAfterHeartbeatTimeout()} is
+     * enabled.
+     * <p>
+     * A UI kept for an ongoing transfer is removed by the request that ends the
+     * transfer, so the session is closed at the end of that request.
      */
-    private void destroyIfAbandonedUIsRemoved(VaadinSession session) {
-        if (session.getUIs().isEmpty()) {
-            sessionsAbandoned.remove(session);
+    private void closeAndRemoveInactiveUIs(VaadinSession session) {
+        boolean hadUIs = !session.getUIs().isEmpty();
+        closeInactiveUIs(session);
+        // A UI closed by the application, or by the browser reporting that the
+        // page was left, does not end the session
+        boolean closedForOtherReason = session.getUIs().stream()
+                .anyMatch(ui -> ui.isClosing()
+                        && !uisClosedForMissedHeartbeats.contains(ui));
+        removeClosedUIs(session);
+        if (hadUIs && session.getUIs().isEmpty() && !closedForOtherReason
+                && getDeploymentConfiguration()
+                        .isCloseSessionsAfterHeartbeatTimeout()) {
             destroyInactiveSession(session);
-        } else if (session.getUIs().stream().anyMatch(this::isUIActive)) {
-            sessionsAbandoned.remove(session);
         }
     }
 
@@ -1991,6 +2003,7 @@ public abstract class VaadinService implements Serializable {
                 ui.accessSynchronously(() -> {
                     getLogger().debug("Closing inactive UI #{} in session {}",
                             ui.getUIId(), sessionId);
+                    uisClosedForMissedHeartbeats.add(ui);
                     ui.close();
                     AbstractNavigationStateRenderer
                             .purgeInactiveUIPreservedChainCache(ui);
@@ -2127,27 +2140,8 @@ public abstract class VaadinService implements Serializable {
             return;
         }
         Collection<UI> uis = session.getUIs();
-        if (uis.isEmpty()) {
-            return;
-        }
-        if (uis.stream().anyMatch(this::isUIActive)) {
-            sessionsAbandoned.remove(session);
-            return;
-        }
-        // A UI closed by the application, rather than abandoned by the
-        // browser, does not end the session
-        boolean closedByApplication = uis.stream().anyMatch(UI::isClosing)
-                && !sessionsAbandoned.contains(session);
-        closeInactiveUIs(session);
-        removeClosedUIs(session);
-        if (closedByApplication || !getDeploymentConfiguration()
-                .isCloseSessionsAfterHeartbeatTimeout()) {
-            return;
-        }
-        if (session.getUIs().isEmpty()) {
-            destroyInactiveSession(session);
-        } else {
-            sessionsAbandoned.add(session);
+        if (!uis.isEmpty() && uis.stream().noneMatch(this::isUIActive)) {
+            closeAndRemoveInactiveUIs(session);
         }
     }
 
@@ -3054,7 +3048,6 @@ public abstract class VaadinService implements Serializable {
     public void destroy() {
         destroyed = true;
         sessionsServed.clear();
-        sessionsAbandoned.clear();
         ServiceDestroyEvent event = new ServiceDestroyEvent(this);
         if (defaultExecutorInUse && executor instanceof ExecutorService cast) {
             cast.shutdownNow();
