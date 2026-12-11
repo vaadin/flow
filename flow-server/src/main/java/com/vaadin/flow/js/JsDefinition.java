@@ -65,12 +65,12 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, some calls
  * still work when the bundle lacks their JavaScript. Their JavaScript is then
  * sent as a string, as {@link Element#executeJs(String, Object...)} sends one.
- * This applies to an interface that extends {@link JsInvokers} when no
- * interface that declares one of its methods has a {@link JsDefinitionImport},
- * including one it inherits a method from. A single method that does not
- * qualify keeps every call of the interface on the bundle. The browser does not
- * transpile the string. A dynamic <code>import()</code> of a <code>./</code>
- * path in it fails, since only the build resolves such a path.
+ * This applies to an interface that extends {@link JsInvokers}. None of the
+ * interfaces that declare its methods, inherited ones included, may have a
+ * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
+ * bundle. The browser does not transpile the string. A dynamic
+ * <code>import()</code> of a <code>./</code> path in it fails, since only the
+ * build resolves such a path.
  * <p>
  * The annotation, rather than the marker interface, is what the interface is
  * found by, since a servlet container is not required to report the interfaces
