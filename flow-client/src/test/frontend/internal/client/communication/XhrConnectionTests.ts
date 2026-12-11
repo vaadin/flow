@@ -347,6 +347,7 @@ describe('XhrConnection', () => {
           // payload and waits for its request to end.
           client.registry.getMessageSender().resynchronize();
           expect(client.xhrs).to.have.length(1);
+          const stopLoadings = client.log.stopLoadings;
 
           if (ending === 'reply') {
             client.reply(client.xhrs[0], { syncId: 0, clientId: 1 });
@@ -358,6 +359,7 @@ describe('XhrConnection', () => {
           expect(client.messageSent(1).resynchronize).to.be.true;
           expect(client.registry.getRequestResponseTracker().hasActiveRequest()).to.be.true;
           expect(client.log.connectionFailures).to.equal(0);
+          expect(client.log.stopLoadings).to.equal(stopLoadings + 1);
         });
       }
 

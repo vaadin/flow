@@ -105,7 +105,7 @@ export class XhrResponseHandler {
   // A delayed copy of a payload the client no longer waits for, typically
   // resent after a reconnect and confirmed already. The server refuses it as
   // out of sync, and the request now active, if any, usually belongs to a newer
-  // payload, so how the copy ends must change nothing.
+  // payload, so how the copy ends must not affect that request.
   #isStale(): boolean {
     return this.#payload !== null && this.#registry.getMessageSender().isStale(this.#payload);
   }
@@ -123,7 +123,8 @@ export class XhrResponseHandler {
   /**
    * Reports a failed request to the connection-state handler, unless the
    * message sender no longer waits for the payload (see
-   * {@link MessageSender.isStale}).
+   * {@link MessageSender.isStale}). If the request for such a payload is still
+   * the active one, it is ended.
    *
    * @param xhr - the request that failed
    * @param error - the exception that a synchronous failure threw, or `null` for
@@ -149,7 +150,8 @@ export class XhrResponseHandler {
   /**
    * Routes a successful response to the message handler, or reports invalid
    * content when it does not parse. A response to a payload the message sender
-   * no longer waits for (see {@link MessageSender.isStale}) is ignored.
+   * no longer waits for (see {@link MessageSender.isStale}) is ignored. If the
+   * request for that payload is still the active one, it is ended.
    *
    * @param xhr - the request that succeeded
    */
