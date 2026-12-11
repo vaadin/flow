@@ -141,29 +141,37 @@ public interface DeploymentConfiguration
     boolean isCloseIdleSessions();
 
     /**
-     * Returns what closes a Vaadin session once all its UIs have been closed,
-     * without waiting for the HTTP session to expire.
+     * Returns when a Vaadin session is closed after all its UIs have been
+     * closed. Without this, the Vaadin session stays open until the HTTP
+     * session expires.
      * <p>
-     * Unless this is {@link SessionCloseTrigger#NEVER}, UIs that miss their
-     * heartbeats are closed by a periodic check, without waiting for another
-     * request to their session. A session whose last UIs were closed for the
-     * configured reason is then closed too, once
-     * {@link #getCloseSessionsWhenUIsClosedDelay()} has passed without a new UI
-     * in it. Its destroy listeners are called, and its attributes and
-     * session-scoped beans are dropped. The HTTP session itself is left open;
-     * invalidate it yourself if you do not want to wait for its own timeout.
+     * If this is not {@link SessionCloseTrigger#NEVER}:
+     * <ul>
+     * <li>A background check runs once per heartbeat interval. It closes UIs
+     * that stopped sending heartbeats, without waiting for a request. It only
+     * does this in sessions where no UI is active anymore.</li>
+     * <li>When the last UI of a session is closed for one of the reasons that
+     * the value names, the session waits for
+     * {@link #getCloseSessionsWhenUIsClosedDelay()} seconds. If no new UI
+     * appears in that time, the Vaadin session is closed. Its destroy listeners
+     * are called. Its attributes and session-scoped beans are removed.</li>
+     * <li>The HTTP session stays open. Invalidate it yourself if you do not
+     * want to wait until it times out.</li>
+     * </ul>
      * <p>
-     * The server cannot tell a closed browser from a tab whose timers were
-     * suspended for longer than the heartbeat timeout, such as on a sleeping
-     * laptop. Such a tab also loses its Vaadin session.
+     * The server cannot tell a closed browser from a sleeping one. For example,
+     * a laptop that sleeps longer than the heartbeat timeout stops sending
+     * heartbeats too. Its tabs then also lose their Vaadin session.
      * <p>
-     * A Vaadin session is not closed automatically while any of its UIs is
-     * still active; use {@link #isCloseIdleSessions()} for that case instead.
+     * A Vaadin session is never closed this way while one of its UIs is still
+     * active. To close sessions whose users are inactive, use
+     * {@link #isCloseIdleSessions()}.
      * <p>
-     * Unless this is {@link SessionCloseTrigger#NEVER}, the service keeps a
-     * private, weak list of the sessions it has served, so that the periodic
-     * check can find them. Code in one session cannot reach that list, but it
-     * is a service-wide collection of sessions, which the default avoids.
+     * If this is not {@link SessionCloseTrigger#NEVER}, the service keeps a
+     * private list of the sessions it has served, so that the background check
+     * can find them. The list holds weak references, so it does not keep
+     * sessions in memory. Code in one session cannot read the list. With
+     * {@link SessionCloseTrigger#NEVER}, no such list exists.
      *
      * @return what closes a session once all its UIs have been closed, not
      *         {@code null}
@@ -174,13 +182,13 @@ public interface DeploymentConfiguration
     }
 
     /**
-     * Returns how many seconds a Vaadin session whose UIs have all been closed
-     * waits for a new UI before it is closed, see
+     * Returns how many seconds to wait for a new UI before a Vaadin session is
+     * closed because all its UIs have been closed. See
      * {@link #getCloseSessionsWhenUIsClosed()}.
      * <p>
-     * The wait lets a reloaded page or a reopened tab keep its session: its new
-     * UI is only created once the browser has loaded the page. A request that
-     * creates no UI restarts the wait.
+     * The wait makes sure that reloading a page or reopening a tab keeps the
+     * session. The browser must load the page before its new UI exists. A
+     * request to the session that does not create a UI starts the wait again.
      *
      * @return the delay in seconds; a value below 5 is treated as 5
      */

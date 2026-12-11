@@ -18,46 +18,47 @@ package com.vaadin.flow.server;
 import org.jspecify.annotations.NullMarked;
 
 /**
- * What closes a Vaadin session once all its UIs have been closed, without
- * waiting for the HTTP session to expire.
+ * When a Vaadin session is closed after all its UIs have been closed. Without
+ * this, the Vaadin session stays open until the HTTP session expires.
  * <p>
- * Configured with
- * {@link InitParameters#SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED} and
- * read with
+ * Set it with
+ * {@link InitParameters#SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED}. Read
+ * it with
  * {@link com.vaadin.flow.function.DeploymentConfiguration#getCloseSessionsWhenUIsClosed()}.
- * The session is closed once
+ * <p>
+ * The session is not closed right away. It first waits for
  * {@link com.vaadin.flow.function.DeploymentConfiguration#getCloseSessionsWhenUIsClosedDelay()}
- * has passed without a new UI in it, so that reloading a page or reopening a
- * tab keeps the session.
+ * seconds. If a new UI appears in that time, the session stays open. So
+ * reloading a page or reopening a tab keeps the session.
  */
 @NullMarked
 public enum SessionCloseTrigger {
 
     /**
-     * Sessions are not closed when their UIs are closed. They stay until the
-     * HTTP session expires or the application closes them. UIs that missed
-     * their heartbeats are only closed at the end of a later request to their
-     * session. This is the default.
+     * Sessions are not closed when their UIs are closed. They stay open until
+     * the HTTP session expires or the application closes them. A UI that
+     * stopped sending heartbeats is only closed when another request comes to
+     * its session. This is the default.
      */
     NEVER,
 
     /**
-     * A session is closed when its last UIs were closed because they missed
-     * their heartbeats, for example because the browser was closed without
-     * notifying the server. If any of those last UIs was closed for another
-     * reason, the session stays open.
+     * The session is closed when its last UIs stopped sending heartbeats. This
+     * happens, for example, when the browser was closed without telling the
+     * server. If one of those last UIs was closed for another reason, the
+     * session stays open.
      */
     HEARTBEAT_TIMEOUT,
 
     /**
-     * A session is closed when all its UIs were closed, for whatever reason:
-     * missed heartbeats, the browser notifying the server that the page was
-     * left, or {@link com.vaadin.flow.component.UI#close()}.
+     * The session is closed when all its UIs were closed, for any reason. The
+     * reason can be missed heartbeats, a closed browser tab that told the
+     * server, or a call to {@link com.vaadin.flow.component.UI#close()}.
      * <p>
-     * A UI closed outside a request, for example from a background thread, is
-     * removed from its session by the next request to the session or by the
-     * next periodic check for UIs that missed their heartbeats. With heartbeats
-     * disabled, only a request removes it.
+     * A UI can be closed outside a request, for example from a background
+     * thread. It is then removed from its session by the next request or by the
+     * next background check. If heartbeats are disabled, there is no background
+     * check, so only a request removes it.
      */
     ALWAYS
 }
