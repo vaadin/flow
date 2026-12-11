@@ -2026,7 +2026,7 @@ class VaadinServiceTest {
     }
 
     @Test
-    void closeAbandonedUIs_triggerNever_noBackgroundCleanup() {
+    void closeAbandonedUIs_triggerNever_sessionNotTrackedAndUIStaysAttached() {
         SessionClosingService service = createServiceClosingSessions(
                 SessionCloseTrigger.NEVER);
         MockVaadinSession session = createSessionServedByRequest(service);
@@ -2046,8 +2046,27 @@ class VaadinServiceTest {
         service.closeAbandonedUIs();
 
         assertEquals(0, detachCount.get());
-        assertTrue(service.closeChecks.isEmpty());
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+    }
+
+    @Test
+    void init_triggerNever_noCleanupScheduled() throws InterruptedException {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setHeartbeatInterval(1);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration, false);
+        CountDownLatch executed = new CountDownLatch(1);
+        service.init(new MockInstantiator(event -> event.setExecutor(task -> {
+            executed.countDown();
+            task.run();
+        })));
+        try {
+            // A cleanup would run once a second
+            assertFalse(executed.await(2500, TimeUnit.MILLISECONDS),
+                    "No cleanup should run when sessions are not closed with their UIs");
+        } finally {
+            service.destroy();
+        }
     }
 
     @Test

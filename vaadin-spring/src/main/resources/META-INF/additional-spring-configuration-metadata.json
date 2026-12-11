@@ -26,7 +26,7 @@
     {
       "name": "vaadin.close-sessions-when-u-is-closed",
       "type": "java.lang.String",
-      "description": "What closes a Vaadin session once all its UIs have been closed: never, heartbeat-timeout or always. heartbeat-timeout counts only UIs that missed their heartbeats, such as after the browser closed without notifying the server. always counts any closed UI. The session first waits close-sessions-when-u-is-closed-delay seconds for a new UI. The HTTP session stays open until it is invalidated or times out.",
+      "description": "What closes a Vaadin session once all its UIs have been closed: never, heartbeat-timeout or always. Unless never, UIs that missed their heartbeats are also closed in the background. heartbeat-timeout counts only UIs that missed their heartbeats, such as after the browser closed without notifying the server. always counts any closed UI. The session first waits close-sessions-when-u-is-closed-delay seconds for a new UI. The HTTP session stays open until it is invalidated or times out.",
       "defaultValue": "never"
     },
     {
@@ -277,7 +277,7 @@
       "values": [
         {
           "value": "never",
-          "description": "Sessions are not closed when their UIs are closed."
+          "description": "Sessions are not closed when their UIs are closed, and UIs that missed their heartbeats are only closed at a later request."
         },
         {
           "value": "heartbeat-timeout",

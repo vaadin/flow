@@ -244,9 +244,9 @@ public abstract class VaadinService implements Serializable {
      * {@link SessionCloseTrigger#NEVER}.
      * <p>
      * <b>Security:</b> this collection reaches state of other users' sessions.
-     * It must stay private: never expose it through API, events or logging, as
-     * code running for one session could otherwise reach all others, which is
-     * why the servlet specification removed {@code HttpSessionContext}.
+     * It must stay private: never expose it through API, events or logging.
+     * Otherwise code running for one session could reach all others. The
+     * servlet specification removed {@code HttpSessionContext} for this reason.
      * <p>
      * Transient for the same reason as {@link #initCompleted}.
      */
@@ -262,9 +262,9 @@ public abstract class VaadinService implements Serializable {
      * its session.
      * <p>
      * <b>Security:</b> this collection reaches state of other users' sessions.
-     * It must stay private: never expose it through API, events or logging, as
-     * code running for one session could otherwise reach all others, which is
-     * why the servlet specification removed {@code HttpSessionContext}.
+     * It must stay private: never expose it through API, events or logging.
+     * Otherwise code running for one session could reach all others. The
+     * servlet specification removed {@code HttpSessionContext} for this reason.
      */
     private final transient Set<UI> uisClosedAsInactive = Collections
             .synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
@@ -277,9 +277,9 @@ public abstract class VaadinService implements Serializable {
      * locked.
      * <p>
      * <b>Security:</b> this collection reaches state of other users' sessions.
-     * It must stay private: never expose it through API, events or logging, as
-     * code running for one session could otherwise reach all others, which is
-     * why the servlet specification removed {@code HttpSessionContext}.
+     * It must stay private: never expose it through API, events or logging.
+     * Otherwise code running for one session could reach all others. The
+     * servlet specification removed {@code HttpSessionContext} for this reason.
      */
     private final transient Map<VaadinSession, PendingSessionClose> pendingSessionCloses = Collections
             .synchronizedMap(new WeakHashMap<>());
@@ -1926,9 +1926,10 @@ public abstract class VaadinService implements Serializable {
      * inactive UIs in the given session, removes closed UIs from the session,
      * and closes the session if it is itself inactive.
      * <p>
-     * A session that stays active is remembered, so that
-     * {@link #closeAbandonedUIs()} can close its UIs if no request comes
-     * anymore. When this removes the last UIs of a session and
+     * Unless {@link DeploymentConfiguration#getCloseSessionsWhenUIsClosed()} is
+     * {@link SessionCloseTrigger#NEVER}, a session that stays active is
+     * remembered, so that {@link #closeAbandonedUIs()} can close its UIs if no
+     * request comes anymore. When this removes the last UIs of a session and
      * {@link DeploymentConfiguration#getCloseSessionsWhenUIsClosed()} says so,
      * the session is closed after
      * {@link DeploymentConfiguration#getCloseSessionsWhenUIsClosedDelay()},
@@ -2293,7 +2294,9 @@ public abstract class VaadinService implements Serializable {
      * Inactive UIs are otherwise only closed at the end of a request to their
      * session. When the user closes the whole browser and the browser does not
      * report it, no such request comes, and the UIs stay attached until the
-     * session expires. This runs periodically for that case.
+     * session expires. This runs periodically for that case, unless
+     * {@link DeploymentConfiguration#getCloseSessionsWhenUIsClosed()} is
+     * {@link SessionCloseTrigger#NEVER}.
      * <p>
      * A session where at least one UI is still active is skipped: that UI's
      * next heartbeat ends with the same cleanup, with the request context in
@@ -2411,9 +2414,10 @@ public abstract class VaadinService implements Serializable {
      * returns false and {@link #getHeartbeatTimeout() getHeartbeatTimeout} is
      * negative or has not yet expired.
      * <p>
-     * This is called with the session locked, at the end of a request and also
-     * periodically outside of any request. In the latter case, only the service
-     * and the session are current.
+     * This is called with the session locked at the end of a request. Unless
+     * {@link DeploymentConfiguration#getCloseSessionsWhenUIsClosed()} is
+     * {@link SessionCloseTrigger#NEVER}, it is also called periodically outside
+     * of any request, with only the service and the session current.
      *
      * @param ui
      *            The UI whose status to check
