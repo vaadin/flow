@@ -16,10 +16,9 @@ env:
   # Temurin 21, which is what the compiler targets either way.
   GRAALVM_VERSION: '25'
   # The same Maven flags validation.yml sets, for the same reasons. See the
-  # note there. The global settings file is also what keeps the shared
-  # ~/.m2/repository cache usable: artifacts other workflows fetched through
-  # it are recorded under its repository ids, and a build without it treats
-  # them as unavailable and downloads them again from Central.
+  # note there. Artifacts the mirror lacked are cached under the
+  # central-direct id from the global settings file. A build without that file
+  # treats them as unavailable and checks each one again online.
   MAVEN_ARGS: >-
     -gs ${{ github.workspace }}/.github/maven/settings.xml
     -Daether.connector.http.retryHandler.count=3
