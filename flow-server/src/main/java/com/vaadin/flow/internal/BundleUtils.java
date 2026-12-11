@@ -15,11 +15,9 @@
  */
 package com.vaadin.flow.internal;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -29,6 +27,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -78,10 +77,13 @@ public final class BundleUtils {
     private static final AtomicReference<@Nullable BundledJsFunctionIds> cachedJsFunctionIds = new AtomicReference<>();
 
     /**
-     * The function identifiers that a development bundle lists, by the URL of
-     * its stats file.
+     * What the bundle of each application in development mode registers, read
+     * once per configuration, as it is looked up for every call that is sent.
+     * An application that restarts, and may have rebuilt its bundle, gets a new
+     * configuration. Weak, so that a stopped application is not kept.
      */
-    private static final Map<String, DevBundleJsFunctionIds> devBundleJsFunctionIds = new ConcurrentHashMap<>();
+    private static final Map<AbstractConfiguration, DevBundleJsFunctionIds> devBundleJsFunctionIds = Collections
+            .synchronizedMap(new WeakHashMap<>());
 
     private BundleUtils() {
         // Util methods only
@@ -316,55 +318,53 @@ public final class BundleUtils {
         Set<String> bundledIds;
         if (configuration.isProductionMode()) {
             bundledIds = loadBundledJsFunctionIds();
-        } else if (configuration.getMode() == Mode.DEVELOPMENT_BUNDLE) {
-            bundledIds = loadDevBundleJsFunctionIds(configuration);
         } else {
-            return true;
+            DevBundleJsFunctionIds cached = devBundleJsFunctionIds
+                    .get(configuration);
+            if (cached == null) {
+                cached = loadDevBundleJsFunctionIds(configuration);
+                if (cached == null) {
+                    return true;
+                }
+                devBundleJsFunctionIds.put(configuration, cached);
+            }
+            bundledIds = cached.ids();
         }
         return bundledIds == null || bundledIds.contains(functionId);
     }
 
     /**
-     * Gets the identifiers of the functions that the development bundle of the
-     * given application registers, or <code>null</code> when its stats do not
-     * list them or there is no development bundle.
-     * <p>
-     * The set is read again when the stats file of the bundle changes, such as
-     * when an application that restarts in the same JVM rebuilds its bundle.
-     * The stats of the default bundle in a jar do not change.
+     * Reads which functions the browser gets from the development bundle of the
+     * given application, or <code>null</code> when that can not be read now, so
+     * that the next call tries again.
      */
-    private static @Nullable Set<String> loadDevBundleJsFunctionIds(
+    private static @Nullable DevBundleJsFunctionIds loadDevBundleJsFunctionIds(
             AbstractConfiguration configuration) {
+        if (configuration.getMode() != Mode.DEVELOPMENT_BUNDLE) {
+            // The development server serves every function
+            return new DevBundleJsFunctionIds(null);
+        }
         try {
             URL stats = DevBundleUtils.findBundleFile(
                     configuration.getProjectFolder(),
                     configuration.getBuildFolder(), "config/stats.json");
             if (stats == null) {
-                return null;
+                return new DevBundleJsFunctionIds(null);
             }
-            long lastModified = "file".equals(stats.getProtocol())
-                    ? new File(stats.toURI()).lastModified()
-                    : 0;
-            String key = stats.toExternalForm();
-            DevBundleJsFunctionIds cached = devBundleJsFunctionIds.get(key);
-            if (cached != null && cached.lastModified() == lastModified) {
-                return cached.ids();
-            }
-            Set<String> ids = readJsFunctionIds(
-                    JacksonUtils.readTree(FileIOUtils.urlToString(stats)));
-            devBundleJsFunctionIds.put(key,
-                    new DevBundleJsFunctionIds(lastModified, ids));
-            return ids;
-        } catch (IOException | URISyntaxException e) {
-            // Not cached, so that the next call tries again
+            return new DevBundleJsFunctionIds(readJsFunctionIds(
+                    JacksonUtils.readTree(FileIOUtils.urlToString(stats))));
+        } catch (IOException e) {
             getLogger().debug(
                     "Could not read the stats of the development bundle", e);
             return null;
         }
     }
 
-    private record DevBundleJsFunctionIds(long lastModified,
-            @Nullable Set<String> ids) {
+    /**
+     * The functions a development bundle registers, or <code>null</code> when
+     * every function counts as registered.
+     */
+    private record DevBundleJsFunctionIds(@Nullable Set<String> ids) {
     }
 
     /**

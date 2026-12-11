@@ -1934,6 +1934,32 @@ class TaskGenerateJsDefinitionsTest {
                 expression, imports, path -> "Frontend/" + path.substring(2)));
     }
 
+    static Stream<Arguments> importsOnlyTheBuildResolves() {
+        return Stream.of(Arguments.of("return import('./a.js');", true),
+                Arguments.of("return import('../a.js');", true),
+                // A package that only the build finds in node_modules
+                Arguments.of("return import('lit');", true),
+                Arguments.of("return import(\"@vaadin/a/b.js\");", true),
+                Arguments.of("return import('/VAADIN/a.js');", false),
+                Arguments.of("return import('https://example.com/a.js');",
+                        false),
+                Arguments.of(
+                        "return import('data:text/javascript,export default 1');",
+                        false),
+                // Computed, so only the developer knows
+                Arguments.of("return import(`./${$0}.js`);", false),
+                Arguments.of("// import('lit')\nreturn null;", false),
+                Arguments.of("return 1;", false));
+    }
+
+    @ParameterizedTest
+    @MethodSource("importsOnlyTheBuildResolves")
+    void hasImportOnlyTheBuildResolves_trueForEveryLiteralPathButAUrl(
+            String expression, boolean expected) {
+        assertEquals(expected, TaskGenerateJsDefinitions
+                .hasImportOnlyTheBuildResolves(expression), expression);
+    }
+
     @Test
     void importOnATypeThatIsNotADefinition_failsTheBuild() {
         ClassFinder classFinder = mock(ClassFinder.class);

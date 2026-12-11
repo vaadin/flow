@@ -496,8 +496,8 @@ public final class JsDefinitionProxy {
      * {@link JsModuleInvokers} runs with a module that only the build imports.
      * <p>
      * This does not look at the JavaScript itself. The build also requires the
-     * bundle for JavaScript with a dynamic import of a <code>./</code> path,
-     * which it finds anyway.
+     * bundle for JavaScript with a dynamic import of a path that only the build
+     * resolves, which it finds anyway.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *

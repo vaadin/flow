@@ -100,10 +100,11 @@ public @interface JsExpression {
      * expression that the build has to process, such as one with syntax that
      * has to be transpiled for the supported browsers.
      * <p>
-     * An expression with a dynamic <code>import()</code> of a <code>./</code>
-     * path needs the bundle too, since only the build resolves the path. The
-     * build finds such an import on its own, so the attribute is not needed for
-     * it.
+     * An expression with a dynamic <code>import()</code> of a literal path that
+     * is not a URL, such as a <code>./</code> path or an npm package name,
+     * needs the bundle too, since only the build resolves the path. The build
+     * finds such an import on its own, so the attribute is not needed for it.
+     * Set it for an import whose path is computed.
      *
      * @return <code>true</code> if the expression always runs from the bundle,
      *         <code>false</code> by default

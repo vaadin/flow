@@ -256,23 +256,41 @@ class BundleUtilsTest {
             @TempDir File projectFolder) throws IOException {
         DeploymentConfiguration configuration = developmentConfiguration(mode,
                 projectFolder);
-        writeDevBundleStats(projectFolder, "f00d", 1_000_000L);
+        writeDevBundleStats(projectFolder, "f00d");
 
         assertEquals(expected,
                 BundleUtils.isJsFunctionBundled(functionId, configuration));
     }
 
     @Test
-    void isJsFunctionBundled_developmentBundleRebuilt_answersFromTheNewBundle(
+    void isJsFunctionBundled_developmentBundleRebuiltOnRestart_answersFromTheNewBundle(
+            @TempDir File projectFolder) throws IOException {
+        writeDevBundleStats(projectFolder, "f00d");
+        assertFalse(BundleUtils.isJsFunctionBundled("beef",
+                developmentConfiguration(Mode.DEVELOPMENT_BUNDLE,
+                        projectFolder)));
+
+        // A restart, which rebuilds the bundle, starts with a new configuration
+        writeDevBundleStats(projectFolder, "beef");
+
+        assertTrue(BundleUtils.isJsFunctionBundled("beef",
+                developmentConfiguration(Mode.DEVELOPMENT_BUNDLE,
+                        projectFolder)));
+    }
+
+    @Test
+    void isJsFunctionBundled_developmentBundle_readOncePerConfiguration(
             @TempDir File projectFolder) throws IOException {
         DeploymentConfiguration configuration = developmentConfiguration(
                 Mode.DEVELOPMENT_BUNDLE, projectFolder);
-        writeDevBundleStats(projectFolder, "f00d", 1_000_000L);
-        assertFalse(BundleUtils.isJsFunctionBundled("beef", configuration));
+        writeDevBundleStats(projectFolder, "f00d");
+        assertTrue(BundleUtils.isJsFunctionBundled("f00d", configuration));
 
-        writeDevBundleStats(projectFolder, "beef", 2_000_000L);
+        writeDevBundleStats(projectFolder, "beef");
 
-        assertTrue(BundleUtils.isJsFunctionBundled("beef", configuration));
+        assertTrue(BundleUtils.isJsFunctionBundled("f00d", configuration),
+                "the bundle is not rebuilt while the application runs, so it should not be read again for every call");
+        verify(configuration, times(1)).getMode();
     }
 
     private static DeploymentConfiguration developmentConfiguration(Mode mode,
@@ -286,14 +304,13 @@ class BundleUtilsTest {
     }
 
     private static void writeDevBundleStats(File projectFolder,
-            String functionId, long lastModified) throws IOException {
+            String functionId) throws IOException {
         File stats = new File(
                 DevBundleUtils.getDevBundleFolder(projectFolder, "target"),
                 "config/stats.json");
         stats.getParentFile().mkdirs();
         Files.writeString(stats.toPath(),
                 "{\"jsDefinitionFunctionIds\":[\"" + functionId + "\"]}");
-        stats.setLastModified(lastModified);
     }
 
     @ParameterizedTest
