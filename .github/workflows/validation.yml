@@ -1568,7 +1568,7 @@ jobs:
         run: node scripts/autoMerge.js
   api-diff-labeling:
     if: github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
-    timeout-minutes: 15
+    timeout-minutes: 20
     runs-on: ubuntu-26.04
     outputs:
       node-version: ${{ steps.frontend-tools.outputs.node-version }}
@@ -1576,19 +1576,25 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
+    env:
+      # scripts/apiDiff.js downloads the reference release and japicmp from
+      # the same mirror as the Maven builds, see MAVEN_ARGS
+      API_DIFF_MAVEN_REPOSITORY: https://maven-central.storage-download.googleapis.com/maven2
     steps:
       # Keep in sync with the job's timeout-minutes. Both builds below run
       # whole reactors and retry a transfer error. A retry that the job
-      # timeout cuts off would hide that error, so a retry must end a minute
-      # before the timeout. That minute is for the report, upload and
-      # cache-save steps that run after the builds.
+      # timeout cuts off would hide that error, so a retry must end well
+      # before the timeout. The six minutes left are for the steps that run
+      # after the builds: the API comparison, which takes about 20 seconds but
+      # may retry each download for up to two minutes, and the report, upload
+      # and cache-save steps, which take about 15 seconds.
       - name: Set retry deadline
         run: echo "MAVEN_RETRY_DEADLINE=$(( $(date +%s) + 14 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           ref: ${{env._HEAD_SHA}}
           fetch-depth: 0
-      # The base build and the apicmp build each run npm install in
+      # The base build and the PR build each run npm install in
       # flow-client, flow-polymer2lit and vaadin-dev-server. Without a warm
       # ~/.npm those six installs dominate the job and exhaust its timeout.
       - uses: ./.github/actions/setup-frontend-tools
@@ -1643,54 +1649,56 @@ jobs:
           baseVersion=$(mvn -N -q -DforceStdout help:evaluate -Dexpression='project.version')
           echo "Base API Version: ${baseVersion}"
           echo "BASE_API_VERSION=${baseVersion}" >> $GITHUB_OUTPUT
+      - name: Determine reference version
+        # The latest stable, beta or rc release of the target branch, see
+        # scripts/apiDiff.js
+        id: reference-version
+        run: |
+          referenceVersion=$(node scripts/apiDiff.js reference-version --branch-version=${{ steps.base-version.outputs.BASE_API_VERSION }})
+          echo "Reference API Version: ${referenceVersion}"
+          echo "REFERENCE_API_VERSION=${referenceVersion}" >> $GITHUB_OUTPUT
       - name: Build base version locally
         working-directory: ../base-build
         # A full run's expected length, as in the Unit Test step, plus that of
-        # the apicmp build below, which still has to fit after a retry.
+        # the PR build below, which still has to fit after a retry.
         env:
           MAVEN_RETRY_DURATION: 540
         run: |
           echo "Building base version ${{ steps.base-version.outputs.BASE_API_VERSION }} from merge base ${{ steps.merge-base.outputs.merge_base_sha }} with ${{ env._BASE_REF }}"
           echo "Running in $(pwd)"
           "$GITHUB_WORKSPACE/scripts/runMavenWithRetry.sh" mvn-api-diff-base.out \
-            clean install -B -ntp -DskipTests
+            clean install dependency:build-classpath -B -ntp -DskipTests \
+            -Dmdep.includeScope=compile -Dmdep.outputFile=target/apidiff-classpath.txt
       - name: Use temporary flow version for PR
         # working-directory is not set, so it defaults back to the PR branch checkout
         run: |
           echo "Setting temporary version for PR branch"
           mvn versions:set -DnewVersion=1111.3.2-SNAPSHOT -B
-      - name: Calculate API version difference
-        # Only the top-level modules that produce a jar are compared. They are
-        # the ones the next step collects reports from, and on 24.x the apicmp
-        # profile comes from vaadin-parent, which compares the file named
-        # after the packaging and so cannot handle the maven-plugin modules.
-        # flow-tests is left out too, as it builds with flow-maven-plugin.
+      - name: Build PR version
+        # Only the top-level modules that produce a jar and do not set
+        # flow.apicmp.skip are compared, see scripts/apiDiff.js, which also
+        # reads the classpath files that both builds write.
         # A full run's expected length, as in the Unit Test step.
         env:
           MAVEN_RETRY_DURATION: 240
         run: |
-          echo "Running in $(pwd)"
-          MODULES=$(sed -n 's|.*<module>\(.*\)</module>.*|\1|p' pom.xml | while read -r m; do
-            if [ -f "$m/pom.xml" ] && ! grep -q '<packaging>pom</packaging>' "$m/pom.xml"; then
-              echo "$m"
-            fi
-          done | paste -sd, -)
-          echo "Comparing $MODULES"
+          MODULES=$(node scripts/apiDiff.js modules)
+          echo "Building $MODULES"
           scripts/runMavenWithRetry.sh mvn-api-diff.out \
-            clean install -B -ntp -e -V -pl "$MODULES" -am -Papicmp -DskipTests -Dapi.reference.version=${{ steps.base-version.outputs.BASE_API_VERSION }} -Dtest.use.hub=true -Djapicmp.maven.plugin.version=0.22.0
-      - name: Move API diff results
+            clean install dependency:build-classpath -B -ntp -e -V -pl "$MODULES" -am -DskipTests -Dtest.use.hub=true \
+            -Dmdep.includeScope=compile -Dmdep.outputFile=target/apidiff-classpath.txt
+      - name: Calculate API version difference
+        # Compares both the merge base and the PR against the reference
+        # release, and counts only the changes found for the PR.
+        id: api-diff
         run: |
-          #!/bin/bash
-          set -e
-          mkdir -p apidiff
-          # Find all japicmp output directories and move them
-          for module_dir in */target/japicmp; do
-            if [ -d "$module_dir" ]; then
-              module_name=$(dirname $(dirname "$module_dir"))
-              echo "Moving API diff results for $module_name"
-              mv "$module_dir" "apidiff/$module_name"
-            fi
-          done
+          node scripts/apiDiff.js compare \
+            --reference=${{ steps.reference-version.outputs.REFERENCE_API_VERSION }} \
+            --base-dir=../base-build \
+            --base-version=${{ steps.base-version.outputs.BASE_API_VERSION }} \
+            --head-version=1111.3.2-SNAPSHOT \
+            --out=apidiff
+          cat apidiff/summary.md >> $GITHUB_STEP_SUMMARY
       - name: Upload API diff artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -1707,34 +1715,8 @@ jobs:
         run: |
           #!/bin/bash
 
-          echo "Running API version verification"
-          diff_files=$( find apidiff -name "*.html")
-
-          version_change="0.0.0"
-
-          summary=()
-          for file in ${diff_files}
-          do
-              echo "  Verifying file '${file}'..."
-              temp_version_change=$( grep -A 2 "id=\"semver-version\"" ${file} | grep -o [0-9]\.[0-9]\.[0-9] || echo "0.0.0")
-
-              if [[ "${version_change}" < "${temp_version_change}" ]]; then
-                  version_change=${temp_version_change}
-              fi
-          
-              if [[ "${temp_version_change}" > "0.0.1" ]]; then
-                summary+=("${file} :: ${temp_version_change}")
-              fi
-          done
-          
+          version_change="${{ steps.api-diff.outputs.level }}"
           echo "Discovered version change: ${version_change}"
-          
-          if [[ "${version_change}" > "0.0.1" ]]; then
-            echo "### Significant API changes summary" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            printf '%s\n' "${summary[@]}" >> $GITHUB_STEP_SUMMARY
-          fi
 
           # Get current labels
           current_labels=$(gh api repos/${{ github.repository }}/issues/${{ env._PR_NUMBER }}/labels --jq '.[].name')
