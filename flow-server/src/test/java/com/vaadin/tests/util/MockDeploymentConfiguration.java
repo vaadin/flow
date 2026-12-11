@@ -46,6 +46,7 @@ public class MockDeploymentConfiguration
     private boolean syncIdCheckEnabled = true;
     private boolean sendUrlsAsParameters = true;
     private SessionCloseTrigger closeSessionsWhenUIsClosed = SessionCloseTrigger.NEVER;
+    private int closeSessionsWhenUIsClosedDelay = 60;
     private boolean brotli = false;
     private boolean eagerServerLoad = false;
     private boolean devModeLiveReloadEnabled = false;
@@ -161,6 +162,16 @@ public class MockDeploymentConfiguration
     public void setCloseSessionsWhenUIsClosed(
             SessionCloseTrigger closeSessionsWhenUIsClosed) {
         this.closeSessionsWhenUIsClosed = closeSessionsWhenUIsClosed;
+    }
+
+    @Override
+    public int getCloseSessionsWhenUIsClosedDelay() {
+        return closeSessionsWhenUIsClosedDelay;
+    }
+
+    public void setCloseSessionsWhenUIsClosedDelay(
+            int closeSessionsWhenUIsClosedDelay) {
+        this.closeSessionsWhenUIsClosedDelay = closeSessionsWhenUIsClosedDelay;
     }
 
     @Override

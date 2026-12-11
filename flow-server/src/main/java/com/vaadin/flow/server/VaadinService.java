@@ -257,14 +257,23 @@ public abstract class VaadinService implements Serializable {
             .synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     /**
-     * The sessions to close once their delay has passed without a new UI. Each
-     * has one pending check. The value tells whether a request without a UI has
-     * come since that check was scheduled, in which case the check waits once
-     * more instead of closing the session. Only changed with the session
+     * The sessions to close once their delay has passed without a new UI, with
+     * the one check that is due to close each. A check acts only while its
+     * entry is still the one in this map, so a check left over from before a
+     * new UI appeared does nothing. Entries are only added with the session
      * locked.
      */
-    private final transient Map<VaadinSession, Boolean> pendingSessionCloses = Collections
+    private final transient Map<VaadinSession, PendingSessionClose> pendingSessionCloses = Collections
             .synchronizedMap(new WeakHashMap<>());
+
+    /**
+     * A scheduled check for closing a session. A request without a UI that
+     * comes before it is due makes it wait once more instead of closing the
+     * session.
+     */
+    private static final class PendingSessionClose {
+        private volatile boolean restarted;
+    }
 
     private volatile boolean destroyed;
 
@@ -1921,7 +1930,10 @@ public abstract class VaadinService implements Serializable {
             } else {
                 // Another request without a UI, possibly for a page that is
                 // about to create one, so the wait starts again
-                pendingSessionCloses.replace(session, Boolean.TRUE);
+                PendingSessionClose pending = pendingSessionCloses.get(session);
+                if (pending != null) {
+                    pending.restarted = true;
+                }
             }
         } else {
             destroyInactiveSession(session);
@@ -1963,10 +1975,13 @@ public abstract class VaadinService implements Serializable {
      * wait again.
      */
     private void requestSessionClose(VaadinSession session) {
-        if (pendingSessionCloses.putIfAbsent(session, Boolean.FALSE) == null) {
-            scheduleSessionCloseCheck(session);
+        PendingSessionClose pending = pendingSessionCloses.get(session);
+        if (pending != null) {
+            pending.restarted = true;
         } else {
-            pendingSessionCloses.replace(session, Boolean.TRUE);
+            pending = new PendingSessionClose();
+            pendingSessionCloses.put(session, pending);
+            scheduleSessionCloseCheck(session, pending);
         }
     }
 
@@ -1974,11 +1989,12 @@ public abstract class VaadinService implements Serializable {
      * Schedules the check that closes the given session. The check refers to
      * the session and the service weakly, so that neither is kept for it.
      */
-    private void scheduleSessionCloseCheck(VaadinSession session) {
+    private void scheduleSessionCloseCheck(VaadinSession session,
+            PendingSessionClose pending) {
         WeakReference<VaadinService> serviceRef = new WeakReference<>(this);
         WeakReference<VaadinSession> sessionRef = new WeakReference<>(session);
         scheduleSessionCloseCheck(
-                () -> runSessionCloseCheck(serviceRef, sessionRef),
+                () -> runSessionCloseCheck(serviceRef, sessionRef, pending),
                 Math.max(
                         DefaultDeploymentConfiguration.MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY,
                         getDeploymentConfiguration()
@@ -2012,7 +2028,8 @@ public abstract class VaadinService implements Serializable {
 
     private static void runSessionCloseCheck(
             WeakReference<VaadinService> serviceRef,
-            WeakReference<VaadinSession> sessionRef) {
+            WeakReference<VaadinSession> sessionRef,
+            PendingSessionClose pending) {
         VaadinService service = serviceRef.get();
         VaadinSession session = sessionRef.get();
         if (service == null || session == null || service.destroyed) {
@@ -2020,7 +2037,7 @@ public abstract class VaadinService implements Serializable {
         }
         try {
             service.runWithServiceContext(
-                    () -> service.closeSessionIfStillEmpty(session));
+                    () -> service.closeSessionIfStillEmpty(session, pending));
         } catch (Exception e) {
             getLogger().error("Closing a session without UIs failed", e);
         }
@@ -2031,8 +2048,9 @@ public abstract class VaadinService implements Serializable {
      * UIs. If a request has restarted the wait, or one is using the session or
      * waiting for it, the session is checked again after the delay.
      */
-    private void closeSessionIfStillEmpty(VaadinSession session) {
-        if (!pendingSessionCloses.containsKey(session)) {
+    private void closeSessionIfStillEmpty(VaadinSession session,
+            PendingSessionClose pending) {
+        if (pendingSessionCloses.get(session) != pending) {
             return;
         }
         // A request waiting for the lock may be the one of a page about to
@@ -2042,24 +2060,26 @@ public abstract class VaadinService implements Serializable {
                 && reentrant.hasQueuedThreads() ? null
                         : SessionLockScope.tryLock(session);
         if (lock == null) {
-            scheduleSessionCloseCheck(session);
+            scheduleSessionCloseCheck(session, pending);
             return;
         }
         lock.onUnlockFailure(e -> getLogger()
                 .error("Unlocking a session after closing it failed", e));
         try (lock) {
             try {
-                Boolean restarted = pendingSessionCloses.get(session);
-                if (Boolean.TRUE.equals(restarted)) {
-                    pendingSessionCloses.put(session, Boolean.FALSE);
-                    scheduleSessionCloseCheck(session);
-                } else if (restarted != null) {
-                    pendingSessionCloses.remove(session);
-                    if (session.getState() == VaadinSessionState.OPEN
-                            && session.getSession() != null
-                            && session.getUIs().isEmpty()) {
-                        destroyInactiveSession(session);
-                    }
+                if (pendingSessionCloses.get(session) != pending) {
+                    return;
+                }
+                if (pending.restarted) {
+                    pending.restarted = false;
+                    scheduleSessionCloseCheck(session, pending);
+                    return;
+                }
+                pendingSessionCloses.remove(session);
+                if (session.getState() == VaadinSessionState.OPEN
+                        && session.getSession() != null
+                        && session.getUIs().isEmpty()) {
+                    destroyInactiveSession(session);
                 }
             } catch (Exception e) {
                 session.getErrorHandler().error(new ErrorEvent(e));

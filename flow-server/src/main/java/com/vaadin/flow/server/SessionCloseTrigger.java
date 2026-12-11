@@ -51,6 +51,11 @@ public enum SessionCloseTrigger {
      * A session is closed when all its UIs were closed, for whatever reason:
      * missed heartbeats, the browser notifying the server that the page was
      * left, or {@link com.vaadin.flow.component.UI#close()}.
+     * <p>
+     * A UI closed outside a request, for example from a background thread, is
+     * removed from its session by the next request to the session or by the
+     * next periodic check for UIs that missed their heartbeats. With heartbeats
+     * disabled, only a request removes it.
      */
     ALWAYS
 }

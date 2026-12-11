@@ -1710,6 +1710,51 @@ class VaadinServiceTest {
     }
 
     @Test
+    void closeSessionCheck_leftOverFromBeforeNewUI_doesNotCloseSessionEarly() {
+        SessionClosingService service = createServiceClosingSessions(
+                SessionCloseTrigger.ALWAYS);
+        MockVaadinSession session = createSessionServedByRequest(service);
+        session.lock();
+        try {
+            addUI(session).close();
+            service.cleanupSession(session);
+            UI reloaded = addUI(session);
+            service.cleanupSession(session);
+            reloaded.close();
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        // The check scheduled when the first UI was closed
+        service.closeChecks.remove().run();
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+        service.runCloseChecks();
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
+    void closeSessionCheck_delayBelowMinimum_minimumUsed() {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setCloseSessionsWhenUIsClosed(SessionCloseTrigger.ALWAYS);
+        configuration.setCloseSessionsWhenUIsClosedDelay(1);
+        SessionClosingService service = new SessionClosingService(configuration,
+                true);
+        MockVaadinSession session = createSessionServedByRequest(service);
+        session.lock();
+        try {
+            addUI(session).close();
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+
+        assertEquals(List.of(5), service.closeCheckDelays);
+    }
+
+    @Test
     void closeSessionCheck_serviceDestroyedMeanwhile_sessionStaysOpen() {
         SessionClosingService service = createServiceClosingSessions(
                 SessionCloseTrigger.ALWAYS);
