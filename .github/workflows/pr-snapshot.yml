@@ -44,6 +44,16 @@ env:
   _HEAD_REF: ${{ github.head_ref }}
   _HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   _PR_NUMBER: ${{ github.event.number }}
+  # The same Maven flags validation.yml sets, for the same reasons. See the
+  # note there. The global settings file is also what keeps the shared
+  # ~/.m2/repository cache usable: artifacts other workflows fetched through
+  # it are recorded under its repository ids, and a build without it treats
+  # them as unavailable and downloads them again from Central.
+  MAVEN_ARGS: >-
+    -gs ${{ github.workspace }}/.github/maven/settings.xml
+    -Daether.connector.http.retryHandler.count=3
+    -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504,403
+    -Daether.connector.http.connectionMaxTtl=25
 
 jobs:
   snapshot:

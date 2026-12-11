@@ -15,6 +15,16 @@ env:
   # The native image build needs GraalVM, and the one for JDK 21 rejects the
   # AOT output of Spring Boot 4. The classes are still compiled for 21.
   GRAALVM_VERSION: '25'
+  # The same Maven flags validation.yml sets, for the same reasons. See the
+  # note there. The global settings file is also what keeps the shared
+  # ~/.m2/repository cache usable: artifacts other workflows fetched through
+  # it are recorded under its repository ids, and a build without it treats
+  # them as unavailable and downloads them again from Central.
+  MAVEN_ARGS: >-
+    -gs ${{ github.workspace }}/.github/maven/settings.xml
+    -Daether.connector.http.retryHandler.count=3
+    -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504,403
+    -Daether.connector.http.connectionMaxTtl=25
 jobs:
   native-tests:
     # The Spring Boot test application packaged as a native image. Building it
