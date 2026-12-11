@@ -426,10 +426,11 @@ function invokeJavaScript(
     // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the string executeJs, remove with it
     const fn = new Function(...parameterNamesAndCode) as (this: object, ...args: unknown[]) => unknown;
     const result = fn.apply(context, parameters);
-    // Declared JavaScript sent as a string runs as an async function, as it
-    // does from the bundle, so an error in it rejects the returned promise
-    // instead of throwing. A subscribed call handles the rejection itself
-    // and returns nothing, so what is left would otherwise go unreported.
+    // The server wraps a call in an async function, such as an executeJs
+    // string or declared JavaScript the bundle lacks, so an error in it
+    // rejects the returned promise instead of throwing. A subscribed call
+    // handles the rejection itself and returns nothing, so what is left
+    // would otherwise go unreported.
     if (result instanceof Promise) {
       result.catch(reportError);
     }

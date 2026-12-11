@@ -405,7 +405,8 @@ public class DevModeInitializer implements Serializable {
      * Checks whether the application runs with the Content Security Policy mode
      * {@link ContentSecurityPolicyMode#OFF OFF}. A servlet can set the mode
      * with an init parameter, which only its deployment configuration reads, so
-     * the mode counts as off only when no servlet sets another.
+     * the mode counts as off only when no servlet sets another. A servlet
+     * registered after the startup listeners run is not seen.
      */
     private static boolean isContentSecurityPolicyOff(
             ApplicationConfiguration config, VaadinContext context) {
