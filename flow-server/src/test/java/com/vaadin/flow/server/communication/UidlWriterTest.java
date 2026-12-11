@@ -376,7 +376,7 @@ class UidlWriterTest {
     }
 
     @Test
-    void encodeExecuteJavaScript_callWithContext_sendsTheContextAfterTheElementAndFlagsIt() {
+    void encodeExecuteJavaScript_callWithContext_sendsTheContextBeforeTheElementAndFlagsIt() {
         Element element = ElementFactory.createDiv();
         JsFunction context = JsFunctions.elementProperty("$connector");
 
@@ -394,16 +394,17 @@ class UidlWriterTest {
 
         ArrayNode encoded = (ArrayNode) json.get(0);
         assertEquals(6, encoded.size(),
-                "the argument and the element should be followed by the context, the two channels and the function to run: "
+                "the argument, the context and the element should be followed by the two channels and the function to run: "
                         + encoded);
         assertTrue(JacksonUtils.jsonEquals(
-                JacksonCodec.encodeWithTypeInfo(context), encoded.get(2)),
-                "the context should come right after the element: " + encoded);
+                JacksonCodec.encodeWithTypeInfo(context), encoded.get(1)),
+                "the context should come right before the element, so that a call that is not subscribed to still ends in the element rather than in a function: "
+                        + encoded);
         ObjectNode constant = functionConstant("this.method($0)", 1);
         constant.put("c", true);
         assertEquals(nameOfWhatRuns(constant, constantPool.dumpConstants()),
                 encoded.get(5).asString(),
-                "the function constant should tell the client that a context follows the element: "
+                "the function constant should tell the client that the call carries a context: "
                         + encoded);
     }
 

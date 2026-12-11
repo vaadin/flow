@@ -235,7 +235,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       };
       const resolved: unknown[] = [];
 
-      run(['Hello', element, context, (value: unknown) => resolved.push(value), () => {}, { f: GREETING, c: true }]);
+      run(['Hello', context, element, (value: unknown) => resolved.push(value), () => {}, { f: GREETING, c: true }]);
       await Promise.resolve();
       await Promise.resolve();
 
@@ -262,8 +262,8 @@ describe('ExecuteJavaScriptProcessor', () => {
         try {
           run([
             'Hello',
-            { tagName: 'div' },
             () => missing,
+            { tagName: 'div' },
             () => {},
             (error: unknown) => errors.push(error),
             { f: GREETING, c: true }
@@ -286,7 +286,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       });
       const connector = { name: 'connector' };
 
-      run(['greet', 'Alice', 'Bob', { tagName: 'div' }, () => connector, { f: GREETING, n: 3, c: true }]);
+      run(['greet', 'Alice', 'Bob', () => connector, { tagName: 'div' }, { f: GREETING, n: 3, c: true }]);
 
       expect(calls).to.have.lengthOf(1);
       expect(calls[0].thisArg).to.equal(connector);
@@ -304,10 +304,10 @@ describe('ExecuteJavaScriptProcessor', () => {
       try {
         run([
           'Hello',
-          { tagName: 'div' },
           () => {
             throw new Error('no connector');
           },
+          { tagName: 'div' },
           () => {},
           (error: unknown) => errors.push(error),
           { f: GREETING, c: true }
@@ -322,7 +322,7 @@ describe('ExecuteJavaScriptProcessor', () => {
 
     [
       { description: 'without a context function', parameters: ['Hello', { tagName: 'div' }] },
-      { description: 'with something else than a function', parameters: ['Hello', { tagName: 'div' }, 'notAFunction'] }
+      { description: 'with something else than a function', parameters: ['Hello', 'notAFunction', { tagName: 'div' }] }
     ].forEach(({ description, parameters }) => {
       it(`does not run a call flagged with a context ${description}`, () => {
         const logged = sinon.stub(Console, 'error');
@@ -341,6 +341,28 @@ describe('ExecuteJavaScriptProcessor', () => {
         expect(logged.callCount).to.equal(1);
         expect(errors).to.have.lengthOf(1);
         expect(String(errors[0])).to.contain('a context function');
+      });
+    });
+
+    [
+      { description: 'is not in the bundle', register: false },
+      { description: 'does not match the parameters', register: true }
+    ].forEach(({ description, register }) => {
+      it(`does not call the context of a call that is not subscribed to when its function ${description}`, () => {
+        sinon.stub(Console, 'error');
+        if (register) {
+          registerDefinition(GREETING, (_greeting: unknown, _other: unknown) => {});
+        }
+        const resolvedFrom: unknown[] = [];
+        try {
+          run(['Hello', (from: unknown) => resolvedFrom.push(from), { tagName: 'div' }, { f: GREETING, c: true }]);
+        } finally {
+          sinon.restore();
+        }
+
+        // Reporting the error looks for a channel among the last parameter,
+        // which must not be taken for the context function
+        expect(resolvedFrom).to.eql([]);
       });
     });
 

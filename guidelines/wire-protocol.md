@@ -378,7 +378,7 @@ parameters. The constant is one of two things:
   (`UIDL_KEY_JS_CONTEXT`) is added for a call through
   `Element.executeJs(Class, JsFunction)` or
   `Page.executeJs(Class, JsFunction)`. The parameters are then
-  `[arguments…, element, context, success?, error?]`: the client calls
+  `[arguments…, context, element, success?, error?]`: the client calls
   `context(element)` right before the call runs and uses the result as
   `this`, failing the call when it is `null` or `undefined`.
 

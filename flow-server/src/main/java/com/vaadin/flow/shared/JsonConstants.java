@@ -187,9 +187,10 @@ public class JsonConstants implements Serializable {
 
     /**
      * Key of the flag in the constant that an invocation of declared JavaScript
-     * names, present only when the invocation carries a function after the
-     * element. The client calls that function with the element and runs the
-     * declared function on what it returns instead of on the element.
+     * names, present only when the invocation carries a function between the
+     * arguments and the element. The client calls that function with the
+     * element and runs the declared function on what it returns instead of on
+     * the element.
      */
     public static final String UIDL_KEY_JS_CONTEXT = "c";
 

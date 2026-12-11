@@ -279,11 +279,11 @@ export class ExecuteJavaScriptProcessor {
    *          identifier, how many arguments the call carries for a function
    *          that collects them into a rest parameter and does not report them
    *          in its length, and whether a function that resolves what to apply
-   *          the function to follows the element
+   *          the function to precedes the element
    * @param parameters - the decoded parameters: the arguments of the call, the
-   *          element to apply the function to, the function that resolves
-   *          what to apply it to instead when the call has one, and the
-   *          return value channels when the call is subscribed to
+   *          function that resolves what to apply the function to when the
+   *          call has one, the element to apply it to or to resolve from, and
+   *          the return value channels when the call is subscribed to
    * @param nodeParameters - the state nodes of the parameters that are
    *          elements, for the execution context of a function that gets it
    */
@@ -302,17 +302,18 @@ export class ExecuteJavaScriptProcessor {
       const message = describeMissingFunction(functionId);
       Console.error(message);
       // The server appends the two channels after everything else, or neither
-      // of them, so the error channel is the last parameter. Report through it
-      // when there is one, or the pending result of the call is never
-      // completed on the server.
+      // of them, so the error channel is the last parameter. Without them the
+      // element is last, which is never a function, since a context function
+      // is sent ahead of it. Report through the channel when there is one, or
+      // the pending result of the call is never completed on the server.
       reportThroughChannel(parameters, message);
       return;
     }
 
     // The function takes the arguments of the call, so what follows them is
-    // the element to apply it to, the function that resolves what to apply it
-    // to instead when the constant says there is one, and then the two return
-    // value channels when the call is subscribed to. Nothing else may be in
+    // the function that resolves what to apply it to when the constant says
+    // there is one, the element to apply it to or to resolve from, and then
+    // the two return value channels when the call is subscribed to. Nothing else may be in
     // there, so a count that does not add up means the invocation was not
     // built for this function, and reading the element out of it by index
     // would bind an argument as `this`. Say so instead of running the call.
@@ -322,7 +323,7 @@ export class ExecuteJavaScriptProcessor {
     const argumentCount = sentArgumentCount ?? (withExecutionContext === undefined ? fn.length : fn.length - 1);
     const contextCount = resolvesContext ? 1 : 0;
     const afterTheArguments = parameters.length - argumentCount - contextCount;
-    const context = resolvesContext ? parameters[argumentCount + 1] : undefined;
+    const context = resolvesContext ? parameters[argumentCount] : undefined;
     if ((afterTheArguments !== 1 && afterTheArguments !== 3) || (resolvesContext && typeof context !== 'function')) {
       const message = `Expected ${argumentCount} arguments and the element${resolvesContext ? ' and a context function' : ''} for ${name} but the invocation carries ${parameters.length} parameters. Reload the page to pick up the current signature.`;
       Console.error(message);
@@ -335,10 +336,10 @@ export class ExecuteJavaScriptProcessor {
     const onSuccess = returns ? (parameters[channelIndex] as ReturnChannel) : undefined;
     const onError = returns ? (parameters[channelIndex + 1] as ReturnChannel) : undefined;
 
-    // The element the definition was obtained from is the parameter after the
-    // arguments. It is what the function runs against, unless a context
-    // function follows it, which resolves what to run against from it.
-    const element = parameters[argumentCount];
+    // The element the definition was obtained from is the parameter before
+    // the channels. It is what the function runs against, unless a context
+    // function precedes it, which resolves what to run against from it.
+    const element = parameters[argumentCount + contextCount];
     const reportError = (exception: unknown): void => {
       Console.reportStacktrace(exception);
       Console.error(`Exception is thrown while running ${name}. Stacktrace will be dumped separately.`);
