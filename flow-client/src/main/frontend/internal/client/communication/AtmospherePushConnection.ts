@@ -46,6 +46,17 @@ const REQUEST_TYPE_PARAMETER = 'v-r';
 const REQUEST_TYPE_PUSH = 'push';
 const UI_ID_PARAMETER = 'v-uiId';
 const PUSH_ID_PARAMETER = 'v-pushId';
+// Makes the url of each attempt to return to the primary transport unique, as
+// atmosphere.js unsubscribes connections by url.
+const PUSH_ATTEMPT_PARAMETER = 'v-pushAttempt';
+
+// Push parameter: milliseconds until the first attempt to switch from the
+// fallback back to the primary transport; each failed attempt doubles the wait.
+// Zero or less disables them.
+export const PRIMARY_TRANSPORT_RETRY_INTERVAL_KEY = 'primaryTransportRetryInterval';
+
+// How long an attempt to return to the primary transport may take to open.
+const PRIMARY_TRANSPORT_PROBE_TIMEOUT_MS = 10000;
 
 // How long a push connection has to stay open before its loss no longer counts
 // towards Atmosphere's websocket retries, so that a connection that keeps
@@ -158,6 +169,20 @@ function resetWebsocketErrorRetries(socket: unknown): void {
   }
 }
 
+function updateRequest(socket: unknown, values: Record<string, unknown>): void {
+  const request = (socket as { request?: Record<string, unknown> } | null)?.request;
+  if (request) {
+    Object.assign(request, values);
+  }
+}
+
+// Closes a connection without a close request: the server already dropped a
+// replaced connection, and a failed attempt never got that far.
+function closeQuietly(socket: unknown, url: string): void {
+  updateRequest(socket, { disableDisconnect: true });
+  doDisconnect(url);
+}
+
 /** Unsubscribes the Atmosphere connection for the given url. */
 function doDisconnect(url: string): void {
   // Java dereferences $wnd.vaadinPush.atmosphere unconditionally here: the
@@ -233,6 +258,22 @@ export class AtmospherePushConnection implements PushConnection {
 
   #connectedAt: number | null = null;
 
+  #token: object = {};
+
+  // An attempt to switch from the fallback back to the primary transport.
+  #probe: { token: object; uri: string; socket: unknown } | null = null;
+
+  #primaryRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // Wait before the next attempt; stays 0 until the primary transport has
+  // worked once, as a client that never had it has no reason to try again.
+  #primaryRetryDelay = 0;
+
+  #pushAttempt = 0;
+
+  // The fallback transports in the order to try them.
+  readonly #fallbackTransports: string[];
+
   constructor(registry: Registry) {
     this.#registry = registry;
     registry.getUILifecycle().addHandler((event) => {
@@ -259,6 +300,10 @@ export class AtmospherePushConnection implements PushConnection {
         }
       });
 
+    // The server sends the fallback transports as a comma separated list.
+    this.#fallbackTransports = String(this.#config.fallbackTransport).split(',');
+    this.#config.fallbackTransport = this.#fallbackTransports[0];
+
     this.#url = this.#computePushUrl();
 
     this.#runWhenAtmosphereLoaded(() => setTimeout(() => this.#connect(), 0));
@@ -268,7 +313,7 @@ export class AtmospherePushConnection implements PushConnection {
     return this.#registry.getConnectionStateHandler();
   }
 
-  #connect(): void {
+  #buildPushUri(): string {
     let pushUrl = this.#registry.getURIResolver().resolveVaadinUri(this.#url) ?? this.#url;
     pushUrl = addGetParameter(pushUrl, REQUEST_TYPE_PARAMETER, REQUEST_TYPE_PUSH);
     pushUrl = addGetParameter(pushUrl, UI_ID_PARAMETER, this.#registry.getApplicationConfiguration().getUIId());
@@ -278,19 +323,117 @@ export class AtmospherePushConnection implements PushConnection {
       pushUrl = addGetParameter(pushUrl, PUSH_ID_PARAMETER, pushId);
     }
 
+    return pushUrl;
+  }
+
+  #connect(): void {
     Console.debug('Establishing push connection');
-    this.#pushUri = pushUrl;
-    this.#socket = doConnect(pushUrl, this.#config, {
-      onOpen: (response) => this.onOpen(response as AtmosphereResponse),
-      onReopen: (response) => this.onReopen(response as AtmosphereResponse),
-      onMessage: (response) => this.onMessage(response as AtmosphereResponse),
-      onError: (response) => this.onError(response as AtmosphereResponse),
-      onTransportFailure: () => this.onTransportFailure(),
-      onClose: (response) => this.onClose(response as AtmosphereResponse),
-      onReconnect: (request, response) => this.onReconnect(request, response as AtmosphereResponse),
-      onClientTimeout: (response) => this.onClientTimeout(response as AtmosphereResponse),
+    this.#pushUri = this.#buildPushUri();
+    this.#socket = doConnect(this.#pushUri, this.#config, this.#createCallbacks(this.#token));
+  }
+
+  // Events of the current connection are handled; failures of an attempt to
+  // switch back drop it; events of replaced connections are ignored.
+  #createCallbacks(token: object): AtmosphereCallbacks {
+    type Handler = (...args: unknown[]) => void;
+    const route =
+      (handle: Handler, onProbe?: Handler): Handler =>
+      (...args) => {
+        if (this.#token === token) {
+          handle(...args);
+        } else if (this.#probe?.token === token) {
+          onProbe?.(...args);
+        }
+      };
+    const drop = (): void => {
+      this.#stopPrimaryRetry();
+      // Capped at the longest delay setTimeout supports.
+      this.#primaryRetryDelay = Math.min(this.#primaryRetryDelay * 2, 2 ** 31 - 1);
+      this.#schedulePrimaryRetry();
+    };
+    return {
+      onOpen: route(
+        (response) => this.onOpen(response as AtmosphereResponse),
+        (response) => this.#switchToProbe(response as AtmosphereResponse)
+      ),
+      onReopen: route((response) => this.onReopen(response as AtmosphereResponse)),
+      onMessage: route((response) => this.onMessage(response as AtmosphereResponse)),
+      onError: route((response) => this.onError(response as AtmosphereResponse), drop),
+      onTransportFailure: route(() => this.onTransportFailure(), drop),
+      onClose: route((response) => this.onClose(response as AtmosphereResponse), drop),
+      onReconnect: route((request, response) => this.onReconnect(request, response as AtmosphereResponse)),
+      onClientTimeout: route((response) => this.onClientTimeout(response as AtmosphereResponse), drop),
       getLastSeenServerSyncId: () => this.#registry.getMessageHandler().getLastSeenServerSyncId()
+    };
+  }
+
+  #schedulePrimaryRetry(): void {
+    if (this.#primaryRetryTimer === null && this.#probe === null && this.#primaryRetryDelay > 0) {
+      this.#primaryRetryTimer = setTimeout(() => {
+        this.#primaryRetryTimer = null;
+        this.#probePrimaryTransport();
+      }, this.#primaryRetryDelay);
+    }
+  }
+
+  // Opens a connection over the primary transport next to the fallback one. It
+  // does not fall back: it either opens and takes over, or fails and is
+  // dropped on its first close, before atmosphere.js could reconnect it.
+  // Setting reconnect: false is no option: atmosphere.js keeps that value and
+  // the connection would never reconnect after taking over.
+  #probePrimaryTransport(): void {
+    if (this.#state !== State.CONNECTED || this.#transport === this.#config.transport) {
+      return;
+    }
+    this.#pushAttempt += 1;
+    const probe = {
+      token: {},
+      uri: addGetParameter(this.#buildPushUri(), PUSH_ATTEMPT_PARAMETER, String(this.#pushAttempt)),
+      socket: null as unknown
+    };
+    this.#probe = probe;
+    probe.socket = doConnect(
+      probe.uri,
+      {
+        ...this.#config,
+        fallbackTransport: 'none',
+        maxWebsocketErrorRetries: 0,
+        connectTimeout: PRIMARY_TRANSPORT_PROBE_TIMEOUT_MS,
+        disableDisconnect: true
+      },
+      this.#createCallbacks(probe.token)
+    );
+  }
+
+  // The server has already replaced the fallback connection with the new one.
+  #switchToProbe(response: AtmosphereResponse): void {
+    const probe = this.#probe!;
+    this.#probe = null;
+    // Switch first: closing fires the callbacks of the closed connection.
+    const [oldSocket, oldUri] = [this.#socket, this.#pushUri!];
+    this.#token = probe.token;
+    this.#socket = probe.socket;
+    this.#pushUri = probe.uri;
+    closeQuietly(oldSocket, oldUri);
+    // From now on it reconnects and falls back like the first connection.
+    updateRequest(probe.socket, {
+      fallbackTransport: this.#config.fallbackTransport,
+      maxWebsocketErrorRetries: this.#config.maxWebsocketErrorRetries,
+      connectTimeout: -1,
+      disableDisconnect: false
     });
+    this.#connectedAt = null;
+    this.onOpen(response);
+  }
+
+  #stopPrimaryRetry(): void {
+    clearTimeout(this.#primaryRetryTimer ?? undefined);
+    this.#primaryRetryTimer = null;
+    const probe = this.#probe;
+    this.#probe = null;
+    if (probe !== null) {
+      closeQuietly(probe.socket, probe.uri);
+    }
   }
 
   #computePushUrl(): string {
@@ -403,11 +546,19 @@ export class AtmospherePushConnection implements PushConnection {
       default:
         throw new Error(`Got onOpen event when connection state is ${this.#state}. This should never happen.`);
     }
+    // A new connection, also of the fallback after it was lost, makes trying
+    // the primary transport worthwhile again soon.
+    if (this.#transport === this.#config.transport || this.#primaryRetryDelay > 0) {
+      this.#primaryRetryDelay = Number(this.#config[PRIMARY_TRANSPORT_RETRY_INTERVAL_KEY]);
+    }
+    this.#stopPrimaryRetry();
+    this.#schedulePrimaryRetry();
   }
 
   disconnect(command: Command): void {
     // Java asserts command != null; the parameter is non-nullable here, so the
     // check is unreachable and dropped.
+    this.#stopPrimaryRetry();
     switch (this.#state) {
       case State.CONNECT_PENDING:
         // Let the connection callback initiate the disconnect once connected.
@@ -447,6 +598,14 @@ export class AtmospherePushConnection implements PushConnection {
 
   protected onTransportFailure(): void {
     Console.warn('Push connection using the primary method failed. Trying the fallback transport.');
+    // atmosphere.js knows a single fallback and clears it right after this
+    // callback, so hand it the next one afterwards.
+    const request = (this.#socket as { request?: { fallbackTransport?: string } } | null)?.request;
+    const index = this.#fallbackTransports.indexOf(String(request?.fallbackTransport));
+    const next = index >= 0 ? this.#fallbackTransports[index + 1] : undefined;
+    if (next !== undefined) {
+      queueMicrotask(() => updateRequest(this.#socket, { fallbackTransport: next }));
+    }
   }
 
   /**
@@ -457,6 +616,7 @@ export class AtmospherePushConnection implements PushConnection {
    * @param response - the Atmosphere response for the failed connection
    */
   protected onError(response: AtmosphereResponse): void {
+    this.#stopPrimaryRetry();
     this.#state = State.DISCONNECTED;
     this.#getConnectionStateHandler().pushError(this, response);
   }
@@ -490,6 +650,7 @@ export class AtmospherePushConnection implements PushConnection {
    *          occurred
    */
   protected onClientTimeout(response: AtmosphereResponse): void {
+    this.#stopPrimaryRetry();
     this.#state = State.DISCONNECTED;
     this.#getConnectionStateHandler().pushClientTimeout(this, response);
   }
@@ -528,6 +689,7 @@ export class AtmospherePushConnection implements PushConnection {
       enableProtocol: true,
       handleOnlineOffline: false,
       executeCallbackBeforeReconnect: true,
+      [PRIMARY_TRANSPORT_RETRY_INTERVAL_KEY]: 30000,
       messageDelimiter: String.fromCharCode(MESSAGE_DELIMITER.charCodeAt(0))
     };
   }

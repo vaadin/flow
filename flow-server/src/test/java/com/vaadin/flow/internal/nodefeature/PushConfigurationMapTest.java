@@ -17,6 +17,7 @@ package com.vaadin.flow.internal.nodefeature;
 
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -84,6 +85,30 @@ class PushConfigurationMapTest
         assertEquals(Transport.WEBSOCKET.getIdentifier(),
                 ns.getParameter("fallbackTransport"));
         assertEquals(Transport.WEBSOCKET, ns.getFallbackTransport());
+    }
+
+    @Test
+    void fallbackTransportChain() {
+        ns.setFallbackTransports(Transport.SERVER_SENT_EVENTS,
+                Transport.LONG_POLLING);
+        assertEquals("sse,long-polling", ns.getParameter("fallbackTransport"));
+        assertEquals(Transport.SERVER_SENT_EVENTS, ns.getFallbackTransport());
+        assertEquals(
+                List.of(Transport.SERVER_SENT_EVENTS, Transport.LONG_POLLING),
+                ns.getFallbackTransports());
+    }
+
+    @Test
+    void fallbackTransportChainWithWebsocketXHR() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ns.setFallbackTransports(Transport.LONG_POLLING,
+                        Transport.WEBSOCKET_XHR));
+    }
+
+    @Test
+    void fallbackTransportNone() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ns.setFallbackTransports());
     }
 
     @Test
