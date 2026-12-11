@@ -588,9 +588,11 @@ public class Page implements Serializable {
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
      *             <code>PendingJavaScriptResult</code>, has a method that is
-     *             not annotated with {@link JsExpression}, or has a method that
-     *             is not annotated with {@link OptionalElement} and has more
-     *             than one element parameter without it
+     *             not annotated with {@link JsExpression}, has a method that is
+     *             not annotated with {@link OptionalElement} and has more than
+     *             one element parameter without it, or is annotated with
+     *             {@link com.vaadin.flow.js.JsConnectorModule}, which is used
+     *             through {@link Element#initializeConnector(Class)}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
