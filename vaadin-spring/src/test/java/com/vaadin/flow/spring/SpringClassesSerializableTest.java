@@ -70,6 +70,7 @@ class SpringClassesSerializableTest extends ClassesSerializableTest {
     protected Stream<String> getExcludedPatterns() {
         return Stream.concat(Stream.of(
                 "com\\.vaadin\\.flow\\.spring\\.ForwardingRequestWrapper",
+                "com\\.vaadin\\.flow\\.spring\\.SpringServletController",
                 "com\\.vaadin\\.flow\\.spring\\.VaadinConfigurationProperties\\$Pnpm",
                 "com\\.vaadin\\.flow\\.spring\\.VaadinConfigurationProperties\\$Frontend",
                 "com\\.vaadin\\.flow\\.spring\\.VaadinConfigurationProperties\\$Devmode",

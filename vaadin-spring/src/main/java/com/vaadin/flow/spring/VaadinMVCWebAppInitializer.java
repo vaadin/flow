@@ -78,6 +78,9 @@ public abstract class VaadinMVCWebAppInitializer
                     .addServlet("dispatcher", new DispatcherServlet(context));
             dispatcherRegistration.addMapping("/*");
             mapping = VaadinServletConfiguration.VAADIN_SERVLET_MAPPING;
+            // Spring MVC calls the root mapped servlet directly, which needs
+            // the container to have initialized it already
+            registration.setLoadOnStartup(1);
         }
         registration.addMapping(mapping);
 

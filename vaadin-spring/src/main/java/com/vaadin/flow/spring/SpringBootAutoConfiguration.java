@@ -168,8 +168,16 @@ public class SpringBootAutoConfiguration {
         if (!rootMapping) {
             multipartConfig.ifAvailable(registration::setMultipartConfig);
         }
-        registration.setLoadOnStartup(
-                configurationProperties.isLoadOnStartup() ? 1 : -1);
+        boolean loadOnStartup = configurationProperties.isLoadOnStartup();
+        if (rootMapping && !loadOnStartup) {
+            // Spring MVC calls the root mapped servlet directly, which needs
+            // the container to have initialized it already
+            LoggerFactory.getLogger(SpringBootAutoConfiguration.class)
+                    .warn("vaadin.load-on-startup=false is ignored because "
+                            + "Vaadin is mapped to the context root.");
+            loadOnStartup = true;
+        }
+        registration.setLoadOnStartup(loadOnStartup ? 1 : -1);
 
         registration
                 .setMultipartConfig(new MultipartConfigElement((String) null));

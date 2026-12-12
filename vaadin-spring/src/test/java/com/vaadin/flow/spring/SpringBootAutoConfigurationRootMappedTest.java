@@ -15,10 +15,16 @@
  */
 package com.vaadin.flow.spring;
 
+import jakarta.servlet.Servlet;
+import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRegistration;
+
 import java.util.Set;
 
 import org.atmosphere.cpr.ApplicationConfig;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
@@ -28,6 +34,11 @@ import com.vaadin.flow.server.Constants;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest(classes = SpringBootAutoConfiguration.class)
 // @ContextConfiguration(SpringBootAutoConfiguration.class)
@@ -48,5 +59,24 @@ class SpringBootAutoConfigurationRootMappedTest {
         assertEquals("/" + Constants.PUSH_MAPPING,
                 servletRegistrationBean.getInitParameters()
                         .get(ApplicationConfig.JSR356_MAPPING_PATH));
+    }
+
+    @Test
+    void loadOnStartupDisabled_rootMappedServletStillLoadedOnStartup()
+            throws ServletException {
+        VaadinConfigurationProperties properties = new VaadinConfigurationProperties();
+        properties.setLoadOnStartup(false);
+        ServletRegistrationBean<SpringServlet> registration = SpringBootAutoConfiguration
+                .configureServletRegistrationBean(mock(ObjectProvider.class),
+                        properties, mock(SpringServlet.class));
+        ServletContext servletContext = mock(ServletContext.class);
+        ServletRegistration.Dynamic dynamic = mock(
+                ServletRegistration.Dynamic.class);
+        when(servletContext.addServlet(anyString(), any(Servlet.class)))
+                .thenReturn(dynamic);
+
+        registration.onStartup(servletContext);
+
+        verify(dynamic).setLoadOnStartup(1);
     }
 }

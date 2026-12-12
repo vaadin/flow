@@ -33,14 +33,12 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
 import org.springframework.util.AntPathMatcher;
-import org.springframework.util.ClassUtils;
 import org.springframework.web.context.support.ServletContextResource;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.HandlerExecutionChain;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.handler.SimpleUrlHandlerMapping;
 import org.springframework.web.servlet.mvc.Controller;
-import org.springframework.web.servlet.mvc.ServletForwardingController;
 import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
 import org.springframework.web.util.UrlPathHelper;
 
@@ -51,7 +49,8 @@ import com.vaadin.flow.server.VaadinServlet;
  * <p>
  * The configuration is used only when the Vaadin servlet is mapped to the root
  * ({@literal "/*"}) because in this case the servlet is mapped to
- * {@literal "/vaadinServlet/*"} instead of ({@literal "/*"}). It's done to make
+ * {@literal "/vaadinServlet/*"} instead of ({@literal "/*"}), and Spring MVC
+ * passes it the requests that no other Spring handler takes. It's done to make
  * possible to configure other Spring services (like endpoints) which have
  * overlapping path.
  *
@@ -110,7 +109,7 @@ public class VaadinServletConfiguration {
     }
 
     /**
-     * Handler mapping that forwards everything to Vaadin except the URLs the
+     * Handler mapping that sends everything to Vaadin except the URLs the
      * application excluded and the requests a static resource handler answers.
      *
      * @since 24.0
@@ -125,13 +124,13 @@ public class VaadinServletConfiguration {
          * Creates the handler mapping.
          *
          * @param excludeUrls
-         *            the URL patterns that must not be forwarded to Vaadin, or
-         *            {@code null} to forward everything
+         *            the URL patterns that must not be sent to Vaadin, or
+         *            {@code null} to send everything
          * @param vaadinForwardingController
-         *            the controller that forwards a request to Vaadin
+         *            the controller that hands a request over to Vaadin
          * @param resourceHandlerMapping
-         *            the mapping consulted for static resources before
-         *            forwarding, or {@code null} to skip that check
+         *            the mapping consulted for static resources before sending
+         *            a request to Vaadin, or {@code null} to skip that check
          * @since 24.8.1
          */
         public RootExcludeHandler(List<String> excludeUrls,
@@ -206,17 +205,17 @@ public class VaadinServletConfiguration {
     }
 
     /**
-     * Makes an url handler mapping allowing to forward requests from a
-     * {@link DispatcherServlet} to {@link VaadinServlet}.
+     * Makes an url handler mapping allowing to hand requests from a
+     * {@link DispatcherServlet} over to {@link VaadinServlet}.
      *
      * @param environment
      *            the application environment
      * @param vaadinForwardingController
-     *            the controller forwarding requests to the Vaadin servlet
+     *            the controller handing requests over to the Vaadin servlet
      * @param resourceHandlerMapping
      *            the resource handler mapping, if available
-     * @return an url handler mapping instance which forwards requests to vaadin
-     *         servlet
+     * @return an url handler mapping instance which hands requests over to the
+     *         vaadin servlet
      * @since 25.3
      */
     @Bean
@@ -228,16 +227,16 @@ public class VaadinServletConfiguration {
     }
 
     /**
-     * Makes a forwarding controller.
+     * Makes the controller that hands requests over to the Vaadin servlet.
+     * <p>
+     * The controller calls the root mapped {@link SpringServlet} directly, so
+     * the servlet must be loaded on startup.
      *
-     * @return a forwarding controller
+     * @return the controller handing requests over to the Vaadin servlet
      */
     @Bean(name = "vaadinForwardingController")
     public Controller vaadinForwardingController() {
-        ServletForwardingController controller = new ServletForwardingController();
-        controller.setServletName(
-                ClassUtils.getShortNameAsProperty(SpringServlet.class));
-        return controller;
+        return new SpringServletController();
     }
 
 }
