@@ -86,6 +86,9 @@ public class RequestUtil {
     @Autowired
     private Environment environment;
 
+    // Field injection like the other dependencies: constructor injection
+    // would remove the public no-argument constructor
+    @SuppressWarnings("java:S6813")
     @Autowired
     private ObjectProvider<ServletContext> servletContext;
 
@@ -572,7 +575,7 @@ public class RequestUtil {
         // which is where a root-mapped DispatcherServlet forwards to
         String mapping = BootstrapHandlerHelper
                 .findFirstUrlMapping(registration);
-        return mapping.endsWith("/") ? mapping + "*" : mapping;
+        return mapping.endsWith("/") ? (mapping + "*") : mapping;
     }
 
     private static ServletRegistration findVaadinServletRegistration(
@@ -597,6 +600,10 @@ public class RequestUtil {
             // The context handed to a listener that was added
             // programmatically, e.g. Spring's ContextLoaderListener, doesn't
             // allow reading servlet registrations
+            LoggerFactory.getLogger(RequestUtil.class).debug(
+                    "Cannot read servlet registrations to find the Vaadin "
+                            + "servlet url mapping",
+                    e);
             return null;
         }
         // Which of several servlets is used is only known once one of them
