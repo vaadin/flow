@@ -19,9 +19,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.node.DoubleNode;
 import tools.jackson.databind.node.StringNode;
 
 import com.vaadin.flow.component.UI;
@@ -39,17 +43,27 @@ import com.vaadin.flow.signals.shared.impl.CommandResult.Reject;
 import com.vaadin.flow.signals.shared.impl.SignalTree.Type;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class AsynchronousSignalTreeTest extends SignalsUnitTest {
 
     public static class AsyncTestTree extends AsynchronousSignalTree {
         public List<List<SignalCommand>> submitted = new ArrayList<>();
 
+        public @Nullable Exception nextSubmitFailure;
+
         @Override
         protected void submit(List<SignalCommand> commands) {
+            Exception failure = nextSubmitFailure;
+            if (failure != null) {
+                nextSubmitFailure = null;
+                sneakyThrow(failure);
+            }
             submitted.add(commands);
         }
 
@@ -59,25 +73,21 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
 
             oldSubmitted.forEach(this::confirm);
         }
+    }
 
-        /**
-         * Confirms all pending commands in reverse order on a background thread
-         * (where UI.getCurrent() returns null), simulating the virtual thread
-         * scheduling race.
-         */
-        public void confirmSubmittedInReverseOnBackgroundThread()
-                throws InterruptedException {
-            var oldSubmitted = submitted;
-            submitted = new ArrayList<>();
+    /*
+     * Application code can throw a checked exception that it doesn't declare,
+     * e.g. through Lombok's @SneakyThrows or from Kotlin
+     */
+    static Stream<Exception> applicationFailures() {
+        return Stream.of(new IllegalStateException(),
+                new Exception("Undeclared checked exception"));
+    }
 
-            Thread bgThread = new Thread(() -> {
-                for (int i = oldSubmitted.size() - 1; i >= 0; i--) {
-                    confirm(oldSubmitted.get(i));
-                }
-            });
-            bgThread.start();
-            bgThread.join();
-        }
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> void sneakyThrow(Throwable throwable)
+            throws E {
+        throw (E) throwable;
     }
 
     static class TestSharedNumberSignal extends SharedNumberSignal {
@@ -170,6 +180,182 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
     }
 
     @Test
+    void applyChange_whileWaitingForConfirmation_submittedAsNextBatch() {
+        AsyncTestTree tree = new AsyncTestTree();
+        SignalCommand first = TestUtil.writeRootValueCommand("first");
+        SignalCommand second = TestUtil.writeRootValueCommand("second");
+        SignalCommand third = TestUtil.writeRootValueCommand("third");
+
+        tree.commitSingleCommand(first);
+        tree.commitSingleCommand(second);
+        tree.commitSingleCommand(third);
+
+        assertEquals(List.of(List.of(first)), tree.submitted);
+
+        tree.confirmSubmitted();
+
+        assertEquals(List.of(List.of(second, third)), tree.submitted);
+        assertEquals(new StringNode("first"),
+                TestUtil.readConfirmedRootValue(tree));
+
+        tree.confirmSubmitted();
+
+        assertEquals(List.of(), tree.submitted);
+        assertEquals(new StringNode("third"),
+                TestUtil.readConfirmedRootValue(tree));
+    }
+
+    @ParameterizedTest
+    @MethodSource("applicationFailures")
+    void confirm_resultHandlerThrows_nextBatchSubmitted(Exception failure) {
+        AsyncTestTree tree = new AsyncTestTree();
+        SignalCommand second = TestUtil.writeRootValueCommand("second");
+
+        tree.commitSingleCommand(TestUtil.writeRootValueCommand("first"),
+                result -> sneakyThrow(failure));
+        tree.commitSingleCommand(second);
+
+        assertSame(failure,
+                assertThrows(Exception.class, tree::confirmSubmitted));
+
+        assertEquals(List.of(List.of(second)), tree.submitted);
+    }
+
+    @ParameterizedTest
+    @MethodSource("applicationFailures")
+    void confirm_resultHandlerAndSubmitThrow_handlerFailureThrown(
+            Exception failure) {
+        AsyncTestTree tree = new AsyncTestTree();
+        SignalCommand second = TestUtil.writeRootValueCommand("second");
+        SignalCommand third = TestUtil.writeRootValueCommand("third");
+        Exception submitFailure = new IllegalStateException("submit");
+
+        tree.commitSingleCommand(TestUtil.writeRootValueCommand("first"),
+                result -> sneakyThrow(failure));
+        tree.commitSingleCommand(second);
+        tree.nextSubmitFailure = submitFailure;
+
+        Exception thrown = assertThrows(Exception.class,
+                tree::confirmSubmitted);
+        assertSame(failure, thrown);
+        assertEquals(List.of(submitFailure), List.of(thrown.getSuppressed()));
+
+        tree.commitSingleCommand(third);
+
+        assertEquals(List.of(List.of(second, third)), tree.submitted);
+    }
+
+    @Test
+    void confirm_resultHandlerCommits_onlyOneBatchSubmitted() {
+        AsyncTestTree tree = new AsyncTestTree();
+        SignalCommand second = TestUtil.writeRootValueCommand("second");
+        SignalCommand third = TestUtil.writeRootValueCommand("third");
+
+        tree.commitSingleCommand(TestUtil.writeRootValueCommand("first"),
+                result -> {
+                    tree.commitSingleCommand(second);
+                    tree.commitSingleCommand(third);
+                });
+        tree.confirmSubmitted();
+
+        assertEquals(List.of(List.of(second)), tree.submitted);
+
+        tree.confirmSubmitted();
+
+        assertEquals(List.of(List.of(third)), tree.submitted);
+    }
+
+    @Test
+    void applyChange_observerCommits_submittedInApplyOrder() {
+        AsyncTestTree tree = new AsyncTestTree();
+        SignalCommand first = TestUtil.writeRootValueCommand("first");
+        SignalCommand second = TestUtil.writeRootValueCommand("second");
+
+        tree.observeNextChange(Id.ZERO, immediate -> {
+            tree.commitSingleCommand(second);
+            return false;
+        });
+        tree.commitSingleCommand(first);
+
+        assertEquals(List.of(List.of(first, second)), tree.submitted);
+
+        tree.confirmSubmitted();
+
+        assertEquals(new StringNode("second"),
+                TestUtil.readConfirmedRootValue(tree));
+    }
+
+    @ParameterizedTest
+    @MethodSource("applicationFailures")
+    void submit_throws_batchSubmittedWithNextChange(Exception failure) {
+        AsyncTestTree tree = new AsyncTestTree();
+        SignalCommand first = TestUtil.writeRootValueCommand("first");
+        SignalCommand second = TestUtil.writeRootValueCommand("second");
+        SignalCommand third = TestUtil.writeRootValueCommand("third");
+        SignalCommand fourth = TestUtil.writeRootValueCommand("fourth");
+
+        // Submitted when applying a change
+        tree.nextSubmitFailure = failure;
+        assertSame(failure, assertThrows(Exception.class,
+                () -> tree.commitSingleCommand(first)));
+        tree.commitSingleCommand(second);
+
+        assertEquals(List.of(List.of(first, second)), tree.submitted);
+
+        // Submitted when the previous batch is confirmed
+        tree.commitSingleCommand(third);
+        tree.nextSubmitFailure = failure;
+        assertSame(failure,
+                assertThrows(Exception.class, tree::confirmSubmitted));
+        tree.commitSingleCommand(fourth);
+
+        assertEquals(List.of(List.of(third, fourth)), tree.submitted);
+    }
+
+    @Test
+    void submit_confirmsThenThrows_batchNotSubmittedAgain() {
+        List<List<SignalCommand>> submitted = new ArrayList<>();
+        AsynchronousSignalTree tree = new AsynchronousSignalTree() {
+            @Override
+            protected void submit(List<SignalCommand> commands) {
+                submitted.add(commands);
+                if (submitted.size() == 1) {
+                    confirm(commands);
+                    throw new IllegalStateException();
+                }
+            }
+        };
+        SignalCommand first = TestUtil.writeRootValueCommand("first");
+        SignalCommand second = TestUtil.writeRootValueCommand("second");
+
+        assertThrows(IllegalStateException.class,
+                () -> tree.commitSingleCommand(first));
+        assertEquals(new StringNode("first"),
+                TestUtil.readConfirmedRootValue(tree));
+
+        tree.commitSingleCommand(second);
+
+        assertEquals(List.of(List.of(first), List.of(second)), submitted);
+    }
+
+    @Test
+    void confirm_externalCommandWhileWaiting_queuedCommandsNotSubmitted() {
+        AsyncTestTree tree = new AsyncTestTree();
+        SignalCommand first = TestUtil.writeRootValueCommand("first");
+        SignalCommand second = TestUtil.writeRootValueCommand("second");
+
+        tree.commitSingleCommand(first);
+        tree.commitSingleCommand(second);
+        tree.confirm(List.of(TestUtil.writeRootValueCommand("external")));
+
+        assertEquals(List.of(List.of(first)), tree.submitted);
+
+        tree.confirmSubmitted();
+
+        assertEquals(List.of(List.of(second)), tree.submitted);
+    }
+
+    @Test
     void subscribeToProcessed_noChanges_doesNotReceive() {
         AsyncTestTree tree = new AsyncTestTree();
         AtomicReference<Map.Entry<SignalCommand, CommandResult>> resultContainer = new AtomicReference<>();
@@ -233,7 +419,7 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
     }
 
     @Test
-    void outOfOrderConfirm_effectRecoversAfterRunPendingAccessTasks()
+    void backgroundConfirm_effectRecoversAfterRunPendingAccessTasks()
             throws InterruptedException {
         AsyncTestTree tree = new AsyncTestTree();
 
@@ -248,11 +434,19 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
 
         signal.set(150.5);
         assertEquals("150.5", element.getAttribute("max"));
+        tree.confirmSubmitted();
+        tree.confirmSubmitted();
 
-        // Confirm in reverse order on a background thread where
-        // UI.getCurrent() is null, causing the effect's re-validation
-        // to be dispatched via ui.access().
-        tree.confirmSubmittedInReverseOnBackgroundThread();
+        // Confirm an external change on a background thread where
+        // UI.getCurrent() is null, causing the effect's re-validation to be
+        // dispatched via ui.access().
+        Thread bgThread = new Thread(() -> tree
+                .confirm(List.of(new SignalCommand.SetCommand(Id.random(),
+                        Id.ZERO, new DoubleNode(120.0)))));
+        bgThread.start();
+        bgThread.join();
+        assertFalse(
+                VaadinSession.getCurrent().getPendingAccessQueue().isEmpty());
 
         // Drain the pending access queue so the deferred effect runs.
         VaadinService.getCurrent()
