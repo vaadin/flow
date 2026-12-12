@@ -126,6 +126,7 @@ public final class JsFunction implements JsSnippet {
      *            the values to capture; each must be a type supported as a
      *            parameter to {@link Element#executeJs(String, Object...)}
      * @return a new {@code JsFunction} instance
+     * @see JsSnippets#of(Class)
      * @throws IllegalArgumentException
      *             if any capture has a type that cannot be sent to the client
      * @throws ContentSecurityPolicyViolationException
@@ -133,12 +134,7 @@ public final class JsFunction implements JsSnippet {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare the function in a {@link JsSnippets}
-     *             interface, as the class documentation shows, and get it with
-     *             {@link JsSnippets#of(Class)}.
      */
-    @Deprecated(since = "25.4")
     public static JsFunction of(String body, @Nullable Object... captures) {
         Objects.requireNonNull(body, "body");
         Objects.requireNonNull(captures, "captures");
@@ -273,13 +269,7 @@ public final class JsFunction implements JsSnippet {
      *             interface, whose JavaScript is in the bundle rather than in
      *             the function, and was not created with
      *             {@link #of(String, Object...)}
-     * @deprecated The body is what the client compiles the function from, and a
-     *             function declared by a {@link JsSnippets} interface, which is
-     *             not compiled from a string, has none. The body of a function
-     *             created with {@link #of(String, Object...)} is the one passed
-     *             to it.
      */
-    @Deprecated(since = "25.4", forRemoval = true)
     public String getBody() {
         if (body == null) {
             throw new IllegalStateException(
@@ -308,12 +298,7 @@ public final class JsFunction implements JsSnippet {
      *
      * @return an unmodifiable list of argument names; empty if none were
      *         declared
-     * @deprecated The names are part of the JavaScript of the function, which
-     *             is what the client compiles from them. They are the ones
-     *             passed to {@link #withArguments(String...)} or declared with
-     *             {@link JsFunctionParameterNames}.
      */
-    @Deprecated(since = "25.4", forRemoval = true)
     public List<String> getArgumentNames() {
         return argumentNames;
     }

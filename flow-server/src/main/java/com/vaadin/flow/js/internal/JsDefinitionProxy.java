@@ -118,8 +118,8 @@ public final class JsDefinitionProxy {
     }
 
     /**
-     * Where the calls of a JavaScript definition run. The role decides which
-     * checks the interface must pass.
+     * Where the calls of a JavaScript definition run, or that a test only
+     * records them. The role decides which checks the interface must pass.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      */
@@ -141,7 +141,15 @@ public final class JsDefinitionProxy {
          * {@link JsExpression}, since there is no element to call a method of
          * the same name on.
          */
-        PAGE
+        PAGE,
+        /**
+         * Calls are not run in the browser but recorded by a test, for example
+         * to name the method of a definition that a test asks about. The
+         * interface passes no checks of where its calls run, since a test can
+         * ask about a definition used either on an element or through the page.
+         * Never use this role in production code.
+         */
+        TEST
     }
 
     /**
@@ -185,8 +193,8 @@ public final class JsDefinitionProxy {
      * @param definitionType
      *            the JavaScript definition, not <code>null</code>
      * @param role
-     *            where the calls run, which decides the checks of the
-     *            interface, not <code>null</code>
+     *            where the calls run, or that a test only records them, which
+     *            decides the checks of the interface, not <code>null</code>
      * @param runner
      *            what runs a call of the interface, not <code>null</code>
      * @return an implementation of the interface, not <code>null</code>
@@ -251,6 +259,9 @@ public final class JsDefinitionProxy {
         switch (role) {
         case ELEMENT -> checkElementCalls(definitionType);
         case PAGE -> checkPageCalls(definitionType, kind);
+        case TEST -> {
+            // A test may ask about a definition used in either role
+        }
         }
         BundleUtils.checkJsFunctionsBundled(definitionType,
                 () -> collectFunctionIds(definitionType));
