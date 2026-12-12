@@ -17,14 +17,14 @@
     "lit": "3.3.3",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "react-router": "7.18.4"
+    "react-router": "7.18.7"
   },
   "devDependencies": {
-    "@babel/preset-react": "7.29.7",
-    "@preact/signals-react-transform": "0.5.2",
-    "@rollup/plugin-replace": "6.0.3",
-    "@rollup/pluginutils": "5.4.0",
-    "@types/react": "18.3.31",
+    "@babel/preset-react": "7.29.17",
+    "@preact/signals-react-transform": "0.8.3",
+    "@rollup/plugin-replace": "6.1.0",
+    "@rollup/pluginutils": "5.6.1",
+    "@types/react": "18.3.32",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "4.7.0",
     "async": "3.2.6",
@@ -39,8 +39,8 @@
     "workbox-build": "7.4.1",
     "workbox-core": "7.4.1",
     "workbox-precaching": "7.4.1",
-    "@babel/types": "7.29.8",
-    "@preact/signals-react": "3.12.0",
+    "@babel/types": "7.29.18",
+    "@preact/signals-react": "3.13.0",
     "magic-string": "0.30.21"
   },
   "vaadin": {
@@ -55,14 +55,14 @@
       "lit": "3.3.3",
       "react": "18.3.1",
       "react-dom": "18.3.1",
-      "react-router": "7.18.4"
+      "react-router": "7.18.7"
     },
     "devDependencies": {
-      "@babel/preset-react": "7.29.7",
-      "@preact/signals-react-transform": "0.5.2",
-      "@rollup/plugin-replace": "6.0.3",
-      "@rollup/pluginutils": "5.4.0",
-      "@types/react": "18.3.31",
+      "@babel/preset-react": "7.29.17",
+      "@preact/signals-react-transform": "0.8.3",
+      "@rollup/plugin-replace": "6.1.0",
+      "@rollup/pluginutils": "5.6.1",
+      "@types/react": "18.3.32",
       "@types/react-dom": "18.3.7",
       "@vitejs/plugin-react": "4.7.0",
       "async": "3.2.6",
@@ -77,8 +77,8 @@
       "workbox-build": "7.4.1",
       "workbox-core": "7.4.1",
       "workbox-precaching": "7.4.1",
-      "@babel/types": "7.29.8",
-      "@preact/signals-react": "3.12.0",
+      "@babel/types": "7.29.18",
+      "@preact/signals-react": "3.13.0",
       "magic-string": "0.30.21"
     },
     "hash": "1ed8a460d059c9970a2b4bd85c850a98cb05c141b46869be7ea55347ace520c7"
