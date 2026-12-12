@@ -24,7 +24,7 @@
   "devDependencies": {
     "@babel/preset-react": "7.29.7",
     "@babel/types": "7.29.8",
-    "@rollup/plugin-replace": "5.0.7",
+    "@rollup/plugin-replace": "6.0.3",
     "@rollup/pluginutils": "5.4.0",
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",
@@ -35,7 +35,7 @@
     "strip-css-comments": "5.0.0",
     "transform-ast": "2.4.4",
     "typescript": "5.9.3",
-    "vite": "5.4.21",
+    "vite": "6.4.6",
     "vite-plugin-checker": "0.14.5",
     "workbox-build": "7.4.1",
     "workbox-core": "7.4.1",
@@ -58,7 +58,7 @@
     "devDependencies": {
       "@babel/preset-react": "7.29.7",
       "@babel/types": "7.29.8",
-      "@rollup/plugin-replace": "5.0.7",
+      "@rollup/plugin-replace": "6.0.3",
       "@rollup/pluginutils": "5.4.0",
       "@types/react": "18.3.31",
       "@types/react-dom": "18.3.7",
@@ -69,13 +69,13 @@
       "strip-css-comments": "5.0.0",
       "transform-ast": "2.4.4",
       "typescript": "5.9.3",
-      "vite": "5.4.21",
+      "vite": "6.4.6",
       "vite-plugin-checker": "0.14.5",
       "workbox-build": "7.4.1",
       "workbox-core": "7.4.1",
       "workbox-precaching": "7.4.1"
     },
-    "hash": "48c5950af539068e36a119f51b3b21a143d238f8d4509eab2d772ead913b79a6"
+    "hash": "0d53aaaf808c99bf0682e3eae59b0ee95f0cd6929b6da6f40ad61cfe446b43d4"
   },
   "overrides": {
     "@polymer/polymer": "$@polymer/polymer",
