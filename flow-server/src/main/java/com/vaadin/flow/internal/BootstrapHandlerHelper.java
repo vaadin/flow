@@ -16,6 +16,7 @@
 package com.vaadin.flow.internal;
 
 import jakarta.servlet.ServletConfig;
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletRegistration;
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -23,10 +24,13 @@ import java.io.Serializable;
 import java.util.Map;
 import java.util.Optional;
 
+import org.slf4j.LoggerFactory;
+
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.HandlerHelper;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinRequest;
+import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletRequest;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.VaadinSession;
@@ -192,6 +196,41 @@ public final class BootstrapHandlerHelper implements Serializable {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * Checks whether the given registration is for a {@link VaadinServlet}.
+     * <p>
+     * A registration whose servlet class can't be loaded is not a Vaadin
+     * servlet.
+     *
+     * @param servletRegistration
+     *            the servlet registration to check
+     * @param servletContext
+     *            the servlet context whose class loader loads the servlet class
+     * @return {@code true} if the registered servlet is a Vaadin servlet,
+     *         {@code false} otherwise
+     */
+    public static boolean isVaadinServlet(
+            ServletRegistration servletRegistration,
+            ServletContext servletContext) {
+        try {
+            String servletClassName = servletRegistration.getClassName();
+            // Must use servletContext class loader to load servlet class to
+            // work correctly in an OSGi environment (#1311)
+            Class<?> servletClass = servletContext.getClassLoader()
+                    .loadClass(servletClassName);
+            return VaadinServlet.class.isAssignableFrom(servletClass);
+        } catch (Exception e) {
+            // If the servlet class cannot be loaded or checked, it is not a
+            // Vaadin servlet. Assuming it is caused Atmosphere to be
+            // initialized for non-Vaadin servlets, e.g. on Liberty (#14889).
+            LoggerFactory.getLogger(BootstrapHandlerHelper.class).debug(
+                    "Could not determine whether {} is a Vaadin servlet, "
+                            + "assuming it is not",
+                    servletRegistration.getName(), e);
+            return false;
+        }
     }
 
     /**
