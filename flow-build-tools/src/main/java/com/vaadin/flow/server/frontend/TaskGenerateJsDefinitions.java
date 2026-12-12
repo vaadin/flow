@@ -1366,6 +1366,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * hotswap is not there until a restart, and the calls of the definition
      * fail. A module that can not be found is left to
      * {@link #updateJsDefinitions(Options, Collection)}, which logs it.
+     * <p>
+     * A module that the chunk of a lazy route registers counts as registered.
      *
      * @param options
      *            where the generated imports are, not <code>null</code>
@@ -1376,6 +1378,28 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      */
     public static List<Class<?>> findUnregisteredImports(Options options,
             Collection<Class<?>> definitions) {
+        return findUnregisteredImports(options, definitions, true);
+    }
+
+    /**
+     * Finds the given definitions that import a module which the generated
+     * imports of the application do not register, as
+     * {@link #findUnregisteredImports(Options, Collection)} does.
+     *
+     * @param options
+     *            where the generated imports are, not <code>null</code>
+     * @param definitions
+     *            the JavaScript definitions to check, not <code>null</code>
+     * @param withChunks
+     *            whether a module that only the chunk of a lazy route registers
+     *            counts as registered. A chunk is loaded only with its route,
+     *            so a definition that a new class uses elsewhere does not get
+     *            it.
+     * @return those of them that import a module that is not registered, empty
+     *         when there are none
+     */
+    public static List<Class<?>> findUnregisteredImports(Options options,
+            Collection<Class<?>> definitions, boolean withChunks) {
         Map<String, List<String>> imports = collectModuleImports(definitions);
         if (imports.isEmpty()) {
             return List.of();
@@ -1390,7 +1414,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         Set<String> registered = AbstractUpdateImports
                 .findRegisteredJsDefinitionModules(
                         options.getFrontendDirectory(),
-                        paths.values().stream().flatMap(List::stream).toList());
+                        paths.values().stream().flatMap(List::stream).toList(),
+                        withChunks);
         return definitions.stream()
                 .filter(definition -> !registered.containsAll(
                         paths.getOrDefault(definition.getName(), List.of())))

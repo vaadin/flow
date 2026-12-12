@@ -244,7 +244,7 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
         return null;
     }
 
-    private static boolean canReplaceInTheBrowser(VaadinService service) {
+    static boolean canReplaceInTheBrowser(VaadinService service) {
         ApplicationConfiguration configuration = ApplicationConfiguration
                 .get(service.getContext());
         return configuration != null && configuration
@@ -258,7 +258,7 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      * file of a jar. It finds no classes, since what the file has to hold is
      * passed in rather than scanned for.
      */
-    private static Options buildOptions(VaadinService service) {
+    static Options buildOptions(VaadinService service) {
         AbstractConfiguration configuration = service
                 .getDeploymentConfiguration();
         return new Options(service.getContext().getAttribute(Lookup.class),

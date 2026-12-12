@@ -19,6 +19,7 @@ restart: frontend changed (dev bundle rebuild)                ← a bundled fron
 restart: 2 frontend file(s) removed (dev bundle rebuild)
 restart: theme.json changed (dev bundle rebuild)
 restart: frontend imports changed (MyView): @JsModule and friends are read at startup (dev bundle rebuild)
+restart: new class with frontend imports (MyWidget): @JsModule and friends are read at startup (dev bundle rebuild)
 no changes   (../shared-lib/pom.xml changed; nothing to recompile or restart)
                                                               ← the pom edit was seen; the app is stable
 compiling → Failed

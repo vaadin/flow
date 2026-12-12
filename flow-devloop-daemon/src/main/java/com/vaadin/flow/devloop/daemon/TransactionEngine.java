@@ -1695,6 +1695,21 @@ final class TransactionEngine {
                     + "): a new supertype or interface brings imports that are"
                     + " read at startup (dev bundle rebuild)");
         }
+        // The same imports, declared by a class the change-set adds. The
+        // comparison behind the field above needs the class as it was before
+        // the redefine, and a new class has none, so the app instead reports
+        // every class whose imports the generated imports do not load, and
+        // only those the application never had escalate here - the same split
+        // as for a new bean below. A class the app had since startup had its
+        // imports loaded then, or its change is the field above.
+        String newImports = unknownIn(
+                fields.getOrDefault("unregisteredImports", "-"),
+                unknownClasses);
+        if (!newImports.isEmpty()) {
+            return Optional.of("new class with frontend imports (" + newImports
+                    + "): @JsModule and friends are read at startup"
+                    + " (dev bundle rebuild)");
+        }
         // A bean the running application has never seen. Component scanning is
         // a startup act, and HotswapAgent's Spring plugin - which would rescan
         // - is disabled for stability (see Launch), so no mechanism short of a
