@@ -24,6 +24,18 @@
       "defaultValue": false
     },
     {
+      "name": "vaadin.close-sessions-when-u-is-closed",
+      "type": "java.lang.String",
+      "description": "When a Vaadin session is closed after all its UIs have been closed: never, heartbeat-timeout or always. heartbeat-timeout closes it when its last UIs stopped sending heartbeats, for example after the browser was closed without telling the server. always closes it however the UIs were closed. Unless never, a background check also closes UIs that stopped sending heartbeats. The session first waits close-sessions-when-u-is-closed-delay seconds for a new UI. The HTTP session stays open until it is invalidated or times out.",
+      "defaultValue": "never"
+    },
+    {
+      "name": "vaadin.close-sessions-when-u-is-closed-delay",
+      "type": "java.lang.Integer",
+      "description": "Seconds to wait for a new UI before a Vaadin session is closed because all its UIs were closed. The wait lets a reloaded page keep its session. The minimum is 5.",
+      "defaultValue": 60
+    },
+    {
       "name": "vaadin.com.vaadin.safe-url-schemes",
       "type": "java.lang.String",
       "description": "Legacy name of vaadin.safe-url-schemes.",
@@ -260,6 +272,23 @@
     }
   ],
   "hints": [
+    {
+      "name": "vaadin.close-sessions-when-u-is-closed",
+      "values": [
+        {
+          "value": "never",
+          "description": "Sessions are not closed when their UIs are closed. UIs that stopped sending heartbeats are only closed by a later request."
+        },
+        {
+          "value": "heartbeat-timeout",
+          "description": "Close a session when all its UIs stopped sending heartbeats."
+        },
+        {
+          "value": "always",
+          "description": "Close a session when all its UIs were closed, for any reason."
+        }
+      ]
+    },
     {
       "name": "vaadin.frame-options",
       "values": [

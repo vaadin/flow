@@ -24,6 +24,7 @@ import java.util.function.Function;
 
 import com.vaadin.flow.server.AbstractDeploymentConfiguration;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.SessionCloseTrigger;
 import com.vaadin.flow.server.SessionLockCheckStrategy;
 import com.vaadin.flow.shared.communication.PushMode;
 
@@ -44,6 +45,8 @@ public class MockDeploymentConfiguration
     private Map<String, String> applicationOrSystemProperty = new HashMap<>();
     private boolean syncIdCheckEnabled = true;
     private boolean sendUrlsAsParameters = true;
+    private SessionCloseTrigger closeSessionsWhenUIsClosed = SessionCloseTrigger.NEVER;
+    private int closeSessionsWhenUIsClosedDelay = 60;
     private boolean brotli = false;
     private boolean eagerServerLoad = false;
     private boolean devModeLiveReloadEnabled = false;
@@ -149,6 +152,26 @@ public class MockDeploymentConfiguration
 
     public void setCloseIdleSessions(boolean closeIdleSessions) {
         this.closeIdleSessions = closeIdleSessions;
+    }
+
+    @Override
+    public SessionCloseTrigger getCloseSessionsWhenUIsClosed() {
+        return closeSessionsWhenUIsClosed;
+    }
+
+    public void setCloseSessionsWhenUIsClosed(
+            SessionCloseTrigger closeSessionsWhenUIsClosed) {
+        this.closeSessionsWhenUIsClosed = closeSessionsWhenUIsClosed;
+    }
+
+    @Override
+    public int getCloseSessionsWhenUIsClosedDelay() {
+        return closeSessionsWhenUIsClosedDelay;
+    }
+
+    public void setCloseSessionsWhenUIsClosedDelay(
+            int closeSessionsWhenUIsClosedDelay) {
+        this.closeSessionsWhenUIsClosedDelay = closeSessionsWhenUIsClosedDelay;
     }
 
     @Override

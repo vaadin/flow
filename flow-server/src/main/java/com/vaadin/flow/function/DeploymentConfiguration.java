@@ -28,6 +28,7 @@ import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.DefaultDeploymentConfiguration;
 import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.SessionCloseTrigger;
 import com.vaadin.flow.server.SessionLockCheckStrategy;
 import com.vaadin.flow.server.WrappedSession;
 import com.vaadin.flow.shared.communication.PushMode;
@@ -138,6 +139,61 @@ public interface DeploymentConfiguration
      *         session lifetime indefinitely.
      */
     boolean isCloseIdleSessions();
+
+    /**
+     * Returns when a Vaadin session is closed after all its UIs have been
+     * closed. With {@link SessionCloseTrigger#NEVER}, the default, the Vaadin
+     * session stays open until the HTTP session expires.
+     * <p>
+     * If this is not {@link SessionCloseTrigger#NEVER}:
+     * <ul>
+     * <li>A background check runs once per heartbeat interval. It closes UIs
+     * that stopped sending heartbeats, without waiting for a request. It only
+     * does this in sessions where no UI is active anymore.</li>
+     * <li>When the last UI of a session is closed for one of the reasons that
+     * the value names, the session waits for
+     * {@link #getCloseSessionsWhenUIsClosedDelay()} seconds. If no new UI
+     * appears in that time, the Vaadin session is closed. Its destroy listeners
+     * are called. Its attributes and session-scoped beans are removed.</li>
+     * <li>The HTTP session stays open. Invalidate it yourself if you do not
+     * want to wait until it times out.</li>
+     * </ul>
+     * <p>
+     * The server cannot tell a closed browser from a sleeping one. For example,
+     * a laptop that sleeps longer than the heartbeat timeout stops sending
+     * heartbeats too. Its tabs then also lose their Vaadin session.
+     * <p>
+     * A Vaadin session is never closed this way while one of its UIs is still
+     * active. To close sessions whose users are inactive, use
+     * {@link #isCloseIdleSessions()}.
+     * <p>
+     * If this is not {@link SessionCloseTrigger#NEVER}, the service keeps a
+     * private list of the sessions it has served, so that the background check
+     * can find them. The list holds weak references, so it does not keep
+     * sessions in memory. Code in one session cannot read the list.
+     *
+     * @return what closes a session once all its UIs have been closed, not
+     *         {@code null}
+     * @see #getHeartbeatInterval()
+     */
+    default SessionCloseTrigger getCloseSessionsWhenUIsClosed() {
+        return SessionCloseTrigger.NEVER;
+    }
+
+    /**
+     * Returns how many seconds to wait for a new UI before a Vaadin session is
+     * closed because all its UIs have been closed. See
+     * {@link #getCloseSessionsWhenUIsClosed()}.
+     * <p>
+     * The wait makes sure that reloading a page or reopening a tab keeps the
+     * session. The browser must load the page before its new UI exists. A
+     * request to the session that does not create a UI starts the wait again.
+     *
+     * @return the delay in seconds; a value below 5 is treated as 5
+     */
+    default int getCloseSessionsWhenUIsClosedDelay() {
+        return DefaultDeploymentConfiguration.DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY;
+    }
 
     /**
      * Returns the mode of bidirectional ("push") client-server communication
