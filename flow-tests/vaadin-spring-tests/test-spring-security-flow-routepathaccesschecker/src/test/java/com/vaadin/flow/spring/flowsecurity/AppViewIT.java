@@ -381,6 +381,12 @@ public class AppViewIT extends AbstractIT {
         Assert.assertTrue(
                 "Expected " + expected + " but actual is " + menuListText,
                 menuListText.contains(expected));
+
+        TestBenchElement uiAccessMenuList = waitUntil(
+                driver -> $("*").id("menu-list-ui-access"));
+        Assert.assertEquals(
+                "Menu routes listed in UI.access without a request should match the ones listed during the request",
+                menuListText, uiAccessMenuList.getText());
     }
 
     private void navigateToClientMenuList() {

@@ -652,7 +652,12 @@ public class RouteConfiguration implements Serializable {
      * targets with a menu information. Access checking depends on the active
      * {@link VaadinService} and {@link VaadinRequest}.
      * <p>
-     * Automatically adds access controls from UI if available.
+     * Automatically adds access controls from UI if available. Returns an empty
+     * list if there is neither a current UI nor a current request, as the
+     * access controls are then unknown. With a current UI but no request, e.g.
+     * in {@code UI.access}, the access controls check access without a request.
+     * The default {@code NavigationAccessControl} treats the user as anonymous.
+     * The Spring integration finds the logged-in user through the session.
      *
      * @return list of accessible menu routes available for handled registry
      * @since 24.5
@@ -666,6 +671,11 @@ public class RouteConfiguration implements Serializable {
                     .map(BeforeEnterListener.class::cast).toList();
             return getRegisteredAccessibleMenuRoutes(accessControls);
         }
+        // Without a UI or a request (e.g. a background thread) the access
+        // controls are unknown, so list nothing rather than all routes
+        if (VaadinRequest.getCurrent() == null) {
+            return Collections.emptyList();
+        }
 
         return getRegisteredAccessibleMenuRoutes(Collections.emptyList());
     }
@@ -675,6 +685,15 @@ public class RouteConfiguration implements Serializable {
      * targets with a menu information. Access checking depends on the active
      * {@link VaadinService} and {@link VaadinRequest} and the given collection
      * of access controls.
+     * <p>
+     * If the given collection has no {@code NavigationAccessControl}, all menu
+     * routes are returned unfiltered.
+     * <p>
+     * Without a current request, e.g. in {@code UI.access}, the current
+     * {@link VaadinService} is used, and an empty list is returned if there is
+     * none. The access controls then check access without a request. The
+     * default {@code NavigationAccessControl} treats the user as anonymous. The
+     * Spring integration finds the logged-in user through the session.
      *
      * @param accessControls
      *            the access controls to use for checking access
