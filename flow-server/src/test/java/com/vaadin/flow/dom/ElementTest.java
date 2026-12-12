@@ -17,6 +17,7 @@ package com.vaadin.flow.dom;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -2487,8 +2488,9 @@ class ElementTest extends AbstractNodeTest {
         List<ErrorEvent> errors = new ArrayList<>();
         ui.getSession().setErrorHandler(errors::add);
 
+        // Application code can throw a checked exception it does not declare
         child.whenAttached(ignored -> () -> {
-            throw new IllegalStateException("cleanup failed");
+            throw TestUtil.sneakyThrow(new IOException("cleanup failed"));
         });
         List<String> log = new ArrayList<>();
         logWhenAttached(child, log, "");

@@ -355,7 +355,7 @@ public final class WakeLock {
     private static void deliverSafely(UI ui, Runnable callback) {
         try {
             callback.run();
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             VaadinSession session = ui.getSession();
             ErrorHandler handler = session == null ? null
                     : session.getErrorHandler();

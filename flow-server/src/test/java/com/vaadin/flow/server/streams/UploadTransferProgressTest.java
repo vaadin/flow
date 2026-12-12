@@ -53,6 +53,7 @@ import com.vaadin.flow.server.VaadinResponse;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinServletRequest;
 import com.vaadin.tests.util.AlwaysLockedVaadinSession;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -60,6 +61,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -351,31 +353,75 @@ class UploadTransferProgressTest {
     }
 
     @Test
-    void validateComplete_throwsRuntimeException_toFile_fileDeleted() {
+    void validateComplete_throwsUndeclaredCheckedException_toFile_fileDeletedAndErrorReported() {
         AtomicReference<File> createdFile = new AtomicReference<>();
         AtomicBoolean completed = new AtomicBoolean();
         List<String> events = new ArrayList<>();
+        Exception failure = new Exception("Validation blew up");
         UploadHandler handler = UploadHandler
                 .toFile((meta, file) -> completed.set(true),
                         capturingFileFactory(createdFile),
                         recordingListener(events))
                 .validateComplete((event, content) -> {
-                    throw new IllegalStateException("Validation blew up");
+                    // Application code can throw a checked exception it does
+                    // not declare
+                    throw TestUtil.sneakyThrow(failure);
                 });
 
-        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+        Exception thrown = assertThrows(Exception.class,
                 () -> handler.handleUploadRequest(uploadEvent));
-        assertEquals("Validation blew up", thrown.getMessage());
+        assertSame(failure, thrown);
 
         assertFalse(completed.get(),
                 "Success callback must not run when validation fails");
         assertFalse(createdFile.get().exists(),
                 "File should be deleted when validation throws");
-        // An unchecked failure is not reported via onError.
         // The transfer's onComplete already fired, so a complete-phase failure
         // is reported via onError to avoid a false "success" signal.
         assertTrue(events.contains("onError:IOException"),
                 "A complete-phase failure should be reported via onError");
+    }
+
+    @Test
+    void validateComplete_throwsUndeclaredCheckedException_inMemory_errorReported() {
+        AtomicBoolean completed = new AtomicBoolean();
+        List<String> events = new ArrayList<>();
+        Exception failure = new Exception("Validation blew up");
+        UploadHandler handler = UploadHandler
+                .inMemory((meta, bytes) -> completed.set(true),
+                        recordingListener(events))
+                .validateComplete((event, content) -> {
+                    throw TestUtil.sneakyThrow(failure);
+                });
+
+        Exception thrown = assertThrows(Exception.class,
+                () -> handler.handleUploadRequest(uploadEvent));
+        assertSame(failure, thrown);
+
+        assertFalse(completed.get(),
+                "Success callback must not run when validation fails");
+        assertTrue(events.contains("onError:IOException"),
+                "A complete-phase failure should be reported via onError");
+    }
+
+    @Test
+    void progressListenerThrowsUndeclaredCheckedException_toFile_fileDeleted() {
+        AtomicReference<File> createdFile = new AtomicReference<>();
+        Exception failure = new Exception("Listener blew up");
+        UploadHandler handler = UploadHandler.toFile((meta, file) -> {
+        }, capturingFileFactory(createdFile), new TransferProgressListener() {
+            @Override
+            public void onProgress(TransferContext context,
+                    long transferredBytes, long totalBytes) {
+                throw TestUtil.sneakyThrow(failure);
+            }
+        });
+
+        Exception thrown = assertThrows(Exception.class,
+                () -> handler.handleUploadRequest(uploadEvent));
+        assertSame(failure, thrown);
+        assertFalse(createdFile.get().exists(),
+                "File should be deleted when the transfer fails");
     }
 
     @Test

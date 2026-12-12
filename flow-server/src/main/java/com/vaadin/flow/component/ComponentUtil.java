@@ -398,7 +398,7 @@ public class ComponentUtil {
         DetachEvent detachEvent = new DetachEvent(component);
         try {
             component.onDetach(detachEvent);
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             VaadinSession session = VaadinSession.getCurrent();
             if (session == null) {
                 throw e;

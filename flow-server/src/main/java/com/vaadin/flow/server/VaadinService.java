@@ -509,7 +509,7 @@ public abstract class VaadinService implements Serializable {
                 return;
             }
             // Initialization did not get as far as creating the executor
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             // The executor turning the command down, or a service that cannot
             // give one out at all, must not stop the action: the connections
             // waiting for the service would be left hanging
