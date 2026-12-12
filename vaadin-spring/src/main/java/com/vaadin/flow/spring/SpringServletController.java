@@ -46,6 +46,10 @@ import org.springframework.web.servlet.mvc.Controller;
  */
 class SpringServletController implements Controller {
 
+    /** Name of the root mapped servlet registration. */
+    static final String SERVLET_NAME = ClassUtils
+            .getShortNameAsProperty(SpringServlet.class);
+
     static final String SERVLET_ATTRIBUTE = SpringServletController.class
             .getName() + ".servlet";
 
@@ -73,6 +77,20 @@ class SpringServletController implements Controller {
         }
     }
 
+    /**
+     * Checks whether a root mapped servlet is there to handle requests, either
+     * initialized or registered with the container to be forwarded to.
+     *
+     * @param servletContext
+     *            the servlet context of the request
+     * @return {@code true} if requests can be passed to the servlet
+     */
+    boolean hasServlet(ServletContext servletContext) {
+        return servletContext
+                .getAttribute(SERVLET_ATTRIBUTE) instanceof SpringServlet
+                || servletContext.getNamedDispatcher(SERVLET_NAME) != null;
+    }
+
     @Override
     public ModelAndView handleRequest(HttpServletRequest request,
             HttpServletResponse response) throws Exception {
@@ -89,12 +107,10 @@ class SpringServletController implements Controller {
     private static void forwardToUninitializedServlet(
             HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
-        String servletName = ClassUtils
-                .getShortNameAsProperty(SpringServlet.class);
         RequestDispatcher dispatcher = request.getServletContext()
-                .getNamedDispatcher(servletName);
+                .getNamedDispatcher(SERVLET_NAME);
         if (dispatcher == null) {
-            throw new ServletException("No servlet named '" + servletName
+            throw new ServletException("No servlet named '" + SERVLET_NAME
                     + "' is registered to handle Vaadin requests.");
         }
         LoggerFactory.getLogger(SpringServletController.class).debug(

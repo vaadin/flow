@@ -111,14 +111,22 @@ public class VaadinServletConfiguration {
     /**
      * Handler mapping that sends everything to Vaadin except the URLs the
      * application excluded and the requests a static resource handler answers.
+     * <p>
+     * Unless the application replaced the controller that passes requests to
+     * Vaadin, nothing is sent to Vaadin when no root mapped Vaadin servlet is
+     * initialized or registered under the expected name. A request that no
+     * other handler takes then gets a not-found response instead of a server
+     * error.
      *
      * @since 24.0
      */
     public static class RootExcludeHandler extends SimpleUrlHandlerMapping {
-        private List<String> excludeUrls;
-        private AntPathMatcher matcher;
-        private UrlPathHelper urlPathHelper = new UrlPathHelper();
-        private HandlerMapping resourceHandlerMapping;
+        private final List<String> excludeUrls;
+        private final AntPathMatcher matcher;
+        private final UrlPathHelper urlPathHelper = new UrlPathHelper();
+        private final HandlerMapping resourceHandlerMapping;
+        private final SpringServletController vaadinController;
+        private volatile boolean missingServletLogged;
 
         /**
          * Creates the handler mapping.
@@ -138,6 +146,9 @@ public class VaadinServletConfiguration {
                 HandlerMapping resourceHandlerMapping) {
             this.excludeUrls = excludeUrls;
             this.resourceHandlerMapping = resourceHandlerMapping;
+            vaadinController = vaadinForwardingController instanceof SpringServletController controller
+                    ? controller
+                    : null;
             matcher = new AntPathMatcher();
 
             setOrder(Ordered.LOWEST_PRECEDENCE - 1);
@@ -152,6 +163,22 @@ public class VaadinServletConfiguration {
         @Override
         protected Object getHandlerInternal(HttpServletRequest request)
                 throws Exception {
+            // Decides whether the request goes to the Vaadin servlet. Requests
+            // that must not go there return null, which leaves them to other
+            // handlers or a not-found response. Static resources served by a
+            // handler that is not mapped to the root return that handler. All
+            // other requests get the Vaadin controller from super.
+            if (vaadinController != null && !vaadinController
+                    .hasServlet(request.getServletContext())) {
+                if (!missingServletLogged) {
+                    missingServletLogged = true;
+                    getLogger().debug(
+                            "No servlet named '{}' is registered, so requests are not sent to Vaadin",
+                            SpringServletController.SERVLET_NAME);
+                }
+                // Handling the request would fail with a server error
+                return null;
+            }
             if (excludeUrls != null && !excludeUrls.isEmpty()) {
                 String requestPath = urlPathHelper
                         .getPathWithinApplication(request);
