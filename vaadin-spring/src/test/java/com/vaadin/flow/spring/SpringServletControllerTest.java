@@ -22,8 +22,10 @@ import jakarta.servlet.ServletResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockRequestDispatcher;
 import org.springframework.mock.web.MockServletContext;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -50,19 +52,32 @@ class SpringServletControllerTest {
     }
 
     @Test
-    void noRegisteredServlet_throws() {
+    void noRegisteredServlet_forwardsToServletByName() throws Exception {
+        servletContext.registerNamedDispatcher("springServlet",
+                new MockRequestDispatcher("/vaadinServlet"));
+
+        assertNull(controller.handleRequest(request, response));
+
+        assertEquals("/vaadinServlet", response.getForwardedUrl());
+    }
+
+    @Test
+    void noRegisteredServletNorNamedServlet_throws() {
         assertThrows(ServletException.class,
                 () -> controller.handleRequest(request, response));
     }
 
     @Test
-    void unregisteredServlet_noLongerHandlesRequests() {
+    void unregisteredServlet_noLongerHandlesRequests() throws Exception {
         SpringServlet servlet = servlet();
         SpringServletController.register(servlet);
         SpringServletController.unregister(servlet);
+        servletContext.registerNamedDispatcher("springServlet",
+                new MockRequestDispatcher("/vaadinServlet"));
 
-        assertThrows(ServletException.class,
-                () -> controller.handleRequest(request, response));
+        controller.handleRequest(request, response);
+
+        assertEquals("/vaadinServlet", response.getForwardedUrl());
     }
 
     @Test

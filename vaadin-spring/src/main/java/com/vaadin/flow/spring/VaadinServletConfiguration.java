@@ -229,8 +229,9 @@ public class VaadinServletConfiguration {
     /**
      * Makes the controller that hands requests over to the Vaadin servlet.
      * <p>
-     * The controller calls the root mapped {@link SpringServlet} directly, so
-     * the servlet must be loaded on startup.
+     * The controller calls the root mapped {@link SpringServlet} directly. A
+     * servlet that is not loaded on startup gets the requests through a forward
+     * until the container has initialized it.
      *
      * @return the controller handing requests over to the Vaadin servlet
      */

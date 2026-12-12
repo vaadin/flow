@@ -26,7 +26,8 @@ import com.vaadin.flow.server.VaadinServlet;
  * Creates an {@link HttpServletRequestWrapper} instance which returns
  * appropriate {@code servletPath} and {@code pathInfo} (which are expected by
  * {@link VaadinServlet}) when Spring MVC hands a request over to the root
- * mapped Vaadin servlet.
+ * mapped Vaadin servlet. The name dates from when such requests were forwarded
+ * to the servlet.
  *
  * @see <a href="https://jira.spring.io/browse/SPR-17457">Spring issue</a>
  *

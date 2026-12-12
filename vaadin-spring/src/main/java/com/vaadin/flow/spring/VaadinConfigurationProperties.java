@@ -101,13 +101,14 @@ public class VaadinConfigurationProperties {
     private String urlMapping = "/*";
 
     /**
-     * Whether asynchronous operations are supported.
+     * Whether asynchronous operations are supported. When Vaadin is mapped to
+     * the context root, Spring MVC passes requests to Vaadin, so the setting of
+     * the Spring MVC dispatcher servlet applies to them.
      */
     private boolean asyncSupported = true;
 
     /**
-     * Whether servlet is loaded on startup. Ignored when Vaadin is mapped to
-     * the context root, as the servlet is then always loaded on startup.
+     * Whether servlet is loaded on startup.
      */
     private boolean loadOnStartup = true;
 
@@ -489,9 +490,6 @@ public class VaadinConfigurationProperties {
      * server might be incorrectly handled by
      * {@link com.vaadin.flow.spring.security.VaadinSecurityConfigurer} and
      * access to a public view will be denied instead of allowed.
-     * <p>
-     * The value is ignored when Vaadin is mapped to the context root, as the
-     * servlet is then always loaded on startup.
      *
      * @param loadOnStartup
      *            {@code true} to load the servlet on startup, {@code false}

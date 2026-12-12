@@ -85,12 +85,11 @@ public class SpringServlet extends VaadinServlet {
      * mapped to the root ({@code "/*"}). In the case of root mapping a
      * {@link RootMappedCondition} is checked and
      * {@link VaadinServletConfiguration} is applied conditionally. The servlet
-     * is then registered at another path, and Spring MVC passes it every
-     * request that no other Spring handler takes, so that other Spring
-     * endpoints may co-exist with the Vaadin application. A root mapped servlet
-     * must be loaded on startup. This is not needed if you are using non-root
-     * mapping since you are free to use a mapping which doesn't overlap with
-     * any endpoint mapping. In this case use {@code false} for the
+     * is then registered at another path. Spring MVC passes it every request
+     * that no other Spring handler takes, so other Spring endpoints can
+     * co-exist with it. This is not needed if you are using non-root mapping
+     * since you are free to use a mapping which doesn't overlap with any
+     * endpoint mapping. In this case use {@code false} for the
      * {@code rootMapping} parameter.
      *
      * @param context

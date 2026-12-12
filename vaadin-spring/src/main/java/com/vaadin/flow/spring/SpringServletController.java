@@ -15,12 +15,15 @@
  */
 package com.vaadin.flow.spring;
 
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.Servlet;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.slf4j.LoggerFactory;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.Controller;
 
@@ -35,7 +38,9 @@ import org.springframework.web.servlet.mvc.Controller;
  * <p>
  * The servlet stays registered with the container so that push and the
  * bootstrap code find it, and it registers itself here when the container
- * initializes it.
+ * initializes it. Until then, for a servlet that is not loaded on startup, the
+ * request is forwarded to the servlet by name, which makes the container
+ * initialize it.
  */
 class SpringServletController implements Controller {
 
@@ -72,11 +77,27 @@ class SpringServletController implements Controller {
         Object servlet = request.getServletContext()
                 .getAttribute(SERVLET_ATTRIBUTE);
         if (!(servlet instanceof SpringServlet springServlet)) {
-            throw new ServletException(
-                    "The Vaadin servlet mapped to the context root has not "
-                            + "been initialized. It must be loaded on startup.");
+            forwardToUninitializedServlet(request, response);
+            return null;
         }
         ((Servlet) springServlet).service(request, response);
         return null;
+    }
+
+    private static void forwardToUninitializedServlet(
+            HttpServletRequest request, HttpServletResponse response)
+            throws Exception {
+        String servletName = ClassUtils
+                .getShortNameAsProperty(SpringServlet.class);
+        RequestDispatcher dispatcher = request.getServletContext()
+                .getNamedDispatcher(servletName);
+        if (dispatcher == null) {
+            throw new ServletException("No servlet named '" + servletName
+                    + "' is registered to handle Vaadin requests.");
+        }
+        LoggerFactory.getLogger(SpringServletController.class).debug(
+                "Forwarding to the Vaadin servlet mapped to the context root, "
+                        + "as it is not initialized yet");
+        dispatcher.forward(request, response);
     }
 }
