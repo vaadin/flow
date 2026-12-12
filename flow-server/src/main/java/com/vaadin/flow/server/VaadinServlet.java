@@ -145,6 +145,12 @@ public class VaadinServlet extends HttpServlet {
 
             detectFrontendMapping();
             servletInitialized();
+
+            // Integrations that only have the servlet context, such as the
+            // Spring Security request checks, find the service through this
+            // attribute. The first servlet initialized in a context is kept:
+            // the check and the store run under the servlet context lock.
+            vaadinServletContext.getAttribute(VaadinServlet.class, () -> this);
         } finally {
             CurrentInstance.clearAll();
         }
@@ -638,7 +644,25 @@ public class VaadinServlet extends HttpServlet {
                 getService().destroy();
             }
         } finally {
-            isServletInitialized = false;
+            try {
+                unregisterFromContext();
+            } finally {
+                isServletInitialized = false;
+            }
+        }
+    }
+
+    private void unregisterFromContext() {
+        // A servlet that was never initialized has no servlet context
+        if (!isServletInitialized) {
+            return;
+        }
+        // No lock needed: other servlets only store the attribute when it is
+        // empty, so once it holds this servlet only this servlet changes it.
+        VaadinServletContext vaadinContext = new VaadinServletContext(
+                getServletContext());
+        if (vaadinContext.getAttribute(VaadinServlet.class) == this) {
+            vaadinContext.removeAttribute(VaadinServlet.class);
         }
     }
 

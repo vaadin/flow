@@ -28,11 +28,15 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.web.servlet.ServletRegistrationBean;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.test.context.ContextConfiguration;
@@ -42,6 +46,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.di.DefaultInstantiator;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.AnnotationReader;
 import com.vaadin.flow.internal.hilla.FileRouterRequestUtil;
@@ -52,14 +57,18 @@ import com.vaadin.flow.router.Router;
 import com.vaadin.flow.router.internal.NavigationRouteTarget;
 import com.vaadin.flow.router.internal.RouteTarget;
 import com.vaadin.flow.router.internal.RouteUtil;
+import com.vaadin.flow.server.AppShellRegistry;
 import com.vaadin.flow.server.HandlerHelper.RequestType;
 import com.vaadin.flow.server.MockVaadinContext;
 import com.vaadin.flow.server.RouteRegistry;
+import com.vaadin.flow.server.VaadinServlet;
+import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.AnonymousAllowed;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import com.vaadin.flow.server.auth.NavigationContext;
 import com.vaadin.flow.server.auth.RoutePathAccessChecker;
 import com.vaadin.flow.shared.ApplicationConstants;
+import com.vaadin.flow.spring.RootMappedCondition;
 import com.vaadin.flow.spring.SpringBootAutoConfiguration;
 import com.vaadin.flow.spring.SpringSecurityAutoConfiguration;
 import com.vaadin.flow.spring.SpringServlet;
@@ -82,6 +91,8 @@ import static org.mockito.Mockito.when;
         SpringSecurityAutoConfiguration.class })
 class RequestUtilTest {
 
+    private static final MockServletContext SERVLET_CONTEXT = new MockServletContext();
+
     @Autowired
     RequestUtil requestUtil;
 
@@ -95,13 +106,11 @@ class RequestUtilTest {
     private RoutePathAccessChecker accessPathChecker;
 
     @MockitoBean
-    private ServletRegistrationBean<SpringServlet> springServletRegistration;
-
-    @MockitoBean
     private FileRouterRequestUtil fileRouterRequestUtil;
 
     @BeforeEach
     void setUp() {
+        SERVLET_CONTEXT.removeAttribute(VaadinServlet.class.getName());
         accessControl.setEnabled(true);
         // Disable path checker
         when(accessPathChecker.check(any()))
@@ -375,6 +384,37 @@ class RequestUtilTest {
     }
 
     @Test
+    void testRouteRequest_servletNotRegistered() {
+        when(vaadinConfigurationProperties.getUrlMapping()).thenReturn("/*");
+        MockHttpServletRequest request = createRequest(null);
+        request.setServletPath("/");
+        assertFalse(requestUtil.isAnonymousRoute(request));
+        assertFalse(requestUtil.isSecuredFlowRoute(request));
+        assertFalse(requestUtil.isCustomWebIcon(request));
+        assertFalse(requestUtil.isPwaResource(request));
+    }
+
+    @Test
+    void testPwaResource_servletRegisteredAfterFirstRequest_matches() {
+        when(vaadinConfigurationProperties.getUrlMapping()).thenReturn("/*");
+        MockHttpServletRequest request = createRequest("/"
+                + PwaResourcesRequestMatcherTest.CustomOffline.OFFLINE_PATH);
+        request.setServletPath("");
+        assertFalse(requestUtil.isPwaResource(request));
+
+        SpringVaadinServletService service = (SpringVaadinServletService) setupMockServlet()
+                .getService();
+        VaadinServletContext serviceContext = new VaadinServletContext(
+                new MockServletContext());
+        when(service.getContext()).thenReturn(serviceContext);
+        when(service.getInstantiator())
+                .thenReturn(new DefaultInstantiator(service));
+        AppShellRegistry.getInstance(serviceContext)
+                .setShell(PwaResourcesRequestMatcherTest.CustomOffline.class);
+        assertTrue(requestUtil.isPwaResource(request));
+    }
+
+    @Test
     void testApplyUrlMapping_fooMappedServlet_prependMapping() {
         when(vaadinConfigurationProperties.getUrlMapping())
                 .thenReturn("/foo/*");
@@ -582,7 +622,8 @@ class RequestUtilTest {
         DeploymentConfiguration deploymentConfiguration = mock(
                 DeploymentConfiguration.class);
 
-        when(springServletRegistration.getServlet()).thenReturn(servlet);
+        new VaadinServletContext(SERVLET_CONTEXT)
+                .setAttribute(VaadinServlet.class, servlet);
         if (inited) {
             when(servlet.getService()).thenReturn(service);
         }
@@ -659,7 +700,8 @@ class RequestUtilTest {
     static MockHttpServletRequest createRequest(String pathInfo,
             RequestType type, Map<String, String> headers) {
         String uri = (pathInfo == null ? "/" : pathInfo);
-        MockHttpServletRequest r = new MockHttpServletRequest("GET", uri);
+        MockHttpServletRequest r = new MockHttpServletRequest(SERVLET_CONTEXT,
+                "GET", uri);
         r.setPathInfo(pathInfo);
         if (type != null) {
             r.setParameter(ApplicationConstants.REQUEST_TYPE_PARAMETER,
@@ -687,6 +729,26 @@ class RequestUtilTest {
     void testGetUrlMapping_nullMapping_returnsNull() {
         when(vaadinConfigurationProperties.getUrlMapping()).thenReturn(null);
         assertNull(requestUtil.getUrlMapping());
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = { "/foo/*, /foo/*", "NULL, /*" }, nullValues = "NULL")
+    void testGetUrlMapping_noConfigurationPropertiesBean_readsEnvironment(
+            String property, String expected) {
+        MockEnvironment environment = new MockEnvironment();
+        if (property != null) {
+            environment.setProperty(RootMappedCondition.URL_MAPPING_PROPERTY,
+                    property);
+        }
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.setEnvironment(environment);
+            context.register(RequestUtil.class);
+            context.refresh();
+            RequestUtil util = context.getBean(RequestUtil.class);
+            assertEquals(expected, util.getUrlMapping());
+            assertEquals(expected.replace("*", "") + "login",
+                    util.applyUrlMapping("login"));
+        }
     }
 
     @Test

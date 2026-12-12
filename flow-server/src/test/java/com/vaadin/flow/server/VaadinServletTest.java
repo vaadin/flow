@@ -20,6 +20,8 @@ import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -33,6 +35,7 @@ import com.vaadin.flow.internal.ApplicationClassLoaderAccess;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.VaadinContextInitializer;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -40,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
@@ -309,6 +313,31 @@ class VaadinServletTest {
     }
 
     @Test
+    void init_firstServletInContext_registeredUntilDestroyed()
+            throws ServletException {
+        ServletContext servletContext = mockContextWithAttributes();
+        VaadinServletContext vaadinContext = new VaadinServletContext(
+                servletContext);
+        VaadinServlet first = createServletWithService();
+        VaadinServlet second = createServletWithService();
+
+        first.init(mockConfig(servletContext));
+        second.init(mockConfig(servletContext));
+        assertSame(first, vaadinContext.getAttribute(VaadinServlet.class));
+
+        second.destroy();
+        assertSame(first, vaadinContext.getAttribute(VaadinServlet.class));
+
+        first.destroy();
+        assertNull(vaadinContext.getAttribute(VaadinServlet.class));
+    }
+
+    @Test
+    void destroy_servletNotInitialized_doesNotThrow() {
+        assertDoesNotThrow(new VaadinServlet()::destroy);
+    }
+
+    @Test
     void createStaticFileHandler_delegateToStaticFileHandlerFactory() {
         VaadinServlet servlet = new VaadinServlet();
         VaadinService service = mock(VaadinService.class);
@@ -357,10 +386,43 @@ class VaadinServletTest {
     }
 
     private ServletConfig mockConfig() {
+        return mockConfig(mock(ServletContext.class));
+    }
+
+    private ServletConfig mockConfig(ServletContext context) {
         ServletConfig config = mock(ServletConfig.class);
-        ServletContext context = mock(ServletContext.class);
         when(config.getServletContext()).thenReturn(context);
         return config;
+    }
+
+    private static ServletContext mockContextWithAttributes() {
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put(Lookup.class.getName(), mock(Lookup.class));
+        ServletContext context = mock(ServletContext.class);
+        when(context.getAttribute(anyString()))
+                .thenAnswer(invocation -> attributes
+                        .get(invocation.<String> getArgument(0)));
+        doAnswer(invocation -> attributes.put(invocation.getArgument(0),
+                invocation.getArgument(1))).when(context)
+                .setAttribute(anyString(), any());
+        doAnswer(invocation -> attributes.remove(invocation.getArgument(0)))
+                .when(context).removeAttribute(anyString());
+        return context;
+    }
+
+    private static VaadinServlet createServletWithService() {
+        return new VaadinServlet() {
+            @Override
+            protected VaadinServletService createServletService() {
+                return mock(VaadinServletService.class);
+            }
+
+            @Override
+            protected StaticFileHandler createStaticFileHandler(
+                    VaadinService servletService) {
+                return mock(StaticFileHandler.class);
+            }
+        };
     }
 
     private HttpServletRequest createRequest(
