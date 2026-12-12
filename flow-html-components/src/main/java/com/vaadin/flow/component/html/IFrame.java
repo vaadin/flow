@@ -335,9 +335,9 @@ public class IFrame extends HtmlComponent implements HasAriaLabel {
      * application, so its scripts can read the application page and act in the
      * user's session. Passing raw input data to the user will possibly lead to
      * cross-site scripting attacks. For content that is not fully trusted, also
-     * restrict the document with {@link #setSandbox(SandboxType...)}, and do
-     * not combine {@link SandboxType#ALLOW_SCRIPTS} with
-     * {@link SandboxType#ALLOW_SAME_ORIGIN}, since that lets the document
+     * restrict the document with {@link #setSandbox(SandboxType...)}. Do not
+     * combine {@link SandboxType#ALLOW_SCRIPTS} with
+     * {@link SandboxType#ALLOW_SAME_ORIGIN}: together they let the document
      * remove its own sandbox.
      *
      * @param srcdoc
