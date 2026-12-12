@@ -21,13 +21,13 @@
     "@babel/core": "7.29.17",
     "@babel/plugin-transform-react-jsx-development": "7.29.17",
     "@babel/preset-react": "7.29.17",
-    "@babel/types": "7.29.17",
-    "@preact/signals-react": "3.12.0",
+    "@babel/types": "7.29.18",
+    "@preact/signals-react": "3.13.0",
     "@preact/signals-react-transform": "0.8.3",
     "@rolldown/plugin-babel": "0.3.2",
-    "@rollup/plugin-replace": "6.0.3",
-    "@rollup/pluginutils": "5.6.0",
-    "@types/node": "25.9.12",
+    "@rollup/plugin-replace": "6.1.0",
+    "@rollup/pluginutils": "5.6.1",
+    "@types/node": "25.9.13",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
@@ -37,7 +37,7 @@
     "strip-css-comments": "5.0.0",
     "transform-ast": "2.4.4",
     "typescript": "6.0.3",
-    "vite": "8.4.1",
+    "vite": "8.4.2",
     "vite-plugin-checker": "0.14.5"
   },
   "vaadin": {
@@ -54,13 +54,13 @@
       "@babel/core": "7.29.17",
       "@babel/plugin-transform-react-jsx-development": "7.29.17",
       "@babel/preset-react": "7.29.17",
-      "@babel/types": "7.29.17",
-      "@preact/signals-react": "3.12.0",
+      "@babel/types": "7.29.18",
+      "@preact/signals-react": "3.13.0",
       "@preact/signals-react-transform": "0.8.3",
       "@rolldown/plugin-babel": "0.3.2",
-      "@rollup/plugin-replace": "6.0.3",
-      "@rollup/pluginutils": "5.6.0",
-      "@types/node": "25.9.12",
+      "@rollup/plugin-replace": "6.1.0",
+      "@rollup/pluginutils": "5.6.1",
+      "@types/node": "25.9.13",
       "@types/react": "19.3.3",
       "@types/react-dom": "19.3.0",
       "@vitejs/plugin-react": "6.3.1",
@@ -70,9 +70,9 @@
       "strip-css-comments": "5.0.0",
       "transform-ast": "2.4.4",
       "typescript": "6.0.3",
-      "vite": "8.4.1",
+      "vite": "8.4.2",
       "vite-plugin-checker": "0.14.5"
     },
-    "hash": "4bf9039d2d93fe87f0a45127e85110a4fc18ce2409835c36809adf30ec3faa33"
+    "hash": "df92d2c4d4c704773b87d466f27ba030b973d954615739c9112bbdd7d42c293f"
   }
 }
