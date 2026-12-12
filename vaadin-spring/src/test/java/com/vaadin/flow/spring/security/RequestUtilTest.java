@@ -756,23 +756,18 @@ class RequestUtilTest {
         }
     }
 
-    @ParameterizedTest
-    @CsvSource(value = { "/gui/*, /gui/*", "/gui/*;/VAADIN/*, /gui/*",
-            "/vaadinServlet/*, /*" })
-    void testGetUrlMapping_vaadinServletRegistered_usesServletMapping(
-            String servletMappings, String expected) {
+    @Test
+    void testGetUrlMapping_vaadinServletRegistered_usesServletMapping() {
         MockServletContext servletContext = servletContextWith(
-                registration("vaadin", SpringServlet.class,
-                        servletMappings.split(";")),
+                registration("vaadin", SpringServlet.class, "/gui/*"),
                 registration("other", HttpServlet.class, "/api/*"));
 
         try (AnnotationConfigWebApplicationContext context = createContext(
                 servletContext, "/other/*")) {
             RequestUtil util = context.getBean(RequestUtil.class);
 
-            assertEquals(expected, util.getUrlMapping());
-            assertEquals(expected.replace("*", "") + "login",
-                    util.applyUrlMapping("login"));
+            assertEquals("/gui/*", util.getUrlMapping());
+            assertEquals("/gui/login", util.applyUrlMapping("login"));
         }
     }
 

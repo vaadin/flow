@@ -31,7 +31,7 @@ import org.atmosphere.cpr.AtmosphereFramework;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.vaadin.flow.internal.BootstrapHandlerHelper;
+import com.vaadin.flow.internal.VaadinServletRegistrationUtil;
 
 /**
  * Initializer class for JSR 356 websockets.
@@ -253,8 +253,8 @@ public class JSR356WebsocketInitializer implements ServletContextListener {
      */
     protected boolean isVaadinServlet(ServletRegistration servletRegistration,
             ServletContext servletContext) {
-        return BootstrapHandlerHelper.isVaadinServlet(servletRegistration,
-                servletContext);
+        return VaadinServletRegistrationUtil
+                .isVaadinServlet(servletRegistration, servletContext);
     }
 
     private static final Logger getLogger() {

@@ -16,11 +16,9 @@
 package com.vaadin.flow.spring.security;
 
 import jakarta.servlet.ServletContext;
-import jakarta.servlet.ServletRegistration;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Collections;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -42,7 +40,7 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import com.vaadin.flow.component.Component;
-import com.vaadin.flow.internal.BootstrapHandlerHelper;
+import com.vaadin.flow.internal.VaadinServletRegistrationUtil;
 import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.internal.hilla.FileRouterRequestUtil;
 import com.vaadin.flow.router.Location;
@@ -562,53 +560,9 @@ public class RequestUtil {
     }
 
     private String findServletUrlMapping() {
-        ServletContext context = servletContext.getIfAvailable();
-        if (context == null) {
-            return null;
-        }
-        ServletRegistration registration = findVaadinServletRegistration(
-                context);
-        if (registration == null) {
-            return null;
-        }
-        // Returns "/" for a servlet that is only mapped to /vaadinServlet/*,
-        // which is where a root-mapped DispatcherServlet forwards to
-        String mapping = BootstrapHandlerHelper
-                .findFirstUrlMapping(registration);
-        return mapping.endsWith("/") ? (mapping + "*") : mapping;
-    }
-
-    private static ServletRegistration findVaadinServletRegistration(
-            ServletContext context) {
-        VaadinServlet servlet = new VaadinServletContext(context)
-                .getAttribute(VaadinServlet.class);
-        Optional<ServletRegistration> initializedServletRegistration = Optional
-                .ofNullable(servlet).map(VaadinServlet::getServletConfig)
-                .flatMap(BootstrapHandlerHelper::getServletRegistration);
-        if (initializedServletRegistration.isPresent()) {
-            return initializedServletRegistration.get();
-        }
-        // The security configuration is built before the servlet is
-        // initialized, so look for its registration
-        List<? extends ServletRegistration> registrations;
-        try {
-            registrations = context.getServletRegistrations().values().stream()
-                    .filter(registration -> BootstrapHandlerHelper
-                            .isVaadinServlet(registration, context))
-                    .toList();
-        } catch (UnsupportedOperationException e) {
-            // The context handed to a listener that was added
-            // programmatically, e.g. Spring's ContextLoaderListener, doesn't
-            // allow reading servlet registrations
-            LoggerFactory.getLogger(RequestUtil.class).debug(
-                    "Cannot read servlet registrations to find the Vaadin "
-                            + "servlet url mapping",
-                    e);
-            return null;
-        }
-        // Which of several servlets is used is only known once one of them
-        // is initialized
-        return registrations.size() == 1 ? registrations.get(0) : null;
+        return Optional.ofNullable(servletContext.getIfAvailable()).flatMap(
+                VaadinServletRegistrationUtil::findVaadinServletUrlMapping)
+                .orElse(null);
     }
 
     /**

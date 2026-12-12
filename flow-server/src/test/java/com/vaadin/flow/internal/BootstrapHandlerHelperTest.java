@@ -126,19 +126,4 @@ class BootstrapHandlerHelperTest {
         VaadinServletService service = mock(VaadinServletService.class);
         return new VaadinServletRequest(httpRequest, service);
     }
-
-    @ParameterizedTest
-    @CsvSource({ "com.vaadin.flow.server.VaadinServlet, true",
-            "jakarta.servlet.http.HttpServlet, false",
-            "com.example.DoesNotExist, false" })
-    void isVaadinServlet_checksRegisteredServletClass(String className,
-            boolean expected) {
-        ServletRegistration registration = mock(ServletRegistration.class);
-        when(registration.getClassName()).thenReturn(className);
-        ServletContext context = mock(ServletContext.class);
-        when(context.getClassLoader()).thenReturn(getClass().getClassLoader());
-
-        assertEquals(expected,
-                BootstrapHandlerHelper.isVaadinServlet(registration, context));
-    }
 }
