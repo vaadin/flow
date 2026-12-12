@@ -24,7 +24,7 @@ env:
     -Daether.connector.http.retryHandler.count=3
     -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504,403
     -Daether.connector.http.connectionMaxTtl=25
-  # For the Quarkus test resolver, see the note in validation.yml.
+  # For the Quarkus test resolver. See the note in the settings file.
   MAVEN_CONFIG: -gs ${{ github.workspace }}/.github/maven/settings.xml
 jobs:
   native-tests:
