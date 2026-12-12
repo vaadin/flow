@@ -227,11 +227,14 @@ public record JsCall(Class<?> definitionType, String methodName,
      * the annotation that is declared in an interface extending
      * {@link JsInvokers} or {@link JsModuleInvokers}, and that is neither a
      * default nor a static method, declares a call of the method of the same
-     * name on <code>this</code>, which is the element or the module, with the
-     * arguments of the call, the last one spread for a variadic method, and the
-     * value of that call as its result. The arguments are referenced as
-     * <code>$0</code>, <code>$1</code> and so on, in the order of the
-     * parameters:
+     * name on <code>this</code>, which is the element, the module, or the
+     * object that the function given to
+     * {@link Element#executeJs(Class, com.vaadin.flow.dom.JsFunction)} or
+     * {@link com.vaadin.flow.component.page.Page#executeJs(Class, com.vaadin.flow.dom.JsFunction)}
+     * resolves, with the arguments of the call, the last one spread for a
+     * variadic method, and the value of that call as its result. The arguments
+     * are referenced as <code>$0</code>, <code>$1</code> and so on, in the
+     * order of the parameters:
      *
      * <pre>
      * void focus();
