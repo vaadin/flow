@@ -35,6 +35,7 @@ import com.vaadin.flow.server.ErrorEvent;
 import com.vaadin.flow.shared.Registration;
 import com.vaadin.flow.signals.DeniedSignalUsageException;
 import com.vaadin.flow.signals.EffectContext;
+import com.vaadin.flow.signals.MissingSignalUsageException;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.SignalEnvironment;
 import com.vaadin.flow.signals.function.ContextualEffectAction;
@@ -47,10 +48,10 @@ import com.vaadin.flow.signals.impl.UsageTracker;
  * context of a given element's life-cycle.
  * <p>
  * It ultimately creates a Signal effect, i.e. a call to
- * {@link Signal#unboundEffect(EffectAction)}, that is automatically enabled
- * when an element is attached and disabled when the element is detached.
- * Additionally, it provides methods to bind signals to element according to a
- * given value setting function.
+ * {@link Signal#unboundEffect(EffectAction)}, that runs once when created and
+ * is then active while an element is attached and inactive while the element is
+ * detached. Additionally, it provides methods to bind signals to element
+ * according to a given value setting function.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  *
@@ -129,15 +130,22 @@ public final class ElementEffect implements Serializable {
 
     /**
      * Creates a Signal effect that is owned by a given element. The effect is
-     * enabled when the element is attached and automatically disabled when it
-     * is detached.
+     * active while the element is attached and inactive while it is detached.
+     * <p>
+     * The effect runs once right away. If the element is not attached yet, that
+     * run has no UI to use, and an exception thrown by it goes to the uncaught
+     * exception handler of the current thread instead of the session error
+     * handler. This method still throws {@link MissingSignalUsageException} if
+     * the first run reads no signal, even if it failed before reading one.
+     * While the element is attached, the effect runs again whenever a signal it
+     * read has changed. Each time the element is attached, including the first
+     * time, the effect runs if a signal it read has changed since its last run.
      * <p>
      * Example of usage:
      *
      * <pre>
      * Registration effect = ElementEffect.effect(myElement, () -> {
-     *     Notification.show("Element is attached and signal value is "
-     *             + someSignal.get());
+     *     Notification.show("Signal value is " + someSignal.get());
      * });
      * effect.remove(); // to remove the effect when no longer needed
      * </pre>
@@ -160,14 +168,24 @@ public final class ElementEffect implements Serializable {
     }
 
     /**
-     * Creates a context-aware Signal effect that is owned by a given element.
-     * The effect is enabled when the element is attached and automatically
-     * disabled when it is detached. The effect action receives an
-     * {@link EffectContext} providing information about why the effect is
-     * running, allowing the callback to distinguish between the initial
-     * execution, updates triggered by the effect owner's requests, and updates
-     * triggered by background changes (such as a background thread or another
-     * user modifying a shared signal).
+     * Creates a Signal effect that is owned by a given element. The effect is
+     * active while the element is attached and inactive while it is detached.
+     * The effect action receives an {@link EffectContext} providing information
+     * about why the effect is running, allowing the callback to distinguish
+     * between the initial execution, updates triggered by the effect owner's
+     * requests, and updates triggered by background changes (such as a
+     * background thread or another user modifying a shared signal).
+     * <p>
+     * The effect runs once right away. If the element is not attached yet, that
+     * run has no UI to use, and an exception thrown by it goes to the uncaught
+     * exception handler of the current thread instead of the session error
+     * handler. This method still throws {@link MissingSignalUsageException} if
+     * the first run reads no signal, even if it failed before reading one.
+     * While the element is attached, the effect runs again whenever a signal it
+     * read has changed. Each time the element is attached, including the first
+     * time, the effect runs if a signal it read has changed since its last run.
+     * Like the first run, a run on attach has
+     * {@link EffectContext#isInitialRun()} returning {@code true}.
      * <p>
      * Example of usage:
      *
