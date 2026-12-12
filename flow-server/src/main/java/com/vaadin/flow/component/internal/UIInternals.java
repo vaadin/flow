@@ -1436,6 +1436,7 @@ public class UIInternals implements Serializable {
      *
      * @return {@code true} if the changes should be applied within a view
      *         transition, {@code false} otherwise
+     * @since 25.5
      */
     public boolean isViewTransitionRequested() {
         return viewTransitionRequested;
@@ -1451,6 +1452,7 @@ public class UIInternals implements Serializable {
      * @param viewTransitionRequested
      *            {@code true} to apply the changes within a view transition,
      *            {@code false} otherwise
+     * @since 25.5
      */
     public void setViewTransitionRequested(boolean viewTransitionRequested) {
         session.checkHasLock();
