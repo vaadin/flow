@@ -21,6 +21,25 @@ declare var self: ServiceWorkerGlobalScope & {
 // build's files from the precache while those pages still load from it.
 clientsClaim();
 
+// The worker only serves GET requests, but every request of a controlled page
+// is dispatched to its fetch handler. Chromium can drop the beacon a page sends
+// while it is reloaded, the one that closes its UI on the server, when that
+// beacon has to pass through the worker. A static route sends POST requests,
+// the UIDL and push requests among them, to the network without starting the
+// worker, in the browsers that support static routing.
+self.addEventListener('install', (event) => {
+  const routerEvent = event as ExtendableEvent & {
+    addRoutes?: (rules: Array<{ condition: { requestMethod: string }; source: 'network' }>) => Promise<void>;
+  };
+  if (routerEvent.addRoutes) {
+    // A rule the browser rejects only leaves POST requests going through the
+    // fetch handler as before, so it must not fail the installation.
+    event.waitUntil(
+      routerEvent.addRoutes([{ condition: { requestMethod: 'POST' }, source: 'network' }]).catch(() => undefined)
+    );
+  }
+});
+
 declare var OFFLINE_PATH: string; // defined by Webpack/Vite
 
 declare global {
