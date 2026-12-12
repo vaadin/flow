@@ -504,11 +504,12 @@ public class RequestUtil {
      * {@literal "/vaadinServlet/*"} behind a root-mapped
      * {@code DispatcherServlet}, the mapping is {@literal "/*"}. If several
      * Vaadin servlets are registered, the first one to be initialized is used.
+     * Once found, the servlet mapping doesn't change.
      * <p>
-     * The {@code vaadin.urlMapping} property is used instead when no Vaadin
-     * servlet registration can be found, for example before the servlet is
-     * registered. Without Spring Boot it defaults to {@literal "/*"} if the
-     * property is not set.
+     * The {@code vaadin.urlMapping} property is used until the servlet mapping
+     * is known: before the servlet is registered, or before one of several
+     * Vaadin servlets is initialized. Without Spring Boot it defaults to
+     * {@literal "/*"} if the property is not set.
      *
      * @return the url mapping
      * @see VaadinConfigurationProperties#getUrlMapping()

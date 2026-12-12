@@ -102,6 +102,9 @@ public class SpringSecurityAutoConfiguration {
     @Autowired
     private BeanFactory beanFactory;
 
+    @Autowired
+    private ObjectProvider<RequestUtil> requestUtil;
+
     /**
      * Creates the auto configuration. Spring instantiates it.
      */
@@ -221,8 +224,11 @@ public class SpringSecurityAutoConfiguration {
      * Makes the default route path access checker available for security
      * configuration.
      *
+     * The checked paths are relative to the Vaadin servlet url mapping given by
+     * {@link RequestUtil#getUrlMapping()}.
+     *
      * @param vaadinProperties
-     *            vaadin configuration properties
+     *            vaadin configuration properties, not used
      * @param evaluator
      *            URI privileges evaluator
      * @return the default route path access checker
@@ -230,11 +236,12 @@ public class SpringSecurityAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
+    @SuppressWarnings("java:S1172") // kept for API compatibility
     public AccessPathChecker accessPatchChecker(
             VaadinConfigurationProperties vaadinProperties,
             @Lazy WebInvocationPrivilegeEvaluator evaluator) {
         return new SpringAccessPathChecker(evaluator,
-                vaadinProperties.getUrlMapping(),
+                requestUtil.getObject().getUrlMapping(),
                 securityContextHolderStrategy.getObject(),
                 this::getFilterChainProxy, privilegeEvaluatorRequestTransformer
                         .getIfUnique(PathPatternRequestTransformer::new));

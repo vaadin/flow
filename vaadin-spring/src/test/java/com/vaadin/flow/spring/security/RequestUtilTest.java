@@ -777,6 +777,23 @@ class RequestUtilTest {
     }
 
     @Test
+    void testGetUrlMapping_registrationsNotReadable_usesProperty() {
+        // Like the context Spring's ContextLoaderListener gets when it was
+        // added programmatically
+        MockServletContext servletContext = new MockServletContext() {
+            @Override
+            public Map<String, ? extends ServletRegistration> getServletRegistrations() {
+                throw new UnsupportedOperationException();
+            }
+        };
+        try (AnnotationConfigWebApplicationContext context = createContext(
+                servletContext, "/other/*")) {
+            assertEquals("/other/*",
+                    context.getBean(RequestUtil.class).getUrlMapping());
+        }
+    }
+
+    @Test
     void testGetUrlMapping_severalVaadinServlets_usesInitializedServlet() {
         ServletRegistration first = registration("first", SpringServlet.class,
                 "/first/*");
