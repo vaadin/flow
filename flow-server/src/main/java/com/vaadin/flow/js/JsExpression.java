@@ -71,6 +71,12 @@ import com.vaadin.flow.dom.Element;
  * The build fails when no such file is found. Any other path is left as it is
  * written. The build does not recognize regular expression literals, so a quote
  * or <code>//</code> inside one can hide an import that follows it.
+ * <p>
+ * When the bundle lacks the JavaScript of a method, it may be sent to the
+ * browser as a string instead, as described for {@link JsDefinition}. The
+ * browser then runs the expression as it is written. Set
+ * {@link #requiresBundle()} for an expression that the build has to process,
+ * such as one with syntax that has to be transpiled.
  *
  * @see Element#executeJs(Class)
  * @see JsSnippets#of(Class)
@@ -87,4 +93,21 @@ public @interface JsExpression {
      * @return the expression
      */
     String value();
+
+    /**
+     * Whether the expression only works as the build writes it into the bundle,
+     * so that it is never sent to the browser as a string. Set it for an
+     * expression that the build has to process, such as one with syntax that
+     * has to be transpiled for the supported browsers.
+     * <p>
+     * An expression with a dynamic <code>import()</code> of a literal path that
+     * is not a URL, such as a <code>./</code> path or an npm package name,
+     * needs the bundle too, since only the build resolves the path. The build
+     * finds such an import on its own, so the attribute is not needed for it.
+     * Set it for an import whose path is computed.
+     *
+     * @return <code>true</code> if the expression always runs from the bundle,
+     *         <code>false</code> by default
+     */
+    boolean requiresBundle() default false;
 }

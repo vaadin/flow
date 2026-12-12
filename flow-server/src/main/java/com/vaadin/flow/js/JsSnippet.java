@@ -37,9 +37,11 @@ import com.vaadin.flow.dom.JsFunction;
  * expression runs when the invoker calls that function, as described for
  * {@link JsFunctionParameterNames}. Nothing is compiled from a string in the
  * browser, so a snippet passed that way works under a content security policy
- * that does not allow <code>unsafe-eval</code>. Passed to
- * {@link Element#executeJs(String, Object...)} it works as well, but the
- * expression of that call is itself compiled from a string.
+ * that does not allow <code>unsafe-eval</code>. When the bundle lacks the
+ * function, it may be sent as a string instead, as described for
+ * {@link JsDefinition}. Passed to {@link Element#executeJs(String, Object...)}
+ * it works as well, but the expression of that call is itself compiled from a
+ * string.
  * <p>
  * A snippet has no identity on the client and no lifetime. Passing the same
  * snippet to several invocations creates its function once per invocation, and

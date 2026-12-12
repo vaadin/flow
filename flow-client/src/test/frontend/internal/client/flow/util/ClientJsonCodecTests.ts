@@ -213,6 +213,18 @@ describe('ClientJsonCodec', () => {
         expect(fn).to.throw('No JavaScript in the bundle for constructor');
       });
 
+      it('compiles the function from the source the server sends when the bundle lacks it', () => {
+        // Beyond the Java suite: the source form of @v-fn is new in the port.
+        // The source is what the bundle would register, for a snippet
+        // called with `a`
+        const source = 'function ($0, ...$1) {\n  return function (a) {\nreturn [$0, $1, a, this];\n  };\n}';
+        const json = { '@v-fn': { src: source, captures: [10, { '@v-node': 5 }, 'x'] } };
+
+        const fn = decodeWithTypeInfo(tree, json) as (this: unknown, ...args: unknown[]) => unknown;
+
+        expect(fn.call('caller', 5)).to.deep.equal([10, [domNode, 'x'], 5, 'caller']);
+      });
+
       it('answers a function missing from the bundle with one that throws when called', () => {
         // Beyond the Java suite: the id form of @v-fn is new in the port.
         const fn = decodeWithTypeInfo(tree, { '@v-fn': { id: 'fn-id', captures: [] } }) as () => unknown;

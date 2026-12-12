@@ -15,12 +15,17 @@
  */
 package com.vaadin.flow.internal;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
@@ -31,11 +36,15 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -222,6 +231,118 @@ class BundleUtilsTest {
                 NoConfigurationJs.class, () -> List.of("dead")));
 
         verifyNoInteractions(logger);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, f00d, true", "true, dead, false",
+            // Built before the stats listed the functions
+            "false, dead, true" })
+    void isJsFunctionBundled_answersFromTheListedFunctions(
+            boolean statsListFunctions, String functionId, boolean expected) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(true);
+        runCheck(mock(Logger.class), true, statsListFunctions,
+                () -> assertEquals(expected, BundleUtils
+                        .isJsFunctionBundled(functionId, configuration)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "DEVELOPMENT_BUNDLE, f00d, true",
+            "DEVELOPMENT_BUNDLE, dead, false",
+            // The development server serves every function
+            "DEVELOPMENT_FRONTEND_LIVERELOAD, dead, true" })
+    void isJsFunctionBundled_developmentMode_answersFromTheDevelopmentBundle(
+            Mode mode, String functionId, boolean expected,
+            @TempDir File projectFolder) throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(mode,
+                projectFolder);
+        writeDevBundleStats(projectFolder, "f00d");
+
+        assertEquals(expected,
+                BundleUtils.isJsFunctionBundled(functionId, configuration));
+    }
+
+    @Test
+    void isJsFunctionBundled_developmentBundleRebuiltOnRestart_answersFromTheNewBundle(
+            @TempDir File projectFolder) throws IOException {
+        writeDevBundleStats(projectFolder, "f00d");
+        assertFalse(BundleUtils.isJsFunctionBundled("beef",
+                developmentConfiguration(Mode.DEVELOPMENT_BUNDLE,
+                        projectFolder)));
+
+        // A restart, which rebuilds the bundle, starts with a new configuration
+        writeDevBundleStats(projectFolder, "beef");
+
+        assertTrue(BundleUtils.isJsFunctionBundled("beef",
+                developmentConfiguration(Mode.DEVELOPMENT_BUNDLE,
+                        projectFolder)));
+    }
+
+    @Test
+    void isJsFunctionBundled_developmentBundle_readOncePerConfiguration(
+            @TempDir File projectFolder) throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(
+                Mode.DEVELOPMENT_BUNDLE, projectFolder);
+        writeDevBundleStats(projectFolder, "f00d");
+        assertTrue(BundleUtils.isJsFunctionBundled("f00d", configuration));
+
+        // Without the stats, every function would count as bundled
+        FileUtils.deleteDirectory(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"));
+
+        assertFalse(BundleUtils.isJsFunctionBundled("dead", configuration),
+                "the bundle is not rebuilt while the application runs, so its stats should not be read again for every call");
+    }
+
+    private static DeploymentConfiguration developmentConfiguration(Mode mode,
+            File projectFolder) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.getMode()).thenReturn(mode);
+        when(configuration.getProjectFolder()).thenReturn(projectFolder);
+        when(configuration.getBuildFolder()).thenReturn("target");
+        return configuration;
+    }
+
+    private static void writeDevBundleStats(File projectFolder,
+            String functionId) throws IOException {
+        File stats = new File(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"),
+                "config/stats.json");
+        stats.getParentFile().mkdirs();
+        Files.writeString(stats.toPath(),
+                "{\"jsDefinitionFunctionIds\":[\"" + functionId + "\"]}");
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "OFF, false", "WARN, true", "STRICT, true" })
+    void checkJsFunctionsBundled_runsWithoutBundle_logsOnlyWhenStringsAreRefused(
+            ContentSecurityPolicyMode mode, boolean logged) {
+        Logger logger = mock(Logger.class);
+
+        runCheck(logger, true, true, () -> {
+            when(VaadinService.getCurrent().getDeploymentConfiguration()
+                    .getContentSecurityPolicyMode()).thenReturn(mode);
+            // A class of its own per mode, as each class is checked once
+            BundleUtils.checkJsFunctionsBundled(switch (mode) {
+            case OFF -> StringCapableJs.class;
+            case WARN -> WarnedStringJs.class;
+            case STRICT -> RefusedStringJs.class;
+            }, () -> List.of("dead"), true);
+        });
+
+        verify(logger, times(logged ? 1 : 0)).error(contains("@Uses({}.class)"),
+                any(), any(), any());
+    }
+
+    interface WarnedStringJs {
+    }
+
+    interface RefusedStringJs {
+    }
+
+    interface StringCapableJs {
     }
 
     /**

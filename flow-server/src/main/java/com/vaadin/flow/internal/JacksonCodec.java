@@ -315,12 +315,19 @@ public class JacksonCodec {
      * interface declares, a {@link JsFunction} or one of a type that a
      * component or an application declares. The bundle has the JavaScript and
      * the parameter names, so all the client needs is which function to call
-     * with the captures.
+     * with the captures. When the bundle lacks the function and the browser may
+     * compile a string, the function is sent as its source instead, see
+     * {@link JsDefinitionProxy#isSentAsExpression(JsCall)}.
      */
     private static JsonNode encodeDeclaredSnippet(JsCall declaredCall) {
         ObjectMapper mapper = JacksonUtils.getMapper();
         ObjectNode payload = mapper.createObjectNode();
-        payload.put("id", declaredCall.getFunctionId());
+        if (JsDefinitionProxy.isSentAsExpression(declaredCall)) {
+            payload.put("src",
+                    JsDefinitionProxy.renderSnippetSource(declaredCall));
+        } else {
+            payload.put("id", declaredCall.getFunctionId());
+        }
         ArrayNode captures = mapper.createArrayNode();
         for (Object capture : declaredCall.flattenArguments()) {
             captures.add(encodeWithTypeInfo(capture));

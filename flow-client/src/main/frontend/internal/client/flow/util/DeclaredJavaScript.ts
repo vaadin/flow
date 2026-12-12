@@ -87,3 +87,28 @@ export function getNameOf(functionId: string): string {
 export function describeMissingFunction(functionId: string): string {
   return `No JavaScript in the bundle for ${getNameOf(functionId)}. The build collects the JavaScript of @JsDefinition interfaces, @EventData values and @DomEvent filters, but did not collect this one.`;
 }
+
+/**
+ * The functions compiled from the source that the server sends for a snippet
+ * whose function the bundle lacks, by that source, so that each is compiled
+ * once.
+ */
+const compiledSnippets = new Map<string, DeclaredFunction>();
+
+/**
+ * Compiles the function that the bundle would register for a snippet, from the
+ * source the server sends when the bundle lacks it. The server sends it only
+ * when the Content Security Policy mode lets the browser compile a string. The
+ * function takes the captures and returns the value of the snippet, as one
+ * that {@link findDeclaredSnippet} finds does.
+ */
+export function compileSnippetSource(source: string): DeclaredFunction {
+  let snippet = compiledSnippets.get(source);
+  if (snippet === undefined) {
+    // In strict mode, as the module of the bundle runs it
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- a @JsDefinition snippet that the bundle lacks, sent as a string like JsFunction.of
+    snippet = new Function(`'use strict'; return ${source};`)() as DeclaredFunction;
+    compiledSnippets.set(source, snippet);
+  }
+  return snippet;
+}

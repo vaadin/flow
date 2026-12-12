@@ -34,6 +34,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -60,6 +61,7 @@ import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.flow.shared.Registration;
 
@@ -72,9 +74,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -575,6 +579,67 @@ public class ElementListenersTest
         assertFalse(settings.has(JsonConstants.EVENT_SETTINGS_CAPTURES));
         // The server reads the value under the expression, as before
         assertEquals(Set.of(expression), ns.getExpressions("foo"));
+    }
+
+    @Test
+    void notBundled_expressionSentAsExpressionAndSnippetAsSource() {
+        String expression = "event.clientX - element.offsetLeft";
+        ElementListenerMap.addBundledEventData(
+                ns.add("foo", noOp).addEventData(JS.closestTag(".container")),
+                List.of(expression));
+
+        ObjectNode settings;
+        try (MockedStatic<JsDefinitionProxy> proxy = mockStatic(
+                JsDefinitionProxy.class, CALLS_REAL_METHODS)) {
+            proxy.when(() -> JsDefinitionProxy.isSentWithoutBundle(
+                    BundledEventData.getFunctionId(expression)))
+                    .thenReturn(true);
+            proxy.when(() -> JsDefinitionProxy.isSentAsExpression(any()))
+                    .thenReturn(true);
+            settings = eventSettings(ns, "foo");
+        }
+
+        // The client compiles the key, as for any other expression
+        assertEquals("false", settings.get(expression).toString());
+        JsonNode snippet = settings.get(ElementListenerMap
+                .getEventDataKey(JS.closestTag(".container")));
+        assertFalse(snippet.has(JsonConstants.EVENT_SETTINGS_FUNCTION));
+        assertEquals(
+                JsDefinitionProxy.renderSnippetSource(
+                        JS.closestTag(".container").getDeclaredCall()),
+                snippet.get(JsonConstants.EVENT_SETTINGS_SOURCE).asString());
+        assertEquals("[\".container\"]",
+                snippet.get(JsonConstants.EVENT_SETTINGS_CAPTURES).toString());
+    }
+
+    @Test
+    void notBundled_sideEffectAndElementEntriesSentAsExpressions() {
+        String filter = "event.button === 0";
+        String conditional = "(" + filter + ") && event.preventDefault()";
+        String element = JsonConstants.MAP_STATE_NODE_EVENT_DATA
+                + "event.target";
+        DomListenerRegistration registration = ns.add("click", noOp);
+        ElementListenerMap.setBundledFilter(registration, filter);
+        registration.preventDefault();
+        ElementListenerMap.addBundledEventData(registration, List.of(element));
+
+        ObjectNode settings;
+        try (MockedStatic<JsDefinitionProxy> proxy = mockStatic(
+                JsDefinitionProxy.class, CALLS_REAL_METHODS)) {
+            proxy.when(() -> JsDefinitionProxy.isSentWithoutBundle(anyString()))
+                    .thenReturn(true);
+            settings = eventSettings(ns, "click");
+        }
+
+        // Sent as expressions, so the client runs the side effect and maps the
+        // element from the key alone
+        assertEquals(Set.of(filter, conditional, element),
+                Set.copyOf(JacksonUtils.getKeys(settings)));
+        // Only the debounce settings, as for any other expression: the filter
+        // is the one that holds the event back
+        assertEquals("true", settings.get(filter).toString());
+        assertEquals("false", settings.get(conditional).toString());
+        assertEquals("false", settings.get(element).toString());
     }
 
     @Test

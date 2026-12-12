@@ -377,6 +377,29 @@ class BuildFrontendUtilTest {
     }
 
     @Test
+    void updateBuildFile_tokenExisting_reuseProductionBundleFlagFollowsTheBuild()
+            throws Exception {
+        File tokenFile = prepareAndAssertTokenFile();
+
+        when(adapter.reuseProductionBundle()).thenReturn(true);
+        BuildFrontendUtil.updateBuildFile(adapter, false, false);
+        JsonNode reusing = JacksonUtils
+                .readTree(Files.readString(tokenFile.toPath()));
+        assertTrue(
+                reusing.path(InitParameters.REUSE_PRODUCTION_BUNDLE)
+                        .asBoolean(false),
+                "The application must know that its bundle may lack JavaScript");
+
+        // A later build of the bundle must not leave the flag behind
+        when(adapter.reuseProductionBundle()).thenReturn(false);
+        BuildFrontendUtil.updateBuildFile(adapter, false, false);
+        JsonNode building = JacksonUtils
+                .readTree(Files.readString(tokenFile.toPath()));
+        assertFalse(building.has(InitParameters.REUSE_PRODUCTION_BUNDLE),
+                "Unexpected reuse flag in " + building);
+    }
+
+    @Test
     void updateBuildFile_tokenExisting_licenseRequiredAndSubscriptionKey_dauFlagAdded()
             throws Exception {
         File tokenFile = prepareAndAssertTokenFile();

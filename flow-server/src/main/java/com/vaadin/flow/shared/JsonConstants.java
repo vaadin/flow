@@ -404,6 +404,16 @@ public class JsonConstants implements Serializable {
 
     /**
      * Key in the settings of a declared snippet that the client runs when an
+     * event occurs, in place of {@link #EVENT_SETTINGS_FUNCTION}. The value is
+     * the source of the function that the bundle would register for the
+     * snippet, which the client compiles. It is sent only when the bundle lacks
+     * the function and the Content Security Policy mode lets the browser
+     * compile a string.
+     */
+    public static final String EVENT_SETTINGS_SOURCE = "j";
+
+    /**
+     * Key in the settings of a declared snippet that the client runs when an
      * event occurs. The value is the debounce settings: <code>false</code>,
      * <code>true</code> or <code>[[timeout, phase, ...], ...]</code>.
      * 

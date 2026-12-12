@@ -142,6 +142,18 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
     private boolean forceProductionBuild;
 
     /**
+     * Setting this to {@code true} makes the build use the production bundle it
+     * already has, the pre-compiled one or the one of the project, and never
+     * build one. JavaScript of {@code @JsDefinition} interfaces, event data and
+     * event filters that the bundle lacks is then sent to the browser as a
+     * string. The build fails when the application needs a new bundle for
+     * anything else, and the application does not start with a Content Security
+     * Policy mode other than {@code off}.
+     */
+    @Parameter(property = InitParameters.REUSE_PRODUCTION_BUNDLE, defaultValue = "false")
+    private boolean reuseProductionBundle;
+
+    /**
      * Control cleaning of generated frontend files when executing
      * 'build-frontend'.
      *
@@ -328,6 +340,11 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
     @Override
     public boolean forceProductionBuild() {
         return forceProductionBuild;
+    }
+
+    @Override
+    public boolean reuseProductionBundle() {
+        return reuseProductionBundle;
     }
 
     @Override

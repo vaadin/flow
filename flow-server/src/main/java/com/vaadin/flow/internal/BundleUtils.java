@@ -18,16 +18,21 @@ package com.vaadin.flow.internal;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
@@ -35,6 +40,9 @@ import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.server.AbstractConfiguration;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 
 /**
@@ -61,6 +69,21 @@ public final class BundleUtils {
      */
     private static final Set<String> checkedJsFunctionDeclarers = ConcurrentHashMap
             .newKeySet();
+
+    /**
+     * The function identifiers listed in {@link #cachedStatsJson}, read from it
+     * once.
+     */
+    private static final AtomicReference<@Nullable BundledJsFunctionIds> cachedJsFunctionIds = new AtomicReference<>();
+
+    /**
+     * What the bundle of each application in development mode registers, read
+     * once per configuration, as it is looked up for every call that is sent.
+     * An application that restarts, and may have rebuilt its bundle, gets a new
+     * configuration. Weak, so that a stopped application is not kept.
+     */
+    private static final Map<AbstractConfiguration, DevBundleJsFunctionIds> devBundleJsFunctionIds = Collections
+            .synchronizedMap(new WeakHashMap<>());
 
     private BundleUtils() {
         // Util methods only
@@ -219,23 +242,47 @@ public final class BundleUtils {
      */
     public static void checkJsFunctionsBundled(Class<?> declaringType,
             Supplier<Collection<String>> functionIds) {
+        checkJsFunctionsBundled(declaringType, functionIds, false);
+    }
+
+    /**
+     * Logs an error when the production bundle does not carry a function that
+     * the given class declares JavaScript for, as
+     * {@link #checkJsFunctionsBundled(Class, Supplier)} does, unless the
+     * JavaScript can run without the bundle and the Content Security Policy
+     * mode is {@link ContentSecurityPolicyMode#OFF OFF}. A missing function is
+     * then sent as a string instead.
+     *
+     * @param declaringType
+     *            the JavaScript definition or event type that declares the
+     *            functions, not <code>null</code>
+     * @param functionIds
+     *            the identifiers of the functions that the class declares,
+     *            asked for only when the class is checked, not
+     *            <code>null</code>
+     * @param runsWithoutBundle
+     *            whether the JavaScript of the class can be sent as a string
+     *            when the bundle lacks it
+     */
+    public static void checkJsFunctionsBundled(Class<?> declaringType,
+            Supplier<Collection<String>> functionIds,
+            boolean runsWithoutBundle) {
         VaadinService service = VaadinService.getCurrent();
         // A service mocked for a test may have no configuration
         DeploymentConfiguration configuration = service == null ? null
                 : service.getDeploymentConfiguration();
         if (configuration == null || !configuration.isProductionMode()
+                || (runsWithoutBundle && configuration
+                        .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF)
                 || !checkedJsFunctionDeclarers.add(declaringType.getName())) {
             return;
         }
-        JsonNode bundled = loadStatsJson()
-                .get(JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
-        if (bundled == null || !bundled.isArray()) {
+        Set<String> bundledIds = loadBundledJsFunctionIds();
+        if (bundledIds == null) {
             // Built before the stats listed the functions, so there is nothing
             // to tell a missing function by
             return;
         }
-        Set<String> bundledIds = new HashSet<>();
-        bundled.forEach(id -> bundledIds.add(id.asString()));
         if (!bundledIds.containsAll(functionIds.get())) {
             String name = declaringType.getSimpleName();
             getLogger().error("{} declares JavaScript that was not included"
@@ -246,6 +293,109 @@ public final class BundleUtils {
                     + " to a class that the application uses.",
                     declaringType.getName(), name, name);
         }
+    }
+
+    /**
+     * Checks whether the bundle that the browser runs registers the function
+     * with the given identifier, which the client looks up the JavaScript of a
+     * {@code @JsDefinition} call by. That is the production bundle in
+     * production mode and the development bundle in development mode without
+     * the development server. With the development server, the browser gets
+     * every function from it, so every function counts as registered.
+     * <p>
+     * A bundle whose stats do not list the functions it registers, such as one
+     * built before they were listed, is taken to register every function.
+     *
+     * @param functionId
+     *            the identifier of the function, not <code>null</code>
+     * @param configuration
+     *            the configuration of the application, not <code>null</code>
+     * @return <code>true</code> if the bundle registers the function or does
+     *         not list the functions it registers, <code>false</code> otherwise
+     */
+    public static boolean isJsFunctionBundled(String functionId,
+            AbstractConfiguration configuration) {
+        Set<String> bundledIds;
+        if (configuration.isProductionMode()) {
+            bundledIds = loadBundledJsFunctionIds();
+        } else {
+            DevBundleJsFunctionIds cached = devBundleJsFunctionIds
+                    .get(configuration);
+            if (cached == null) {
+                cached = loadDevBundleJsFunctionIds(configuration);
+                if (cached == null) {
+                    return true;
+                }
+                devBundleJsFunctionIds.put(configuration, cached);
+            }
+            bundledIds = cached.ids();
+        }
+        return bundledIds == null || bundledIds.contains(functionId);
+    }
+
+    /**
+     * Reads which functions the browser gets from the development bundle of the
+     * given application, or <code>null</code> when that can not be read now, so
+     * that the next call tries again.
+     */
+    private static @Nullable DevBundleJsFunctionIds loadDevBundleJsFunctionIds(
+            AbstractConfiguration configuration) {
+        if (configuration.getMode() != Mode.DEVELOPMENT_BUNDLE) {
+            // The development server serves every function
+            return new DevBundleJsFunctionIds(null);
+        }
+        try {
+            URL stats = DevBundleUtils.findBundleFile(
+                    configuration.getProjectFolder(),
+                    configuration.getBuildFolder(), "config/stats.json");
+            if (stats == null) {
+                return new DevBundleJsFunctionIds(null);
+            }
+            return new DevBundleJsFunctionIds(readJsFunctionIds(
+                    JacksonUtils.readTree(FileIOUtils.urlToString(stats))));
+        } catch (IOException e) {
+            getLogger().debug(
+                    "Could not read the stats of the development bundle", e);
+            return null;
+        }
+    }
+
+    /**
+     * The functions a development bundle registers, or <code>null</code> when
+     * every function counts as registered.
+     */
+    private record DevBundleJsFunctionIds(@Nullable Set<String> ids) {
+    }
+
+    /**
+     * Gets the identifiers of the functions that the production bundle
+     * registers, or <code>null</code> when its stats do not list them. The set
+     * is kept for as long as {@link #loadStatsJson()} answers with the same
+     * stats, as it is looked up for every call that is sent.
+     */
+    private static @Nullable Set<String> loadBundledJsFunctionIds() {
+        ObjectNode stats = loadStatsJson();
+        BundledJsFunctionIds cached = cachedJsFunctionIds.get();
+        if (cached != null && cached.stats() == stats) {
+            return cached.ids();
+        }
+        Set<String> ids = readJsFunctionIds(stats);
+        cachedJsFunctionIds.set(new BundledJsFunctionIds(stats, ids));
+        return ids;
+    }
+
+    private static @Nullable Set<String> readJsFunctionIds(JsonNode stats) {
+        JsonNode bundled = stats.get(JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        if (bundled == null || !bundled.isArray()) {
+            return null;
+        }
+        Set<String> collected = new HashSet<>();
+        bundled.forEach(id -> collected.add(id.asString()));
+        return Collections.unmodifiableSet(collected);
+    }
+
+    private record BundledJsFunctionIds(ObjectNode stats,
+            @Nullable Set<String> ids) {
     }
 
     private static Logger getLogger() {

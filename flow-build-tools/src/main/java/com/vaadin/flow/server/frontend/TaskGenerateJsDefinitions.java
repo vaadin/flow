@@ -221,6 +221,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final Pattern DYNAMIC_IMPORT = Pattern.compile(
             "(?<![\\w$.])import\\s*\\(\\s*(['\"`])[^'\"`]*\\1(?=\\s*[),])");
 
+    // The scheme of an absolute URL, which the browser resolves on its own
+    private static final Pattern URL_SCHEME = Pattern
+            .compile("[a-zA-Z][a-zA-Z\\d+.-]*:");
+
     // A name as nameOf renders it, with the interface it names in the group
     private static final Pattern DEFINITION_NAME = Pattern.compile(
             "^window\\.Vaadin\\.Flow\\.jsDefinitionNames\\[\"[^\"]*\"\\] = \"([^\"/]+)\\.[^.\"/]+/\\d+\";$",
@@ -310,10 +314,15 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      *            what to log about the definitions and the modules that the
      *            functions import, which a caller that writes the file logs, so
      *            that a build rendering the file more than once logs it once
+     * @param requiringBundle
+     *            the identifiers of the functions whose JavaScript only works
+     *            from the bundle, which the server never sends as a string; the
+     *            others can be sent as a string when the bundle lacks them and
+     *            the Content Security Policy mode allows it
      */
     record Rendered(String content, Map<String, String> functionIds,
             Map<String, List<String>> names, List<String> imports,
-            Issues issues) {
+            Issues issues, Set<String> requiringBundle) {
     }
 
     /**
@@ -322,11 +331,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * <code>null</code> when it registers none, what it is written as, the
      * paths of the modules it imports, and which module it imports can not be
      * found and why, which stops a build and keeps it out of a file written
-     * while the application runs.
+     * while the application runs, and whether its JavaScript only works from
+     * the bundle.
      */
     private record RenderedFunction(String id, String declaredBy, String name,
             String text, List<String> imports, @Nullable ImportIssue unresolved,
-            List<ImportIssue> undeclaredPackages) {
+            List<ImportIssue> undeclaredPackages, boolean requiresBundle) {
     }
 
     /**
@@ -1018,6 +1028,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 renderEventDataFunctions(eventTypes, definitions, withNames));
 
         List<String> lines = new ArrayList<>(renderHeader(withNames));
+        Set<String> requiringBundle = new TreeSet<>();
         Map<String, String> functionIds = new LinkedHashMap<>();
         Map<String, List<String>> names = new LinkedHashMap<>();
         Set<String> imports = new TreeSet<>();
@@ -1037,6 +1048,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             // The identifier is a hash of the JavaScript, so a function
             // declared twice is one function, which the first one names
             functionIds.putIfAbsent(function.id(), function.declaredBy());
+            if (function.requiresBundle()) {
+                requiringBundle.add(function.id());
+            }
             if (function.name() != null) {
                 // The file assigns the name of each, so the last one is what
                 // a browser has, and any of them is right for the function
@@ -1047,7 +1061,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         lines.addAll(FOOTER);
         return new Rendered(String.join(System.lineSeparator(), lines),
                 functionIds, names, List.copyOf(imports),
-                Issues.of(invalid, functions, misplacedImports));
+                Issues.of(invalid, functions, misplacedImports),
+                Set.copyOf(requiringBundle));
     }
 
     /**
@@ -1125,7 +1140,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     declaringClassOf.get(functionId),
                     withNames ? declaredBy.get(functionId) : null,
                     String.join(System.lineSeparator(), lines), List.of(), null,
-                    List.of()));
+                    List.of(), false));
         });
         return functions;
     }
@@ -1229,6 +1244,30 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             }
             return List.of();
         }
+    }
+
+    /**
+     * The JavaScript definitions of the given ones that declare JavaScript that
+     * only works from the bundle, which the server never sends as a string, see
+     * {@link Rendered#requiringBundle()}. That is the case for a definition
+     * that can not run without the bundle at all, and for one with a dynamic
+     * import of a literal path that only the build resolves, see
+     * {@link #hasImportOnlyTheBuildResolves(String)}.
+     *
+     * @param definitions
+     *            the JavaScript definitions to check, not <code>null</code>
+     * @return those that need the bundle or declare no JavaScript that can be
+     *         rendered, empty when none does
+     */
+    public static List<Class<?>> findRequiringBundle(
+            Collection<Class<?>> definitions) {
+        return definitions.stream().filter(definition -> {
+            Rendered rendered = render(List.of(definition), List.of(), false);
+            // One that is left out as invalid is kept, so it is not taken
+            // for one that runs without the bundle
+            return rendered.functionIds().isEmpty()
+                    || !rendered.requiringBundle().isEmpty();
+        }).toList();
     }
 
     /**
@@ -1596,6 +1635,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             return List.of();
         }
         boolean snippets = kind == Kind.SNIPPETS;
+        boolean runsWithoutBundle = JsDefinitionProxy
+                .canRunWithoutBundle(definition, kind);
         List<Method> methods = new ArrayList<>();
         // Not getMethods(), whose inherited methods keep the annotations they
         // had before the interface declaring them was hotswapped
@@ -1637,14 +1678,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 // Its arguments are captured, and the parameters it is called
                 // with are those of a function around the expression, whose
                 // `this` is whatever the invoker calls it with.
-                function.add(String.format(
-                        "window.Vaadin.Flow.jsSnippets[%s] = function (%s) {",
-                        functionId, parameters));
-                function.add(String.format("  return function (%s) {", String
-                        .join(", ", JsCall.getFunctionParameterNames(method))));
-                function.add(expression);
-                function.add("  };");
-                function.add("};");
+                List<String> snippet = JsDefinitionProxy.renderSnippetFunction(
+                        method.getParameterCount(), method.isVarArgs(),
+                        JsCall.getFunctionParameterNames(method), expression);
+                function.add("window.Vaadin.Flow.jsSnippets[" + functionId
+                        + "] = " + snippet.get(0));
+                function.addAll(snippet.subList(1, snippet.size() - 1));
+                function.add(snippet.get(snippet.size() - 1) + ";");
             } else {
                 // The element the definition was obtained from is the `this`
                 // of a call - the same contract as an executeJs expression
@@ -1701,10 +1741,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                         "window.Vaadin.Flow.jsDefinitionNames[%s] = %s;",
                         functionId, quote(nameOf(definition, method))));
             }
+            boolean requiresBundle = !runsWithoutBundle
+                    || hasImportOnlyTheBuildResolves(declared);
             functions.add(new RenderedFunction(rawId, definition.getName(),
                     withNames ? nameOf(definition, method) : null,
                     String.join(System.lineSeparator(), function), importPaths,
-                    unresolved, undeclaredPackages));
+                    unresolved, undeclaredPackages, requiresBundle));
         }
         return functions;
     }
@@ -1740,6 +1782,31 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * @return the imports, in the order of the JavaScript
      */
     static List<DynamicImport> findDynamicImports(String expression) {
+        return findLiteralDynamicImports(expression).stream()
+                .filter(dynamicImport -> dynamicImport.path().startsWith("./"))
+                .toList();
+    }
+
+    /**
+     * Tells whether the given JavaScript has a dynamic import of a literal path
+     * that only the build resolves, which fails in the browser when the
+     * JavaScript is sent as a string. That is every path but a URL, such as a
+     * <code>./</code> path or the name of an npm package.
+     *
+     * @param expression
+     *            the JavaScript, not <code>null</code>
+     * @return <code>true</code> if the JavaScript has such an import
+     */
+    static boolean hasImportOnlyTheBuildResolves(String expression) {
+        return findLiteralDynamicImports(expression).stream()
+                .map(DynamicImport::path).anyMatch(path -> !path.startsWith("/")
+                        && !URL_SCHEME.matcher(path).lookingAt());
+    }
+
+    // The dynamic imports whose module is a literal path, in the order of the
+    // JavaScript, leaving out those in a comment or a string
+    private static List<DynamicImport> findLiteralDynamicImports(
+            String expression) {
         String code = StringUtil.blankCommentsAndStrings(expression);
         List<DynamicImport> imports = new ArrayList<>();
         Matcher matcher = DYNAMIC_IMPORT.matcher(code);
@@ -1747,8 +1814,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             int start = matcher.start(1);
             int end = matcher.end();
             String path = expression.substring(start + 1, end - 1);
-            if (path.startsWith("./") && path.indexOf('\\') < 0
-                    && path.indexOf('\n') < 0 && !path.contains("${")) {
+            if (path.indexOf('\\') < 0 && path.indexOf('\n') < 0
+                    && !path.contains("${")) {
                 imports.add(new DynamicImport(path, start, end));
             }
         }

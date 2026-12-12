@@ -41,6 +41,7 @@ import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractConfiguration;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.frontend.Options;
@@ -153,6 +154,12 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             // only a build produces, so a change can only be reported
             missing = TaskGenerateJsDefinitions
                     .findMissingFromGeneratedFile(options, definitions);
+            if (service.getDeploymentConfiguration()
+                    .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF) {
+                // The server sends the JavaScript of the others as a string
+                missing = TaskGenerateJsDefinitions
+                        .findRequiringBundle(missing);
+            }
         }
 
         if (!missing.isEmpty()) {

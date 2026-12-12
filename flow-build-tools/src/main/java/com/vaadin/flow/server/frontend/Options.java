@@ -94,6 +94,10 @@ public class Options implements Serializable {
 
     private boolean forceProductionBuild;
 
+    private boolean reuseProductionBundle;
+
+    private boolean unbundledJsDefinitionsAllowed;
+
     private boolean useGlobalPnpm = false;
 
     private File frontendGeneratedFolder;
@@ -549,6 +553,42 @@ public class Options implements Serializable {
     }
 
     /**
+     * Sets whether a production build uses the production bundle it already
+     * has, the pre-compiled one or the one of the project, and never builds
+     * one. JavaScript of {@code @JsDefinition} interfaces, event data and event
+     * filters that the bundle lacks and that can run without it is then sent to
+     * the browser as a string, which only works with the Content Security
+     * Policy mode {@code off}. A build that needs a bundle for anything else
+     * fails.
+     *
+     * @param reuseProductionBundle
+     *            <code>true</code> to never build a production bundle
+     * @return the builder, for chaining
+     */
+    public Options withReuseProductionBundle(boolean reuseProductionBundle) {
+        this.reuseProductionBundle = reuseProductionBundle;
+        return this;
+    }
+
+    /**
+     * Sets whether the check for a new bundle accepts a bundle that lacks
+     * JavaScript of {@code @JsDefinition} interfaces, event data and event
+     * filters that can be sent to the browser as a string. That is the case
+     * when the application runs with the Content Security Policy mode
+     * {@code off}, and for a production build that reuses its bundle.
+     *
+     * @param unbundledJsDefinitionsAllowed
+     *            <code>true</code> to accept a bundle that lacks JavaScript
+     *            that can run without it
+     * @return the builder, for chaining
+     */
+    public Options withUnbundledJsDefinitionsAllowed(
+            boolean unbundledJsDefinitionsAllowed) {
+        this.unbundledJsDefinitionsAllowed = unbundledJsDefinitionsAllowed;
+        return this;
+    }
+
+    /**
      * Uses globally installed pnpm tool for frontend packages installation.
      *
      * @param useGlobalPnpm
@@ -940,6 +980,30 @@ public class Options implements Serializable {
 
     public boolean isForceProductionBuild() {
         return forceProductionBuild;
+    }
+
+    /**
+     * Gets whether a production build never builds a production bundle, see
+     * {@link #withReuseProductionBundle(boolean)}.
+     *
+     * @return <code>true</code> to never build a production bundle
+     */
+    public boolean isReuseProductionBundle() {
+        return reuseProductionBundle;
+    }
+
+    /**
+     * Gets whether the check for a new bundle accepts a bundle that lacks
+     * JavaScript that can be sent as a string, see
+     * {@link #withUnbundledJsDefinitionsAllowed(boolean)}. A production build
+     * that reuses its bundle always accepts it.
+     *
+     * @return <code>true</code> to accept a bundle that lacks JavaScript that
+     *         can run without it
+     */
+    public boolean isUnbundledJsDefinitionsAllowed() {
+        return unbundledJsDefinitionsAllowed
+                || (isProductionMode() && reuseProductionBundle);
     }
 
     public boolean isUseGlobalPnpm() {

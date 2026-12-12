@@ -1113,6 +1113,12 @@ public final class BundleValidationUtil {
      * list the identifiers but no names is rebuilt there. A bundle whose stats
      * do not list the identifiers is accepted only if it was built from the
      * same generated file.
+     * <p>
+     * When {@link Options#isUnbundledJsDefinitionsAllowed()} holds, or a
+     * production build reuses its bundle, a bundle that lacks a function is
+     * still accepted when the server can send its JavaScript as a string
+     * instead, see
+     * {@link TaskGenerateJsDefinitions.Rendered#requiringBundle()}.
      */
     private static boolean jsDefinitionsChanged(Options options,
             JsonNode statsJson) {
@@ -1136,12 +1142,29 @@ public final class BundleValidationUtil {
             Set<String> bundled = new HashSet<>(
                     JacksonUtils.stream((ArrayNode) bundledIds)
                             .map(JsonNode::asString).toList());
+            // JavaScript that the server sends as a string when the bundle
+            // lacks it does not need a new bundle, when strings are allowed
+            boolean unbundledAllowed = options.isUnbundledJsDefinitionsAllowed()
+                    || (options.isProductionMode()
+                            && options.isReuseProductionBundle());
             Set<String> missingFrom = new TreeSet<>();
+            Set<String> sentAsStrings = new TreeSet<>();
             rendered.functionIds().forEach((id, declaredBy) -> {
-                if (!bundled.contains(id)) {
+                if (bundled.contains(id)) {
+                    return;
+                }
+                if (unbundledAllowed
+                        && !rendered.requiringBundle().contains(id)) {
+                    sentAsStrings.add(declaredBy);
+                } else {
                     missingFrom.add(declaredBy);
                 }
             });
+            if (!sentAsStrings.isEmpty()) {
+                getLogger().info(
+                        "The bundle does not carry JavaScript declared by {}, which is sent to the browser as a string instead",
+                        String.join(", ", sentAsStrings));
+            }
             if (!missingFrom.isEmpty()) {
                 getLogger().info(
                         "Detected JavaScript that the bundle does not carry, declared by: {}",
@@ -1157,6 +1180,10 @@ public final class BundleValidationUtil {
                     .get(JS_DEFINITION_NAMES_STATS_KEY);
             Set<String> renamedIn = new TreeSet<>();
             rendered.names().forEach((id, names) -> {
+                if (!bundled.contains(id)) {
+                    // Sent as a string, so the bundle names nothing
+                    return;
+                }
                 JsonNode bundledName = bundledNames == null ? null
                         : bundledNames.get(id);
                 if (bundledName == null

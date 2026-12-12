@@ -472,6 +472,22 @@ public class DefaultDeploymentConfiguration
                 ContentSecurityPolicyMode.OFF,
                 value -> parseEnum(ContentSecurityPolicyMode.class,
                         InitParameters.CONTENT_SECURITY_POLICY, value));
+        if (productionMode
+                && contentSecurityPolicyMode != ContentSecurityPolicyMode.OFF
+                && getBooleanProperty(InitParameters.REUSE_PRODUCTION_BUNDLE,
+                        false)) {
+            // The bundle may lack JavaScript that is then sent as a string,
+            // which the mode does not allow. Refused without checking what the
+            // application uses, so that the outcome does not depend on it.
+            throw new IllegalStateException(String.format(
+                    "The application was built with '%s', so its production bundle may lack JavaScript of @JsDefinition interfaces that is then sent to the browser as a string. "
+                            + "That does not work with the Content Security Policy mode '%s'. "
+                            + "Build the application without '%s', or set '%s' to 'off'.",
+                    InitParameters.REUSE_PRODUCTION_BUNDLE,
+                    contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT),
+                    InitParameters.REUSE_PRODUCTION_BUNDLE,
+                    InitParameters.CONTENT_SECURITY_POLICY));
+        }
     }
 
     /**

@@ -312,6 +312,19 @@ public abstract class VaadinFlowPluginExtension @Inject constructor(private val 
     public abstract val forceProductionBuild: Property<Boolean>
 
     /**
+     * Setting this to `true` makes the production build use the production
+     * bundle it already has, the pre-compiled one or the one of the project,
+     * and never build one. JavaScript of `@JsDefinition` interfaces, event
+     * data and event filters that the bundle lacks is then sent to the browser
+     * as a string. The build fails when the application needs a new bundle for
+     * anything else, and the application does not start with a Content
+     * Security Policy mode other than `off`.
+     *
+     * Defaults to `false`.
+     */
+    public abstract val reuseProductionBundle: Property<Boolean>
+
+    /**
      * Prevents tracking state of the `vaadinPrepareFrontend` task, so that it
      * will re-run every time it is called.
      *
@@ -653,6 +666,14 @@ public class PluginEffectiveConfiguration(
                 InitParameters.FORCE_PRODUCTION_BUILD
             )
 
+    public val reuseProductionBundle: Provider<Boolean> =
+        extension.reuseProductionBundle
+            .convention(false)
+            .overrideWithSystemPropertyFlag(
+                project,
+                InitParameters.REUSE_PRODUCTION_BUNDLE
+            )
+
     public val alwaysExecutePrepareFrontend: Property<Boolean> =
         extension.alwaysExecutePrepareFrontend
             .convention(false)
@@ -776,6 +797,7 @@ public class PluginEffectiveConfiguration(
             "bunEnable=${bunEnable.get()}, " +
             "ciBuild=${ciBuild.get()}, " +
             "forceProductionBuild=${forceProductionBuild.get()}, " +
+            "reuseProductionBundle=${reuseProductionBundle.get()}, " +
             "useGlobalPnpm=${useGlobalPnpm.get()}, " +
             "requireHomeNodeExec=${requireHomeNodeExec.get()}, " +
             "eagerServerLoad=${eagerServerLoad.get()}, " +

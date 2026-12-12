@@ -58,6 +58,7 @@ import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.internal.change.MapPutChange;
 import com.vaadin.flow.internal.change.NodeChange;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.shared.JsonConstants;
 
 /**
@@ -290,12 +291,22 @@ public class ElementListenerMap extends NodeMap {
          * that it has now. An expression that the bundle has a function for is
          * sent like a snippet without captures, so the client runs the function
          * instead of compiling the key, and compiles the key only when the
-         * bundle has no such function.
+         * bundle has no such function. When the server knows that the bundle
+         * lacks the function and the browser may compile a string, an
+         * expression is sent as an expression, and a snippet is sent with the
+         * source of its function instead of its identifier, see
+         * {@link JsDefinitionProxy#isSentAsExpression(JsCall)}.
          *
          * @return the debounce settings for an expression, or the settings
          *         object for a snippet, not <code>null</code>
          */
         public JsonNode toJson() {
+            if (entry instanceof BundledExpressionEntry bundled
+                    && JsDefinitionProxy.isSentWithoutBundle(BundledEventData
+                            .getFunctionId(bundled.bundled()))) {
+                // The client compiles the key, as for an expression
+                return debounceToJson();
+            }
             if (entry instanceof BundledExpressionEntry bundled) {
                 ObjectNode json = JacksonUtils.createObjectNode();
                 json.put(JsonConstants.EVENT_SETTINGS_FUNCTION,
@@ -315,8 +326,13 @@ public class ElementListenerMap extends NodeMap {
                 return debounceToJson();
             }
             ObjectNode json = JacksonUtils.createObjectNode();
-            json.put(JsonConstants.EVENT_SETTINGS_FUNCTION,
-                    snippet.call().getFunctionId());
+            if (JsDefinitionProxy.isSentAsExpression(snippet.call())) {
+                json.put(JsonConstants.EVENT_SETTINGS_SOURCE,
+                        JsDefinitionProxy.renderSnippetSource(snippet.call()));
+            } else {
+                json.put(JsonConstants.EVENT_SETTINGS_FUNCTION,
+                        snippet.call().getFunctionId());
+            }
             json.set(JsonConstants.EVENT_SETTINGS_DEBOUNCE, debounceToJson());
             if (snippet.sideEffect() != null) {
                 json.put(JsonConstants.EVENT_SETTINGS_SIDE_EFFECT,
