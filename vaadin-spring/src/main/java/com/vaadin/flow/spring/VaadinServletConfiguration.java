@@ -113,9 +113,10 @@ public class VaadinServletConfiguration {
      * Handler mapping that forwards everything to Vaadin except the URLs the
      * application excluded and the requests a static resource handler answers.
      * <p>
-     * When no servlet is registered under the name that requests are forwarded
-     * to, nothing is forwarded to Vaadin, and a request that no other handler
-     * takes gets the usual not-found response instead of a server error.
+     * Unless the application replaced the forwarding controller, nothing is
+     * forwarded to Vaadin when no servlet is registered under the name that
+     * requests are forwarded to. A request that no other handler takes then
+     * gets a not-found response instead of a server error.
      *
      * @since 24.0
      */
@@ -164,9 +165,9 @@ public class VaadinServletConfiguration {
                 throws Exception {
             // Decides whether the request goes to the Vaadin servlet. Requests
             // that must not go there return null, which leaves them to other
-            // handlers or a not-found response. Static resources return their
-            // resource handler. All other requests get the forwarding
-            // controller from super.
+            // handlers or a not-found response. Static resources served by a
+            // handler that is not mapped to the root return that handler. All
+            // other requests get the forwarding controller from super.
             if (forwardingServletName != null && request.getServletContext()
                     .getNamedDispatcher(forwardingServletName) == null) {
                 if (!missingServletLogged) {
