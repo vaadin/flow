@@ -89,6 +89,22 @@ class VaadinServletRegistrationUtilTest {
     }
 
     @Test
+    void findVaadinServletUrlMapping_initializedServletNotRegistered_usesOnlyRegistration() {
+        ServletContext context = contextWith(
+                registration("vaadin", VaadinServlet.class, "/gui/*"));
+        VaadinServlet servlet = mock(VaadinServlet.class);
+        ServletConfig servletConfig = mock(ServletConfig.class);
+        when(servlet.getServletConfig()).thenReturn(servletConfig);
+        when(servletConfig.getServletName()).thenReturn("unregistered");
+        when(servletConfig.getServletContext()).thenReturn(context);
+        when(context.getAttribute(VaadinServlet.class.getName()))
+                .thenReturn(servlet);
+
+        assertEquals(Optional.of("/gui/*"), VaadinServletRegistrationUtil
+                .findVaadinServletUrlMapping(context));
+    }
+
+    @Test
     void findVaadinServletUrlMapping_registrationsNotReadable_empty() {
         ServletContext context = mock(ServletContext.class);
         when(context.getServletRegistrations())
