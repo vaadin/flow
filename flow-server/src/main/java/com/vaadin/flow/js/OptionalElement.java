@@ -97,6 +97,8 @@ import com.vaadin.flow.dom.Element;
  * annotation, unless the method itself is annotated with it, so that which
  * element owns a call is always explicit. {@link Element#executeJs(Class)} does
  * not check this, since the element always owns its calls.
+ * 
+ * @since 25.4
  */
 @Documented
 @Target({ ElementType.METHOD, ElementType.PARAMETER })
