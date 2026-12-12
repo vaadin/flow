@@ -8,7 +8,7 @@
   "dependencies": {
     "@polymer/polymer": "3.5.2",
     "@vaadin/bundles": "../vite-test-assets/packages/@vaadin/bundles",
-    "@vaadin/common-frontend": "0.0.24",
+    "@vaadin/common-frontend": "0.0.25",
     "@vaadin/test-package-outside-npm": "file:../vite-test-assets/packages/@vaadin/test-package-outside-npm",
     "@vaadin/test-package2-outside-npm": "../vite-test-assets/packages/@vaadin/test-package2-outside-npm",
     "@vaadin/testscope-all": "../vite-test-assets/packages/@vaadin/testscope-all",
@@ -19,17 +19,17 @@
     "@vaadin/vaadin-themable-mixin": "25.0.0-alpha16",
     "copy-to-clipboard": "^3.3.1",
     "lit": "3.3.3",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "react-router": "7.18.4"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "7.18.7"
   },
   "devDependencies": {
-    "@babel/preset-react": "7.29.7",
-    "@preact/signals-react-transform": "0.8.2",
-    "@rollup/plugin-replace": "6.0.3",
-    "@rollup/pluginutils": "5.4.0",
-    "@types/node": "25.9.8",
-    "@types/react": "19.3.0",
+    "@babel/preset-react": "7.29.17",
+    "@preact/signals-react-transform": "0.8.3",
+    "@rollup/plugin-replace": "6.1.0",
+    "@rollup/pluginutils": "5.6.1",
+    "@types/node": "25.9.13",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "5.2.0",
     "magic-string": "0.30.21",
@@ -41,28 +41,28 @@
     "vite": "7.3.8",
     "vite-plugin-checker": "0.14.5",
     "workbox-build": "7.3.0",
-    "@babel/types": "7.29.8",
-    "@preact/signals-react": "3.12.0"
+    "@babel/types": "7.29.18",
+    "@preact/signals-react": "3.13.0"
   },
   "vaadin": {
     "dependencies": {
       "@polymer/polymer": "3.5.2",
-      "@vaadin/common-frontend": "0.0.24",
+      "@vaadin/common-frontend": "0.0.25",
       "@vaadin/text-field": "25.0.0-alpha16",
       "@vaadin/vaadin-lumo-styles": "25.0.0-alpha16",
       "@vaadin/vaadin-themable-mixin": "25.0.0-alpha16",
       "lit": "3.3.3",
-      "react": "19.3.0",
-      "react-dom": "19.3.0",
-      "react-router": "7.18.4"
+      "react": "19.3.1",
+      "react-dom": "19.3.1",
+      "react-router": "7.18.7"
     },
     "devDependencies": {
-      "@babel/preset-react": "7.29.7",
-      "@preact/signals-react-transform": "0.8.2",
-      "@rollup/plugin-replace": "6.0.3",
-      "@rollup/pluginutils": "5.4.0",
-      "@types/node": "25.9.8",
-      "@types/react": "19.3.0",
+      "@babel/preset-react": "7.29.17",
+      "@preact/signals-react-transform": "0.8.3",
+      "@rollup/plugin-replace": "6.1.0",
+      "@rollup/pluginutils": "5.6.1",
+      "@types/node": "25.9.13",
+      "@types/react": "19.3.3",
       "@types/react-dom": "19.3.0",
       "@vitejs/plugin-react": "5.2.0",
       "magic-string": "0.30.21",
@@ -74,8 +74,8 @@
       "vite": "7.3.8",
       "vite-plugin-checker": "0.14.5",
       "workbox-build": "7.3.0",
-      "@babel/types": "7.29.8",
-      "@preact/signals-react": "3.12.0"
+      "@babel/types": "7.29.18",
+      "@preact/signals-react": "3.13.0"
     },
     "hash": "c3711873775d86954d6cebdb1f8a82a15297f4878bc94585757f9ac0e9731b3e"
   },
