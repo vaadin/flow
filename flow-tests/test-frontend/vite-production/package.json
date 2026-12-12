@@ -22,13 +22,13 @@
     "react-router-dom": "6.30.6"
   },
   "devDependencies": {
-    "@babel/preset-react": "7.29.7",
-    "@babel/types": "7.29.8",
-    "@preact/signals-react": "3.12.0",
-    "@preact/signals-react-transform": "0.5.2",
-    "@rollup/plugin-replace": "6.0.3",
-    "@rollup/pluginutils": "5.4.0",
-    "@types/react": "18.3.31",
+    "@babel/preset-react": "7.29.17",
+    "@babel/types": "7.29.18",
+    "@preact/signals-react": "3.13.0",
+    "@preact/signals-react-transform": "0.8.3",
+    "@rollup/plugin-replace": "6.1.0",
+    "@rollup/pluginutils": "5.6.1",
+    "@types/react": "18.3.32",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "4.7.0",
     "async": "3.2.6",
@@ -40,9 +40,9 @@
     "typescript": "5.9.3",
     "vite": "6.4.6",
     "vite-plugin-checker": "0.14.5",
-    "workbox-build": "7.3.0",
-    "workbox-core": "7.3.0",
-    "workbox-precaching": "7.3.0"
+    "workbox-build": "7.4.1",
+    "workbox-core": "7.4.1",
+    "workbox-precaching": "7.4.1"
   },
   "vaadin": {
     "dependencies": {
@@ -59,13 +59,13 @@
       "react-router-dom": "6.30.6"
     },
     "devDependencies": {
-      "@babel/preset-react": "7.29.7",
-      "@babel/types": "7.29.8",
-      "@preact/signals-react": "3.12.0",
-      "@preact/signals-react-transform": "0.5.2",
-      "@rollup/plugin-replace": "6.0.3",
-      "@rollup/pluginutils": "5.4.0",
-      "@types/react": "18.3.31",
+      "@babel/preset-react": "7.29.17",
+      "@babel/types": "7.29.18",
+      "@preact/signals-react": "3.13.0",
+      "@preact/signals-react-transform": "0.8.3",
+      "@rollup/plugin-replace": "6.1.0",
+      "@rollup/pluginutils": "5.6.1",
+      "@types/react": "18.3.32",
       "@types/react-dom": "18.3.7",
       "@vitejs/plugin-react": "4.7.0",
       "async": "3.2.6",
@@ -77,11 +77,11 @@
       "typescript": "5.9.3",
       "vite": "6.4.6",
       "vite-plugin-checker": "0.14.5",
-      "workbox-build": "7.3.0",
-      "workbox-core": "7.3.0",
-      "workbox-precaching": "7.3.0"
+      "workbox-build": "7.4.1",
+      "workbox-core": "7.4.1",
+      "workbox-precaching": "7.4.1"
     },
-    "hash": "dc8f0e95e1711ba162d8251936837ec8b4067c60b88a758b35e77a6dd9860ca9"
+    "hash": "768522224f2d609b1c292ec221db10655f2b6a0f836f0eb69a0503093db56a9f"
   },
   "overrides": {
     "@polymer/polymer": "$@polymer/polymer",
