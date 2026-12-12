@@ -23,10 +23,10 @@
   },
   "devDependencies": {
     "@babel/preset-react": "7.29.17",
-    "@babel/types": "7.29.17",
+    "@babel/types": "7.29.18",
     "@preact/signals-react-transform": "0.8.3",
-    "@rollup/plugin-replace": "6.0.3",
-    "@rollup/pluginutils": "5.6.0",
+    "@rollup/plugin-replace": "6.1.0",
+    "@rollup/pluginutils": "5.6.1",
     "@types/react": "18.3.32",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "5.2.0",
@@ -56,10 +56,10 @@
     },
     "devDependencies": {
       "@babel/preset-react": "7.29.17",
-      "@babel/types": "7.29.17",
+      "@babel/types": "7.29.18",
       "@preact/signals-react-transform": "0.8.3",
-      "@rollup/plugin-replace": "6.0.3",
-      "@rollup/pluginutils": "5.6.0",
+      "@rollup/plugin-replace": "6.1.0",
+      "@rollup/pluginutils": "5.6.1",
       "@types/react": "18.3.32",
       "@types/react-dom": "18.3.7",
       "@vitejs/plugin-react": "5.2.0",
@@ -73,7 +73,7 @@
       "vite": "7.3.8",
       "vite-plugin-checker": "0.14.5"
     },
-    "hash": "41a50a1afda9b554b028b71c10f00813bfbeff3805c58d9a25a8008a0da9f425",
+    "hash": "ba0da1e28d0b0ffde01c934fabd5b955592372ef1834ebd9788e84a00d8142ce",
     "overrides": {
       "@polymer/polymer": "$@polymer/polymer",
       "@vaadin/common-frontend": "$@vaadin/common-frontend",
