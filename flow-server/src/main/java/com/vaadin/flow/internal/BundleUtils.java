@@ -26,8 +26,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
@@ -61,6 +63,12 @@ public final class BundleUtils {
      */
     private static final Set<String> checkedJsFunctionDeclarers = ConcurrentHashMap
             .newKeySet();
+
+    /**
+     * The function identifiers listed in {@link #cachedStatsJson}, read from it
+     * once.
+     */
+    private static final AtomicReference<@Nullable BundledJsFunctionIds> cachedJsFunctionIds = new AtomicReference<>();
 
     private BundleUtils() {
         // Util methods only
@@ -227,15 +235,12 @@ public final class BundleUtils {
                 || !checkedJsFunctionDeclarers.add(declaringType.getName())) {
             return;
         }
-        JsonNode bundled = loadStatsJson()
-                .get(JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
-        if (bundled == null || !bundled.isArray()) {
+        Set<String> bundledIds = loadBundledJsFunctionIds();
+        if (bundledIds == null) {
             // Built before the stats listed the functions, so there is nothing
             // to tell a missing function by
             return;
         }
-        Set<String> bundledIds = new HashSet<>();
-        bundled.forEach(id -> bundledIds.add(id.asString()));
         if (!bundledIds.containsAll(functionIds.get())) {
             String name = declaringType.getSimpleName();
             getLogger().error("{} declares JavaScript that was not included"
@@ -246,6 +251,51 @@ public final class BundleUtils {
                     + " to a class that the application uses.",
                     declaringType.getName(), name, name);
         }
+    }
+
+    /**
+     * Checks whether the production bundle registers the function with the
+     * given identifier, which the client looks up the JavaScript of a
+     * {@code @JsDefinition} call by.
+     * <p>
+     * A bundle whose stats do not list the functions it registers, such as one
+     * built before they were listed, is taken to register every function.
+     *
+     * @param functionId
+     *            the identifier of the function, not <code>null</code>
+     * @return <code>true</code> if the bundle registers the function or does
+     *         not list the functions it registers, <code>false</code> otherwise
+     */
+    public static boolean isJsFunctionBundled(String functionId) {
+        Set<String> bundledIds = loadBundledJsFunctionIds();
+        return bundledIds == null || bundledIds.contains(functionId);
+    }
+
+    /**
+     * Gets the identifiers of the functions that the production bundle
+     * registers, or <code>null</code> when its stats do not list them. The set
+     * is kept for as long as {@link #loadStatsJson()} answers with the same
+     * stats, as it is looked up for every call that is sent.
+     */
+    private static @Nullable Set<String> loadBundledJsFunctionIds() {
+        ObjectNode stats = loadStatsJson();
+        BundledJsFunctionIds cached = cachedJsFunctionIds.get();
+        if (cached != null && cached.stats() == stats) {
+            return cached.ids();
+        }
+        JsonNode bundled = stats.get(JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        Set<String> ids = null;
+        if (bundled != null && bundled.isArray()) {
+            Set<String> collected = new HashSet<>();
+            bundled.forEach(id -> collected.add(id.asString()));
+            ids = Collections.unmodifiableSet(collected);
+        }
+        cachedJsFunctionIds.set(new BundledJsFunctionIds(stats, ids));
+        return ids;
+    }
+
+    private record BundledJsFunctionIds(ObjectNode stats,
+            @Nullable Set<String> ids) {
     }
 
     private static Logger getLogger() {

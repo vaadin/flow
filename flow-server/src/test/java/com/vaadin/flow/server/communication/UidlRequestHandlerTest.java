@@ -639,7 +639,9 @@ class UidlRequestHandlerTest {
         ((ArrayNode) uidl.get("execute")).set(1,
                 UidlWriter.encodeExecuteJavaScriptList(
                         ui.getInternals().dumpPendingJavaScriptInvocations(),
-                        constantPool).get(0));
+                        constantPool, ui.getSession().getService()
+                                .getDeploymentConfiguration())
+                        .get(0));
         ((ObjectNode) uidl.get("constants")).remove("pushState");
         ((ObjectNode) uidl.get("constants"))
                 .setAll(constantPool.dumpConstants());

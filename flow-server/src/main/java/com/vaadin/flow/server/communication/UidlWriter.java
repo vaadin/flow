@@ -29,6 +29,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
@@ -43,12 +45,14 @@ import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.DependencyList;
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.internal.UIInternals;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.internal.ConstantPool;
 import com.vaadin.flow.internal.ConstantPoolKey;
 import com.vaadin.flow.internal.CssBundler;
 import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ResourceContentHash;
 import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.internal.StateTree;
@@ -60,6 +64,8 @@ import com.vaadin.flow.internal.nodefeature.ComponentMapping;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelMap;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.DependencyFilter;
 import com.vaadin.flow.server.SystemMessages;
 import com.vaadin.flow.server.VaadinService;
@@ -198,7 +204,8 @@ public class UidlWriter implements Serializable {
         if (!executeJavaScriptList.isEmpty()) {
             response.set(JsonConstants.UIDL_KEY_EXECUTE,
                     encodeExecuteJavaScriptList(executeJavaScriptList,
-                            uiInternals.getConstantPool()));
+                            uiInternals.getConstantPool(),
+                            service.getDeploymentConfiguration()));
         }
         // Dumped after the invocations are encoded, since what each of them
         // runs is a constant of this response
@@ -348,9 +355,10 @@ public class UidlWriter implements Serializable {
     // non-private for testing purposes
     static ArrayNode encodeExecuteJavaScriptList(
             List<PendingJavaScriptInvocation> executeJavaScriptList,
-            ConstantPool constantPool) {
-        return executeJavaScriptList.stream().map(
-                invocation -> encodeExecuteJavaScript(invocation, constantPool))
+            ConstantPool constantPool, DeploymentConfiguration configuration) {
+        return executeJavaScriptList.stream()
+                .map(invocation -> encodeExecuteJavaScript(invocation,
+                        constantPool, configuration))
                 .collect(JacksonUtils.asArray());
     }
 
@@ -371,9 +379,16 @@ public class UidlWriter implements Serializable {
     }
 
     private static ArrayNode encodeExecuteJavaScript(
-            PendingJavaScriptInvocation invocation, ConstantPool constantPool) {
+            PendingJavaScriptInvocation invocation, ConstantPool constantPool,
+            DeploymentConfiguration configuration) {
         JsCall jsCall = invocation.getInvocation().getJsCall();
-        if (jsCall != null) {
+        String expression;
+        if (jsCall == null) {
+            expression = invocation.getInvocation().getExpression();
+        } else if (JsDefinitionProxy.isSentAsExpression(jsCall,
+                configuration)) {
+            expression = wrapDeclaredExpression(jsCall);
+        } else {
             return encodeJsCall(invocation, jsCall, constantPool);
         }
 
@@ -381,7 +396,6 @@ public class UidlWriter implements Serializable {
                 .getParameters();
 
         Stream<Object> parameters = parametersList.stream();
-        String expression = invocation.getInvocation().getExpression();
 
         if (invocation.isSubscribed()) {
             StateNode owner = invocation.getOwner();
@@ -425,6 +439,41 @@ public class UidlWriter implements Serializable {
                                 constantOf(JacksonUtils.createNode(expression),
                                         constantPool)))
                 .collect(JacksonUtils.asArray());
+    }
+
+    /**
+     * Wraps the JavaScript that a call of a JavaScript definition declares in
+     * the function that the build would generate for it, applied to the
+     * parameters the call is sent with: the arguments of the call, the last
+     * ones collected into an array for a variadic method, and then the element
+     * that is <code>this</code>. The JavaScript of a {@link JsStringFallback}
+     * interface also sees the element as the parameter after the arguments of
+     * its method, as the string it stands in for does.
+     */
+    private static String wrapDeclaredExpression(JsCall call) {
+        int lastParameter = call.arguments().size() - 1;
+        String parameters = IntStream.rangeClosed(0, lastParameter)
+                .mapToObj(index -> (call.isVariadic() && index == lastParameter
+                        ? "...$"
+                        : "$") + index)
+                .collect(Collectors.joining(", "));
+        int argumentCount = call.flattenArguments().size();
+        String arguments = IntStream.range(0, argumentCount)
+                .mapToObj(index -> "$" + index)
+                .collect(Collectors.joining(", "));
+        // On lines of its own, so that a trailing line comment in the
+        // JavaScript does not swallow the closing brace
+        // A call is never a snippet, so every call of a fallback interface
+        // stands in for a string
+        String body = call.definitionType()
+                .isAnnotationPresent(JsStringFallback.class)
+                        ? String.join("\n",
+                                JsStringFallbacks.stringFallbackBody(
+                                        call.getExpression(),
+                                        call.arguments().size()))
+                        : call.getExpression();
+        return "return (async function (" + parameters + ") {\n" + body
+                + "\n}).apply($" + argumentCount + ", [" + arguments + "])";
     }
 
     /**
