@@ -16,6 +16,7 @@
 package com.vaadin.flow.spring;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -54,6 +55,20 @@ class SpringServletTest {
 
         verify(servlet.getServletContext()).setAttribute(
                 eq(SpringServletController.SERVLET_ATTRIBUTE), same(servlet));
+    }
+
+    @Test
+    void rootMappedServlet_unregistersOnDestroy() throws Exception {
+        SpringServlet servlet = initServlet(true);
+        ServletContext servletContext = servlet.getServletContext();
+        when(servletContext
+                .getAttribute(SpringServletController.SERVLET_ATTRIBUTE))
+                .thenReturn(servlet);
+
+        servlet.destroy();
+
+        verify(servletContext)
+                .removeAttribute(SpringServletController.SERVLET_ATTRIBUTE);
     }
 
     @Test
