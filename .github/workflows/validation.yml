@@ -72,6 +72,14 @@ env:
     -Daether.connector.http.retryHandler.count=3
     -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504,403
     -Daether.connector.http.connectionMaxTtl=25
+  # QuarkusUnitTest resolves in the test JVM and reads -gs only from
+  # MAVEN_CMD_LINE_ARGS, which the mvn script builds from MAVEN_CONFIG and its
+  # own arguments but not from MAVEN_ARGS. Without the settings file it does
+  # not know the central-direct id that BOM imports are cached under, checks
+  # each of them again on Central, and waits out Central's 429 answers for
+  # about ten minutes per test class. Maven 3.9 itself does not read
+  # MAVEN_CONFIG, so the file is still passed in MAVEN_ARGS too.
+  MAVEN_CONFIG: -gs ${{ github.workspace }}/.github/maven/settings.xml
 jobs:
   changes:
     name: Detect docs-only changes

@@ -23,11 +23,16 @@
      _remote.repositories which repository id each cached file came from, and
      trusts a cached file only when a repository with that id is configured.
      Files from the mirror are recorded as central, so the cached
-     ~/.m2/repository stays valid, and so do resolvers that never read this
-     file: QuarkusUnitTest resolves in the test JVM with the Maven
-     installation's own settings, since it reads -gs only from
-     MAVEN_CMD_LINE_ARGS, which leaves out MAVEN_ARGS. Under any other id
-     those resolvers would download every cached file again from Central.
+     ~/.m2/repository stays valid for builds that do not read this file.
+
+     BOM imports are an exception: while Maven builds the project model, the
+     central repository the root pom declares replaces the mirror, which leaves
+     central-direct first. BOMs are therefore downloaded from Central and
+     recorded as central-direct. A resolver that does not read this file does
+     not know that id, and checks each such BOM again on Central. That is why
+     the workflows that run QuarkusUnitTest also pass this file in
+     MAVEN_CONFIG: the test JVM reads -gs only from MAVEN_CMD_LINE_ARGS, which
+     the mvn script builds from MAVEN_CONFIG but not from MAVEN_ARGS.
 
      Some JBoss parent poms the wildfly-maven-plugin pulls in declare the public
      groups on repository.jboss.org and list them ahead of Maven Central for a
