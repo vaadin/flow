@@ -36,6 +36,7 @@ import java.util.stream.Stream;
 
 import com.vaadin.flow.function.ValueProvider;
 import com.vaadin.flow.internal.BeanUtil;
+import com.vaadin.flow.internal.ReflectTools;
 
 /**
  * A {@link PropertySet} that uses reflection to find bean properties.
@@ -550,6 +551,12 @@ public class BeanPropertySet<T> implements PropertySet<T> {
 
     private static Object invokeWrapExceptions(Method method, Object target,
             Object... parameters) {
+        // canAccess() rejects a null target; invoke() then throws the
+        // NullPointerException callers expect for a broken property chain
+        if (target != null && !method.canAccess(target)) {
+            // the bean type does not need to be public
+            ReflectTools.makeAccessible(method);
+        }
         try {
             return method.invoke(target, parameters);
         } catch (IllegalAccessException | InvocationTargetException e) {
