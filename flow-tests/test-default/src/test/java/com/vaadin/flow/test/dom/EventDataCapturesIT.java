@@ -16,9 +16,12 @@
 package com.vaadin.flow.test.dom;
 
 import org.openqa.selenium.By;
+import org.openqa.selenium.Keys;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.interactions.Actions;
 
+import com.vaadin.flow.component.html.testbench.DivElement;
+import com.vaadin.flow.component.html.testbench.SpanElement;
 import com.vaadin.flow.test.AbstractDefaultIT;
 import com.vaadin.flow.test.TestFor;
 import com.vaadin.testbench.BrowserTest;
@@ -50,5 +53,98 @@ public class EventDataCapturesIT extends AbstractDefaultIT {
         new Actions(getDriver()).contextClick(button).perform();
         waitUntil(driver -> "primary=1 secondary=1"
                 .equals(findElement(By.id("filterResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInKeyAndCodeFiltersPassEachGivenValue() {
+        open();
+
+        findElement(By.id("keyField")).sendKeys("a", Keys.ENTER, "b", "c", "1");
+
+        waitUntil(driver -> "key:a key:Enter code:KeyB code:Digit1"
+                .equals(findElement(By.id("keyResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInClosestAttributeSearchesUpToTheListenersElement() {
+        open();
+
+        findElement(By.id("rowLabel")).click();
+        waitUntil(driver -> "light-row"
+                .equals(findElement(By.id("rowResult")).getText()));
+
+        $(DivElement.class).id("shadowRowHost").$(DivElement.class)
+                .id("shadowRow").click();
+        waitUntil(driver -> "shadow-row"
+                .equals(findElement(By.id("rowResult")).getText()));
+
+        findElement(By.id("noRow")).click();
+        waitUntil(driver -> "null"
+                .equals(findElement(By.id("rowResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInTargetFiltersPassOnlyMatchingTargets() {
+        open();
+
+        // Neither passes: not inside .remove, and a child in the shadow root
+        // is not the element itself even though the event is retargeted to it
+        findElement(By.id("other")).click();
+        $(DivElement.class).id("self").$(SpanElement.class)
+                .id("selfShadowChild").click();
+        // An ancestor of the target matches
+        findElement(By.id("removeLabel")).click();
+        waitUntil(driver -> "matching:removeLabel"
+                .equals(findElement(By.id("targetResult")).getText()));
+
+        executeScript("arguments[0].click()", findElement(By.id("self")));
+        waitUntil(driver -> "matching:removeLabel self:self"
+                .equals(findElement(By.id("targetResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInOutsideEditableFieldFilterSkipsFields() {
+        open();
+        String keydown = """
+                arguments[0].dispatchEvent(new KeyboardEvent('keydown',
+                        {key: 'x', bubbles: true, composed: true}));""";
+
+        executeScript(keydown, findElement(By.id("fieldInput")));
+        executeScript(keydown, findElement(By.id("fieldEditable")));
+        executeScript(keydown,
+                $(DivElement.class).id("fieldShadowHost").$("input").first());
+        executeScript(keydown, findElement(By.id("notAField")));
+
+        waitUntil(driver -> "outside:notAField"
+                .equals(findElement(By.id("fieldResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInClipboardDataSendsTheRequestedType() {
+        open();
+
+        executeScript("""
+                const data = new DataTransfer();
+                data.setData('text/plain', 'pasted text');
+                arguments[0].dispatchEvent(new ClipboardEvent('paste',
+                        {clipboardData: data, bubbles: true}));""",
+                findElement(By.id("pasteTarget")));
+
+        waitUntil(driver -> "pasted text|null"
+                .equals(findElement(By.id("pasteResult")).getText()));
+    }
+
+    @BrowserTest
+    public void builtInButtonFiltersPassOnlyTheirButton() {
+        open();
+        WebElement button = findElement(By.id("builtInButton"));
+
+        new Actions(getDriver()).click(button).perform();
+        waitUntil(driver -> "primary"
+                .equals(findElement(By.id("buttonResult")).getText()));
+
+        new Actions(getDriver()).contextClick(button).perform();
+        waitUntil(driver -> "primary secondary"
+                .equals(findElement(By.id("buttonResult")).getText()));
     }
 }
