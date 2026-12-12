@@ -22,8 +22,8 @@
   "devDependencies": {
     "@babel/preset-react": "7.29.17",
     "@preact/signals-react-transform": "0.8.3",
-    "@rollup/plugin-replace": "6.0.3",
-    "@rollup/pluginutils": "5.6.0",
+    "@rollup/plugin-replace": "6.1.0",
+    "@rollup/pluginutils": "5.6.1",
     "@types/react": "18.3.32",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "5.2.0",
@@ -39,7 +39,7 @@
     "workbox-build": "7.3.0",
     "workbox-core": "7.3.0",
     "workbox-precaching": "7.3.0",
-    "@babel/types": "7.29.17",
+    "@babel/types": "7.29.18",
     "magic-string": "0.30.21"
   },
   "vaadin": {
@@ -59,8 +59,8 @@
     "devDependencies": {
       "@babel/preset-react": "7.29.17",
       "@preact/signals-react-transform": "0.8.3",
-      "@rollup/plugin-replace": "6.0.3",
-      "@rollup/pluginutils": "5.6.0",
+      "@rollup/plugin-replace": "6.1.0",
+      "@rollup/pluginutils": "5.6.1",
       "@types/react": "18.3.32",
       "@types/react-dom": "18.3.7",
       "@vitejs/plugin-react": "5.2.0",
@@ -76,7 +76,7 @@
       "workbox-build": "7.3.0",
       "workbox-core": "7.3.0",
       "workbox-precaching": "7.3.0",
-      "@babel/types": "7.29.17",
+      "@babel/types": "7.29.18",
       "magic-string": "0.30.21"
     },
     "hash": "1ed8a460d059c9970a2b4bd85c850a98cb05c141b46869be7ea55347ace520c7"
