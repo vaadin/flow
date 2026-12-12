@@ -671,8 +671,8 @@ public class RouteConfiguration implements Serializable {
                     .map(BeforeEnterListener.class::cast).toList();
             return getRegisteredAccessibleMenuRoutes(accessControls);
         }
-        // Without a UI there are no access controls, and the registry would
-        // then return all menu routes unfiltered, also in background threads
+        // Without a UI or a request (e.g. a background thread) the access
+        // controls are unknown, so list nothing rather than all routes
         if (VaadinRequest.getCurrent() == null) {
             return Collections.emptyList();
         }
