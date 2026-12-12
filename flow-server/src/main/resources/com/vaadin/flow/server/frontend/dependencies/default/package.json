@@ -11,8 +11,8 @@
     "async": "3.2.6",
     "glob": "10.5.0",
     "typescript": "5.9.3",
-    "workbox-core": "7.3.0",
-    "workbox-precaching": "7.3.0",
+    "workbox-core": "7.4.1",
+    "workbox-precaching": "7.4.1",
     "strip-css-comments": "5.0.0"
   }
 }
