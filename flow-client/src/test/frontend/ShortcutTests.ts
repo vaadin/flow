@@ -253,6 +253,63 @@ describe('shortcut origin guards', () => {
     }
   });
 
+  it('fires vaadin-sync on the focused element before a matching shortcut passes and when it loses the focus', () => {
+    // A field whose focused input is in its shadow root
+    const field = document.createElement('div');
+    const input = document.createElement('input');
+    field.attachShadow({ mode: 'open' }).appendChild(input);
+    owner.appendChild(field);
+    input.focus();
+
+    // The element each sync event was dispatched on, seen from an ancestor
+    // of the field, so the event has to bubble out of the shadow root
+    const syncs: EventTarget[] = [];
+    const listener = (e: Event) => syncs.push(e.composedPath()[0]);
+    owner.addEventListener('vaadin-sync', listener);
+    const options = {
+      keys: ['KeyS'],
+      requiredModifiers: 'Control',
+      forbiddenModifiers: '',
+      checkOwnerScope: false,
+      ownerSelector: null,
+      preventDefault: false,
+      stopPropagation: false,
+      resetFocus: false
+    };
+    const matchKeydown = (code: string, ctrlKey: boolean) =>
+      $wnd.Vaadin.Flow.shortcut.matchKeydown(new KeyboardEvent('keydown', { code, ctrlKey }), options);
+
+    expect(matchKeydown('KeyS', false)).to.be.false;
+    expect(matchKeydown('KeyX', true)).to.be.false;
+    expect(syncs.length).to.equal(0);
+
+    expect(matchKeydown('KeyS', true)).to.be.true;
+    // Dispatched from the focused input, across the shadow boundary
+    expect(syncs.length).to.equal(1);
+    expect(syncs[0] === input).to.be.true;
+
+    // Fired once more when the input loses the focus, however many
+    // shortcuts were sent while it had it
+    expect(matchKeydown('KeyS', true)).to.be.true;
+    expect(syncs.length).to.equal(2);
+    input.blur();
+    expect(syncs.length).to.equal(3);
+    expect(syncs[2] === input).to.be.true;
+    input.focus();
+    input.blur();
+    expect(syncs.length).to.equal(3);
+
+    // And again after a shortcut in a later focus visit
+    input.focus();
+    expect(matchKeydown('KeyS', true)).to.be.true;
+    expect(syncs.length).to.equal(4);
+    input.blur();
+    expect(syncs.length).to.equal(5);
+    expect(syncs[4] === input).to.be.true;
+    owner.removeEventListener('vaadin-sync', listener);
+    field.remove();
+  });
+
   it('passes a keydown only from the scope of the owner when asked to', () => {
     const options = {
       keys: ['a'],

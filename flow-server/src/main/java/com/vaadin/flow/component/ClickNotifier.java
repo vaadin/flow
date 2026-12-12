@@ -122,11 +122,14 @@ public interface ClickNotifier<T extends Component> extends Serializable {
      * blocked for the shortcut key (e.g. Enter key). To change this behavior,
      * call {@link ShortcutRegistration#setBrowserDefaultAllowed(boolean)}.
      * <p>
+     * Before the shortcut is sent to the server, a {@code vaadin-sync} DOM
+     * event is fired on the focused element, so that a field which sends its
+     * value only on change or blur can send it before the click event handler
+     * is executed (e.g. when Enter key saves a form). For a field that does not
+     * synchronize its value on that event,
      * {@link ShortcutRegistration#resetFocusOnActiveElement()} resets focus on
-     * active element before triggering click event handler. It ensures that
-     * value synchronization of input fields with a ValueChangeMode.ON_CHANGE is
-     * done before click event handler is executed (e.g. when Enter key saves a
-     * form).
+     * the active element before triggering the click event handler, which
+     * commits the value by blurring the field.
      *
      * @param key
      *            primary {@link Key} used to trigger the shortcut. Cannot be

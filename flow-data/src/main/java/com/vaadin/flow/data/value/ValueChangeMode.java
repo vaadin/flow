@@ -55,6 +55,10 @@ public enum ValueChangeMode {
     /**
      * Syncs the value to the server on {@code blur} event, i.e. when the
      * component looses focus.
+     * <p>
+     * A component may also sync its value right before a keyboard shortcut is
+     * sent to the server, while it still has focus, and again when it then
+     * loses focus. See {@link com.vaadin.flow.component.ShortcutRegistration}.
      *
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/Events/blur">Blur
@@ -72,6 +76,10 @@ public enum ValueChangeMode {
     /**
      * Syncs the value to the server on {@code change} event, i.e. when the
      * component value is committed.
+     * <p>
+     * A component may also sync its value right before a keyboard shortcut is
+     * sent to the server, while it still has focus, and again when it then
+     * loses focus. See {@link com.vaadin.flow.component.ShortcutRegistration}.
      *
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/Events/change"> Change

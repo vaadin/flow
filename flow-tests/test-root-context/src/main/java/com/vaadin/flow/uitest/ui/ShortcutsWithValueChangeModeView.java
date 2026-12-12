@@ -50,15 +50,20 @@ public class ShortcutsWithValueChangeModeView extends Div
         input.setValueChangeTimeout(3000);
 
         // clickShortcutWorks
-        button.setText(
-                "Button triggered by CTRL + ALT + S and CTRL + ENTER (with reset focus)");
+        button.setText("Button triggered by CTRL + ALT + S and Q");
         button.addClickShortcut(Key.KEY_S, KeyModifier.CONTROL,
                 KeyModifier.ALT);
-        button.addClickShortcut(Key.ENTER, KeyModifier.CONTROL)
-                .setResetFocusOnActiveElement(true);
+        button.addClickShortcut(Key.KEY_Q);
         button.addClickListener(e -> value.setText(input.getValue()));
 
-        add(input, button, value);
+        ChangeSyncedInput changeInput = new ChangeSyncedInput("change-input");
+        NativeButton resetFocusButton = new NativeButton(
+                "Button triggered by CTRL + ENTER (with reset focus)",
+                e -> value.setText(changeInput.getValue()));
+        resetFocusButton.addClickShortcut(Key.ENTER, KeyModifier.CONTROL)
+                .setResetFocusOnActiveElement(true);
+
+        add(input, button, changeInput, resetFocusButton, value);
     }
 
     @Override

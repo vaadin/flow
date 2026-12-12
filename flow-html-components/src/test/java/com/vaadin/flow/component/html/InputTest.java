@@ -22,9 +22,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.vaadin.flow.component.InputMode;
+import com.vaadin.flow.data.value.ValueChangeMode;
+import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
+import com.vaadin.flow.shared.JsonConstants;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InputTest extends ComponentTest {
 
@@ -41,6 +46,30 @@ class InputTest extends ComponentTest {
         whitelistProperty("name");
         whitelistProperty("autocomplete");
         super.setup();
+    }
+
+    @Test
+    void valueSynchronizedBeforeShortcutInEveryValueChangeMode() {
+        assertFalse(isValueSynchronizedBeforeShortcut(new Input(null)));
+
+        Input input = new Input();
+        for (ValueChangeMode mode : ValueChangeMode.values()) {
+            input.setValueChangeMode(mode);
+            assertTrue(isValueSynchronizedBeforeShortcut(input),
+                    "value should synchronize in " + mode);
+        }
+
+        input.setValueChangeMode(null);
+        assertFalse(isValueSynchronizedBeforeShortcut(input));
+
+        input.setValueChangeMode(ValueChangeMode.ON_CHANGE);
+        assertTrue(isValueSynchronizedBeforeShortcut(input));
+    }
+
+    private static boolean isValueSynchronizedBeforeShortcut(Input input) {
+        return input.getElement().getNode().getFeature(ElementListenerMap.class)
+                .getExpressions("vaadin-sync")
+                .contains(JsonConstants.SYNCHRONIZE_PROPERTY_TOKEN + "value");
     }
 
     @Test
