@@ -44,7 +44,7 @@ import org.springframework.web.servlet.mvc.Controller;
  */
 class SpringServletController implements Controller {
 
-    private static final String SERVLET_ATTRIBUTE = SpringServletController.class
+    static final String SERVLET_ATTRIBUTE = SpringServletController.class
             .getName() + ".servlet";
 
     /**
