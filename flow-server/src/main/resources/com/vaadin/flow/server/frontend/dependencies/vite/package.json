@@ -12,16 +12,16 @@
     "vite": "7.3.8",
     "@vitejs/plugin-react": "5.2.0",
     "@preact/signals-react-transform": "0.8.3",
-    "@preact/signals-react": "3.12.0",
-    "@rollup/plugin-replace": "6.0.3",
-    "@rollup/pluginutils": "5.6.0",
+    "@preact/signals-react": "3.13.0",
+    "@rollup/plugin-replace": "6.1.0",
+    "@rollup/pluginutils": "5.6.1",
     "@babel/preset-react": "7.29.17",
-    "@babel/types": "7.29.17",
+    "@babel/types": "7.29.18",
     "rollup-plugin-visualizer": "7.3.0",
     "rollup-plugin-brotli": "3.1.0",
     "vite-plugin-checker": "0.14.5",
     "transform-ast": "2.4.4",
     "magic-string": "0.30.21",
-    "@types/node": "25.9.12"
+    "@types/node": "25.9.13"
   }
 }
