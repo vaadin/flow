@@ -913,6 +913,41 @@ public class UIInternals implements Serializable {
     }
 
     /**
+     * Adds an invocation that runs an initializer on a new DOM element of the
+     * owner node. It is sent ahead of the other pending invocations of the
+     * node, which expect the element to be initialized. Initializers of the
+     * same node keep the order they were added in.
+     *
+     * @param owner
+     *            the node the invocation belongs to, not <code>null</code>
+     * @param invocation
+     *            the invocation to add, not <code>null</code>
+     * @return the invocation, which answers with what the client returns
+     */
+    public PendingJavaScriptResult addJavaScriptInitializer(StateNode owner,
+            JavaScriptInvocation invocation) {
+        session.checkHasLock();
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, invocation);
+        pending.markInitializer();
+        if (!pendingJsInvocationOwners.contains(owner)) {
+            addJavaScriptInvocation(pending);
+            return pending;
+        }
+        List<PendingJavaScriptInvocation> queue = new ArrayList<>(
+                pendingJsInvocations);
+        int index = 0;
+        while (index < queue.size() && (queue.get(index).getOwner() != owner
+                || queue.get(index).isInitializer())) {
+            index++;
+        }
+        queue.add(index, pending);
+        pendingJsInvocations = new LinkedHashSet<>(queue);
+        pending.countWhenAttached();
+        return pending;
+    }
+
+    /**
      * Returns the next unique id for a JavaScript initializer registered
      * through {@link Element#addJsInitializer(String, Object...)} on any
      * element in this UI. Shared across the UI so cleanups can be keyed by the

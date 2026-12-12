@@ -137,20 +137,33 @@ public final class ElementJsInitializerRegistration implements Registration {
             if (sent && context.isClientSideInitialized()) {
                 return;
             }
-            emitInit(context.getUI());
+            emitInit(context.getUI(), !context.isClientSideInitialized());
             sent = true;
         });
     }
 
-    private void emitInit(UI ui) {
+    /**
+     * Sends the initializer. On a new DOM element, it goes ahead of the calls
+     * of the element that have not been sent yet, since those calls may expect
+     * the initializer to have set up the element. This also covers a call held
+     * while the element was detached. On a DOM element the client already has,
+     * it is queued in the order it was added, like the other calls of the
+     * element.
+     */
+    private void emitInit(UI ui, boolean newDomElement) {
         if (initializerId == -1) {
             initializerId = ui.getInternals().nextJsInitializerId();
         }
-        createInitializerJs(ui).init(initializerId, initializer);
+        createInitializerJs(ui, newDomElement).init(initializerId, initializer);
     }
 
+    /**
+     * Sends the disposal in the order the registration was removed, after the
+     * calls of the element made before that, which may still use what the
+     * initializer set up.
+     */
     private void emitDispose(UI ui) {
-        createInitializerJs(ui).dispose(initializerId);
+        createInitializerJs(ui, false).dispose(initializerId);
     }
 
     /**
@@ -159,14 +172,19 @@ public final class ElementJsInitializerRegistration implements Registration {
      * and for the next response, as both are emitted while that response is
      * being built.
      */
-    private InitializerJs createInitializerJs(UI ui) {
+    private InitializerJs createInitializerJs(UI ui, boolean ahead) {
         Element element = Element.get(node);
-        return JsDefinitionProxy
-                .create(InitializerJs.class, JsDefinitionProxy.Role.ELEMENT,
-                        call -> ui.getInternals().addJavaScriptInvocation(node,
-                                new JavaScriptInvocation(call,
-                                        call.getExpression(),
-                                        call.parametersFor(element))));
+        return JsDefinitionProxy.create(InitializerJs.class,
+                JsDefinitionProxy.Role.ELEMENT, call -> {
+                    JavaScriptInvocation invocation = new JavaScriptInvocation(
+                            call, call.getExpression(),
+                            call.parametersFor(element));
+                    return ahead
+                            ? ui.getInternals().addJavaScriptInitializer(node,
+                                    invocation)
+                            : ui.getInternals().addJavaScriptInvocation(node,
+                                    invocation);
+                });
     }
 
     @Override

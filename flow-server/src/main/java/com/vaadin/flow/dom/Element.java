@@ -2257,6 +2257,16 @@ public class Element extends Node<Element> {
      * detach + re-attach inside a single round trip, since the client never
      * discarded its DOM.
      * <p>
+     * On a new DOM node, the initializer runs before the calls of this element
+     * that have not been sent yet. This includes calls made before it was
+     * added, so the initializer must not depend on them. This order is
+     * guaranteed for an initializer added before the element is first sent to
+     * the browser, such as in the component's constructor, and for every re-run
+     * after a real re-attach. An initializer added to an element whose DOM node
+     * the browser already has runs in the order it was added, after the calls
+     * made before it. Removing the registration runs the cleanup in the order
+     * it was removed, after the calls made before that.
+     * <p>
      * The return value is read synchronously. The expression must return a
      * function, {@code null}, or {@code undefined} (the latter being the
      * implicit value when there is no {@code return}). Returning any other
