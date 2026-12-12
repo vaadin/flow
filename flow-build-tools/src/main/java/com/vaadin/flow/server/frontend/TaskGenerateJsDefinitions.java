@@ -101,13 +101,14 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * registered by the chunks of the views that reach the definition, the same way
  * as a {@code @JsModule} of a class that those views reach, see
  * {@link AbstractUpdateImports}. The functions take them from that registry
- * without waiting, and fail when a module is not there. A definition that does
- * not pass {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with
- * an error in the log. A method whose imports name a file of the project or of
- * a jar that can not be found stops the build, as a missing {@code @JsModule}
- * file does, see {@link FrontendModuleResolver#findUnresolvableReason(String)}:
- * it is looked for before the frontend build runs, which would stop on it too
- * but without saying which interface declared the import. A dynamic import of a
+ * without waiting, and fail when a module is not there. A snippet already fails
+ * when the client decodes it. A definition that does not pass
+ * {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an error
+ * in the log. A method whose imports name a file of the project or of a jar
+ * that can not be found stops the build, as a missing {@code @JsModule} file
+ * does, see {@link FrontendModuleResolver#findUnresolvableReason(String)}: it
+ * is looked for before the frontend build runs, which would stop on it too but
+ * without saying which interface declared the import. A dynamic import of a
  * literal {@code ./} path in the JavaScript of a method is resolved and checked
  * the same way. Otherwise it would resolve against the folder of the generated
  * file.
@@ -200,8 +201,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final String MISPLACED_IMPORT_ADVICE = ", as the"
             + " annotation works only on interfaces. Put it on the interface"
             + " whose methods use the imported names: a definition that"
-            + " extends JsInvokers or JsModuleInvokers, or an interface it"
-            + " extends.";
+            + " extends JsInvokers, JsModuleInvokers or JsSnippets, or an"
+            + " interface it extends.";
 
     // What to do once a missing module is added, as nothing writes the
     // JavaScript of the definition when it appears
@@ -1631,6 +1632,19 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             List<String> importPaths = List.of();
             List<ImportIssue> undeclaredPackages = List.of();
             ImportIssue unresolved = null;
+            List<ModuleImport> imports = JsDefinitionImports
+                    .collect(method.getDeclaringClass());
+            boolean stringFallback = !snippets && JsStringFallbacks
+                    .isStringFallbackCall(definition, method);
+            if (!imports.isEmpty() && !stringFallback) {
+                unresolved = findUnresolvedImport(definition, method,
+                        imports.stream().map(ModuleImport::from).toList(),
+                        ImportKind.ANNOTATION, importResolver);
+                undeclaredPackages = findUndeclaredPackages(definition, method,
+                        imports, importResolver);
+                importPaths = imports.stream().map(ModuleImport::from)
+                        .map(importResolver.toImport()).toList();
+            }
             if (snippets) {
                 // A snippet is evaluated by what it is passed to, which may
                 // need the value right away, so its function is not async.
@@ -1640,10 +1654,17 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 function.add(String.format(
                         "window.Vaadin.Flow.jsSnippets[%s] = function (%s) {",
                         functionId, parameters));
-                function.add(String.format("  return function (%s) {", String
-                        .join(", ", JsCall.getFunctionParameterNames(method))));
-                function.add(expression);
-                function.add("  };");
+                String functionParameters = String.join(", ",
+                        JsCall.getFunctionParameterNames(method));
+                if (imports.isEmpty()) {
+                    function.add(String.format("  return function (%s) {",
+                            functionParameters));
+                    function.add(expression);
+                    function.add("  };");
+                } else {
+                    function.addAll(renderImportingSnippetBody(expression,
+                            functionParameters, importPaths, imports));
+                }
                 function.add("};");
             } else {
                 // The element the definition was obtained from is the `this`
@@ -1662,22 +1683,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                                 ? (parameters.isEmpty() ? EXECUTION_CONTEXT
                                         : EXECUTION_CONTEXT + ", " + parameters)
                                 : parameters));
-                List<ModuleImport> imports = JsDefinitionImports
-                        .collect(method.getDeclaringClass());
-                if (JsStringFallbacks.isStringFallbackCall(definition,
-                        method)) {
+                if (stringFallback) {
                     // Sees the element as the parameter after the arguments,
                     // as the string it stands in for does
                     function.addAll(JsStringFallbacks.stringFallbackBody(
                             expression, method.getParameterCount()));
                 } else if (!imports.isEmpty()) {
-                    unresolved = findUnresolvedImport(definition, method,
-                            imports.stream().map(ModuleImport::from).toList(),
-                            ImportKind.ANNOTATION, importResolver);
-                    undeclaredPackages = findUndeclaredPackages(definition,
-                            method, imports, importResolver);
-                    importPaths = imports.stream().map(ModuleImport::from)
-                            .map(importResolver.toImport()).toList();
                     function.addAll(renderImportingBody(expression, importPaths,
                             imports));
                 } else {
@@ -1849,6 +1860,40 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 // expression may hide an imported name rather than clash with
                 // the parameter and stop the whole file from parsing
                 "{", expression, "}", call);
+    }
+
+    /**
+     * Renders the body of a snippet function whose JavaScript gets names from
+     * modules: it takes the modules from the {@link #MODULE_REGISTRY registry}
+     * when the client decodes the snippet, so a module that is not registered
+     * fails the decoding rather than a later call of the function it returns.
+     * The names are given to a function around the one that is returned, which
+     * keeps the <code>this</code> and the <code>arguments</code> it is called
+     * with.
+     */
+    private static List<String> renderImportingSnippetBody(String expression,
+            String functionParameters, List<String> importPaths,
+            List<ModuleImport> imports) {
+        List<String> paths = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        List<String> values = new ArrayList<>();
+        for (int index = 0; index < imports.size(); index++) {
+            paths.add(quote(importPaths.get(index)));
+            for (JsDefinitionImports.Binding binding : imports.get(index)
+                    .bindings()) {
+                names.add(binding.name());
+                values.add("$modules[" + index + "]"
+                        + (binding.export() == null ? ""
+                                : "[" + quote(binding.export()) + "]"));
+            }
+        }
+        return List.of(
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules(["
+                        + String.join(", ", paths) + "]);",
+                "  return (function (" + String.join(", ", names) + ") {",
+                "    return function (" + functionParameters + ") {",
+                expression, "    };",
+                "  })(" + String.join(", ", values) + ");");
     }
 
     /**
