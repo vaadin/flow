@@ -51,7 +51,9 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.BaseJsonNode;
@@ -81,12 +83,15 @@ import com.vaadin.flow.internal.nodefeature.ReturnChannelMap;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsConnectorModule;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.js.internal.JsConnectors;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.server.ErrorEvent;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.StreamResource;
@@ -192,6 +197,8 @@ class ElementTest extends AbstractNodeTest {
         ignore.add("executeJs");
         // Returns Registration
         ignore.add("addJsInitializer");
+        // Returns an implementation of the connector definition
+        ignore.add("initializeConnector");
         ignore.add("whenAttached");
 
         // ignore shadow root methods
@@ -2758,6 +2765,130 @@ class ElementTest extends AbstractNodeTest {
                 "the arguments should be followed by the element to apply the function to");
         assertEquals(new JsCall(TestJs.class, "method", List.of("foo")),
                 invocation.getJsCall());
+    }
+
+    @Test
+    void executeJsWithContext_heldWhileHidden_thenCarriesTheElementAndTheContext() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        element.setVisible(false);
+        JsFunction connector = JsFunctions.elementProperty("$connector");
+
+        element.executeJs(ConnectorJs.class, connector).doSomething("foo", 42);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertEquals(List.of(),
+                ui.getInternals().dumpPendingJavaScriptInvocations(),
+                "the call should be held while the element is hidden");
+
+        element.setVisible(true);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        List<PendingJavaScriptInvocation> pendingJs = ui.getInternals()
+                .dumpPendingJavaScriptInvocations();
+        assertEquals(1, pendingJs.size());
+        assertSame(element.getNode(), pendingJs.get(0).getOwner(),
+                "the element should still own the call");
+        JavaScriptInvocation invocation = pendingJs.get(0).getInvocation();
+        assertEquals("return this.doSomething($0, $1);",
+                invocation.getExpression());
+        assertEquals(List.of("foo", 42, element), invocation.getParameters(),
+                "the element should follow the arguments, for the context to resolve the object from");
+        assertSame(connector, invocation.getContext());
+    }
+
+    @JsDefinition
+    interface ConnectorJs extends JsInvokers {
+        void doSomething(String a, int b);
+    }
+
+    @JsDefinition
+    @JsConnectorModule(value = "./my-connector.js", name = "$myConnector")
+    interface ModuleConnectorJs extends JsInvokers {
+        void doSomething(String a, int b);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void initializeConnector_callInSameRoundTrip_createsTheConnectorFirst(
+            boolean attachFirst) {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        if (attachFirst) {
+            ui.getElement().appendChild(element);
+        }
+
+        element.initializeConnector(ModuleConnectorJs.class).doSomething("foo",
+                42);
+        if (!attachFirst) {
+            ui.getElement().appendChild(element);
+        }
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<PendingJavaScriptInvocation> pending = ui.getInternals()
+                .dumpPendingJavaScriptInvocations();
+        assertEquals(2, pending.size());
+        JavaScriptInvocation init = pending.get(0).getInvocation();
+        assertInitializerCall("init", init);
+        JsFunction initializer = (JsFunction) init.getParameters().get(1);
+        assertEquals(
+                JsConnectors.getInitializerFunctionId(ModuleConnectorJs.class
+                        .getAnnotation(JsConnectorModule.class)),
+                initializer.getFunctionId(),
+                "the initializer of the module should be sent by the identifier the build registers it under");
+        assertEquals(List.of("$myConnector"), initializer.getCaptures());
+
+        JavaScriptInvocation call = pending.get(1).getInvocation();
+        assertEquals("doSomething", call.getJsCall().methodName());
+        assertEquals(JsFunctions.elementProperty("$myConnector"),
+                call.getContext(),
+                "the call should run on the property the connector is stored in");
+    }
+
+    @JsDefinition
+    @JsConnectorModule("./my-connector.js")
+    interface PageOnlyConnectorJs extends JsInvokers {
+        @OptionalElement
+        void doSomething();
+    }
+
+    static Stream<Arguments> connectorsThatCanNotWork() {
+        return Stream.of(
+                Arguments.of(ConnectorJs.class,
+                        "is not annotated with @JsConnectorModule"),
+                Arguments.of(PageOnlyConnectorJs.class,
+                        "annotated with @OptionalElement"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("connectorsThatCanNotWork")
+    void initializeConnector_definitionThatCanNotWork_throwsAndAddsNothing(
+            Class<? extends JsInvokers> connectorType, String reason) {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+
+        IllegalArgumentException e = assertThrows(
+                IllegalArgumentException.class,
+                () -> element.initializeConnector(connectorType));
+        assertTrue(e.getMessage().contains(reason), e.getMessage());
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertEquals(List.of(),
+                ui.getInternals().dumpPendingJavaScriptInvocations(),
+                "no initializer should be added for a definition that can not work");
+    }
+
+    @Test
+    void executeJs_connectorDefinition_throws() {
+        Element element = ElementFactory.createDiv();
+
+        IllegalArgumentException e = assertThrows(
+                IllegalArgumentException.class,
+                () -> element.executeJs(ModuleConnectorJs.class));
+        assertTrue(e.getMessage().contains("initializeConnector"),
+                e.getMessage());
+        JsFunction context = JsFunctions.elementProperty("$myConnector");
+        assertThrows(IllegalArgumentException.class,
+                () -> element.executeJs(ModuleConnectorJs.class, context));
     }
 
     @Test

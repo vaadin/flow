@@ -65,6 +65,7 @@ import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
 import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsConnectorModule;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
@@ -142,6 +143,23 @@ public final class JsDefinitionProxy {
          * the same name on.
          */
         PAGE,
+        /**
+         * Calls run through the page on the object that a function resolves in
+         * the browser, as through {@link Page#executeJs(Class, JsFunction)}.
+         * The checks of {@link #PAGE} apply, except that a method without
+         * {@link JsExpression} is allowed, since it calls the method of the
+         * same name on that object.
+         */
+        PAGE_WITH_CONTEXT,
+        /**
+         * Calls run on the connector that
+         * {@link Element#initializeConnector(Class)} stores on the element,
+         * which owns every call. The checks of {@link #ELEMENT} apply, and the
+         * definition must be annotated with {@link JsConnectorModule}. No other
+         * role, except {@link #TEST}, accepts a definition with that
+         * annotation, so its calls never run on anything but its connector.
+         */
+        CONNECTOR,
         /**
          * Calls are not run in the browser but recorded by a test, for example
          * to name the method of a definition that a test asks about. The
@@ -256,9 +274,22 @@ public final class JsDefinitionProxy {
             throw new IllegalArgumentException(definitionType.getName()
                     + " does not extend " + marker.getSimpleName());
         }
+        if (role != Role.CONNECTOR && role != Role.TEST
+                && JsConnectors.findConnectorModule(definitionType) != null) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " is annotated with @JsConnectorModule, so its calls"
+                    + " run on the connector it declares. Use it through"
+                    + " Element.initializeConnector(Class), or remove the"
+                    + " annotation");
+        }
         switch (role) {
         case ELEMENT -> checkElementCalls(definitionType);
-        case PAGE -> checkPageCalls(definitionType, kind);
+        case PAGE -> checkPageCalls(definitionType, kind, true);
+        case PAGE_WITH_CONTEXT -> checkPageCalls(definitionType, kind, false);
+        case CONNECTOR -> {
+            JsConnectors.requireConnectorModule(definitionType);
+            checkElementCalls(definitionType);
+        }
         case TEST -> {
             // A test may ask about a definition used in either role
         }
@@ -327,7 +358,9 @@ public final class JsDefinitionProxy {
      *             be generated or, for a definition that extends
      *             {@link JsModuleInvokers}, do not name exactly one module as
      *             <code>this</code>, or extends {@link JsModuleInvokers} and is
-     *             annotated with {@link JsStringFallback}
+     *             annotated with {@link JsStringFallback}, or is annotated with
+     *             a {@link JsConnectorModule} that does not extend
+     *             {@link JsInvokers} or that names no module or property
      */
     public static Kind checkDefinition(Class<?> definitionType) {
         if (!definitionType.isInterface()) {
@@ -384,19 +417,32 @@ public final class JsDefinitionProxy {
                     + " JsInvokers");
         }
         checkMethods(definitionType, snippets, module);
+        Kind kind;
         if (snippets) {
-            return Kind.SNIPPETS;
+            kind = Kind.SNIPPETS;
+        } else if (module) {
+            kind = Kind.MODULE_CALLS;
+        } else {
+            kind = Kind.CALLS;
         }
-        return module ? Kind.MODULE_CALLS : Kind.CALLS;
+        JsConnectors.checkConnectorModule(definitionType, kind);
+        return kind;
     }
 
     // The identifiers a call through the definition sends, which for a method
     // that stands in for a string call differ from those of its JavaScript
+    // and the initializer of its connector
     private static List<String> collectFunctionIds(Class<?> definitionType) {
-        return Stream.of(definitionType.getMethods())
+        Stream<String> methods = Stream.of(definitionType.getMethods())
                 .filter(method -> JsCall.declaredExpression(method) != null)
                 .map(method -> JsStringFallbacks.functionId(definitionType,
-                        method))
+                        method));
+        JsConnectorModule connectorModule = JsConnectors
+                .findConnectorModule(definitionType);
+        return (connectorModule == null ? methods
+                : Stream.concat(methods,
+                        Stream.of(JsConnectors
+                                .getInitializerFunctionId(connectorModule))))
                 .toList();
     }
 
@@ -666,11 +712,14 @@ public final class JsDefinitionProxy {
      * one parameter that can own a call made through the page, so that which
      * element a call waits for is never a guess. A call on an element is always
      * owned by that element, so an interface used through an element is not
-     * checked for this. Also checks that a method of an interface that does not
-     * call a module declares its JavaScript with {@link JsExpression}.
+     * checked for this. Also checks, when asked to, that a method of an
+     * interface that does not call a module declares its JavaScript with
+     * {@link JsExpression}, which it must unless a function resolves an object
+     * for the call to run on.
      */
-    private static void checkPageCalls(Class<?> definitionType, Kind kind) {
-        if (kind == Kind.CALLS) {
+    private static void checkPageCalls(Class<?> definitionType, Kind kind,
+            boolean requireExpressions) {
+        if (requireExpressions && kind == Kind.CALLS) {
             List<String> shorthand = definitions.get(definitionType)
                     .shorthandMethods();
             if (!shorthand.isEmpty()) {
@@ -679,8 +728,10 @@ public final class JsDefinitionProxy {
                         + " without @JsExpression, which calls the method of"
                         + " the same name on the element the call runs on. A"
                         + " call through the page runs on no element, so"
-                        + " annotate them with @JsExpression, or call them"
-                        + " through Element.executeJs(Class)");
+                        + " annotate them with @JsExpression, call them"
+                        + " through Element.executeJs(Class), or give the"
+                        + " page a function that resolves what to call them on"
+                        + " with Page.executeJs(Class, JsFunction)");
             }
         }
         List<String> ambiguous = definitions.get(definitionType).callOwners()
@@ -791,13 +842,13 @@ public final class JsDefinitionProxy {
 
     /**
      * Checks the {@link JsDefinitionImport imports} of an interface that
-     * declares methods of the given definition: they are only for a definition
-     * whose functions are asynchronous and run what was declared, every one of
-     * them names something, except the one that names the module of a
-     * definition that calls a module, which every interface declaring its
-     * methods has exactly one of, every name can be a parameter of the
-     * generated function, once, and the interface declares a method that gets
-     * them.
+     * declares methods of the given definition: they are not for a definition
+     * that stands in for strings, every one of them names something, except the
+     * one that names the module of a definition that calls a module, which
+     * every interface declaring its methods has exactly one of, every name can
+     * be a parameter of the generated function, once, no snippet is called with
+     * a parameter of the same name, and the interface declares a method that
+     * gets them.
      */
     private static void checkImports(Class<?> definitionType,
             Class<?> importingType, boolean snippets, boolean module,
@@ -813,13 +864,6 @@ public final class JsDefinitionProxy {
         }
         if (imports.length == 0) {
             return;
-        }
-        if (snippets) {
-            throw new IllegalArgumentException(declarer
-                    + " is annotated with @JsDefinitionImport, which only"
-                    + " applies to an interface that extends JsInvokers or"
-                    + " JsModuleInvokers. The function of a snippet does not"
-                    + " get imports");
         }
         if (definitionType.isAnnotationPresent(JsStringFallback.class)) {
             throw new IllegalArgumentException(declarer
@@ -865,6 +909,9 @@ public final class JsDefinitionProxy {
                 }
             }
         }
+        if (snippets) {
+            checkSnippetParameterNames(declarer, importingType, names);
+        }
         if (!declaresMethods) {
             // The imports of an interface are given to the methods it
             // declares, so these would reach no JavaScript at all
@@ -874,6 +921,33 @@ public final class JsDefinitionProxy {
                     + " methods of the interface that declares them, so"
                     + " annotate the interface that declares the methods"
                     + " that use them");
+        }
+    }
+
+    /**
+     * Checks that no snippet the given interface declares is called with a
+     * parameter of the same name as one of its imports, which would hide the
+     * import from its JavaScript.
+     */
+    private static void checkSnippetParameterNames(String declarer,
+            Class<?> importingType, Set<String> importedNames) {
+        for (Method method : ReflectTools
+                .getCurrentPublicMethods(importingType)) {
+            if (method.getDeclaringClass() != importingType
+                    || JsCall.declaredExpression(method) == null) {
+                continue;
+            }
+            List<String> hidden = JsCall.getFunctionParameterNames(method)
+                    .stream().filter(importedNames::contains).toList();
+            if (!hidden.isEmpty()) {
+                throw new IllegalArgumentException(declarer + " has "
+                        + method.getName() + " called with "
+                        + String.join(", ", hidden)
+                        + ", which @JsDefinitionImport also declares. The"
+                        + " parameter would hide the import, so give one of"
+                        + " them another name, or import the module as a"
+                        + " namespace");
+            }
         }
     }
 

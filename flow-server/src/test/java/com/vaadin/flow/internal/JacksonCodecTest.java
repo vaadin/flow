@@ -243,6 +243,22 @@ class JacksonCodecTest {
         assertJsonEquals(expected, json);
     }
 
+    @Test
+    void encodeWithTypeInfo_bundledFunction_namesTheFunctionWithItsCaptures() {
+        JsFunction initializer = JsFunction.ofBundledFunction("abc123",
+                "$connector");
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(initializer);
+
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("id", "abc123");
+        payload.set("captures",
+                objectMapper.createArrayNode().add("$connector"));
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.set("@v-fn", payload);
+        assertJsonEquals(expected, json);
+    }
+
     @JsFunctionParameterNames({ "html", "item" })
     interface TemplateSnippet extends JsSnippet {
     }

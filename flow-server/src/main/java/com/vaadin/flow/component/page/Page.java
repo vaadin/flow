@@ -548,6 +548,8 @@ public class Page implements Serializable {
      * from. So every method of the interface is annotated with
      * {@link JsExpression}, even when {@link Element#executeJs(Class)} would
      * call the method of the same name on the element for a method without it.
+     * Use {@link #executeJs(Class, JsFunction)} to call the methods of an
+     * object such as <code>window</code> that way.
      * <p>
      * What differs from an expression is that nothing about the JavaScript is
      * decided at the call site: the build collects the declarations of the
@@ -586,14 +588,80 @@ public class Page implements Serializable {
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
      *             <code>PendingJavaScriptResult</code>, has a method that is
-     *             not annotated with {@link JsExpression}, or has a method that
-     *             is not annotated with {@link OptionalElement} and has more
-     *             than one element parameter without it
+     *             not annotated with {@link JsExpression}, has a method that is
+     *             not annotated with {@link OptionalElement} and has more than
+     *             one element parameter without it, or is annotated with
+     *             {@link com.vaadin.flow.js.JsConnectorModule}, which is used
+     *             through {@link Element#initializeConnector(Class)}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
         return JsDefinitionProxy.create(definitionType,
                 JsDefinitionProxy.Role.PAGE, this::scheduleJsCall);
+    }
+
+    /**
+     * Asynchronously runs the JavaScript that the given interface declares in
+     * the browser, on the object that the given function resolves, through an
+     * implementation of the interface that this method answers with.
+     * <p>
+     * This is for calling a global object, such as <code>window</code>, the way
+     * {@link Element#executeJs(Class, JsFunction)} calls an object that belongs
+     * to an element. The function is called with <code>null</code> right before
+     * each call runs, and the object it returns is <code>this</code> in the
+     * declared JavaScript. So, unlike with {@link #executeJs(Class)}, a method
+     * without {@link JsExpression} is allowed, and calls the method of the same
+     * name on that object:
+     *
+     * <pre>
+     * &#64;JsDefinition
+     * public interface WindowJs extends JsInvokers {
+     *     // Runs return this.alert($0) on the window
+     *     void alert(String message);
+     * }
+     *
+     * &#64;JsDefinition
+     * public interface WindowLookupJs extends JsSnippets {
+     *     &#64;JsExpression("return window;")
+     *     JsFunction window();
+     * }
+     *
+     * page.executeJs(WindowJs.class,
+     *         JsSnippets.of(WindowLookupJs.class).window()).alert("Hello!");
+     * </pre>
+     *
+     * A call fails if the function returns <code>null</code> or
+     * <code>undefined</code>: the error is logged in the browser and sent to a
+     * handler of the result of the call.
+     * <p>
+     * Everything else works as described for {@link #executeJs(Class)},
+     * including which element argument owns a call.
+     * <p>
+     * A function that is compiled from a string, as from
+     * {@link JsFunction#of(String, Object...)}, is reported or refused by the
+     * {@link ContentSecurityPolicyMode} of the application. A function declared
+     * by a method of a {@link JsSnippets} interface is not.
+     *
+     * @param <T>
+     *            the JavaScript definition type
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @param context
+     *            the function that resolves the object to run the calls on, not
+     *            <code>null</code>
+     * @return an implementation of the interface, to call the declared
+     *         JavaScript through, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             for the same reasons as {@link #executeJs(Class)}, except
+     *             that a method without {@link JsExpression} is allowed
+     */
+    public <T extends JsInvokers> T executeJs(Class<T> definitionType,
+            JsFunction context) {
+        Objects.requireNonNull(context, "Context cannot be null");
+        return JsDefinitionProxy.create(definitionType,
+                JsDefinitionProxy.Role.PAGE_WITH_CONTEXT,
+                call -> scheduleJsCall(new JavaScriptInvocation(call, context,
+                        call.getExpression(), call.parametersFor(null))));
     }
 
     /**
@@ -747,13 +815,18 @@ public class Page implements Serializable {
      * reach the client in the order they were made.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
+        return scheduleJsCall(new JavaScriptInvocation(call,
+                call.getExpression(), call.parametersFor(null)));
+    }
+
+    private PendingJavaScriptResult scheduleJsCall(
+            JavaScriptInvocation invocation) {
+        JsCall call = Objects.requireNonNull(invocation.getJsCall());
         StateNode owner = JsDefinitionProxy.findCallOwner(call);
         if (owner == null) {
-            return ui.getInternals().addJavaScriptInvocation(call);
+            return ui.getInternals().addJavaScriptInvocation(invocation);
         }
-        return PendingJavaScriptInvocation.schedule(owner,
-                new JavaScriptInvocation(call, call.getExpression(),
-                        call.parametersFor(null)));
+        return PendingJavaScriptInvocation.schedule(owner, invocation);
     }
 
     // When updating JavaDocs here, keep in sync with Element.executeJavaScript

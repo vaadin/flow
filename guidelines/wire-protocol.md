@@ -211,8 +211,8 @@ logs a warning once. When compiling is
 blocked too, under a Content Security Policy without `unsafe-eval`, the
 client logs an error and the event is not sent, so the server never gets
 an event without the value. A declared snippet that is missing from the
-bundle has no expression to fall back to, and the client sends `null`
-for it. `BundledEventData` decides for
+bundle, or whose imported module is not loaded, has no expression to
+fall back to, and the client sends `null` for it. `BundledEventData` decides for
 both the build and the server which values those are and what their ids
 are: property paths, including mapped ones such as `]event.target`, and
 the keys of a `@PrebuiltEventData` event stay plain expressions.
@@ -297,6 +297,17 @@ wire shape:
   does. A chunk registers them in `window.Vaadin.Flow.jsDefinitionModules`
   when it loads, and a function takes them from there. A call whose module
   no loaded chunk registered fails through its error channel.
+- **Connectors** — `Element.initializeConnector(Class)` with a `JsInvokers`
+  interface annotated with `@JsConnectorModule`. The module is registered
+  like a `@JsDefinitionImport` module of the interface. The build also
+  generates one snippet per connector module into
+  `window.Vaadin.Flow.jsSnippets`, as `JsConnectors` describes it. The
+  snippet imports the default export and constructs it with the element.
+  It stores the instance in the property named by its one capture. The server adds that
+  snippet with `addJsInitializer` and sends the calls with the context
+  `JsFunctions.elementProperty(name)`, as described below. The snippet is
+  sent as `{"@v-fn": {"id": …, "captures": [name]}}`, like a declared
+  snippet, though no `JsSnippets` method declares it.
 
 ### Server side
 
@@ -374,7 +385,13 @@ parameters. The constant is one of two things:
   The parameters are `[arguments…, element, success?, error?]`, with
   `null` as the element for `Page.executeJs(Class)` and
   `Page.executeModuleJs(Class)`. For the latter the generated function,
-  not the wire, supplies the module as `this`.
+  not the wire, supplies the module as `this`. `c`
+  (`UIDL_KEY_JS_CONTEXT`) is added for a call through
+  `Element.executeJs(Class, JsFunction)` or
+  `Page.executeJs(Class, JsFunction)`. The parameters are then
+  `[arguments…, context, element, success?, error?]`: the client calls
+  `context(element)` right before the call runs and uses the result as
+  `this`, failing the call when it is `null` or `undefined`.
 
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step
@@ -407,7 +424,12 @@ travels as a single-key wrapper object whose key is reserved:
   than failing the decoding of the whole invocation. Where the error ends up depends on
   the caller: an invocation that calls it reports it through its error
   channel, while a call from an event listener only reaches the browser
-  console.
+  console. A snippet whose interface has `@JsDefinitionImport` takes its
+  modules from `window.Vaadin.Flow.jsDefinitionModules` while it is
+  decoded, so the declared expression gets the imported names without
+  waiting for anything. A module that no loaded chunk registered is logged
+  to the console at that point, and the value decodes to a function that
+  throws the same error, as for a missing id.
 
 `ClientJsonCodec.decodeWithTypeInfo` decodes these **recursively through
 objects and arrays**. So that user data can never be mistaken for one of

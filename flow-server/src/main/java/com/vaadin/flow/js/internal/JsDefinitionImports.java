@@ -16,6 +16,7 @@
 package com.vaadin.flow.js.internal;
 
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 
+import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsModuleInvokers;
 
@@ -134,6 +136,31 @@ public final class JsDefinitionImports implements Serializable {
             bindings.add(new Binding(annotation.namespace(), null));
         }
         return bindings;
+    }
+
+    /**
+     * Gets the identifier of a function that runs with the given imports, from
+     * the identifier of the same function without them, so that the same
+     * JavaScript with other imports is another function.
+     *
+     * @param functionId
+     *            the identifier of the function without imports, not
+     *            <code>null</code>
+     * @param imports
+     *            the imports, as {@link #collect(Class)} gets them, not
+     *            <code>null</code>
+     * @return the identifier, the given one when there are no imports
+     */
+    public static String functionIdWithImports(String functionId,
+            List<ModuleImport> imports) {
+        String described = describe(imports);
+        if (described.isEmpty()) {
+            return functionId;
+        }
+        // Nothing else is hashed from what starts with "imports", and the
+        // identifier it ends with tells apart the kinds of function
+        return StringUtil.getHash("imports" + described + ":" + functionId,
+                StandardCharsets.UTF_8);
     }
 
     /**

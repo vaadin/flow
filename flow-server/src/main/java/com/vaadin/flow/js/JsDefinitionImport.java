@@ -25,10 +25,9 @@ import java.lang.annotation.Target;
 import com.vaadin.flow.component.dependency.JsModule;
 
 /**
- * Gives the {@link JsExpression JavaScript} of a {@link JsDefinition} that
- * extends {@link JsInvokers} or {@link JsModuleInvokers} names from a
- * JavaScript module, so an expression can call what the module exports without
- * the module publishing it on <code>window</code>.
+ * Gives the {@link JsExpression JavaScript} of a {@link JsDefinition} names
+ * from a JavaScript module, so an expression can call what the module exports
+ * without the module publishing it on <code>window</code>.
  *
  * <pre>
  * &#64;JsDefinition
@@ -67,12 +66,15 @@ import com.vaadin.flow.component.dependency.JsModule;
  * <p>
  * A call made when no view that reaches the definition has been shown fails
  * with an error that names the module. A call whose result is used gets that
- * error. The build follows the classes that the code of a view names. It does
- * not reach a definition that is only used through a class the view never
- * names. That happens with reflection, or with dependency injection when the
- * view names an interface rather than the class that uses the definition. Then
- * name that class in {@link com.vaadin.flow.component.dependency.Uses} on a
- * class that a view reaches, as for a component.
+ * error. A {@link JsSnippets snippet} takes its modules when the browser
+ * receives it, so the error is logged to the browser console then, and calling
+ * the snippet fails with it. The build follows the classes that the code of a
+ * view names. It does not reach a definition that is only used through a class
+ * the view never names. That happens with reflection, or with dependency
+ * injection when the view names an interface rather than the class that uses
+ * the definition. Then name that class in
+ * {@link com.vaadin.flow.component.dependency.Uses} on a class that a view
+ * reaches, as for a component.
  * <p>
  * {@link #from()} is resolved the way {@link JsModule#value()} is: a path
  * starting with <code>./</code> names a file in the frontend folder of the
@@ -93,27 +95,31 @@ import com.vaadin.flow.component.dependency.JsModule;
  * <code>default</code> or <code>this</code>, and not <code>$0</code>,
  * <code>$1</code>, &hellip;, which name the arguments of the call, or
  * <code>$executionContext</code>, which Flow reserves. A name can be declared
- * only once by the imports of an interface. The expression runs in a function
- * of its own, so <code>arguments</code> in it holds the imported values rather
- * than the arguments of the call: use <code>$0</code>, <code>$1</code>,
- * &hellip; instead.
+ * only once by the imports of an interface. For a snippet, a name can not also
+ * be one of its {@link JsFunctionParameterNames}. The expression of a call runs
+ * in a function of its own, so <code>arguments</code> in it holds the imported
+ * values rather than the arguments of the call: use <code>$0</code>,
+ * <code>$1</code>, &hellip; instead. The expression of a snippet keeps the
+ * <code>arguments</code> it is called with.
  * <p>
  * The annotation applies to an interface whose methods are called through a
- * definition that extends {@link JsInvokers} or {@link JsModuleInvokers}, the
- * definition itself or an interface it extends. On a class, it stops the build,
- * with an error that names the class. An optimized production build checks only
- * the classes the application reaches, as it does for definitions. The
- * functions of a {@link JsSnippets} interface do not get imports, and an
- * interface annotated with {@link JsStringFallback} stands in for JavaScript
- * that names nothing of a module, so both are refused, as is an annotation that
- * names nothing. The imports are given only to the methods the annotated
- * interface declares itself, so an interface that declares no method of its
- * own, such as a definition that only inherits its methods, is refused too:
- * annotate the interface that declares the methods instead.
+ * definition that extends {@link JsInvokers}, {@link JsModuleInvokers} or
+ * {@link JsSnippets}, the definition itself or an interface it extends. On a
+ * class, it stops the build, with an error that names the class. An optimized
+ * production build checks only the classes the application reaches, as it does
+ * for definitions. An interface annotated with {@link JsStringFallback} stands
+ * in for JavaScript that names nothing of a module, so it is refused. An
+ * annotation that names nothing is refused too, except the one that names the
+ * module of a {@link JsModuleInvokers} definition. The imports are given only
+ * to the methods the annotated interface declares itself, so an interface that
+ * declares no method of its own, such as a definition that only inherits its
+ * methods, is refused too: annotate the interface that declares the methods
+ * instead.
  *
  * @see JsDefinition
  * @see JsInvokers
  * @see JsModuleInvokers
+ * @see JsSnippets
  * @see JsModule
  * @since 25.4
  */

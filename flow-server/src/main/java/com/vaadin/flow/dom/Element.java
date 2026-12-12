@@ -70,12 +70,15 @@ import com.vaadin.flow.internal.nodefeature.ElementAttributeMap;
 import com.vaadin.flow.internal.nodefeature.SignalBindingFeature;
 import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsConnectorModule;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.js.internal.JsConnectors;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.server.AbstractStreamResource;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
@@ -2169,13 +2172,164 @@ public class Element extends Node<Element> {
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
      *             <code>PendingJavaScriptResult</code>, has a method that
-     *             declares no JavaScript, or has a method annotated with
-     *             {@link OptionalElement}
+     *             declares no JavaScript, has a method annotated with
+     *             {@link OptionalElement}, or is annotated with
+     *             {@link JsConnectorModule}, which is used through
+     *             {@link #initializeConnector(Class)}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
         return JsDefinitionProxy.create(definitionType,
                 JsDefinitionProxy.Role.ELEMENT, this::scheduleJsCall);
+    }
+
+    /**
+     * Asynchronously runs the JavaScript that the given interface declares in
+     * the browser, on the object that the given function resolves from this
+     * element rather than on the element itself, through an implementation of
+     * the interface that this method answers with.
+     * <p>
+     * This is for a client-side object that belongs to the element, such as a
+     * connector stored in a property of it. The function is called with this
+     * element as its only argument right before each call runs, and the object
+     * it returns is <code>this</code> in the declared JavaScript. So a method
+     * without {@link JsExpression} calls the method of the same name on that
+     * object:
+     *
+     * <pre>
+     * &#64;JsDefinition
+     * public interface MyConnector extends JsInvokers {
+     *     // Runs return this.doSomething($0, $1) on the connector
+     *     void doSomething(String a, int b);
+     * }
+     *
+     * &#64;JsDefinition
+     * public interface ConnectorLookupJs extends JsSnippets {
+     *     &#64;JsExpression("return element.$connector;")
+     *     &#64;JsFunctionParameterNames("element")
+     *     JsFunction connector();
+     * }
+     *
+     * getElement()
+     *         .executeJs(MyConnector.class,
+     *                 JsSnippets.of(ConnectorLookupJs.class).connector())
+     *         .doSomething("foo", 42);
+     * </pre>
+     *
+     * The object is resolved when each call runs, not when this method is
+     * called, so it can be set up in the browser after the calls are made. A
+     * call fails if the function returns <code>null</code> or
+     * <code>undefined</code>: the error is logged in the browser and sent to a
+     * handler of the result of the call.
+     * <p>
+     * Everything else works as described for {@link #executeJs(Class)}: the
+     * element owns the calls, which are deferred while it is not attached or
+     * not visible, and the interface is checked the same way.
+     * <p>
+     * A function that is compiled from a string, as from
+     * {@link JsFunction#of(String, Object...)}, is reported or refused by the
+     * {@link ContentSecurityPolicyMode} of the application. A function declared
+     * by a method of a {@link JsSnippets} interface is not.
+     *
+     * @param <T>
+     *            the JavaScript definition type
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @param context
+     *            the function that resolves the object to run the calls on from
+     *            this element, not <code>null</code>
+     * @return an implementation of the interface, to call the declared
+     *         JavaScript through, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             for the same reasons as {@link #executeJs(Class)}
+     */
+    public <T extends JsInvokers> T executeJs(Class<T> definitionType,
+            JsFunction context) {
+        Objects.requireNonNull(context, "Context cannot be null");
+        return createContextProxy(definitionType,
+                JsDefinitionProxy.Role.ELEMENT, context);
+    }
+
+    /**
+     * Creates the connector that the given interface declares on this element
+     * in the browser, and answers with an implementation of the interface that
+     * runs its declared JavaScript on that connector.
+     * <p>
+     * The interface extends {@link JsInvokers} and is annotated with
+     * {@link JsConnectorModule}, which names a module whose default export is
+     * the connector class. Each time the browser creates a DOM node for this
+     * element, it constructs the class with the node as its only argument. It
+     * stores the instance in the property of the node that
+     * {@link JsConnectorModule#name()} names, <code>$connector</code> by
+     * default. A method without {@link JsExpression} calls the method of the
+     * same name on the connector:
+     *
+     * <pre>
+     * &#64;JsDefinition
+     * &#64;JsConnectorModule("./my-connector.js")
+     * public interface MyConnector extends JsInvokers {
+     *     void doSomething(String a, int b);
+     * }
+     *
+     * MyConnector connector = getElement()
+     *         .initializeConnector(MyConnector.class);
+     * connector.doSomething("foo", 42);
+     * </pre>
+     *
+     * Call this once for each connector of the element, for example in the
+     * constructor of the component, and keep the implementation it answers
+     * with. The connector stays for as long as the element exists: nothing
+     * removes it. Calling this again with the same property name fails in the
+     * browser rather than here, as the server does not track which properties
+     * are taken. The browser then logs an error and leaves the property as it
+     * is, so the calls of the second implementation run on what the property
+     * holds. Give each connector of an element its own
+     * {@link JsConnectorModule#name()}.
+     * <p>
+     * The calls are owned by this element and deferred while it is not attached
+     * or not visible, as for {@link #executeJs(Class)}. They run after the
+     * connector is created, also when they are made in the same round trip as
+     * this call.
+     * <p>
+     * There is no way to remove the connector. A connector that has to be
+     * removed is created by an initializer of its own, declared as a snippet
+     * that imports the class with {@link com.vaadin.flow.js.JsDefinitionImport}
+     * and added with {@link #addJsInitializer(JsFunction)}, whose registration
+     * removes it. Its calls are then made through
+     * {@link #executeJs(Class, JsFunction)}, with an interface that is not
+     * annotated with {@link JsConnectorModule}.
+     *
+     * @param <T>
+     *            the JavaScript definition type
+     * @param connectorType
+     *            the JavaScript definition of the connector, not
+     *            <code>null</code>
+     * @return an implementation of the interface, to call the connector
+     *         through, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if the interface is not annotated with
+     *             {@link JsConnectorModule}, or for the same reasons as
+     *             {@link #executeJs(Class)}, except that the annotation is
+     *             required here rather than refused
+     */
+    public <T extends JsInvokers> T initializeConnector(
+            Class<T> connectorType) {
+        Objects.requireNonNull(connectorType, "Connector type cannot be null");
+        // Checked before the initializer is added, so a definition that can
+        // not work adds nothing
+        T proxy = createContextProxy(connectorType,
+                JsDefinitionProxy.Role.CONNECTOR,
+                JsFunctions.elementProperty(JsConnectors
+                        .requireConnectorModule(connectorType).name()));
+        addJsInitializer(JsConnectors.createInitializer(connectorType));
+        return proxy;
+    }
+
+    private <T extends JsInvokers> T createContextProxy(Class<T> definitionType,
+            JsDefinitionProxy.Role role, JsFunction context) {
+        return JsDefinitionProxy.create(definitionType, role,
+                call -> scheduleJsCall(new JavaScriptInvocation(call, context,
+                        call.getExpression(), call.parametersFor(this))));
     }
 
     @SuppressForbidden
@@ -2199,9 +2353,13 @@ public class Element extends Node<Element> {
      * expression.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
-        return PendingJavaScriptInvocation.schedule(getNode(),
-                new JavaScriptInvocation(call, call.getExpression(),
-                        call.parametersFor(this)));
+        return scheduleJsCall(new JavaScriptInvocation(call,
+                call.getExpression(), call.parametersFor(this)));
+    }
+
+    private PendingJavaScriptResult scheduleJsCall(
+            JavaScriptInvocation invocation) {
+        return PendingJavaScriptInvocation.schedule(getNode(), invocation);
     }
 
     private @Nullable Object[] withElementAsLastParameter(
