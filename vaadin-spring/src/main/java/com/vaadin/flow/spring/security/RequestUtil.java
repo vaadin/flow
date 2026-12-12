@@ -579,10 +579,11 @@ public class RequestUtil {
             ServletContext context) {
         VaadinServlet servlet = new VaadinServletContext(context)
                 .getAttribute(VaadinServlet.class);
-        if (servlet != null) {
-            return Optional.ofNullable(servlet.getServletConfig())
-                    .flatMap(BootstrapHandlerHelper::getServletRegistration)
-                    .orElse(null);
+        Optional<ServletRegistration> initializedServletRegistration = Optional
+                .ofNullable(servlet).map(VaadinServlet::getServletConfig)
+                .flatMap(BootstrapHandlerHelper::getServletRegistration);
+        if (initializedServletRegistration.isPresent()) {
+            return initializedServletRegistration.get();
         }
         // The security configuration is built before the servlet is
         // initialized, so look for its registration
