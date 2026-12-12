@@ -38,7 +38,7 @@
     "strip-css-comments": "5.0.0",
     "transform-ast": "2.4.4",
     "typescript": "5.9.3",
-    "vite": "6.4.3",
+    "vite": "6.4.6",
     "vite-plugin-checker": "0.14.5",
     "workbox-build": "7.4.1",
     "workbox-core": "7.4.1",
@@ -75,13 +75,13 @@
       "strip-css-comments": "5.0.0",
       "transform-ast": "2.4.4",
       "typescript": "5.9.3",
-      "vite": "6.4.3",
+      "vite": "6.4.6",
       "vite-plugin-checker": "0.14.5",
       "workbox-build": "7.4.1",
       "workbox-core": "7.4.1",
       "workbox-precaching": "7.4.1"
     },
-    "hash": "a43fabbf230030092c02edf8d851b22c51c69f39beb6714c245a17b9998298e4"
+    "hash": "458dbd58d9aedb96d16a9cf16cd10a51ea28858337a9ba4f24739d1918bbc253"
   },
   "overrides": {
     "@polymer/polymer": "$@polymer/polymer",
