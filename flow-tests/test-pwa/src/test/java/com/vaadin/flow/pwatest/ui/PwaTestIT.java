@@ -288,6 +288,30 @@ public class PwaTestIT extends ChromeDeviceTest {
     }
 
     @Test
+    public void dynamicResourceNavigation_notHandledByServiceWorker() {
+        open();
+        waitForServiceWorkerReady();
+        // Open again so that the page and its frame load under the control of
+        // the service worker.
+        open();
+        waitForElementPresent(By.id("dynamic-resource"));
+
+        getDriver().switchTo().frame(findElement(By.id("dynamic-resource")));
+        try {
+            // The frame shows an empty initial page until the response
+            // arrives.
+            waitUntil(driver -> !findElement(By.tagName("body")).getText()
+                    .isEmpty());
+            Assert.assertEquals(
+                    "The dynamic resource should be fetched by the browser, "
+                            + "not by the service worker",
+                    "iframe", findElement(By.tagName("body")).getText());
+        } finally {
+            getDriver().switchTo().defaultContent();
+        }
+    }
+
+    @Test
     public void compareUncompressedAndCompressedServiceWorkerJS()
             throws IOException {
         open();
