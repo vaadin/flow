@@ -22,6 +22,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import java.io.IOException;
+
 import org.slf4j.LoggerFactory;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.servlet.ModelAndView;
@@ -86,7 +88,7 @@ class SpringServletController implements Controller {
 
     private static void forwardToUninitializedServlet(
             HttpServletRequest request, HttpServletResponse response)
-            throws Exception {
+            throws ServletException, IOException {
         String servletName = ClassUtils
                 .getShortNameAsProperty(SpringServlet.class);
         RequestDispatcher dispatcher = request.getServletContext()
