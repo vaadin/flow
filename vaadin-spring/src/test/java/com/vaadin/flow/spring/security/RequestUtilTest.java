@@ -17,9 +17,13 @@ package com.vaadin.flow.spring.security;
 
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
+import jakarta.servlet.ServletConfig;
+import jakarta.servlet.ServletRegistration;
+import jakarta.servlet.http.HttpServlet;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,6 +47,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
@@ -749,6 +754,106 @@ class RequestUtilTest {
             assertEquals(expected.replace("*", "") + "login",
                     util.applyUrlMapping("login"));
         }
+    }
+
+    @Test
+    void testGetUrlMapping_vaadinServletRegistered_usesServletMapping() {
+        MockServletContext servletContext = servletContextWith(
+                registration("vaadin", SpringServlet.class, "/gui/*"),
+                registration("other", HttpServlet.class, "/api/*"));
+
+        try (AnnotationConfigWebApplicationContext context = createContext(
+                servletContext, "/other/*")) {
+            RequestUtil util = context.getBean(RequestUtil.class);
+
+            assertEquals("/gui/*", util.getUrlMapping());
+            assertEquals("/gui/login", util.applyUrlMapping("login"));
+        }
+    }
+
+    @Test
+    void testGetUrlMapping_registrationsNotReadable_usesProperty() {
+        // Like the context Spring's ContextLoaderListener gets when it was
+        // added programmatically
+        MockServletContext servletContext = new MockServletContext() {
+            @Override
+            public Map<String, ? extends ServletRegistration> getServletRegistrations() {
+                throw new UnsupportedOperationException();
+            }
+        };
+        try (AnnotationConfigWebApplicationContext context = createContext(
+                servletContext, "/other/*")) {
+            assertEquals("/other/*",
+                    context.getBean(RequestUtil.class).getUrlMapping());
+        }
+    }
+
+    @Test
+    void testGetUrlMapping_severalVaadinServlets_usesInitializedServlet() {
+        ServletRegistration first = registration("first", SpringServlet.class,
+                "/first/*");
+        ServletRegistration second = registration("second", SpringServlet.class,
+                "/second/*");
+        MockServletContext servletContext = servletContextWith(first, second);
+        try (AnnotationConfigWebApplicationContext context = createContext(
+                servletContext, "/other/*")) {
+            RequestUtil util = context.getBean(RequestUtil.class);
+
+            // Which servlet is used is unknown until one is initialized
+            assertEquals("/other/*", util.getUrlMapping());
+
+            SpringServlet servlet = mock(SpringServlet.class);
+            ServletConfig servletConfig = mock(ServletConfig.class);
+            when(servlet.getServletConfig()).thenReturn(servletConfig);
+            when(servletConfig.getServletName()).thenReturn("second");
+            when(servletConfig.getServletContext()).thenReturn(servletContext);
+            new VaadinServletContext(servletContext)
+                    .setAttribute(VaadinServlet.class, servlet);
+
+            assertEquals("/second/*", util.getUrlMapping());
+        }
+    }
+
+    private static AnnotationConfigWebApplicationContext createContext(
+            MockServletContext servletContext, String urlMappingProperty) {
+        MockEnvironment environment = new MockEnvironment();
+        environment.setProperty(RootMappedCondition.URL_MAPPING_PROPERTY,
+                urlMappingProperty);
+        AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
+        context.setServletContext(servletContext);
+        context.setEnvironment(environment);
+        context.register(RequestUtil.class);
+        context.refresh();
+        return context;
+    }
+
+    private static MockServletContext servletContextWith(
+            ServletRegistration... registrations) {
+        Map<String, ServletRegistration> byName = new LinkedHashMap<>();
+        for (ServletRegistration registration : registrations) {
+            byName.put(registration.getName(), registration);
+        }
+        return new MockServletContext() {
+            @Override
+            public Map<String, ? extends ServletRegistration> getServletRegistrations() {
+                return byName;
+            }
+
+            @Override
+            public ServletRegistration getServletRegistration(
+                    String servletName) {
+                return byName.get(servletName);
+            }
+        };
+    }
+
+    private static ServletRegistration registration(String name,
+            Class<?> servletClass, String... mappings) {
+        ServletRegistration registration = mock(ServletRegistration.class);
+        when(registration.getName()).thenReturn(name);
+        when(registration.getClassName()).thenReturn(servletClass.getName());
+        when(registration.getMappings()).thenReturn(List.of(mappings));
+        return registration;
     }
 
     @Test
