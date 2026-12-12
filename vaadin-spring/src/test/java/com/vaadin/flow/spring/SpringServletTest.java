@@ -16,15 +16,24 @@
 package com.vaadin.flow.spring;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.util.Properties;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.context.support.GenericApplicationContext;
 
+import com.vaadin.flow.server.VaadinServletService;
+import com.vaadin.flow.spring.instantiator.SpringInstantiatorTest;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -39,6 +48,36 @@ class SpringServletTest {
     private final ServletOutputStream outputStream = mock(
             ServletOutputStream.class);
     private final PrintWriter writer = mock(PrintWriter.class);
+
+    @Test
+    void rootMappedServlet_registersForSpringMvcOnInit() throws Exception {
+        SpringServlet servlet = initServlet(true);
+
+        verify(servlet.getServletContext()).setAttribute(
+                eq(SpringServletController.SERVLET_ATTRIBUTE), same(servlet));
+    }
+
+    @Test
+    void rootMappedServlet_unregistersOnDestroy() throws Exception {
+        SpringServlet servlet = initServlet(true);
+        ServletContext servletContext = servlet.getServletContext();
+        when(servletContext
+                .getAttribute(SpringServletController.SERVLET_ATTRIBUTE))
+                .thenReturn(servlet);
+
+        servlet.destroy();
+
+        verify(servletContext)
+                .removeAttribute(SpringServletController.SERVLET_ATTRIBUTE);
+    }
+
+    @Test
+    void notRootMappedServlet_doesNotRegisterOnInit() throws Exception {
+        SpringServlet servlet = initServlet(false);
+
+        verify(servlet.getServletContext(), never()).setAttribute(
+                eq(SpringServletController.SERVLET_ATTRIBUTE), any());
+    }
 
     @Test
     void forward_closesOutputStreamThroughGivenResponse() throws IOException {
@@ -135,5 +174,14 @@ class SpringServletTest {
         when(request.getDispatcherType()).thenReturn(type);
         when(request.isAsyncStarted()).thenReturn(asyncStarted);
         return request;
+    }
+
+    private static SpringServlet initServlet(boolean rootMapping)
+            throws Exception {
+        GenericApplicationContext context = new GenericApplicationContext();
+        context.refresh();
+        VaadinServletService service = (VaadinServletService) SpringInstantiatorTest
+                .getService(context, new Properties(), rootMapping);
+        return (SpringServlet) service.getServlet();
     }
 }

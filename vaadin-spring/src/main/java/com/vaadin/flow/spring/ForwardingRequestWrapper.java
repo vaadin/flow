@@ -25,7 +25,9 @@ import com.vaadin.flow.server.VaadinServlet;
 /**
  * Creates an {@link HttpServletRequestWrapper} instance which returns
  * appropriate {@code servletPath} and {@code pathInfo} (which are expected by
- * {@link VaadinServlet}) in case forwarding is enforced.
+ * {@link VaadinServlet}) when Spring MVC hands a request over to the root
+ * mapped Vaadin servlet. The name dates from when such requests were forwarded
+ * to the servlet.
  *
  * @see <a href="https://jira.spring.io/browse/SPR-17457">Spring issue</a>
  *
@@ -39,10 +41,11 @@ public class ForwardingRequestWrapper extends HttpServletRequestWrapper {
 
     /**
      * Wraps the given request so that the servlet path and path info are
-     * reported the way the Vaadin servlet expects them after a forward.
+     * reported the way the Vaadin servlet expects them when Spring MVC hands
+     * the request over to it.
      *
      * @param request
-     *            the forwarded request to wrap
+     *            the request to wrap
      */
     public ForwardingRequestWrapper(HttpServletRequest request) {
         super(request);
@@ -52,8 +55,8 @@ public class ForwardingRequestWrapper extends HttpServletRequestWrapper {
     public String getServletPath() {
         String pathInfo = super.getPathInfo();
         if (pathInfo == null) {
-            // the path where a ServletForwardingController is registered is not
-            // a real servlet path
+            // the path the DispatcherServlet mapped to "/" reports is not a
+            // real servlet path
             return "";
         } else {
             return super.getServletPath();

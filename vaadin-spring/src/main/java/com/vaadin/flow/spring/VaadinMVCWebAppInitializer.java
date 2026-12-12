@@ -69,6 +69,8 @@ public abstract class VaadinMVCWebAppInitializer
         }
 
         boolean rootMapping = RootMappedCondition.isRootMapping(mapping);
+        boolean asyncSupported = Boolean.TRUE.toString().equals(env
+                .getProperty("vaadin.asyncSupported", Boolean.TRUE.toString()));
         Dynamic registration = servletContext.addServlet(
                 ClassUtils.getShortNameAsProperty(SpringServlet.class),
                 new SpringServlet(context, rootMapping));
@@ -77,7 +79,12 @@ public abstract class VaadinMVCWebAppInitializer
             Dynamic dispatcherRegistration = servletContext
                     .addServlet("dispatcher", new DispatcherServlet(context));
             dispatcherRegistration.addMapping("/*");
+            // The Vaadin servlet runs within the dispatch of this servlet
+            dispatcherRegistration.setAsyncSupported(asyncSupported);
             mapping = VaadinServletConfiguration.VAADIN_SERVLET_MAPPING;
+            // Spring MVC calls the root mapped servlet directly, which needs
+            // the container to have initialized it already
+            registration.setLoadOnStartup(1);
         }
         registration.addMapping(mapping);
 
@@ -88,9 +95,7 @@ public abstract class VaadinMVCWebAppInitializer
 
         registration.setInitParameters(initParameters);
 
-        registration.setAsyncSupported(
-                Boolean.TRUE.toString().equals(env.getProperty(
-                        "vaadin.asyncSupported", Boolean.TRUE.toString())));
+        registration.setAsyncSupported(asyncSupported);
     }
 
     static String makeContextRelative(String url) {

@@ -34,6 +34,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class VaadinServletConfigurationTest {
 
@@ -46,6 +47,19 @@ class VaadinServletConfigurationTest {
             throws Exception {
         servletContext.registerNamedDispatcher("springServlet",
                 new MockRequestDispatcher("/vaadinServlet"));
+
+        HandlerExecutionChain chain = createRootMapping()
+                .getHandler(createRequest());
+
+        assertSame(forwardingController, chain.getHandler());
+    }
+
+    @Test
+    void vaadinServletInitialized_unmatchedRequestPassedToVaadin()
+            throws Exception {
+        SpringServlet servlet = mock(SpringServlet.class);
+        when(servlet.getServletContext()).thenReturn(servletContext);
+        SpringServletController.register(servlet);
 
         HandlerExecutionChain chain = createRootMapping()
                 .getHandler(createRequest());

@@ -31,7 +31,7 @@ import com.vaadin.flow.server.VaadinServlet;
  * ({@literal "/*"}).
  * <p>
  * In this case a {@link DispatcherServlet} is used. It's mapped to the root
- * instead of VaadinServlet and forwards requests to {@link VaadinServlet}. If
+ * instead of VaadinServlet and passes requests to {@link VaadinServlet}. If
  * there are other mappings (via Spring endpoints e.g.) then
  * {@link DispatcherServlet} makes it possible to handle them properly via those
  * endpoints. Otherwise {@link VaadinServlet} will handle all the URLs because
