@@ -326,10 +326,22 @@ public class IFrame extends HtmlComponent implements HasAriaLabel {
     }
 
     /**
-     * Sets the srcdoc of the iframe.
+     * Sets the srcdoc of the iframe, i.e. the inline HTML document to show
+     * instead of loading {@link #setSrc(String) src}.
+     * <p>
+     * Note that it is the developer's responsibility to sanitize and remove any
+     * dangerous parts of the HTML before sending it to the user through this
+     * method. Without a sandbox, the document runs with the same origin as the
+     * application, so its scripts can read the application page and act in the
+     * user's session. Passing raw input data to the user will possibly lead to
+     * cross-site scripting attacks. For content that is not fully trusted, also
+     * restrict the document with {@link #setSandbox(SandboxType...)}, and do
+     * not combine {@link SandboxType#ALLOW_SCRIPTS} with
+     * {@link SandboxType#ALLOW_SAME_ORIGIN}, since that lets the document
+     * remove its own sandbox.
      *
      * @param srcdoc
-     *            srcdoc URL.
+     *            the HTML content of the document to show in the iframe
      */
     public void setSrcdoc(String srcdoc) {
         set(srcdocDescriptor, srcdoc);
