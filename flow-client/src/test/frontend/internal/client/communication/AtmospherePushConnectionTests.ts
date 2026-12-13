@@ -410,6 +410,24 @@ describe('AtmospherePushConnection', () => {
       expect(log.handled.map(({ json }) => json)).to.deep.equal([{ syncId: 0 }]);
     });
 
+    it('ignores whitespace the server sends as padding', async () => {
+      const { registry, log } = setupAtmosphere();
+      new AtmospherePushConnection(registry);
+      await tick();
+      const socket = sockets[0];
+      socket.open();
+      socket.receive(handshake('abc'));
+      await tick();
+      await tick();
+
+      socket.receive(' '.repeat(256));
+      socket.receive('12|{"syncId":0}');
+
+      expect(log.pushInvalidContent).to.deep.equal([]);
+      expect(log.announced.map((message) => message.outcome)).to.deep.equal([undefined]);
+      expect(log.handled.map(({ json }) => json)).to.deep.equal([{ syncId: 0 }]);
+    });
+
     it('does not reconnect when it closes the connection', async () => {
       const { registry, log } = setupAtmosphere();
       const connection = new AtmospherePushConnection(registry);

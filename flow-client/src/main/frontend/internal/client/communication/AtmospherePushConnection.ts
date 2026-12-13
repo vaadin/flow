@@ -424,6 +424,11 @@ export class AtmospherePushConnection implements PushConnection {
    */
   protected onMessage(response: AtmosphereResponse): void {
     const message = String(response.responseBody);
+    if (message.trim().length === 0) {
+      // Padding or a heartbeat from the server, which atmosphere.js 5 passes
+      // on as a message
+      return;
+    }
     const serverMessage = this.#registry.getMessageHandler().announceMessage();
     const json = parseJson(message);
     if (json === null) {
