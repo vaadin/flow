@@ -427,6 +427,14 @@ public class UI extends Component
      * when it has been closed, for example because its browser tab was closed,
      * or when it has stopped sending heartbeats.
      * <p>
+     * If that setting is
+     * {@link com.vaadin.flow.server.SessionCloseTrigger#ALWAYS}, closing the
+     * last UI of a session also closes the Vaadin session, unless a new UI
+     * appears within
+     * {@link com.vaadin.flow.function.DeploymentConfiguration#getCloseSessionsWhenUIsClosedDelay()}
+     * seconds. Its destroy listeners are then called, and its attributes and
+     * session-scoped beans are removed.
+     * <p>
      * The UI is detached after the response is sent, so in the current request
      * it can still update the client side normally. However, after the response
      * any new requests from the client side to this UI will cause an error, so

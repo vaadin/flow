@@ -2095,7 +2095,7 @@ class VaadinServiceTest {
     }
 
     @Test
-    void closeAbandonedUIs_triggerNever_sessionNotTrackedAndUIStaysAttached() {
+    void closeAbandonedUIs_triggerNever_sessionNotTrackedAndNotClosed() {
         SessionClosingService service = createServiceClosingSessions(
                 SessionCloseTrigger.NEVER);
         MockVaadinSession session = createSessionServedByRequest(service);
@@ -2115,6 +2115,21 @@ class VaadinServiceTest {
         service.closeAbandonedUIs();
 
         assertEquals(0, detachCount.get());
+        assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
+
+        // A later request removes the stale UI, which empties the session
+        session.lock();
+        try {
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        service.runCloseChecks();
+
+        assertEquals(1, detachCount.get());
+        assertTrue(service.closeCheckDelays.isEmpty(),
+                "No session close should be scheduled with NEVER");
         assertEquals(VaadinSessionState.OPEN, getStateLocked(session));
     }
 

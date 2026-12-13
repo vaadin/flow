@@ -157,6 +157,11 @@ public interface DeploymentConfiguration
      * are called. Its attributes and session-scoped beans are removed.</li>
      * <li>The HTTP session stays open. Invalidate it yourself if you do not
      * want to wait until it times out.</li>
+     * <li>The background check and the delayed session close run on a
+     * background thread, as when the HTTP session expires. The UI detach
+     * listeners and session destroy listeners they call have the session
+     * locked, but no current request or response. Request-scoped beans are not
+     * available there.</li>
      * </ul>
      * <p>
      * The server cannot tell a closed browser from a sleeping one. For example,
