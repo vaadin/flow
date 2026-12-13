@@ -944,10 +944,10 @@ public class UI extends Component
      * <p>
      * By default the browser applies a simple cross-fade. More elaborate
      * transitions can be defined by assigning a {@code view-transition-name} to
-     * the relevant elements, in CSS or with
-     * {@link com.vaadin.flow.dom.Style#setViewTransitionName(String)}, and
-     * styling the {@code ::view-transition-*} pseudo-elements; this method only
-     * takes care of wrapping the update so that such transitions can run.
+     * the relevant elements and styling the {@code ::view-transition-*}
+     * pseudo-elements. The name can be set in CSS or with
+     * {@link com.vaadin.flow.dom.Style#setViewTransitionName(String)}. This
+     * method only wraps the update so that such transitions can run.
      * <p>
      * The view transition is applied on a best-effort basis: if the browser
      * does not support the View Transitions API, the changes are applied
