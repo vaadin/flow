@@ -556,7 +556,7 @@ public class UIInternals implements Serializable {
      *
      * @return The time the last heartbeat request occurred, in milliseconds
      *         since the epoch.
-     * @see VaadinService#closeInactiveUIs(VaadinSession)
+     * @see VaadinService#isUIActive(UI)
      */
     public long getLastHeartbeatTimestamp() {
         return lastHeartbeatTimestamp;
