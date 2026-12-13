@@ -357,6 +357,21 @@ class DefaultDeploymentConfigurationTest {
         assertEquals(30, config.getCloseSessionsWhenUIsClosedDelay());
     }
 
+    @ParameterizedTest
+    @CsvSource({ "heartbeat-timeout,0,true", "heartbeat-timeout,-1,true",
+            "always,0,true", "heartbeat-timeout,300,false", "never,-1,false" })
+    void closeSessionsWhenUIsClosed_heartbeatsDisabled_warns(String trigger,
+            String heartbeatInterval, boolean warned) {
+        Properties init = new Properties();
+        init.put("closeSessionsWhenUIsClosed", trigger);
+        init.put(InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL,
+                heartbeatInterval);
+        DefaultDeploymentConfiguration config = createDeploymentConfig(init);
+
+        assertEquals(warned, config.getWarnings().contains(
+                DefaultDeploymentConfiguration.WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_WITHOUT_HEARTBEAT));
+    }
+
     @Test
     void closeSessionsWhenUIsClosed_unrecognizedValues_defaultsUsed() {
         Properties init = new Properties();

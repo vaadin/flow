@@ -49,8 +49,8 @@ public enum SessionCloseTrigger {
      * server. If one of those last UIs was closed for another reason, the
      * session stays open.
      * <p>
-     * This needs heartbeats. If they are disabled, no UI times out, so no
-     * session is closed.
+     * This needs heartbeats. With a negative heartbeat interval, no UI times
+     * out, so no session is closed.
      */
     HEARTBEAT_TIMEOUT,
 

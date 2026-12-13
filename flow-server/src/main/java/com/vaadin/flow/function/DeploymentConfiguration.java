@@ -158,7 +158,8 @@ public interface DeploymentConfiguration
      * <li>The HTTP session stays open. Invalidate it yourself if you do not
      * want to wait until it times out.</li>
      * <li>The background check needs heartbeats. If
-     * {@link #getHeartbeatInterval()} is not positive, it does not run, and
+     * {@link #getHeartbeatInterval()} is not positive, it does not run. With a
+     * negative interval, no UI times out, so
      * {@link SessionCloseTrigger#HEARTBEAT_TIMEOUT} never closes a
      * session.</li>
      * <li>The background check and the delayed session close run on a

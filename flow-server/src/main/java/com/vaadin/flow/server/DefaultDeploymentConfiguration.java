@@ -107,13 +107,6 @@ public class DefaultDeploymentConfiguration
      */
     public static final int DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY = 60;
 
-    public static final String WARNING_CLOSE_SESSIONS_ON_HEARTBEAT_TIMEOUT_WITHOUT_HEARTBEAT = WARNING_PREFIX
-            + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED
-            + " has been set to \"heartbeat-timeout\", but heartbeats are disabled.\n"
-            + "No session will be closed. Set "
-            + InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL
-            + " to a positive value, or use \"always\".";
-
     /**
      * The smallest value {@link #getCloseSessionsWhenUIsClosedDelay()} returns,
      * as a shorter wait can close the session of a page that is reloading.
@@ -138,6 +131,14 @@ public class DefaultDeploymentConfiguration
             + " seconds, which could close the session of a reloading page.\n"
             + MIN_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY
             + " seconds will be used.";
+
+    public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_WITHOUT_HEARTBEAT = WARNING_PREFIX
+            + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED
+            + " is enabled, but heartbeats are disabled.\n"
+            + "UIs of a closed browser are not closed without a request, and"
+            + " \"heartbeat-timeout\" does not work as documented. Set "
+            + InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL
+            + " to a positive value.";
 
     /**
      * Default value for {@link #isSyncIdCheckEnabled()} = {@value} .
@@ -208,6 +209,13 @@ public class DefaultDeploymentConfiguration
         if (log) {
             logMessages();
         }
+    }
+
+    /**
+     * Returns the warnings found in the configuration, for tests.
+     */
+    List<String> getWarnings() {
+        return List.copyOf(warnings);
     }
 
     private void logMessages() {
@@ -521,10 +529,10 @@ public class DefaultDeploymentConfiguration
             warnings.add(WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_NOT_RECOGNIZED);
             closeSessionsWhenUIsClosed = SessionCloseTrigger.NEVER;
         }
-        if (closeSessionsWhenUIsClosed == SessionCloseTrigger.HEARTBEAT_TIMEOUT
+        if (closeSessionsWhenUIsClosed != SessionCloseTrigger.NEVER
                 && heartbeatInterval <= 0) {
             warnings.add(
-                    WARNING_CLOSE_SESSIONS_ON_HEARTBEAT_TIMEOUT_WITHOUT_HEARTBEAT);
+                    WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_WITHOUT_HEARTBEAT);
         }
         try {
             closeSessionsWhenUIsClosedDelay = getApplicationOrSystemProperty(
