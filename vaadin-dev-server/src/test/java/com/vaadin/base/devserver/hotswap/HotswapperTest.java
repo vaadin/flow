@@ -46,7 +46,7 @@ import com.vaadin.flow.internal.BrowserLiveReloadAccessor;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.ReflectionCache;
 import com.vaadin.flow.js.JsCall;
-import com.vaadin.flow.js.JsDefinitionProxy;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.router.AfterNavigationEvent;
 import com.vaadin.flow.router.AfterNavigationObserver;
 import com.vaadin.flow.router.Layout;
@@ -1679,7 +1679,7 @@ class HotswapperTest {
             // Records the refresh request that the real definition queues for
             // the browser, to check what the dev tools would receive.
             doAnswer(i -> JsDefinitionProxy.create(Hotswapper.RefreshUiJs.class,
-                    call -> {
+                    JsDefinitionProxy.Role.PAGE, call -> {
                         refreshCall = call;
                         return getInternals().addJavaScriptInvocation(call);
                     })).when(pageSpy).executeJs(Hotswapper.RefreshUiJs.class);

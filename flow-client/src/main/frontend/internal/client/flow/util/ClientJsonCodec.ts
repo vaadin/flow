@@ -124,17 +124,26 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * Returns a native JS object that can store decoded values including DOM
  * elements.
  *
- * Mirrors the Java, which writes each decoded value back into the incoming
- * object and returns that same instance; a caller holding a reference to the
- * input observes the decoded values in place.
+ * The server prefixes every key of user data that starts with `@` with another
+ * `@` so that it cannot be confused with an internal data type, and one `@` is
+ * removed here from every key that starts with two of them. The decoded values
+ * go into a new object rather than the incoming one, so that decoding the same
+ * JSON again, as a deferred invocation does, removes the prefix only once.
  *
  * Private in Java; covered through the public `decodeWithTypeInfo` surface.
  */
 function decodeObjectWithTypeInfo(tree: StateTree, jsonObject: Record<string, unknown>): Record<string, unknown> {
+  const decoded: Record<string, unknown> = {};
   for (const key of Object.keys(jsonObject)) {
-    jsonObject[key] = decodeWithTypeInfo(tree, jsonObject[key]);
+    // Defined rather than assigned so that a `__proto__` key stays a property
+    Object.defineProperty(decoded, key.startsWith('@@') ? key.substring(1) : key, {
+      value: decodeWithTypeInfo(tree, jsonObject[key]),
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
   }
-  return jsonObject;
+  return decoded;
 }
 
 /**

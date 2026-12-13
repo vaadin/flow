@@ -187,6 +187,7 @@ public class ReflectTools implements Serializable {
      * @param type
      *            the type to get the public methods of, not <code>null</code>
      * @return the public methods of the type, not <code>null</code>
+     * @since 25.4
      */
     public static List<Method> getCurrentPublicMethods(Class<?> type) {
         List<Method> methods = new ArrayList<>();
