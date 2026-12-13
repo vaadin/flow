@@ -258,8 +258,8 @@ public abstract class VaadinService implements Serializable {
      * considered them inactive, normally for missed heartbeats. UIs closed by
      * the application or by the browser's close notice are not in it. With
      * {@link SessionCloseTrigger#HEARTBEAT_TIMEOUT}, only a session whose UIs
-     * all ended this way is closed. Weak, as a closed UI is soon removed from
-     * its session.
+     * all ended this way is closed. It is only filled with that trigger. Weak,
+     * as a closed UI is soon removed from its session.
      * <p>
      * <b>Security:</b> this collection reaches state of other users' sessions.
      * It must stay private: never expose it through API, events or logging.
@@ -1969,18 +1969,21 @@ public abstract class VaadinService implements Serializable {
      *         counts, so the session is to be closed
      */
     private boolean closeAndRemoveInactiveUIs(VaadinSession session) {
+        SessionCloseTrigger trigger = getDeploymentConfiguration()
+                .getCloseSessionsWhenUIsClosed();
         boolean hadUIs = !session.getUIs().isEmpty();
-        closeInactiveUIs(session);
+        closeInactiveUIs(session,
+                trigger == SessionCloseTrigger.HEARTBEAT_TIMEOUT);
         // A UI closed by the application, or by the browser reporting that the
         // page was left
-        boolean closedForOtherReason = session.getUIs().stream().anyMatch(
-                ui -> ui.isClosing() && !uisClosedAsInactive.contains(ui));
+        boolean closedForOtherReason = trigger == SessionCloseTrigger.HEARTBEAT_TIMEOUT
+                && session.getUIs().stream().anyMatch(ui -> ui.isClosing()
+                        && !uisClosedAsInactive.contains(ui));
         removeClosedUIs(session);
         if (!hadUIs || !session.getUIs().isEmpty()) {
             return false;
         }
-        return switch (getDeploymentConfiguration()
-                .getCloseSessionsWhenUIsClosed()) {
+        return switch (trigger) {
         case NEVER -> false;
         case HEARTBEAT_TIMEOUT -> !closedForOtherReason;
         case ALWAYS -> true;
@@ -2198,15 +2201,22 @@ public abstract class VaadinService implements Serializable {
     /**
      * Closes those UIs in the given session for which {@link #isUIActive}
      * yields false.
+     *
+     * @param trackClosed
+     *            whether to remember the closed UIs as closed for being
+     *            inactive, which only
+     *            {@link SessionCloseTrigger#HEARTBEAT_TIMEOUT} needs
      */
-    private void closeInactiveUIs(VaadinSession session) {
+    private void closeInactiveUIs(VaadinSession session, boolean trackClosed) {
         final String sessionId = session.getSession().getId();
         for (final UI ui : session.getUIs()) {
             if (!isUIActive(ui) && !ui.isClosing()) {
                 ui.accessSynchronously(() -> {
                     getLogger().debug("Closing inactive UI #{} in session {}",
                             ui.getUIId(), sessionId);
-                    uisClosedAsInactive.add(ui);
+                    if (trackClosed) {
+                        uisClosedAsInactive.add(ui);
+                    }
                     ui.close();
                     AbstractNavigationStateRenderer
                             .purgeInactiveUIPreservedChainCache(ui);
