@@ -30,7 +30,9 @@ public class CompressionIT {
 
         String file = IOUtils.toString(new URL(getRootURL() + bundleName),
                 StandardCharsets.UTF_8);
-        Assert.assertTrue(file.contains("import"));
+        Assert.assertTrue("Entry chunk does not import other chunks: " + file,
+                Pattern.compile("import.*[\"']\\./[^\"']+\\.js[\"']")
+                        .matcher(file).find());
     }
 
     @Test

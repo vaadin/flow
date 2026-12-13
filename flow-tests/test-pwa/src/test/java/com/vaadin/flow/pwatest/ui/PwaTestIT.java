@@ -121,8 +121,9 @@ public class PwaTestIT extends ChromeDeviceTest {
         // and not compiled into sw.js during build
         Assert.assertTrue(
                 "Expected sw-runtime-resources-precache.js to be imported, but was not",
-                serviceWorkerJS.contains("importScripts(") && serviceWorkerJS
-                        .contains("sw-runtime-resources-precache.js"));
+                Pattern.compile(
+                        "importScripts\\(\\s*[\"'`]sw-runtime-resources-precache\\.js[\"'`]\\s*\\)")
+                        .matcher(serviceWorkerJS).find());
 
         serviceWorkerUrl = getRootURL() + "/sw-runtime-resources-precache.js";
         serviceWorkerJS = readStringFromUrl(serviceWorkerUrl);

@@ -6,26 +6,25 @@
   },
   "dependencies": {
     "@polymer/polymer": "3.5.2",
-    "@vaadin/bundles": "../vite-test-assets/packages/@vaadin/bundles",
-    "@vaadin/common-frontend": "0.0.19",
-    "@vaadin/polymer-legacy-adapter": "23.5.13",
-    "@vaadin/router": "1.7.5",
-    "@vaadin/test-package-outside-npm": "file:../vite-test-assets/packages/@vaadin/test-package-outside-npm",
-    "@vaadin/test-package2-outside-npm": "../vite-test-assets/packages/@vaadin/test-package2-outside-npm",
     "@vaadin/testscope-all": "../vite-test-assets/packages/@vaadin/testscope-all",
     "@vaadin/testscope-button": "../vite-test-assets/packages/@vaadin/testscope-button",
     "@vaadin/testscope-map": "../vite-test-assets/packages/@vaadin/testscope-map",
-    "@vaadin/vaadin-lumo-styles": "23.5.13",
-    "@vaadin/vaadin-text-field": "23.5.13",
-    "@vaadin/vaadin-themable-mixin": "23.5.13",
+    "@vaadin/bundles": "../vite-test-assets/packages/@vaadin/bundles",
+    "@vaadin/common-frontend": "0.0.19",
+    "@vaadin/polymer-legacy-adapter": "23.3.0-alpha2",
+    "@vaadin/router": "1.7.5",
+    "@vaadin/vaadin-lumo-styles": "23.3.0-alpha2",
+    "@vaadin/vaadin-text-field": "23.3.0-alpha2",
+    "@vaadin/vaadin-themable-mixin": "23.3.0-alpha2",
     "construct-style-sheets-polyfill": "3.1.0",
     "copy-to-clipboard": "^3.3.1",
-    "lit": "2.8.0"
+    "lit": "2.8.0",
+    "@vaadin/test-package-outside-npm": "file:../vite-test-assets/packages/@vaadin/test-package-outside-npm",
+    "@vaadin/test-package2-outside-npm": "../vite-test-assets/packages/@vaadin/test-package2-outside-npm"
   },
   "devDependencies": {
     "@rollup/plugin-replace": "6.0.3",
     "@rollup/pluginutils": "4.2.1",
-    "@types/node": "18.19.115",
     "async": "3.2.6",
     "glob": "7.2.3",
     "mkdirp": "3.0.1",
@@ -37,7 +36,8 @@
     "vite-plugin-checker": "0.6.4",
     "workbox-build": "6.6.1",
     "workbox-core": "6.6.1",
-    "workbox-precaching": "6.6.1"
+    "workbox-precaching": "6.6.1",
+    "@types/node": "18.19.115"
   },
   "overrides": {
     "@vaadin/testscope-all": "$@vaadin/testscope-all",
@@ -61,18 +61,17 @@
     "dependencies": {
       "@polymer/polymer": "3.5.2",
       "@vaadin/common-frontend": "0.0.19",
-      "@vaadin/polymer-legacy-adapter": "23.5.13",
+      "@vaadin/polymer-legacy-adapter": "23.3.0-alpha2",
       "@vaadin/router": "1.7.5",
-      "@vaadin/vaadin-lumo-styles": "23.5.13",
-      "@vaadin/vaadin-text-field": "23.5.13",
-      "@vaadin/vaadin-themable-mixin": "23.5.13",
+      "@vaadin/vaadin-lumo-styles": "23.3.0-alpha2",
+      "@vaadin/vaadin-text-field": "23.3.0-alpha2",
+      "@vaadin/vaadin-themable-mixin": "23.3.0-alpha2",
       "construct-style-sheets-polyfill": "3.1.0",
       "lit": "2.8.0"
     },
     "devDependencies": {
       "@rollup/plugin-replace": "6.0.3",
       "@rollup/pluginutils": "4.2.1",
-      "@types/node": "18.19.115",
       "async": "3.2.6",
       "glob": "7.2.3",
       "mkdirp": "3.0.1",
@@ -84,8 +83,9 @@
       "vite-plugin-checker": "0.6.4",
       "workbox-build": "6.6.1",
       "workbox-core": "6.6.1",
-      "workbox-precaching": "6.6.1"
+      "workbox-precaching": "6.6.1",
+      "@types/node": "18.19.115"
     },
-    "hash": "e0261c8e3e0c6d56fd9a4e190dcb10de789289baf895b848cc98e0979532fc69"
+    "hash": "8dec626dcbf9bebf81927335afb9585440d6f66f4d6fb84c53640544ad9ca475"
   }
 }

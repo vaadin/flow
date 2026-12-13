@@ -178,7 +178,8 @@ public class FrontendToolsTest {
             throws FrontendUtils.UnknownVersionException, IOException {
         // Unsupported node version
         FrontendStubs.ToolStubInfo nodeStub = FrontendStubs.ToolStubInfo
-                .builder(FrontendStubs.Tool.NODE).withVersion("8.9.3").build();
+                .builder(FrontendStubs.Tool.NODE).withVersion("22.11.0")
+                .build();
         FrontendStubs.ToolStubInfo npmStub = FrontendStubs.ToolStubInfo.none();
         createStubNode(nodeStub, npmStub, baseDir);
 

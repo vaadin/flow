@@ -557,8 +557,13 @@ export const vaadinConfig: UserConfigFn = (env) => {
           strictExecutionOrder: true
         },
         onwarn(warning, defaultHandler) {
-          // FlowClient.js uses eval on purpose and the application cannot change that
-          if (warning.code === 'EVAL' && warning.id?.endsWith('generated/jar-resources/FlowClient.js')) {
+          // These files use eval on purpose and the application cannot change that
+          const ignoreEvalWarning = [
+            'generated/jar-resources/FlowClient.js',
+            'generated/jar-resources/vaadin-spreadsheet/spreadsheet-export.js',
+            '@vaadin/charts/src/helpers.js'
+          ];
+          if (warning.code === 'EVAL' && warning.id && ignoreEvalWarning.some((id) => warning.id.endsWith(id))) {
             return;
           }
           defaultHandler(warning);
