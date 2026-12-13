@@ -95,8 +95,11 @@ import com.vaadin.flow.dom.JsFunction;
  * with that module as <code>this</code>, so a method without
  * {@link JsExpression} calls the export of the same name. The methods return
  * what those of a {@link JsInvokers} interface return, and an implementation is
- * obtained from {@link Page#executeModuleJs(Class)}. Such an interface declares
- * no JavaScript for an element: an element is passed to it as an argument.
+ * obtained from {@link Page#executeModuleJs(Class)}. Its modules are loaded
+ * with the views that use it, so its calls usually run before the calls that
+ * follow them; see {@link JsModuleInvokers} for the exceptions. Such an
+ * interface declares no JavaScript for an element: an element is passed to it
+ * as an argument.
  * <p>
  * Extend {@link JsSnippets} when you need a function to pass on: as an argument
  * of an invoker method, as a {@link DomEventFilter} or {@link DomEventData} of

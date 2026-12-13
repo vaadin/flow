@@ -21,6 +21,11 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.vaadin.flow.component.UI;
+import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
+import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 import com.vaadin.flow.server.frontend.scanner.FrontendDependenciesScanner;
 
@@ -47,5 +52,30 @@ class UpdateImportsWithFullCPScannerTest extends AbstractUpdateImportsTest {
         expectedJsModuleImports.add("import 'jsmodule/h.js';");
         expectedJsModuleImports.add("import 'jsmodule/g.js';");
         super.assertFullSortOrder(expectedJsModuleImports);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./connector.js")
+    public interface ConnectorJs extends JsModuleInvokers {
+        void initLazy(String id);
+    }
+
+    @Test
+    void moduleDefinition_modulesRegisteredWhenTheApplicationLoads()
+            throws Exception {
+        createExpectedImport(frontendDirectory, nodeModulesPath,
+                "./connector.js");
+        updater = new UpdateImports(
+                createOptions(getClassFinder(ConnectorJs.class, UI.class)));
+        updater.run();
+
+        List<String> mainLines = updater.getOutput()
+                .get(FrontendUtils.getFlowGeneratedImports(frontendDirectory));
+        assertOnce(
+                "import * as $jsDefinitionModule_0 from \"Frontend/connector.js\";",
+                mainLines);
+        assertOnce(
+                "window.Vaadin.Flow.jsDefinitionModules[\"Frontend/connector.js\"] = $jsDefinitionModule_0;",
+                mainLines);
     }
 }

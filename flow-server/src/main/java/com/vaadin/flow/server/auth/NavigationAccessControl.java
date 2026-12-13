@@ -437,7 +437,8 @@ public class NavigationAccessControl implements BeforeEnterListener {
      * @param vaadinService
      *            the Vaadin service. Not null.
      * @param vaadinRequest
-     *            the Vaadin request.
+     *            the Vaadin request, or {@code null} if no request is in
+     *            progress (e.g. in a background thread).
      * @return a new navigation context instance.
      * @since 24.4
      */

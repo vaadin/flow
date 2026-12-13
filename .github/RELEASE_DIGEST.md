@@ -49,7 +49,7 @@ truth: a `fix:` that only touches tests is not a user-visible fix, and a
 
 The judgement is **advisory**. It is shown next to the commit counts, and where
 it disagrees with the type-derived verdict the digest says so rather than hiding
-one behind the other. Without `ANTHROPIC_API_KEY`, or if the call fails, the
+one behind the other. Without `FLOW_ANTHROPIC_API_KEY`, or if the call fails, the
 digest still posts using commit types alone.
 
 ## Setup
@@ -79,7 +79,7 @@ Then one repository secret:
 | Secret                         | Purpose                                                |
 | ------------------------------ | ------------------------------------------------------ |
 | `SLACK_RELEASE_DIGEST_TRIGGER` | The published trigger's URL                            |
-| `ANTHROPIC_API_KEY`            | Optional; already present for the Claude Code workflow |
+| `FLOW_ANTHROPIC_API_KEY`       | Optional; already present for the Claude Code workflow |
 
 The variable name is the workflow's `SLACK_TRIGGER_VARIABLE`; the payload keys
 must match the workflow's declared variables exactly or Slack rejects the post.
@@ -102,7 +102,7 @@ node ./scripts/releaseDigest.js --in=release-check --no-post
 The digest goes to stdout either way, so `--no-post` prints exactly what would
 have been sent — that is what a manual workflow run does. Add `--no-fetch` to
 the first command to work from local refs instead of fetching, and unset
-`ANTHROPIC_API_KEY` to skip the model call.
+`FLOW_ANTHROPIC_API_KEY` to skip the model call.
 
 To post for real, drop `--no-post` and set `SLACK_TRIGGER_URL` — point it at a
 test channel's own trigger first.

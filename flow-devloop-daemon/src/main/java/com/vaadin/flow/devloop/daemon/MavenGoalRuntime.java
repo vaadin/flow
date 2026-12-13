@@ -178,6 +178,11 @@ final class MavenGoalRuntime implements AppRuntime {
         // JetBrains Runtime that Jvm chose is the one the application runs on -
         // and with it, enhanced class redefinition.
         environment.put("JAVA_HOME", launch.appJvm().home().toString());
+        // The same for JDK_HOME, which a forked server's plugin can read
+        // before JAVA_HOME. Payara Server's does, so an inherited JDK_HOME -
+        // a CI agent sets one to its own Java 8 - started the server on that
+        // JDK, which refused the loop's --add-opens and never started.
+        environment.put("JDK_HOME", launch.appJvm().home().toString());
         // And first on the PATH, for the forked servers: a plugin that is given
         // no java of its own runs the first one it finds there, whatever
         // JAVA_HOME says. Payara Micro's does, and on Linux that was a JDK
@@ -385,10 +390,10 @@ final class MavenGoalRuntime implements AppRuntime {
      * merely divide the value. Maven's converter splits on it with no escaping
      * available, and the plugin then makes a key and a value of each piece at
      * its first {@code =} and <em>discards any piece that has none</em>. So
-     * {@code -Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty,JacksonPlugin}
-     * would reach the server as {@code -Dhotswapagent.disablePlugin=Vaadin},
-     * with most of it gone and nothing logged. Measured against nothing yet -
-     * the mechanism is read out of Plexus's converter and the mojo, and that is
+     * {@code -Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty} would
+     * reach the server as {@code -Dhotswapagent.disablePlugin=Vaadin}, with
+     * most of it gone and nothing logged. Measured against nothing yet - the
+     * mechanism is read out of Plexus's converter and the mojo, and that is
      * exactly why it is worth writing down rather than discovering later as
      * HotswapAgent's Vaadin plugin quietly competing with every apply.
      * <p>
