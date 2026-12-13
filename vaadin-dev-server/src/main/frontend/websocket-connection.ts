@@ -33,6 +33,11 @@ export class WebSocketConnection extends Connection {
     };
     const handlers = {
       message: (response: any) => {
+        // Padding or a heartbeat from the server, which atmosphere.js passes
+        // on as a message
+        if (String(response.responseBody).trim().length === 0) {
+          return;
+        }
         const message = { data: response.responseBody };
         this.handleMessage(message);
       },
