@@ -135,9 +135,9 @@ public class DefaultDeploymentConfiguration
     public static final String WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_WITHOUT_HEARTBEAT = WARNING_PREFIX
             + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED
             + " is enabled, but heartbeats are disabled.\n"
-            + "UIs of a closed browser are not closed without a request, and"
-            + " \"heartbeat-timeout\" does not work as documented. Set "
-            + InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL
+            + "UIs of a closed browser are only closed by a request to their session."
+            + " With \"heartbeat-timeout\" and a negative interval, no session is closed.\n"
+            + "Set " + InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL
             + " to a positive value.";
 
     /**
