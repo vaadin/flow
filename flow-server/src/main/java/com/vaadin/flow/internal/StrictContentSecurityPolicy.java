@@ -20,9 +20,13 @@ import com.vaadin.flow.server.ContentSecurityPolicyMode;
 
 /**
  * Creates the Content Security Policy that a Vaadin page needs in the
- * {@link ContentSecurityPolicyMode#STRICT} mode.
+ * {@link ContentSecurityPolicyMode#STRICT} mode. The strict mode sends it as a
+ * report-only policy in development mode, and the
+ * {@link ContentSecurityPolicyMode#WARN} mode always does.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
+ * 
+ * @since 25.4
  */
 public final class StrictContentSecurityPolicy {
 

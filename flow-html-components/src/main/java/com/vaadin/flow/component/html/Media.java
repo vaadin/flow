@@ -39,6 +39,7 @@ import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.server.streams.DownloadHandler;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.local.ValueSignal;
@@ -819,7 +820,7 @@ public abstract class Media extends HtmlComponent
          *         name and the message of the error
          */
         @JsExpression("return $0.play().then(() => null, e => e.name === 'AbortError' ? null : { name: e.name, message: e.message });")
-        PendingJavaScriptResult play(Element media);
+        PendingJavaScriptResult play(@OptionalElement Element media);
     }
 
     /**

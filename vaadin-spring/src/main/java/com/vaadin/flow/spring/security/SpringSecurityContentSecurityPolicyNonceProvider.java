@@ -34,6 +34,8 @@ import com.vaadin.flow.server.VaadinRequest;
  * is sent with the policy of Spring Security, as configured.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
+ * 
+ * @since 25.4
  */
 public final class SpringSecurityContentSecurityPolicyNonceProvider
         implements ContentSecurityPolicyNonceProvider {

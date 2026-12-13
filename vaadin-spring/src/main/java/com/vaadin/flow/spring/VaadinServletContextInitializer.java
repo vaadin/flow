@@ -794,6 +794,7 @@ public class VaadinServletContextInitializer
      * @param environment
      *            the environment to read the blocked packages from
      * @return the filtering resource loader
+     * @since 25.4
      */
     public static ResourceLoader createClassPathScanLoader(
             ResourceLoader resourceLoader, Environment environment) {

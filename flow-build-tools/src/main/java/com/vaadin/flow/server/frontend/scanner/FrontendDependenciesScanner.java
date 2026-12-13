@@ -194,6 +194,7 @@ public interface FrontendDependenciesScanner extends Serializable {
      *            the binary names of the classes, not <code>null</code>
      * @return the given classes that each chunk reaches, by chunk, empty when
      *         no chunk reaches any of them
+     * @since 25.4
      */
     default Map<ChunkInfo, Set<String>> groupByChunk(
             Collection<String> classNames) {
