@@ -37,7 +37,7 @@
     "workbox-build": "6.6.1",
     "workbox-core": "6.6.1",
     "workbox-precaching": "6.6.1",
-    "@types/node": "18.19.115"
+    "@types/node": "22.12.0"
   },
   "overrides": {
     "@vaadin/testscope-all": "$@vaadin/testscope-all",
@@ -84,7 +84,7 @@
       "workbox-build": "6.6.1",
       "workbox-core": "6.6.1",
       "workbox-precaching": "6.6.1",
-      "@types/node": "18.19.115"
+      "@types/node": "22.12.0"
     },
     "hash": "8dec626dcbf9bebf81927335afb9585440d6f66f4d6fb84c53640544ad9ca475"
   }
