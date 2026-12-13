@@ -26,7 +26,7 @@
     {
       "name": "vaadin.close-sessions-when-u-is-closed",
       "type": "java.lang.String",
-      "description": "When a Vaadin session is closed after all its UIs have been closed: never, heartbeat-timeout or always. heartbeat-timeout closes it when its last UIs stopped sending heartbeats, for example after the browser was closed without telling the server. always closes it however the UIs were closed. Unless never, a background check also closes UIs that stopped sending heartbeats. The session first waits close-sessions-when-u-is-closed-delay seconds for a new UI. The HTTP session stays open until it is invalidated or times out.",
+      "description": "When a Vaadin session is closed after all its UIs have been closed: never, heartbeat-timeout or always. heartbeat-timeout closes it when its last UIs stopped sending heartbeats, for example after the browser was closed without telling the server. always closes it however the UIs were closed. Unless never, a background check also closes UIs that stopped sending heartbeats. That check, and heartbeat-timeout, need a positive heartbeat-interval. The session first waits close-sessions-when-u-is-closed-delay seconds for a new UI. The HTTP session stays open until it is invalidated or times out.",
       "defaultValue": "never"
     },
     {
@@ -281,7 +281,7 @@
         },
         {
           "value": "heartbeat-timeout",
-          "description": "Close a session when all its UIs stopped sending heartbeats."
+          "description": "Close a session when all its UIs stopped sending heartbeats. Needs a positive heartbeat-interval."
         },
         {
           "value": "always",

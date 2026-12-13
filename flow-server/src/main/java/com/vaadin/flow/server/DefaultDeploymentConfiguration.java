@@ -107,6 +107,13 @@ public class DefaultDeploymentConfiguration
      */
     public static final int DEFAULT_CLOSE_SESSIONS_WHEN_UIS_CLOSED_DELAY = 60;
 
+    public static final String WARNING_CLOSE_SESSIONS_ON_HEARTBEAT_TIMEOUT_WITHOUT_HEARTBEAT = WARNING_PREFIX
+            + InitParameters.SERVLET_PARAMETER_CLOSE_SESSIONS_WHEN_UIS_CLOSED
+            + " has been set to \"heartbeat-timeout\", but heartbeats are disabled.\n"
+            + "No session will be closed. Set "
+            + InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL
+            + " to a positive value, or use \"always\".";
+
     /**
      * The smallest value {@link #getCloseSessionsWhenUIsClosedDelay()} returns,
      * as a shorter wait can close the session of a page that is reloading.
@@ -513,6 +520,11 @@ public class DefaultDeploymentConfiguration
                     e);
             warnings.add(WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_NOT_RECOGNIZED);
             closeSessionsWhenUIsClosed = SessionCloseTrigger.NEVER;
+        }
+        if (closeSessionsWhenUIsClosed == SessionCloseTrigger.HEARTBEAT_TIMEOUT
+                && heartbeatInterval <= 0) {
+            warnings.add(
+                    WARNING_CLOSE_SESSIONS_ON_HEARTBEAT_TIMEOUT_WITHOUT_HEARTBEAT);
         }
         try {
             closeSessionsWhenUIsClosedDelay = getApplicationOrSystemProperty(

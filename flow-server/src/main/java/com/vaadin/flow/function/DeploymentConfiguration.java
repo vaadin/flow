@@ -157,6 +157,10 @@ public interface DeploymentConfiguration
      * are called. Its attributes and session-scoped beans are removed.</li>
      * <li>The HTTP session stays open. Invalidate it yourself if you do not
      * want to wait until it times out.</li>
+     * <li>The background check needs heartbeats. If
+     * {@link #getHeartbeatInterval()} is not positive, it does not run, and
+     * {@link SessionCloseTrigger#HEARTBEAT_TIMEOUT} never closes a
+     * session.</li>
      * <li>The background check and the delayed session close run on a
      * background thread, as when the HTTP session expires. The UI detach
      * listeners and session destroy listeners they call have the session

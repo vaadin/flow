@@ -48,6 +48,9 @@ public enum SessionCloseTrigger {
      * happens, for example, when the browser was closed without telling the
      * server. If one of those last UIs was closed for another reason, the
      * session stays open.
+     * <p>
+     * This needs heartbeats. If they are disabled, no UI times out, so no
+     * session is closed.
      */
     HEARTBEAT_TIMEOUT,
 
