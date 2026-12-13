@@ -610,9 +610,28 @@ describe('AtmospherePushConnection', () => {
       });
 
       it('tells the server when the page is left', async () => {
-        const connection = await openLongPolling();
+        // The test runner closes its own connection on a pagehide event of the
+        // window, so the library's listener is captured and called directly.
+        const pagehideListeners: EventListenerOrEventListenerObject[] = [];
+        const addEventListener = window.addEventListener;
+        window.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean) => {
+          if (type === 'pagehide') {
+            pagehideListeners.push(listener);
+          } else {
+            addEventListener.call(window, type, listener, options);
+          }
+        }) as typeof window.addEventListener;
+        let connection: AtmospherePushConnection;
+        try {
+          connection = await openLongPolling();
+        } finally {
+          window.addEventListener = addEventListener;
+        }
 
-        window.dispatchEvent(new Event('pagehide'));
+        const pagehide = new Event('pagehide');
+        pagehideListeners.forEach((listener) =>
+          typeof listener === 'function' ? listener(pagehide) : listener.handleEvent(pagehide)
+        );
 
         expect(beacons.filter(isCloseMessage)).to.have.length(1);
         // The page is going away, so the connection state is left as it is
