@@ -11,11 +11,9 @@ package com.vaadin.flow.server.frontend;
 import java.io.File;
 import java.io.IOException;
 import java.io.Serializable;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
-import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -107,8 +105,8 @@ public class TaskUpdateSettingsFile implements FallibleCommand, Serializable {
                 buildDirectory + "/" + DEV_SETTINGS_FILE);
 
         try {
-            FileUtils.write(settingsFile, stringify(settings, 2),
-                    StandardCharsets.UTF_8);
+            AbstractTaskClientGenerator.writeIfChanged(settingsFile,
+                    stringify(settings, 2));
         } catch (IOException e) {
             log().error("Failed to write file: {}", settingsFile, e);
         }

@@ -73,7 +73,8 @@ public class TaskUpdateVite implements FallibleCommand, Serializable {
                         "./" + buildFolder + "/"
                                 + TaskUpdateSettingsFile.DEV_SETTINGS_FILE)
                 .replace("#buildFolder#", "./" + buildFolder);
-        FileUtils.write(generatedConfigFile, template, StandardCharsets.UTF_8);
+        AbstractTaskClientGenerator.writeIfChanged(generatedConfigFile,
+                template);
         log().debug("Created vite generated configuration file: '{}'",
                 generatedConfigFile);
     }

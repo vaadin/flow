@@ -85,6 +85,22 @@ public class TaskUpdateViteTest {
     }
 
     @Test
+    public void generatedConfigFileUpToDate_fileNotRewritten()
+            throws IOException {
+        new TaskUpdateVite(temporaryFolder.getRoot(), "build").execute();
+        File generatedConfigFile = new File(temporaryFolder.getRoot(),
+                FrontendUtils.VITE_GENERATED_CONFIG);
+        long lastModified = 1000L;
+        Assert.assertTrue(generatedConfigFile.setLastModified(lastModified));
+
+        new TaskUpdateVite(temporaryFolder.getRoot(), "build").execute();
+
+        Assert.assertEquals(
+                "Unchanged generated file should not be written, as Vite restarts when it changes",
+                lastModified, generatedConfigFile.lastModified());
+    }
+
+    @Test
     public void usedSettings_matchThoseCreatedToSettingsFile()
             throws IOException {
         TaskUpdateVite task = new TaskUpdateVite(temporaryFolder.getRoot(),

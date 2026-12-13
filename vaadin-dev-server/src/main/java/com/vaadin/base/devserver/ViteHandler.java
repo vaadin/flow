@@ -91,6 +91,9 @@ public final class ViteHandler extends AbstractDevServerRunner {
         command.add(String.valueOf(getPort()));
         command.add("--base");
         command.add(getPathToVaadin());
+        // Flow starts a new Vite process before the previous one has exited,
+        // e.g. on a server restart, which Vite would refuse otherwise
+        command.add("--bypass-lock");
 
         String customParameters = getApplicationConfiguration()
                 .getStringProperty(

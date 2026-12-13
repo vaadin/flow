@@ -14,6 +14,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -98,15 +99,22 @@ public class TaskInstallWebpackPlugins implements FallibleCommand {
         final JsonArray files = packageJson.getArray("files");
         for (int i = 0; i < files.length(); i++) {
             final String file = files.getString(i);
-            FileUtils.copyURLToFile(
-                    WebpackPluginsUtil.getResourceUrl(pluginFolderName + file),
-                    new File(pluginTargetFile, file));
+            copyIfNeeded(new File(pluginTargetFile, file),
+                    pluginFolderName + file);
         }
         // copy package.json to plugin directory
-        FileUtils.copyURLToFile(
-                WebpackPluginsUtil
-                        .getResourceUrl(pluginFolderName + PACKAGE_JSON),
-                new File(pluginTargetFile, PACKAGE_JSON));
+        copyIfNeeded(new File(pluginTargetFile, PACKAGE_JSON),
+                pluginFolderName + PACKAGE_JSON);
+    }
+
+    private void copyIfNeeded(File targetFile, String sourceResource)
+            throws IOException {
+        // Rewriting unchanged files makes Vite restart, as they are
+        // dependencies of its configuration
+        String content = IOUtils.toString(
+                WebpackPluginsUtil.getResourceUrl(sourceResource),
+                StandardCharsets.UTF_8);
+        AbstractTaskClientGenerator.writeIfChanged(targetFile, content);
     }
 
     private Logger log() {
