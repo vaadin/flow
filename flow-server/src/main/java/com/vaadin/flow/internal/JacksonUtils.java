@@ -733,7 +733,13 @@ public final class JacksonUtils {
                     // the StateNode ID
                     // This allows the client to identify and manipulate the
                     // corresponding DOM element
-                    if (node.getNode().isAttached()) {
+                    if (node.getNode().isAttached() && serializers.getAttribute(
+                            JacksonCodec.NODE_REFERENCES) != null) {
+                        // Leave the wire format to JacksonCodec, which tells
+                        // this value apart from user data by its type
+                        gen.writeEmbeddedObject(new JacksonCodec.NodeReference(
+                                node.getNode().getId()));
+                    } else if (node.getNode().isAttached()) {
                         gen.writeStartObject();
                         gen.writeNumberProperty("@v-node",
                                 node.getNode().getId());

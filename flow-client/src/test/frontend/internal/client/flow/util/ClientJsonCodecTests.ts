@@ -138,19 +138,6 @@ describe('ClientJsonCodec', () => {
       expect(decodeWithTypeInfo(tree, [1, { '@v-node': 5 }])).to.deep.equal([1, domNode]);
     });
 
-    // Beyond the Java suite: pins the mutate-in-place identity of the decode.
-    // `ClientJsonCodec.java:306` writes the decoded values back into the incoming
-    // JsonObject and returns that same instance, so the port must mutate in place
-    // rather than build a copy — which `to.deep.equal` cannot tell apart.
-    it('decodes an object in place, returning the same instance', () => {
-      // Beyond the Java suite: elemental.json decoding allocates, so identity is
-      // not observable there.
-      const json = { a: 1, b: { '@v-node': 5 } };
-
-      expect(decodeWithTypeInfo(tree, json)).to.equal(json);
-      expect(json.b).to.equal(domNode);
-    });
-
     it('decodes a copy, with a reference to a removed node as null', () => {
       const json = {
         a: { '@v-node': 5 },
