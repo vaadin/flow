@@ -192,7 +192,12 @@ public interface DeploymentConfiguration
      * <p>
      * The wait makes sure that reloading a page or reopening a tab keeps the
      * session. The browser must load the page before its new UI exists. A
-     * request to the session that does not create a UI starts the wait again.
+     * request handled by the Vaadin servlet that does not create a UI starts
+     * the wait again. Requests to other servlets or controllers, such as Spring
+     * MVC or REST endpoints, do not, even though they share the HTTP session.
+     * So with {@link SessionCloseTrigger#ALWAYS}, a user who spends longer than
+     * the delay outside the Vaadin UI, for example in an external login or
+     * payment flow, loses the Vaadin session.
      *
      * @return the delay in seconds; a value below 5 is treated as 5
      */
