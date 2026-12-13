@@ -67,8 +67,7 @@ public class TaskUpdateViteTest {
     }
 
     @Test
-    public void generatedConfigFileExists_alwaysOverwritten()
-            throws IOException {
+    public void generatedConfigFileOutdated_overwritten() throws IOException {
         File generatedConfigFile = new File(temporaryFolder.getRoot(),
                 FrontendUtils.VITE_GENERATED_CONFIG);
         final String importString = "Hello Fake generated configuration";

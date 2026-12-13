@@ -79,6 +79,26 @@ public class TaskInstallWebpackPluginsTest {
     }
 
     @Test
+    public void pluginFilesUpToDate_filesNotRewritten() throws IOException {
+        task.execute();
+        File pluginFolder = getPluginFolder("theme-loader");
+        File scriptFile = new File(pluginFolder, "theme-loader-utils.js");
+        File packageJson = new File(pluginFolder, "package.json");
+        long lastModified = 1000L;
+        Assert.assertTrue(scriptFile.setLastModified(lastModified));
+        Assert.assertTrue(packageJson.setLastModified(lastModified));
+
+        task.execute();
+
+        Assert.assertEquals(
+                "Unchanged plugin file should not be written, as Vite restarts when it changes",
+                lastModified, scriptFile.lastModified());
+        Assert.assertEquals(
+                "Unchanged plugin package.json should not be written",
+                lastModified, packageJson.lastModified());
+    }
+
+    @Test
     public void pluginsDefineAllScriptFiles() throws IOException {
         for (String plugin : WebpackPluginsUtil.getPlugins()) {
             verifyPluginScriptFilesAreDefined(plugin);

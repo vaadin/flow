@@ -61,7 +61,8 @@ public class TaskUpdateVite implements FallibleCommand, Serializable {
     }
 
     private void createGeneratedConfig() throws IOException {
-        // Always overwrite this
+        // Always update this, but only write it when it changes, as Vite
+        // restarts when its configuration dependencies change
         File generatedConfigFile = new File(configFolder,
                 FrontendUtils.VITE_GENERATED_CONFIG);
         URL resource = this.getClass().getClassLoader()
