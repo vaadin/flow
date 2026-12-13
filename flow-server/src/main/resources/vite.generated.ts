@@ -129,7 +129,7 @@ function buildSWPlugin(opts): PluginOption {
       }
     },
     async load(id) {
-      if (id.endsWith('sw.js')) {
+      if (devMode && id.endsWith('sw.js')) {
         return buildOutput.output[0].code;
       }
     },
