@@ -21,9 +21,10 @@
      Two more pieces keep everything else on the mirror. Maven reads some BOMs
      through other BOMs, such as the ones spring-boot-dependencies imports.
      For these it puts back the super POM's central, which points at Central
-     itself. It also moves that repository behind central-direct. The
-     <mirror> of central sends that repository to Google too. The groupId
-     filter lets central-direct serve only the groups listed in
+     itself. It also moves that repository behind central-direct and behind
+     the repositories the poms declare. The <mirror> of central sends that
+     repository to Google too. The groupId filter lets central-direct serve
+     only the groups listed in
      remote-repository-filters/groupId-central-direct.txt, so the BOMs are not
      read from Central ahead of the mirror. Without both, a job with an empty
      cache reads about 60 BOMs from Central and stalls on its 429 answers.
@@ -49,15 +50,24 @@
      ~/.m2/repository stays valid for builds that do not read this file.
 
      BOM imports are an exception. While Maven builds the project model, the
-     root pom's central repository replaces the mirror. That leaves
-     central-direct first, so BOMs are downloaded from Central and recorded as
-     central-direct. A resolver that does not read this file does not know that
-     id, and checks each such BOM again on Central. When Central answers 429,
-     that costs about ten minutes per QuarkusUnitTest class. The workflows that
-     run QuarkusUnitTest therefore also pass this file in MAVEN_CONFIG. The
-     test JVM reads -gs only from MAVEN_CMD_LINE_ARGS. The mvn script builds
-     that from MAVEN_CONFIG, not from MAVEN_ARGS. Maven 3.9 itself does not
-     read MAVEN_CONFIG, so MAVEN_ARGS still passes the file too.
+     root pom's central repository replaces the mirror, and the repository
+     order becomes central-direct, the pom repositories, then central. An
+     imported BOM of a listed group is therefore still downloaded from
+     Central and recorded as central-direct. A resolver that does not read
+     this file does not know that id, and checks each such BOM again on
+     Central. When Central answers 429, that costs about ten minutes per
+     QuarkusUnitTest class. The workflows that run QuarkusUnitTest therefore
+     also pass this file in MAVEN_CONFIG. The test JVM reads -gs only from
+     MAVEN_CMD_LINE_ARGS. The mvn script builds that from MAVEN_CONFIG, not
+     from MAVEN_ARGS. Maven 3.9 itself does not read MAVEN_CONFIG, so
+     MAVEN_ARGS still passes the file too.
+
+     Every other imported BOM is first asked for on the root pom's
+     vaadin-prereleases and vaadin-addons, which answer 404, before the
+     mirror serves it. CI did the same before the Central fallback was
+     added. Those repositories are not filtered: they serve the build's
+     snapshots and add-ons, and a group missing from a filter would make
+     their artifacts unresolvable.
 
      Some JBoss parent poms the wildfly-maven-plugin pulls in declare the public
      groups on repository.jboss.org and list them ahead of Maven Central for a
