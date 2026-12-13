@@ -195,9 +195,12 @@ public interface DeploymentConfiguration
      * request handled by the Vaadin servlet that does not create a UI starts
      * the wait again. Requests to other servlets or controllers, such as Spring
      * MVC or REST endpoints, do not, even though they share the HTTP session.
-     * So with {@link SessionCloseTrigger#ALWAYS}, a user who spends longer than
-     * the delay outside the Vaadin UI, for example in an external login or
-     * payment flow, loses the Vaadin session.
+     * <p>
+     * So with {@link SessionCloseTrigger#ALWAYS}, a user who leaves the Vaadin
+     * UI for longer than the delay loses the Vaadin session. This happens, for
+     * example, during an external login or payment flow. With
+     * {@link SessionCloseTrigger#HEARTBEAT_TIMEOUT}, it also happens when the
+     * browser did not report that the page was left.
      *
      * @return the delay in seconds; a value below 5 is treated as 5
      */

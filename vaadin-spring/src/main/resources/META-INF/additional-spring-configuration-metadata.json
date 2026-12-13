@@ -32,7 +32,7 @@
     {
       "name": "vaadin.close-sessions-when-u-is-closed-delay",
       "type": "java.lang.Integer",
-      "description": "Seconds to wait for a new UI before a Vaadin session is closed because all its UIs were closed. The wait lets a reloaded page keep its session. The minimum is 5.",
+      "description": "Seconds to wait for a new UI before a Vaadin session is closed because all its UIs were closed. The wait lets a reloaded page keep its session. Only requests handled by Vaadin restart the wait, not requests to other controllers or endpoints. The minimum is 5.",
       "defaultValue": 60
     },
     {
