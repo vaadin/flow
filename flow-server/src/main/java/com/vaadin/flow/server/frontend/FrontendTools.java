@@ -104,8 +104,8 @@ public class FrontendTools {
     private static final FrontendVersion WHITESPACE_ACCEPTING_NPM_VERSION = new FrontendVersion(
             7, 0);
 
-    private static final int SUPPORTED_NODE_MAJOR_VERSION = 20;
-    private static final int SUPPORTED_NODE_MINOR_VERSION = 0;
+    private static final int SUPPORTED_NODE_MAJOR_VERSION = 22;
+    private static final int SUPPORTED_NODE_MINOR_VERSION = 12;
 
     private static final int SUPPORTED_NPM_MAJOR_VERSION = 9;
     private static final int SUPPORTED_NPM_MINOR_VERSION = 6;
@@ -805,6 +805,19 @@ public class FrontendTools {
                 getNpmExecutable(false));
         npmVersionCommand.add("--version"); // NOSONAR
         return FrontendUtils.getVersion("npm", npmVersionCommand);
+    }
+
+    /**
+     * Returns the environment variables to start Vite with.
+     *
+     * @return the environment variables
+     */
+    public Map<String, String> getViteNodeEnvironment() {
+        // Vite loads the generated configuration as CommonJS and otherwise
+        // warns about it on every start, although only a future Vite major
+        // version would require ES modules
+        return Collections.singletonMap("VITE_CONFIG_NATIVE_IGNORE_WARNING",
+                "true");
     }
 
     /**

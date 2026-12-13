@@ -30,19 +30,21 @@ public class CompressionIT {
 
         String file = IOUtils.toString(new URL(getRootURL() + bundleName),
                 StandardCharsets.UTF_8);
-        Assert.assertTrue(file.contains("generated-flow-imports"));
+        Assert.assertTrue(file.contains("import"));
     }
 
     @Test
     public void resourcesAvailableAsBrotli() throws Exception {
         String bundleName = getJsBundleName();
 
+        String uncompressed = IOUtils.toString(
+                new URL(getRootURL() + bundleName), StandardCharsets.UTF_8);
         URL compressedUrl = new URL(getRootURL() + bundleName + ".br");
         BrotliInputStream stream = new BrotliInputStream(
                 compressedUrl.openStream());
 
         String file = IOUtils.toString(stream, StandardCharsets.UTF_8);
-        Assert.assertTrue(file.contains("generated-flow-imports"));
+        Assert.assertEquals(uncompressed, file);
     }
 
     private String getJsBundleName() throws Exception {

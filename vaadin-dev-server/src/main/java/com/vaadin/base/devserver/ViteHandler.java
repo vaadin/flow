@@ -14,6 +14,7 @@ import java.net.HttpURLConnection;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 
@@ -69,6 +70,13 @@ public final class ViteHandler extends AbstractDevServerRunner {
     public ViteHandler(Lookup lookup, int runningPort, File npmFolder,
             CompletableFuture<Void> waitFor) {
         super(lookup, runningPort, npmFolder, waitFor);
+    }
+
+    @Override
+    protected void updateServerStartupEnvironment(FrontendTools frontendTools,
+            Map<String, String> environment) {
+        super.updateServerStartupEnvironment(frontendTools, environment);
+        environment.putAll(frontendTools.getViteNodeEnvironment());
     }
 
     @Override

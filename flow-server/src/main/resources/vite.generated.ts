@@ -11,10 +11,9 @@ import * as net from 'net';
 import { processThemeResources } from '#buildFolder#/plugins/application-theme-plugin/theme-handle.js';
 import { rewriteCssUrls } from '#buildFolder#/plugins/theme-loader/theme-loader-utils.js';
 import settings from '#settingsImport#';
-import { build, defineConfig, mergeConfig, InlineConfig, PluginOption, UserConfigFn, OutputOptions, AssetInfo, ChunkInfo } from 'vite';
+import { build, defineConfig, mergeConfig, InlineConfig, Plugin, PluginOption, Rolldown, UserConfigFn, OutputOptions, AssetInfo, ChunkInfo } from 'vite';
 import { getManifest } from 'workbox-build';
 
-import * as rollup from 'rollup';
 import brotli from 'rollup-plugin-brotli';
 import checker from 'vite-plugin-checker';
 import transformAst from 'transform-ast';
@@ -57,7 +56,7 @@ const hasExportedWebComponents = existsSync(path.resolve(frontendFolder, 'web-co
 console.trace = () => {};
 console.debug = () => {};
 
-function injectManifestToSWPlugin(): rollup.Plugin {
+function injectManifestToSWPlugin(): Plugin {
   const rewriteManifestIndexHtmlUrl = (manifest) => {
     const indexEntry = manifest.find((entry) => entry.url === 'index.html');
     if (indexEntry) {
@@ -87,7 +86,7 @@ function injectManifestToSWPlugin(): rollup.Plugin {
 
 function buildSWPlugin(opts): PluginOption {
   let buildConfig: InlineConfig;
-  let buildOutput: rollup.RollupOutput;
+  let buildOutput: Rolldown.RolldownOutput;
   const devMode = opts.devMode;
 
   return {
@@ -110,14 +109,14 @@ function buildSWPlugin(opts): PluginOption {
           sourcemap: viteConfig.command === 'serve' || viteConfig.build.sourcemap,
           emptyOutDir: false,
           modulePreload: false,
-          rollupOptions: {
+          rolldownOptions: {
             input: {
               sw: settings.clientServiceWorkerSource
             },
             output: {
               exports: 'none',
               entryFileNames: 'sw.js',
-              inlineDynamicImports: true,
+              codeSplitting: false,
             },
           },
         },
@@ -125,7 +124,7 @@ function buildSWPlugin(opts): PluginOption {
     },
     async buildStart() {
       if (devMode) {
-        buildOutput = await build(buildConfig) as rollup.RollupOutput;
+        buildOutput = await build(buildConfig) as Rolldown.RolldownOutput;
       }
     },
     async load(id) {
@@ -495,10 +494,8 @@ function setHmrPortToServerPort(): PluginOption {
   return {
     name: 'set-hmr-port-to-server-port',
     configResolved(config) {
-      if (config.server.strictPort && config.server.hmr !== false) {
-        if (config.server.hmr === true) config.server.hmr = {};
-        config.server.hmr = config.server.hmr || {};
-        config.server.hmr.clientPort = config.server.port;
+      if (config.server.strictPort && config.server.hmr !== false && config.server.ws !== false) {
+        config.server.ws = { ...config.server.ws, clientPort: config.server.port };
       }
     }
   };
@@ -545,13 +542,26 @@ export const vaadinConfig: UserConfigFn = (env) => {
     build: {
       outDir: frontendBundleFolder,
       assetsDir: 'VAADIN/build',
-      rollupOptions: {
+      rolldownOptions: {
         input: {
           indexhtml: path.resolve(frontendFolder, 'index.html'),
 
           ...hasExportedWebComponents
             ? { webcomponenthtml: path.resolve(frontendFolder, 'web-component.html') }
             : {}
+        },
+        output: {
+          // Rolldown does not guarantee ESM-spec module execution order by
+          // default. Vaadin components (via Polymer) depend on correct
+          // initialization order, especially when top-level await is used.
+          strictExecutionOrder: true
+        },
+        onwarn(warning, defaultHandler) {
+          // FlowClient.js uses eval on purpose and the application cannot change that
+          if (warning.code === 'EVAL' && warning.id?.endsWith('generated/jar-resources/FlowClient.js')) {
+            return;
+          }
+          defaultHandler(warning);
         }
       }
     },

@@ -21,7 +21,6 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -400,7 +399,7 @@ public class BuildFrontendUtil {
     public static void runVite(PluginAdapterBase adapter,
             FrontendTools frontendTools) throws URISyntaxException {
         runFrontendBuildTool(adapter, frontendTools, "Vite", "vite/bin/vite.js",
-                Collections.emptyMap(), "build");
+                frontendTools.getViteNodeEnvironment(), "build");
     }
 
     private static void runFrontendBuildTool(PluginAdapterBase adapter,
