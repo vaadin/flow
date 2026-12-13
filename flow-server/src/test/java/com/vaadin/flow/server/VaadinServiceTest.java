@@ -1916,6 +1916,48 @@ class VaadinServiceTest {
     }
 
     @Test
+    void closeSessionCheck_requestQueuedForLock_checkedAgainLater()
+            throws InterruptedException {
+        SessionClosingService service = createServiceClosingSessions(
+                SessionCloseTrigger.ALWAYS);
+        MockVaadinSession session = createSessionServedByRequest(service);
+        session.lock();
+        try {
+            addUI(session).close();
+            service.cleanupSession(session);
+        } finally {
+            session.unlock();
+            CurrentInstance.clearAll();
+        }
+        ReentrantLock lock = (ReentrantLock) session.getLockInstance();
+        Thread request = new Thread(() -> {
+            lock.lock();
+            lock.unlock();
+        });
+        // Holding the lock here keeps the request queued while the check
+        // runs, and the lock is reentrant, so only the guard for queued
+        // threads keeps the check from closing the session
+        lock.lock();
+        try {
+            request.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!lock.hasQueuedThreads() && System.nanoTime() < deadline) {
+                Thread.onSpinWait();
+            }
+            assertTrue(lock.hasQueuedThreads());
+            service.runCloseChecks();
+            assertEquals(VaadinSessionState.OPEN, session.getState());
+        } finally {
+            lock.unlock();
+            request.join();
+        }
+
+        service.runCloseChecks();
+
+        assertEquals(VaadinSessionState.CLOSED, getStateLocked(session));
+    }
+
+    @Test
     void closeAbandonedUIs_closeIdleSessionsTimeoutExpired_uisClosedAndSessionDestroyed() {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
         configuration.setCloseSessionsWhenUIsClosed(
