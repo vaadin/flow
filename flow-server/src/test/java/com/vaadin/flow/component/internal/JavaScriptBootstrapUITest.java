@@ -824,7 +824,8 @@ class JavaScriptBootstrapUITest {
         // mock hands out an implementation that records the call
         when(page.executeJs(any(Class.class)))
                 .thenAnswer(invocation -> JsDefinitionProxy.create(
-                        invocation.getArgument(0, Class.class), call -> {
+                        invocation.getArgument(0, Class.class),
+                        JsDefinitionProxy.Role.PAGE, call -> {
                             pageCalls.add(call);
                             return null;
                         }));

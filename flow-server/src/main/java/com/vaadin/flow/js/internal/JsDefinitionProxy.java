@@ -20,6 +20,7 @@ import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Parameter;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
@@ -43,6 +45,7 @@ import tools.jackson.databind.JavaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.type.TypeFactory;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.internal.TypedJavaScriptResultUtil;
 import com.vaadin.flow.component.page.JavaScriptResult;
 import com.vaadin.flow.component.page.Page;
@@ -51,6 +54,7 @@ import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.dom.Node;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.internal.BundleUtils;
@@ -59,6 +63,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
+import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
@@ -69,6 +74,7 @@ import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.OptionalElement;
 
 /**
  * Hands out implementations of JavaScript definitions, the interfaces annotated
@@ -112,25 +118,58 @@ public final class JsDefinitionProxy {
     }
 
     /**
-     * The JavaScript definitions that have been checked, with what they
-     * declare, so that an interface is checked once rather than every time an
-     * implementation of it is handed out. A definition that fails the check is
-     * not kept, so it fails again on the next attempt. Cleared before a
-     * redefined class is hotswapped, so a changed interface is checked again.
-     * Keyed by any class, since a JavaScript definition extends one of the
-     * marker interfaces rather than a common supertype.
+     * Where the calls of a JavaScript definition run, or that a test only
+     * records them. The role decides which checks the interface must pass.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
      */
-    private static final ReflectionCache<Object, Kind> checkedDefinitions = ReflectionCache
-            .clearedBeforeHotswap(JsDefinitionProxy::checkDefinition);
+    public enum Role {
+        /**
+         * Calls run on the element the implementation was obtained from, which
+         * owns every call, as through {@link Element#executeJs(Class)}. No
+         * method may be annotated with {@link OptionalElement}.
+         */
+        ELEMENT,
+        /**
+         * Calls run through the page, as through {@link Page#executeJs(Class)}
+         * and {@link Page#executeModuleJs(Class)}, and are owned by an element
+         * argument. A method may have at most one {@link Node} or
+         * {@link Component} parameter without {@link OptionalElement}, unless
+         * the method itself is annotated with {@link OptionalElement}. This way
+         * the owner of a call is never a guess. A method of an interface that
+         * extends {@link JsInvokers} must declare its JavaScript with
+         * {@link JsExpression}, since there is no element to call a method of
+         * the same name on.
+         */
+        PAGE,
+        /**
+         * Calls are not run in the browser but recorded by a test, for example
+         * to name the method of a definition that a test asks about. The
+         * interface passes no checks of where its calls run, since a test can
+         * ask about a definition used either on an element or through the page.
+         * Never use this role in production code.
+         */
+        TEST
+    }
 
     /**
-     * The type that every method of a checked JavaScript definition returning
-     * {@link JavaScriptResult} converts its value to, so that the generic
-     * return type is resolved once per definition rather than on every call.
-     * Cleared before a redefined class is hotswapped.
+     * The JavaScript definitions that have been checked, with what is read from
+     * them, so that an interface is checked and read once rather than every
+     * time an implementation of it is handed out or called. A definition that
+     * fails the check is not kept, so it fails again on the next attempt.
+     * Cleared before a redefined class is hotswapped, so a changed interface is
+     * checked again. Keyed by any class, since a JavaScript definition extends
+     * one of the marker interfaces rather than a common supertype.
      */
-    private static final ReflectionCache<Object, Map<Method, JavaType>> resultTypes = ReflectionCache
-            .clearedBeforeHotswap(JsDefinitionProxy::collectResultTypes);
+    private static final ReflectionCache<Object, Definition> definitions = ReflectionCache
+            .clearedBeforeHotswap(JsDefinitionProxy::describe);
+
+    private static final String MORE_THAN_ONE_OWNER = "with more than one"
+            + " Element, Node or Component parameter without @OptionalElement,"
+            + " so the owner of a call through the page is ambiguous. A call"
+            + " through the page is held while its owner is not attached or"
+            + " hidden, so annotate all but the owner with @OptionalElement,"
+            + " or annotate the method to give its calls no owner";
 
     private static final String RETURN_TYPES = "An interface that extends"
             + " JsInvokers or JsModuleInvokers declares JavaScript to run, with"
@@ -153,26 +192,33 @@ public final class JsDefinitionProxy {
      *            the JavaScript definition type
      * @param definitionType
      *            the JavaScript definition, not <code>null</code>
+     * @param role
+     *            where the calls run, or that a test only records them, which
+     *            decides the checks of the interface, not <code>null</code>
      * @param runner
      *            what runs a call of the interface, not <code>null</code>
      * @return an implementation of the interface, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
      *             {@link JsDefinition}, does not extend {@link JsInvokers}
-     *             alone, or has a method that returns something other than
+     *             alone, has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>
+     *             <code>PendingJavaScriptResult</code>, or does not fit the
+     *             given role
      */
     public static <T extends JsInvokers> T create(Class<T> definitionType,
+            Role role,
             SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
         return createInvokers(definitionType, Kind.CALLS, JsInvokers.class,
-                runner);
+                role, runner);
     }
 
     /**
      * Creates an implementation of the given JavaScript definition that calls a
      * module, which hands every call of it to the given function and answers
-     * with what the function answers, for a method that declares a result.
+     * with what the function answers, for a method that declares a result. Such
+     * an interface is only used through the page, so it is checked for
+     * {@link Role#PAGE}.
      *
      * @param <T>
      *            the JavaScript definition type
@@ -186,27 +232,36 @@ public final class JsDefinitionProxy {
      *             {@link JsDefinition}, also extends another marker interface,
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, or does not import
-     *             exactly one module as <code>this</code>
+     *             <code>PendingJavaScriptResult</code>, does not import exactly
+     *             one module as <code>this</code>, or does not fit
+     *             {@link Role#PAGE}
      */
     public static <T extends JsModuleInvokers> T createModuleInvokers(
             Class<T> definitionType,
             SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
         return createInvokers(definitionType, Kind.MODULE_CALLS,
-                JsModuleInvokers.class, runner);
+                JsModuleInvokers.class, Role.PAGE, runner);
     }
 
     @SuppressWarnings("unchecked")
     private static <T> T createInvokers(Class<T> definitionType, Kind kind,
-            Class<?> marker,
+            Class<?> marker, Role role,
             SerializableFunction<JsCall, PendingJavaScriptResult> runner) {
         Objects.requireNonNull(definitionType,
                 "Definition type cannot be null");
+        Objects.requireNonNull(role, "Role cannot be null");
         Objects.requireNonNull(runner, "Runner cannot be null");
         // Checked again here for a caller that passes a raw class
-        if (checkedDefinitions.get(definitionType) != kind) {
+        if (definitions.get(definitionType).kind() != kind) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " does not extend " + marker.getSimpleName());
+        }
+        switch (role) {
+        case ELEMENT -> checkElementCalls(definitionType);
+        case PAGE -> checkPageCalls(definitionType, kind);
+        case TEST -> {
+            // A test may ask about a definition used in either role
+        }
         }
         BundleUtils.checkJsFunctionsBundled(definitionType,
                 () -> collectFunctionIds(definitionType));
@@ -236,7 +291,7 @@ public final class JsDefinitionProxy {
         Objects.requireNonNull(definitionType,
                 "Definition type cannot be null");
         // Checked again here for a caller that passes a raw class
-        if (checkedDefinitions.get(definitionType) != Kind.SNIPPETS) {
+        if (definitions.get(definitionType).kind() != Kind.SNIPPETS) {
             throw new IllegalArgumentException(definitionType.getName()
                     + " does not extend " + JsSnippets.class.getSimpleName());
         }
@@ -394,6 +449,7 @@ public final class JsDefinitionProxy {
             // imports of the interface that declares it
             importingTypes.add(method.getDeclaringClass());
             declaringTypes.add(method.getDeclaringClass());
+            checkOptionalElements(definitionType, method, snippets);
             if (method.isDefault()
                     || Modifier.isStatic(method.getModifiers())) {
                 inJava.add(method.getName());
@@ -482,6 +538,258 @@ public final class JsDefinitionProxy {
     }
 
     /**
+     * Checks that {@link OptionalElement} is only where it changes what a call
+     * waits for: on a method that runs JavaScript when it is called, or on a
+     * parameter of one that can own the call. On anything else it would look
+     * like it protects something while it does nothing.
+     */
+    private static void checkOptionalElements(Class<?> definitionType,
+            Method method, boolean snippets) {
+        Parameter[] parameters = method.getParameters();
+        boolean annotated = method.isAnnotationPresent(OptionalElement.class)
+                || Stream.of(parameters).anyMatch(parameter -> parameter
+                        .isAnnotationPresent(OptionalElement.class));
+        if (snippets && annotated) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " has " + method.getName()
+                    + " annotated with @OptionalElement, which only applies to"
+                    + " a method that runs JavaScript when it is called");
+        }
+        List<String> misplaced = new ArrayList<>();
+        for (int index = 0; index < parameters.length; index++) {
+            if (parameters[index].isAnnotationPresent(OptionalElement.class)
+                    && !canOwnCall(parameters[index].getType())) {
+                misplaced.add("parameter " + index);
+            }
+        }
+        if (!misplaced.isEmpty()) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " has " + method.getName() + " with its "
+                    + String.join(", ", misplaced)
+                    + " annotated with @OptionalElement, which only applies to"
+                    + " a parameter of type Element, ShadowRoot or another"
+                    + " Node, or Component");
+        }
+    }
+
+    private static boolean canOwnCall(Class<?> parameterType) {
+        return Node.class.isAssignableFrom(parameterType)
+                || Component.class.isAssignableFrom(parameterType);
+    }
+
+    /**
+     * Checks the given JavaScript definition and reads what its implementations
+     * need from it.
+     *
+     * @throws IllegalArgumentException
+     *             if the definition can not work, see
+     *             {@link #checkDefinition(Class)}
+     */
+    private static Definition describe(Class<?> definitionType) {
+        Kind kind = checkDefinition(definitionType);
+        if (kind == Kind.SNIPPETS) {
+            return new Definition(kind, Map.of(),
+                    new CallOwners(Map.of(), List.of(), List.of()), List.of());
+        }
+        return new Definition(kind, collectResultTypes(definitionType),
+                collectCallOwners(definitionType),
+                collectShorthandMethods(definitionType));
+    }
+
+    private static List<String> collectShorthandMethods(
+            Class<?> definitionType) {
+        // Not getMethods(), whose inherited methods keep the annotations they
+        // had before the interface declaring them was hotswapped
+        return ReflectTools.getCurrentPublicMethods(definitionType).stream()
+                .filter(method -> !method
+                        .isAnnotationPresent(JsExpression.class)
+                        && JsCall.declaredExpression(method) != null)
+                .map(Method::getName).distinct().sorted().toList();
+    }
+
+    private static CallOwners collectCallOwners(Class<?> definitionType) {
+        Map<String, CallOwnership> byMethod = new HashMap<>();
+        Set<String> optional = new TreeSet<>();
+        Set<String> ambiguous = new TreeSet<>();
+        // Not getMethods(), whose inherited methods keep the annotations they
+        // had before the interface declaring them was hotswapped
+        for (Method method : ReflectTools
+                .getCurrentPublicMethods(definitionType)) {
+            boolean optionalMethod = method
+                    .isAnnotationPresent(OptionalElement.class);
+            List<Integer> owners = collectOwnerParameters(method);
+            byMethod.put(
+                    ownershipKey(method.getName(), method.getParameterCount()),
+                    new CallOwnership(optionalMethod, owners));
+            if (optionalMethod) {
+                optional.add(method.getName());
+            } else if (owners.size() > 1) {
+                ambiguous.add(method.getName());
+            }
+        }
+        return new CallOwners(Map.copyOf(byMethod), List.copyOf(optional),
+                List.copyOf(ambiguous));
+    }
+
+    /**
+     * Collects the indexes of the parameters of the given method that can own a
+     * call through the page, which are the node and component parameters that
+     * are not annotated with {@link OptionalElement}.
+     */
+    private static List<Integer> collectOwnerParameters(Method method) {
+        Parameter[] parameters = method.getParameters();
+        List<Integer> owners = new ArrayList<>();
+        for (int index = 0; index < parameters.length; index++) {
+            if (canOwnCall(parameters[index].getType()) && !parameters[index]
+                    .isAnnotationPresent(OptionalElement.class)) {
+                owners.add(index);
+            }
+        }
+        return List.copyOf(owners);
+    }
+
+    private static String ownershipKey(String methodName, int parameterCount) {
+        return methodName + "/" + parameterCount;
+    }
+
+    private static CallOwnership findCallOwnership(JsCall call) {
+        return Objects.requireNonNull(
+                definitions.get(call.definitionType()).callOwners().byMethod()
+                        .get(ownershipKey(call.methodName(),
+                                call.arguments().size())),
+                () -> "No method " + call.methodName() + " in "
+                        + call.definitionType().getName());
+    }
+
+    /**
+     * Checks that no method of the given JavaScript definition has more than
+     * one parameter that can own a call made through the page, so that which
+     * element a call waits for is never a guess. A call on an element is always
+     * owned by that element, so an interface used through an element is not
+     * checked for this. Also checks that a method of an interface that does not
+     * call a module declares its JavaScript with {@link JsExpression}.
+     */
+    private static void checkPageCalls(Class<?> definitionType, Kind kind) {
+        if (kind == Kind.CALLS) {
+            List<String> shorthand = definitions.get(definitionType)
+                    .shorthandMethods();
+            if (!shorthand.isEmpty()) {
+                throw new IllegalArgumentException(definitionType.getName()
+                        + " has " + String.join(", ", shorthand)
+                        + " without @JsExpression, which calls the method of"
+                        + " the same name on the element the call runs on. A"
+                        + " call through the page runs on no element, so"
+                        + " annotate them with @JsExpression, or call them"
+                        + " through Element.executeJs(Class)");
+            }
+        }
+        List<String> ambiguous = definitions.get(definitionType).callOwners()
+                .ambiguousMethods();
+        if (!ambiguous.isEmpty()) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " has " + String.join(", ", ambiguous) + " "
+                    + MORE_THAN_ONE_OWNER);
+        }
+    }
+
+    /**
+     * Finds the node that owns the given call made through the page: the node
+     * of the first {@link Element}, other {@link Node} or {@link Component}
+     * argument whose parameter is not annotated with {@link OptionalElement},
+     * unless the method is.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param call
+     *            a call of a JavaScript definition, not <code>null</code>
+     * @return the owner node, or <code>null</code> if the call has no owner
+     *         argument or that argument is <code>null</code>
+     */
+    public static @Nullable StateNode findCallOwner(JsCall call) {
+        CallOwnership ownership = findCallOwnership(call);
+        if (ownership.optional() || ownership.owners().isEmpty()) {
+            return null;
+        }
+        Object owner = call.arguments().get(ownership.owners().get(0));
+        if (owner instanceof Component component) {
+            return component.getElement().getNode();
+        }
+        return owner instanceof Node<?> node ? node.getNode() : null;
+    }
+
+    /**
+     * Checks that no method of the given JavaScript definition is annotated
+     * with {@link OptionalElement}, which has no meaning for a call made on an
+     * element: the element always owns the call.
+     */
+    private static void checkElementCalls(Class<?> definitionType) {
+        List<String> optional = definitions.get(definitionType).callOwners()
+                .optionalMethods();
+        if (!optional.isEmpty()) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " has " + String.join(", ", optional)
+                    + " annotated with @OptionalElement, which only applies"
+                    + " to a call through the page. A call made on an element"
+                    + " is always owned by that element. Declare the method in"
+                    + " an interface used through the page");
+        }
+    }
+
+    /**
+     * Which parameters of a method of a JavaScript definition can own a call
+     * through the page.
+     *
+     * @param optional
+     *            whether the method is annotated with {@link OptionalElement}
+     * @param owners
+     *            the indexes of the {@link Node} and {@link Component}
+     *            parameters that are not annotated with {@link OptionalElement}
+     */
+    private record CallOwnership(boolean optional,
+            List<Integer> owners) implements Serializable {
+    }
+
+    /**
+     * What is read from a checked JavaScript definition. The parts about calls
+     * are empty for a definition that declares snippets.
+     *
+     * @param kind
+     *            what the definition declares
+     * @param resultTypes
+     *            the type that each method returning {@link JavaScriptResult}
+     *            converts its value to
+     * @param callOwners
+     *            which parameters own the calls of the definition
+     * @param shorthandMethods
+     *            the names of the methods that declare JavaScript without
+     *            {@link JsExpression}, which call the method of the same name
+     *            on the element the call runs on, sorted
+     */
+    private record Definition(Kind kind, Map<Method, JavaType> resultTypes,
+            CallOwners callOwners,
+            List<String> shorthandMethods) implements Serializable {
+    }
+
+    /**
+     * Which parameters own the calls of a JavaScript definition.
+     *
+     * @param byMethod
+     *            the ownership of each method, keyed by the name and the
+     *            parameter count of the method, which is how a {@link JsCall}
+     *            identifies it
+     * @param optionalMethods
+     *            the names of the methods annotated with
+     *            {@link OptionalElement}, sorted
+     * @param ambiguousMethods
+     *            the names of the other methods with more than one parameter
+     *            that can own a call through the page, sorted
+     */
+    private record CallOwners(Map<String, CallOwnership> byMethod,
+            List<String> optionalMethods,
+            List<String> ambiguousMethods) implements Serializable {
+    }
+
+    /**
      * Checks the {@link JsDefinitionImport imports} of an interface that
      * declares methods of the given definition: they are only for a definition
      * whose functions are asynchronous and run what was declared, every one of
@@ -510,9 +818,8 @@ public final class JsDefinitionProxy {
             throw new IllegalArgumentException(declarer
                     + " is annotated with @JsDefinitionImport, which only"
                     + " applies to an interface that extends JsInvokers or"
-                    + " JsModuleInvokers. The"
-                    + " function of a snippet is not asynchronous, so it can"
-                    + " not wait for a module to load");
+                    + " JsModuleInvokers. The function of a snippet does not"
+                    + " get imports");
         }
         if (definitionType.isAnnotationPresent(JsStringFallback.class)) {
             throw new IllegalArgumentException(declarer
@@ -829,8 +1136,8 @@ public final class JsDefinitionProxy {
             if (returnType == JavaScriptResult.class) {
                 // checkMethods rejects a method whose result type does not
                 // resolve, so every JavaScriptResult method has one
-                JavaType valueType = Objects.requireNonNull(
-                        resultTypes.get(definitionType).get(method));
+                JavaType valueType = Objects.requireNonNull(definitions
+                        .get(definitionType).resultTypes().get(method));
                 // Not wrapped, because the pending result already is a
                 // JavaScriptResult<JsonNode> and hands a JavaScript null over
                 // as a NullNode, like its own then(Consumer<JsonNode>).
