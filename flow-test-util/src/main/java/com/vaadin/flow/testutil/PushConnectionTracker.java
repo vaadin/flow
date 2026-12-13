@@ -145,9 +145,8 @@ public class PushConnectionTracker {
                 continue;
             }
             String transport = getTransport(url);
-            // Atmosphere sends a closed connection notice and, with a
-            // unidirectional transport, messages to the server as requests of
-            // their own, which open no connection
+            // A closed connection notice or a message marked as such opens no
+            // connection either, whatever the request method
             if (transport != null && !"close".equals(transport)
                     && !"polling".equals(transport)) {
                 transports.add(transport);
