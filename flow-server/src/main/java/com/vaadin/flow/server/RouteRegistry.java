@@ -123,7 +123,10 @@ public interface RouteRegistry extends Serializable {
      * of access controls.
      *
      * @param vaadinRequest
-     *            the request to check access for
+     *            the request to check access for, or {@code null} if no request
+     *            is in progress (e.g. in {@code UI.access}). Without a request,
+     *            the current {@link VaadinService} is used, and the default
+     *            {@code NavigationAccessControl} treats the user as anonymous.
      * @param accessControls
      *            the access controls to use for checking access
      * @return list of accessible menu routes available for this registry

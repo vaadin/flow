@@ -324,6 +324,14 @@ public class ElementConstants {
      */
     public static final String STYLE_TRANSITION = "transition";
     /**
+     * The style property for view-transition-name.
+     */
+    public static final String STYLE_VIEW_TRANSITION_NAME = "view-transition-name";
+    /**
+     * The style property for view-transition-class.
+     */
+    public static final String STYLE_VIEW_TRANSITION_CLASS = "view-transition-class";
+    /**
      * The style property for visibility.
      * 
      * @since 24.3
