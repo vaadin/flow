@@ -15,6 +15,7 @@
  */
 package com.vaadin.quarkus.deployment.vaadinplugin;
 
+import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
@@ -29,13 +30,14 @@ import io.smallrye.config.Config;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -112,18 +114,23 @@ class WorkspaceInfoCollectorTest {
                         + "switched off");
     }
 
-    @Test
-    void shouldRun_microProfileConfig_readsTheSameSettings() {
-        // The other tests pass a SmallRye Config, as Quarkus 4 does. Quarkus 3
-        // passes a MicroProfile Config, which reaches the other overload.
-        org.eclipse.microprofile.config.Config microProfileConfig = config;
+    @ParameterizedTest
+    @ValueSource(classes = { Config.class,
+            org.eclipse.microprofile.config.Config.class })
+    void shouldRun_overloadForEachQuarkusMajor_readsTheSettings(
+            Class<?> configType) throws Exception {
+        // Quarkus 4 passes a SmallRye Config, Quarkus 3 a MicroProfile one.
+        // Looked up by exact signature: a call in source would fall back to
+        // the MicroProfile overload by widening if the SmallRye one were gone.
+        Method shouldRun = WorkspaceInfoCollector.class.getMethod("shouldRun",
+                Path.class, configType);
         initWithModule();
 
-        assertTrue(collector.shouldRun(projectDir, microProfileConfig));
+        assertEquals(true, shouldRun.invoke(collector, projectDir, config));
 
         configure("vaadin.build.enabled", false);
 
-        assertFalse(collector.shouldRun(projectDir, microProfileConfig));
+        assertEquals(false, shouldRun.invoke(collector, projectDir, config));
     }
 
     @Test
