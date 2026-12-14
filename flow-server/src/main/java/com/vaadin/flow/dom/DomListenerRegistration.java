@@ -222,6 +222,7 @@ public interface DomListenerRegistration extends Registration {
      * @return this registration, for chaining
      * @throws IllegalArgumentException
      *             if the string is not a property path
+     * @since 25.4
      */
     // A property path is never compiled or reported by setFilter(String)
     @SuppressForbidden

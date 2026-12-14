@@ -1331,6 +1331,22 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
+    void setViewTransitionNameAndClass() {
+        Element element = ElementFactory.createDiv();
+
+        element.getStyle().setViewTransitionName("task-1")
+                .setViewTransitionClass("task");
+
+        assertEquals("view-transition-name:task-1;view-transition-class:task",
+                element.getAttribute("style"));
+
+        element.getStyle().setViewTransitionName(null)
+                .setViewTransitionClass(null);
+
+        assertFalse(element.hasAttribute("style"));
+    }
+
+    @Test
     void removeStyles() {
         Element element = ElementFactory.createDiv();
 

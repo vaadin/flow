@@ -1,7 +1,7 @@
 name: Flow Validation
 on:
   push:
-    branches: ['25.4', '25.3', '25.2', '25.1', '25.0', '24.10', '24.9', '24.8', '24.7', '24.6', '24.5', '24.4', '23.7', '23.6']
+    branches: ['25.4', '25.3', '25.2', '25.1', '25.0', '24.10', '24.9', '24.8', '24.7', '24.6', '24.5', '24.4', '23.6']
   workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -72,6 +72,9 @@ env:
     -Daether.connector.http.retryHandler.count=3
     -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504,403
     -Daether.connector.http.connectionMaxTtl=25
+  # For the QuarkusUnitTest resolver in the test JVM, which does not read
+  # MAVEN_ARGS. See the note in the settings file.
+  MAVEN_CONFIG: -gs ${{ github.workspace }}/.github/maven/settings.xml
 jobs:
   changes:
     name: Detect docs-only changes
