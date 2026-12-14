@@ -82,15 +82,17 @@ class TransactionTest extends SignalTestBase {
 
     @Test
     void runInTransaction_taskAndFinalizeTaskThrow_taskExceptionThrown() {
-        RuntimeException taskFailure = new RuntimeException("task");
+        // Application code can throw a checked exception it does not declare
+        IOException taskFailure = new IOException("task");
         RuntimeException finalizeFailure = new RuntimeException("finalize");
 
-        RuntimeException thrown = assertThrows(RuntimeException.class,
+        IOException thrown = assertThrows(IOException.class,
                 () -> Transaction.runInTransaction(() -> {
                     Transaction.getCurrent().runAfterFinalize(() -> {
                         throw finalizeFailure;
                     });
-                    throw taskFailure;
+                    throw com.vaadin.tests.util.TestUtil
+                            .sneakyThrow(taskFailure);
                 }));
 
         assertSame(taskFailure, thrown);
