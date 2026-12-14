@@ -160,7 +160,7 @@ describe('XhrConnection', () => {
       withFakeXhr(fake, () => connection.send({ rpc: [] }));
       expect(registry.calls).to.deep.equal(['exception']);
       // The failed request is no longer waiting for its response.
-      expect(connection.abortActiveRequest()).to.be.false;
+      expect(connection.abortActiveRequest()).to.be.null;
     });
 
     it('re-sends a request WebKit may have ignored during navigation', async () => {
@@ -200,12 +200,13 @@ describe('XhrConnection', () => {
       const registry = makeRegistry();
       const fake = fakeXhr({ stayOpened: true });
       const connection = new XhrConnection(registry);
-      withFakeXhr(fake, () => connection.send({ rpc: [] }));
+      const payload = { rpc: [] };
+      withFakeXhr(fake, () => connection.send(payload));
 
-      expect(connection.abortActiveRequest()).to.be.true;
+      expect(connection.abortActiveRequest()).to.equal(payload);
       expect(fake.xhr.readyState).to.equal(4);
       // The request is aborted only once.
-      expect(connection.abortActiveRequest()).to.be.false;
+      expect(connection.abortActiveRequest()).to.be.null;
       expect(registry.calls).to.deep.equal([]);
     });
 
@@ -214,7 +215,7 @@ describe('XhrConnection', () => {
       const connection = new XhrConnection(registry);
       withFakeXhr(fakeXhr({ status: 0 }), () => connection.send({ rpc: [] }));
 
-      expect(connection.abortActiveRequest()).to.be.false;
+      expect(connection.abortActiveRequest()).to.be.null;
       expect(registry.calls).to.deep.equal(['invalidStatus']);
     });
 
@@ -223,14 +224,15 @@ describe('XhrConnection', () => {
       const connection = new XhrConnection(registry);
       const first = fakeXhr({ stayOpened: true });
       const second = fakeXhr({ stayOpened: true });
-      withFakeXhr(first, () => connection.send({ rpc: [] }));
-      withFakeXhr(second, () => connection.send({ rpc: [] }));
+      const resent = { rpc: [], clientId: 1 };
+      withFakeXhr(first, () => connection.send({ rpc: [], clientId: 0 }));
+      withFakeXhr(second, () => connection.send(resent));
 
       // The earlier request finally fails while the re-sent one still waits.
       first.xhr.readyState = 4;
       first.xhr.onreadystatechange?.();
 
-      expect(connection.abortActiveRequest()).to.be.true;
+      expect(connection.abortActiveRequest()).to.equal(resent);
       expect(second.xhr.readyState).to.equal(4);
     });
 

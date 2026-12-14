@@ -157,8 +157,10 @@ export class XhrConnection {
 
   readonly #registry: Registry;
 
-  // The request waiting for its response.
+  // The request waiting for its response, and the payload it carries.
   #activeXhr: XMLHttpRequest | null = null;
+
+  #activePayload: Payload | null = null;
 
   constructor(registry: Registry) {
     this.#registry = registry;
@@ -201,6 +203,7 @@ export class XhrConnection {
     const payloadJson = stringify(payload);
     const xhr = new XMLHttpRequest();
     this.#activeXhr = xhr;
+    this.#activePayload = payload;
     // Mirrors Xhr.request and its Handler: the ready-state handler is the only
     // asynchronous failure path and reports a null exception, and it is cleared
     // once it has fired (clearOnReadyStateChange). A non-null exception comes
@@ -254,20 +257,21 @@ export class XhrConnection {
    * connection is not reset, its packets are just lost, and the request waits
    * for a response that never comes while every later message waits for it.
    *
-   * @returns true if a request was aborted, false if no request was waiting
-   *          for its response
+   * @returns the payload of the aborted request, or `null` if no request was
+   *          waiting for its response
    */
-  abortActiveRequest(): boolean {
+  abortActiveRequest(): Payload | null {
     const xhr = this.#activeXhr;
+    const payload = this.#activePayload;
     if (xhr === null) {
-      return false;
+      return null;
     }
-    this.#activeXhr = null;
+    this.#clearActiveXhr(xhr);
     // abort() completes the request synchronously, which the ready-state
     // handler would report as a response with status 0.
     xhr.onreadystatechange = null;
     xhr.abort();
-    return true;
+    return payload;
   }
 
   #clearActiveXhr(xhr: XMLHttpRequest): void {
@@ -275,6 +279,7 @@ export class XhrConnection {
     // completing must not clear it.
     if (this.#activeXhr === xhr) {
       this.#activeXhr = null;
+      this.#activePayload = null;
     }
   }
 

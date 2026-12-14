@@ -27,7 +27,8 @@ function makeRegistry(reconnectAttempts = 3, configuredHeartbeatInterval = 300) 
     unrecoverable: [] as string[],
     states: [] as string[],
     endRequests: 0,
-    // The order of request aborts and ends, as ending a request re-sends.
+    // The order of request aborts, failed attempts and ends, as ending a
+    // request re-sends.
     requestCalls: [] as string[]
   };
   // Whether a request is active, and whether it is an XHR left without a
@@ -74,7 +75,10 @@ function makeRegistry(reconnectAttempts = 3, configuredHeartbeatInterval = 300) 
     MessageSender: {
       sendInvocationsToServer: () => {},
       resendQueuedMessages: (attempt: number) => log.reconnectionAttempts.push(attempt),
-      failAttempt: (_payload: Record<string, unknown>, failure: VaadinRequestFailure) => log.requests.push(failure),
+      failAttempt: (_payload: Record<string, unknown>, failure: VaadinRequestFailure) => {
+        log.requests.push(failure);
+        log.requestCalls.push(`fail:${failure.reason}`);
+      },
       failPushAttempt: (failure: VaadinRequestFailure) => log.requests.push(failure),
       settleRequest: (_payload: Record<string, unknown>, outcome: VaadinRequestOutcome) => log.requests.push(outcome),
       discardSentRequests: () => {}
@@ -84,7 +88,7 @@ function makeRegistry(reconnectAttempts = 3, configuredHeartbeatInterval = 300) 
         const aborted = request.abortable;
         request.abortable = false;
         log.requestCalls.push('abort');
-        return aborted;
+        return aborted ? { rpc: [] } : null;
       }
     },
     SystemErrorHandler: {
@@ -348,24 +352,42 @@ describe('DefaultConnectionStateHandler', () => {
       dispatch('offline');
       registry.request.active = active;
       registry.request.abortable = abortable;
+      registry.log.requestCalls.length = 0;
       const endRequests = registry.log.endRequests;
       dispatch('online');
       return registry.log.endRequests - endRequests;
     };
 
-    // A request that is not a hanging XHR, e.g. one sent over push, is left
-    // alone.
+    // A request that is not waiting for an XHR response, e.g. one pushed over
+    // a bidirectional websocket, is left alone.
     expect(goOnline(true, false)).to.equal(0);
-    // An aborted XHR whose request has already ended is not ended again.
+    // An aborted XHR whose request has already ended is neither reported nor
+    // ended again.
     expect(goOnline(false, true)).to.equal(0);
-    registry.log.requestCalls.length = 0;
+    expect(registry.log.requestCalls).to.deep.equal(['abort']);
     expect(goOnline(true, true)).to.equal(1);
     expect(registry.request.active).to.be.false;
-    // Ending the request re-sends it, so the hung one is aborted first.
-    expect(registry.log.requestCalls).to.deep.equal(['abort', 'end']);
+    // Ending the request re-sends it, so the hung one is aborted and its
+    // attempt reported as failed first.
+    expect(registry.log.requestCalls).to.deep.equal(['abort', 'fail:network', 'end']);
     // The heartbeat still verifies the connection.
     expect(registry.log.heartbeatSends).to.equal(1);
     expect(getState()).to.equal(RECONNECTING);
+  });
+
+  it('aborts a request left without a response when going offline', () => {
+    // Beyond the Java suite: giving up ends the request, but its XHR stays
+    // open, and a late failure or response would still be handled.
+    const registry = makeRegistry(10);
+    new DefaultConnectionStateHandler(registry.registry);
+    registry.request.active = true;
+    registry.request.abortable = true;
+
+    dispatch('offline');
+
+    // The attempt is reported as failed before giving up ends the request.
+    expect(registry.log.requestCalls).to.deep.equal(['abort', 'fail:network', 'end']);
+    expect(getState()).to.equal(CONNECTION_LOST);
   });
 
   it('keeps reconnecting while heartbeats fail, then gives up', () => {
