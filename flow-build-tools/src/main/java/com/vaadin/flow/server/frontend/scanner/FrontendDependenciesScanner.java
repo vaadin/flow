@@ -16,6 +16,7 @@
 package com.vaadin.flow.server.frontend.scanner;
 
 import java.io.Serializable;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -177,6 +178,29 @@ public interface FrontendDependenciesScanner extends Serializable {
      * @return the set of JS files
      */
     Set<String> getClasses();
+
+    /**
+     * Groups the given classes by the chunks of the application that reach
+     * them, the same way the JavaScript modules of a class go into the chunks
+     * that reach it. For a scanner that tells chunks apart, a class that no
+     * chunk reaches is left out, and a class that several chunks reach is in
+     * each of them.
+     * <p>
+     * A scanner that does not tell chunks apart, such as the one that scans the
+     * whole class path, puts every given class into {@link ChunkInfo#GLOBAL},
+     * whether a view reaches it or not, as it does with the modules.
+     *
+     * @param classNames
+     *            the binary names of the classes, not <code>null</code>
+     * @return the given classes that each chunk reaches, by chunk, empty when
+     *         no chunk reaches any of them
+     * @since 25.4
+     */
+    default Map<ChunkInfo, Set<String>> groupByChunk(
+            Collection<String> classNames) {
+        return classNames.isEmpty() ? Map.of()
+                : Map.of(ChunkInfo.GLOBAL, Set.copyOf(classNames));
+    }
 
     /**
      * Get the {@link PwaConfiguration} of the application.

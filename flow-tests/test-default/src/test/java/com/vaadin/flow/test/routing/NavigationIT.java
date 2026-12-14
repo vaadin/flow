@@ -16,6 +16,7 @@
 package com.vaadin.flow.test.routing;
 
 import org.junit.jupiter.api.Assertions;
+import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
 
 import com.vaadin.flow.component.html.testbench.AnchorElement;
@@ -511,5 +512,34 @@ public class NavigationIT extends AbstractDefaultIT {
                 $(SpanElement.class).first().getText());
         Assertions.assertEquals("1", $(SpanElement.class)
                 .id(NavigationView.SET_PARAMETER_COUNTER_ID).getText());
+    }
+
+    @BrowserTest
+    public void testNavigationPostpone_back_keepsUrlAndRouterState() {
+        open();
+        String navigationUrl = getDriver().getCurrentUrl();
+
+        $(AnchorElement.class).id(NavigationView.POSTPONE_ID).click();
+        waitUntil(driver -> driver.getCurrentUrl().endsWith("PostponeView"));
+        String postponeUrl = getDriver().getCurrentUrl();
+
+        getDriver().navigate().back();
+        waitUntil(driver -> isElementPresent(By.id(PostponeView.STAY_ID)));
+        Assertions.assertEquals(postponeUrl, getDriver().getCurrentUrl(),
+                "While the navigation is postponed, the URL should stay");
+
+        $(NativeButtonElement.class).id(PostponeView.STAY_ID).click();
+        waitUntil(driver -> !isElementPresent(By.id(PostponeView.STAY_ID)));
+        Assertions.assertEquals(postponeUrl, getDriver().getCurrentUrl(),
+                "Cancelling should keep the URL of the view");
+        // Flow leaves the history state to React Router
+        Assertions.assertEquals(Boolean.TRUE, executeScript(
+                "const state = window.history.state; return 'idx' in state"
+                        + " && !Object.keys(state).some(key => key.startsWith('vaadin'))"));
+
+        getDriver().navigate().back();
+        waitUntil(driver -> isElementPresent(By.id(PostponeView.CONTINUE_ID)));
+        $(NativeButtonElement.class).id(PostponeView.CONTINUE_ID).click();
+        waitUntil(driver -> driver.getCurrentUrl().equals(navigationUrl));
     }
 }

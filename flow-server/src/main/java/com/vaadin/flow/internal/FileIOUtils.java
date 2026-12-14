@@ -666,6 +666,7 @@ public class FileIOUtils {
      * @return the resources folder, or {@code null} if the application does not
      *         run from the output of a Gradle source set or the folder does not
      *         exist
+     * @since 25.4
      */
     public static File getGradleResourceFolderFromClasspath() {
         try {

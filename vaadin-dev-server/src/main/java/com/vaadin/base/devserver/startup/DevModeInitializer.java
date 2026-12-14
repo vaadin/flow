@@ -74,12 +74,12 @@ import com.vaadin.pro.licensechecker.LicenseChecker;
 
 import static com.vaadin.flow.server.Constants.PACKAGE_JSON;
 import static com.vaadin.flow.server.Constants.PROJECT_FRONTEND_GENERATED_DIR_TOKEN;
-import static com.vaadin.flow.server.Constants.VAADIN_SERVLET_RESOURCES;
 import static com.vaadin.flow.server.Constants.VAADIN_WEBAPP_RESOURCES;
 import static com.vaadin.flow.server.InitParameters.MINIMUM_FRONTEND_PACKAGE_AGE_DAYS;
 import static com.vaadin.flow.server.InitParameters.NODE_DOWNLOAD_ROOT;
 import static com.vaadin.flow.server.InitParameters.NODE_FOLDER;
 import static com.vaadin.flow.server.InitParameters.NODE_VERSION;
+import static com.vaadin.flow.server.InitParameters.NPM_ALLOW_EXOTIC_VERSIONS;
 import static com.vaadin.flow.server.InitParameters.NPM_EXCLUDE_WEB_COMPONENTS;
 import static com.vaadin.flow.server.InitParameters.REACT_ENABLE;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_DEVMODE_OPTIMIZE_BUNDLE;
@@ -174,25 +174,21 @@ public class DevModeInitializer implements Serializable {
 
     /**
      * Gets the folder that the development mode build writes the files to that
-     * the server reads back from the class path, such as the list of
-     * {@code @JsStringFallback} interfaces. It is in the folder the build tool
-     * puts resources into, {@code target/classes} for Maven and
-     * {@code build/resources/main} for Gradle, since only that one is on the
-     * class path of the running application.
+     * the server reads, such as the list of {@code @JsStringFallback}
+     * interfaces.
      *
      * @param configuration
      *            the configuration of the application, not <code>null</code>
      * @return the folder, not <code>null</code>
+     * @since 25.4
+     * @deprecated Use
+     *             {@link FrontendUtils#getServletResourceOutputDirectory(AbstractConfiguration)}
+     *             instead.
      */
+    @Deprecated(since = "25.4", forRemoval = true)
     public static File getServletResourceOutputDirectory(
             AbstractConfiguration configuration) {
-        File resources = configuration.getOutputResourceFolder();
-        if (resources == null) {
-            // No project folder to find it in: the Maven layout, relative to
-            // where the application runs
-            resources = new File(configuration.getBuildFolder(), "classes");
-        }
-        return new File(resources, VAADIN_SERVLET_RESOURCES);
+        return FrontendUtils.getServletResourceOutputDirectory(configuration);
     }
 
     /**
@@ -267,7 +263,7 @@ public class DevModeInitializer implements Serializable {
         options.withBuildResultFolders(
                 Paths.get(target.getPath(), "classes", VAADIN_WEBAPP_RESOURCES)
                         .toFile(),
-                getServletResourceOutputDirectory(config));
+                FrontendUtils.getServletResourceOutputDirectory(config));
 
         // If we are missing either the base or generated package json
         // files generate those
@@ -317,6 +313,9 @@ public class DevModeInitializer implements Serializable {
         boolean npmExcludeWebComponents = config
                 .getBooleanProperty(NPM_EXCLUDE_WEB_COMPONENTS, false);
 
+        boolean npmAllowExoticVersions = config
+                .getBooleanProperty(NPM_ALLOW_EXOTIC_VERSIONS, false);
+
         // Left as null when not configured, so that the value configured for
         // the package manager itself is used instead of being overridden
         String minimumFrontendPackageAge = config
@@ -347,6 +346,7 @@ public class DevModeInitializer implements Serializable {
                         getFrontendExtraFileExtensions(config))
                 .withReact(reactEnable)
                 .withNpmExcludeWebComponents(npmExcludeWebComponents)
+                .withNpmAllowExoticVersions(npmAllowExoticVersions)
                 .withMinimumFrontendPackageAgeDays(
                         minimumFrontendPackageAgeDays)
                 .withNodeVersion(config.getStringProperty(NODE_VERSION,

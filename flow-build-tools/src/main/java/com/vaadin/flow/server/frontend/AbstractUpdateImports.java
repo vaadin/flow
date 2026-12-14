@@ -46,14 +46,18 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.internal.UrlUtil;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.scanner.ChunkInfo;
+import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 import com.vaadin.flow.server.frontend.scanner.CssData;
 import com.vaadin.flow.server.frontend.scanner.EntryPointType;
 import com.vaadin.flow.server.frontend.scanner.FrontendDependenciesScanner;
@@ -104,6 +108,7 @@ abstract class AbstractUpdateImports implements Runnable {
             + " while(ae&&ae.shadowRoot) ae = ae.shadowRoot.activeElement;\n"
             + " return !ae || ae.blur() || ae.focus() || true;\n" + "}";
     private static final String IMPORT_TEMPLATE = "import '%s';";
+    private static final String CHUNKS_FOLDER = "chunks";
     private static final Pattern VAADIN_LUMO_GLOBAL_IMPORT = Pattern
             .compile(".*@vaadin/vaadin-lumo-styles/.*-global.js.*");
     final Options options;
@@ -150,7 +155,7 @@ abstract class AbstractUpdateImports implements Runnable {
                 .getFlowGeneratedWebComponentsImports(
                         options.getFrontendDirectory());
         this.chunkFolder = new File(generatedFlowImports.getParentFile(),
-                "chunks");
+                CHUNKS_FOLDER);
 
     }
 
@@ -162,8 +167,10 @@ abstract class AbstractUpdateImports implements Runnable {
         Map<ChunkInfo, List<CssData>> css = options
                 .getFrontendDependenciesScanner().getCss();
         Map<ChunkInfo, List<String>> javascript = getMergedJavascript();
+        Map<ChunkInfo, List<String>> definitionModules = collectJsDefinitionModules();
 
-        Map<File, List<String>> output = process(css, javascript);
+        Map<File, List<String>> output = process(css, javascript,
+                definitionModules);
         writeOutput(output);
         writeWebComponentImports(filterWebComponentImports(
                 mergeWebComponentOutputLines(output)));
@@ -209,6 +216,115 @@ abstract class AbstractUpdateImports implements Runnable {
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
 
         return javascript;
+    }
+
+    /**
+     * Collects, for each chunk, the modules that are reached from it. These are
+     * the modules that the {@link JsDefinition} interfaces the chunk reaches
+     * import with {@link JsDefinitionImport}. Each module is given by the path
+     * the generated files import it by. The chunk registers them when it loads,
+     * so that a call finds them. A chunk gets them the same way as the
+     * {@code @JsModule} of a class it reaches. A file of the project or of a
+     * jar that can not be found stops the build in
+     * {@link TaskGenerateJsDefinitions}, which names the interface that imports
+     * it.
+     */
+    private Map<ChunkInfo, List<String>> collectJsDefinitionModules() {
+        ClassFinder classFinder = options.getClassFinder();
+        if (classFinder == null) {
+            return Map.of();
+        }
+        Map<String, List<String>> importsByDefinition = TaskGenerateJsDefinitions
+                .collectModuleImports(
+                        classFinder.getAnnotatedClasses(JsDefinition.class));
+        Map<ChunkInfo, List<String>> modules = new LinkedHashMap<>();
+        options.getFrontendDependenciesScanner()
+                .groupByChunk(importsByDefinition.keySet())
+                .forEach((chunk, definitions) -> {
+                    Set<String> paths = new LinkedHashSet<>();
+                    for (String definition : definitions) {
+                        for (String from : importsByDefinition
+                                .get(definition)) {
+                            paths.add(getModuleResolver().resolveImport(from));
+                        }
+                    }
+                    if (!paths.isEmpty()) {
+                        modules.put(chunk, List.copyOf(paths));
+                    }
+                });
+        return modules;
+    }
+
+    /**
+     * Renders what registers the given modules of {@link JsDefinition}
+     * interfaces when the file that holds the lines loads: an import of each
+     * module and its assignment to the registry the generated functions look it
+     * up in.
+     */
+    private static List<String> renderJsDefinitionModuleLines(
+            List<String> paths) {
+        List<String> lines = new ArrayList<>();
+        if (paths.isEmpty()) {
+            return lines;
+        }
+        String registry = TaskGenerateJsDefinitions.MODULE_REGISTRY;
+        lines.add("window.Vaadin = window.Vaadin || {};");
+        lines.add("window.Vaadin.Flow = window.Vaadin.Flow || {};");
+        lines.add(registry + " = " + registry + " || {};");
+        for (int i = 0; i < paths.size(); i++) {
+            String variable = "$jsDefinitionModule_" + i;
+            // Quoted as the generated functions quote the key they look up
+            String path = TaskGenerateJsDefinitions.quote(paths.get(i));
+            lines.add(String.format("import * as %s from %s;", variable, path));
+            lines.add(renderJsDefinitionModuleRegistration(paths.get(i))
+                    + variable + ";");
+        }
+        return lines;
+    }
+
+    private static String renderJsDefinitionModuleRegistration(String path) {
+        return TaskGenerateJsDefinitions.MODULE_REGISTRY + "["
+                + TaskGenerateJsDefinitions.quote(path) + "] = ";
+    }
+
+    /**
+     * Finds which of the given modules of {@link JsDefinition} interfaces the
+     * imports of the application and its chunks register, as written by the
+     * last run of this task.
+     *
+     * @param frontendDirectory
+     *            the frontend folder of the project, not <code>null</code>
+     * @param paths
+     *            the modules, by the path the generated files import them by,
+     *            not <code>null</code>
+     * @return those of the given modules that are registered
+     */
+    static Set<String> findRegisteredJsDefinitionModules(File frontendDirectory,
+            Collection<String> paths) {
+        File imports = FrontendUtils.getFlowGeneratedImports(frontendDirectory);
+        List<File> files = new ArrayList<>(List.of(imports));
+        File[] chunks = new File(imports.getParentFile(), CHUNKS_FOLDER)
+                .listFiles();
+        if (chunks != null) {
+            files.addAll(List.of(chunks));
+        }
+        StringBuilder content = new StringBuilder();
+        for (File file : files) {
+            if (!file.isFile()) {
+                continue;
+            }
+            try {
+                content.append(Files.readString(file.toPath(),
+                        StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                LoggerFactory.getLogger(AbstractUpdateImports.class)
+                        .debug("Could not read {}", file, e);
+            }
+        }
+        return paths.stream()
+                .filter(path -> content.indexOf(
+                        renderJsDefinitionModuleRegistration(path)) >= 0)
+                .collect(Collectors.toSet());
     }
 
     protected void writeOutput(Map<File, List<String>> outputFiles) {
@@ -365,10 +481,14 @@ abstract class AbstractUpdateImports implements Runnable {
      *            the css data found by the scanner
      * @param javascript
      *            the javascript imports found by the scanner
+     * @param definitionModules
+     *            the modules of the {@link JsDefinition} interfaces that each
+     *            chunk registers
      * @return a map from file nane to the lines for that file
      */
     private Map<File, List<String>> process(Map<ChunkInfo, List<CssData>> css,
-            Map<ChunkInfo, List<String>> javascript) {
+            Map<ChunkInfo, List<String>> javascript,
+            Map<ChunkInfo, List<String>> definitionModules) {
         getLogger().debug("Start sorting imports to lazy and eager.");
         int cssLineOffset = 0;
         long start = System.nanoTime();
@@ -388,6 +508,15 @@ abstract class AbstractUpdateImports implements Runnable {
                 eagerJavascript.addAll(entry.getValue());
             }
         }
+        Map<ChunkInfo, List<String>> lazyDefinitionModules = new LinkedHashMap<>();
+        Set<String> eagerDefinitionModules = new LinkedHashSet<>();
+        definitionModules.forEach((chunk, paths) -> {
+            if (isLazyRoute(chunk)) {
+                lazyDefinitionModules.put(chunk, paths);
+            } else {
+                eagerDefinitionModules.addAll(paths);
+            }
+        });
 
         for (Entry<ChunkInfo, List<CssData>> entry : css.entrySet()) {
             boolean hasThemeFor = entry.getValue().stream()
@@ -415,7 +544,8 @@ abstract class AbstractUpdateImports implements Runnable {
 
         List<String> chunkLoader = new ArrayList<>();
 
-        if (!lazyJavascript.isEmpty() || !lazyCss.isEmpty()) {
+        if (!lazyJavascript.isEmpty() || !lazyCss.isEmpty()
+                || !lazyDefinitionModules.isEmpty()) {
             getLogger().debug("Start generating lazy loaded chunks.");
             start = System.nanoTime();
 
@@ -424,6 +554,7 @@ abstract class AbstractUpdateImports implements Runnable {
                     + "  const pending = [];");
             Set<ChunkInfo> mergedChunkKeys = merge(lazyJavascript.keySet(),
                     lazyCss.keySet());
+            mergedChunkKeys.addAll(lazyDefinitionModules.keySet());
             Set<String> processedChunkHashes = new HashSet<>(
                     mergedChunkKeys.size());
 
@@ -439,6 +570,9 @@ abstract class AbstractUpdateImports implements Runnable {
                     chunkLines.add(THEMABLE_MIXIN_IMPORT);
                     chunkLines.addAll(lazyCss.get(chunkInfo));
                 }
+                chunkLines.addAll(
+                        renderJsDefinitionModuleLines(lazyDefinitionModules
+                                .getOrDefault(chunkInfo, List.of())));
 
                 if (chunkLines.isEmpty()) {
                     continue;
@@ -511,6 +645,8 @@ abstract class AbstractUpdateImports implements Runnable {
             mainLines.addAll(mainCssLines);
         }
         mainLines.addAll(getModuleLines(eagerJavascript));
+        mainLines.addAll(renderJsDefinitionModuleLines(
+                List.copyOf(eagerDefinitionModules)));
 
         if (!webComponentCssData.isEmpty()) {
             files.put(generatedFlowWebComponentImports,
@@ -635,7 +771,8 @@ abstract class AbstractUpdateImports implements Runnable {
     // yet while this constructor runs
     private FrontendModuleResolver getModuleResolver() {
         if (moduleResolver == null) {
-            moduleResolver = new FrontendModuleResolver(options, getLogger());
+            moduleResolver = new FrontendModuleResolver(options, getLogger(),
+                    () -> null);
         }
         return moduleResolver;
     }

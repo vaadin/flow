@@ -15,20 +15,41 @@
  */
 package com.vaadin.flow.component.html;
 
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
+import com.vaadin.flow.dom.DebouncePhase;
+import com.vaadin.flow.dom.DomEvent;
+import com.vaadin.flow.dom.ElementUtil;
+import com.vaadin.flow.internal.ConstantPoolKey;
 import com.vaadin.flow.internal.CurrentInstance;
+import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.change.MapPutChange;
+import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
+import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.server.MockVaadinServletService;
+import com.vaadin.flow.shared.JsonConstants;
+import com.vaadin.flow.signals.Signal;
 import com.vaadin.tests.util.AlwaysLockedVaadinSession;
 import com.vaadin.tests.util.MockUI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -37,11 +58,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 abstract class MediaTest extends ComponentTest {
 
+    private static final String REPORT_PLAYBACK_STATE_EVENT = "vaadin-report-playback-state";
+
+    private static final List<String> PLAYBACK_STATE_EVENTS = List.of("play",
+            "pause", "ended", "emptied", "seeked", REPORT_PLAYBACK_STATE_EVENT);
+
+    private MockUI ui;
+
     @BeforeEach
     void setCurrentUi() {
         // adding a source from a DownloadHandler registers a resource in the
         // session of the current UI, which the mock UI becomes
-        new MockUI(
+        ui = new MockUI(
                 new AlwaysLockedVaadinSession(new MockVaadinServletService()));
     }
 
@@ -143,5 +171,273 @@ abstract class MediaTest extends ComponentTest {
 
         media.getElement().setAttribute("preload", "Metadata");
         assertEquals(Media.Preload.METADATA, media.getPreload());
+    }
+
+    @Test
+    void pauseSeekAndLoad_sendTheCommandsToThePlayer() {
+        Media media = createMedia();
+        ui.add(media);
+
+        media.pause();
+        assertEquals(new JsCall(Media.PlaybackJs.class, "pause", List.of()),
+                ui.onlyScheduledJsCall());
+
+        media.seek(Duration.ofSeconds(90, 500_000_000));
+        assertEquals(new JsCall(Media.PlaybackJs.class, "seek", List.of(90.5)),
+                ui.onlyScheduledJsCall());
+
+        Duration negative = Duration.ofMillis(-1);
+        assertThrows(IllegalArgumentException.class,
+                () -> media.seek(negative));
+
+        media.load();
+        assertEquals(new JsCall(Media.PlaybackJs.class, "load", List.of()),
+                ui.onlyScheduledJsCall());
+    }
+
+    @Test
+    void play_reportsWhatTheBrowserRefused_notAnInterruptionOrSuccess() {
+        Media media = createMedia();
+        ui.add(media);
+        ui.dumpPendingJsInvocations();
+        List<Media.PlaybackError> errors = new ArrayList<>();
+
+        // without a callback, a refusal or a failure is only logged, which
+        // this checks only as far as that answering does not throw
+        media.play();
+        media.play();
+        List<PendingJavaScriptInvocation> unobserved = ui
+                .dumpPendingJsInvocations();
+        assertEquals(
+                new JsCall(Media.StartPlaybackJs.class, "play",
+                        List.of(media.getElement())),
+                unobserved.get(0).getInvocation().getJsCall());
+        unobserved.get(0).complete(JacksonUtils.readTree("""
+                {"name": "NotAllowedError", "message": "needs a gesture"}"""));
+        unobserved.get(1)
+                .completeExceptionally(JacksonUtils.createNode("failed"));
+
+        for (int i = 0; i < 5; i++) {
+            media.play(errors::add);
+        }
+        List<PendingJavaScriptInvocation> plays = ui.dumpPendingJsInvocations();
+        assertEquals(5, plays.size());
+        for (PendingJavaScriptInvocation play : plays) {
+            assertEquals(
+                    new JsCall(Media.StartPlaybackJs.class, "play",
+                            List.of(media.getElement())),
+                    play.getInvocation().getJsCall());
+        }
+        // the browser answers null for a playback that started or that pause()
+        // interrupted
+        plays.get(0).complete(JacksonUtils.nullNode());
+        // an error without a message gets an empty one
+        plays.get(1).complete(JacksonUtils.readTree("""
+                {"name": "NotAllowedError"}"""));
+        plays.get(2).complete(JacksonUtils.readTree("""
+                {"name": "NotSupportedError", "message": "no source"}"""));
+        plays.get(3).complete(JacksonUtils.readTree("""
+                {"name": "SecurityError", "message": "other"}"""));
+        plays.get(4).completeExceptionally(
+                JacksonUtils.createNode("bridge failed"));
+
+        assertEquals(4, errors.size(), "Errors were: " + errors);
+        assertEquals(List.of(
+                new Media.PlaybackError(Media.PlaybackErrorCode.NOT_ALLOWED,
+                        ""),
+                new Media.PlaybackError(Media.PlaybackErrorCode.NOT_SUPPORTED,
+                        "no source"),
+                new Media.PlaybackError(Media.PlaybackErrorCode.UNKNOWN,
+                        "other")),
+                errors.subList(0, 3));
+        assertEquals(Media.PlaybackErrorCode.UNKNOWN, errors.get(3).code());
+        assertTrue(errors.get(3).message().contains("bridge failed"),
+                errors.get(3).message());
+    }
+
+    @Test
+    void play_runsInOrderWithTheOtherCalls_andOnceAttached() {
+        Media media = createMedia();
+        media.play();
+        assertEquals(List.of(), ui.dumpPendingJsInvocations());
+
+        ui.add(media);
+        assertEquals(
+                List.of(new JsCall(Media.StartPlaybackJs.class, "play",
+                        List.of(media.getElement()))),
+                ui.dumpPendingJsInvocations().stream().map(
+                        invocation -> invocation.getInvocation().getJsCall())
+                        .filter(call -> call != null
+                                && call.methodName().equals("play"))
+                        .toList());
+
+        media.load();
+        media.seek(Duration.ofSeconds(2));
+        media.play();
+        media.pause();
+        assertEquals(List.of("load", "seek", "play", "pause"),
+                ui.dumpPendingJsInvocations().stream()
+                        .map(invocation -> invocation.getInvocation()
+                                .getJsCall().methodName())
+                        .toList());
+
+        // waits with the other calls while the player is hidden
+        media.setVisible(false);
+        media.load();
+        media.seek(Duration.ofSeconds(2));
+        media.play();
+        assertEquals(List.of(), ui.dumpPendingJsInvocations());
+        media.setVisible(true);
+        assertEquals(List.of("load", "seek", "play"),
+                ui.dumpPendingJsInvocations().stream()
+                        .map(invocation -> invocation.getInvocation())
+                        .filter(invocation -> invocation.getJsCall() != null)
+                        .map(invocation -> invocation.getJsCall().methodName())
+                        .toList());
+
+        // through the page while the player is disabled, since Flow drops the
+        // answers of a disabled element; the browser test covers that
+        media.getElement().setEnabled(false);
+        ui.dumpPendingJsInvocations();
+        media.load();
+        media.seek(Duration.ofSeconds(2));
+        media.play();
+        media.pause();
+        List<PendingJavaScriptInvocation> calls = ui.dumpPendingJsInvocations();
+        assertEquals(List.of("load", "seek", "play", "pause"),
+                calls.stream().map(invocation -> invocation.getInvocation()
+                        .getJsCall().methodName()).toList());
+        assertSame(ui.getElement().getNode(), calls.get(2).getOwner());
+    }
+
+    @Test
+    void playbackStateSignal_notAskedFor_playerSendsNothing() {
+        Media media = createMedia();
+        ui.add(media);
+        assertEquals(List.of(), ui.dumpPendingJsInvocations(),
+                "An attached player should not be asked for its state");
+        ElementListenerMap listeners = media.getElement().getNode()
+                .getFeature(ElementListenerMap.class);
+        for (String eventType : PLAYBACK_STATE_EVENTS) {
+            assertEquals(Set.of(), listeners.getSnippetEntries(eventType),
+                    eventType + " should not be sent to the server");
+        }
+
+        media.playbackStateSignal();
+        String playbackStateKey = ElementListenerMap.getEventDataKey(
+                JsSnippets.of(Media.PlaybackStateJs.class).readPlaybackState());
+        for (String eventType : PLAYBACK_STATE_EVENTS) {
+            assertEquals(Set.of(playbackStateKey),
+                    listeners.getSnippetEntries(eventType).stream()
+                            .map(ElementListenerMap.SnippetEntry::key)
+                            .collect(Collectors.toSet()),
+                    eventType + " should be sent with the playback state");
+        }
+    }
+
+    @Test
+    void playbackStateSignal_onlySeekedIsDebounced() {
+        Media media = createMedia();
+        media.playbackStateSignal();
+
+        Map<String, Integer> debounces = new HashMap<>();
+        media.getElement().getNode().getFeature(ElementListenerMap.class)
+                .collectChanges(change -> {
+                    MapPutChange put = (MapPutChange) change;
+                    ObjectNode constants = JacksonUtils.createObjectNode();
+                    ((ConstantPoolKey) put.getValue()).export(constants);
+                    JsonNode settings = constants
+                            .get(JacksonUtils.getKeys(constants).get(0));
+                    debounces.put(put.getKey(),
+                            settings.path(ElementListenerMap.ALWAYS_TRUE_FILTER)
+                                    .path(0).path(0).asInt(0));
+                });
+
+        Map<String, Integer> expected = new HashMap<>();
+        PLAYBACK_STATE_EVENTS.forEach(eventType -> expected.put(eventType,
+                eventType.equals("seeked") ? 100 : 0));
+        assertEquals(expected, debounces);
+    }
+
+    @Test
+    void playbackStateSignal_followsThePlayerWhileAttached() {
+        Media media = createMedia();
+        Signal<Media.PlaybackState> state = media.playbackStateSignal();
+        assertSame(state, media.playbackStateSignal());
+        assertEquals(Media.PlaybackState.UNKNOWN, state.peek());
+
+        // a player that appears is asked for its state, since it may already
+        // be playing
+        ui.add(media);
+        assertReportRequested(media, "PLAYING");
+        assertEquals(Media.PlaybackState.PLAYING, state.peek());
+
+        String reported = "ENDED";
+        for (String eventType : PLAYBACK_STATE_EVENTS) {
+            reported = reported.equals("ENDED") ? "PAUSED" : "ENDED";
+            fireWithPlaybackState(media, eventType, reported);
+            assertEquals(Media.PlaybackState.valueOf(reported), state.peek(),
+                    "after " + eventType);
+        }
+
+        // the player keeps playing behind a modal dialog and while disabled
+        ElementUtil.setInert(ui.getElement(), true);
+        // the inert state takes effect when the changes are sent
+        ui.getInternals().getStateTree().collectChanges(change -> {
+        });
+        fireWithPlaybackState(media, "play", "PLAYING");
+        assertEquals(Media.PlaybackState.PLAYING, state.peek(),
+                "while the UI is inert");
+        ElementUtil.setInert(ui.getElement(), false);
+        // the inert state takes effect when the changes are sent
+        ui.getInternals().getStateTree().collectChanges(change -> {
+        });
+        media.getElement().setEnabled(false);
+        fireWithPlaybackState(media, "ended", "ENDED");
+        assertEquals(Media.PlaybackState.ENDED, state.peek(),
+                "while the player is disabled");
+
+        ui.remove(media);
+        assertEquals(Media.PlaybackState.UNKNOWN, state.peek());
+
+        // a reattached player is a new one in the browser, so it is asked again
+        ui.add(media);
+        assertReportRequested(media, "PAUSED");
+        assertEquals(Media.PlaybackState.PAUSED, state.peek());
+    }
+
+    @Test
+    void playbackStateSignal_askedForWhileAttachedAndDisabled_readsTheState() {
+        Media media = createMedia();
+        ui.add(media);
+        media.getElement().setEnabled(false);
+        ui.dumpPendingJsInvocations();
+
+        // a disabled player still plays, for example with autoplay
+        Signal<Media.PlaybackState> state = media.playbackStateSignal();
+        assertReportRequested(media, "PLAYING");
+        assertEquals(Media.PlaybackState.PLAYING, state.peek());
+    }
+
+    private void assertReportRequested(Media media, String reported) {
+        assertEquals(new JsCall(Media.PlaybackJs.class, "reportPlaybackState",
+                List.of()), ui.onlyScheduledJsCall());
+        fireWithPlaybackState(media, REPORT_PLAYBACK_STATE_EVENT, reported);
+    }
+
+    private static void fireWithPlaybackState(Media media, String eventType,
+            String reported) {
+        String key = ElementListenerMap.getEventDataKey(
+                JsSnippets.of(Media.PlaybackStateJs.class).readPlaybackState());
+        ObjectNode eventData = JacksonUtils.createObjectNode().put(key,
+                reported);
+        if (eventType.equals("seeked")) {
+            // seeked is debounced, so the client sends it when it settles
+            eventData.put(JsonConstants.EVENT_DATA_PHASE,
+                    DebouncePhase.TRAILING.getIdentifier());
+        }
+        media.getElement().getNode().getFeature(ElementListenerMap.class)
+                .fireEvent(
+                        new DomEvent(media.getElement(), eventType, eventData));
     }
 }

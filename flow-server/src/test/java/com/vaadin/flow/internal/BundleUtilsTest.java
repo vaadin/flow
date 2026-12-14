@@ -15,14 +15,12 @@
  */
 package com.vaadin.flow.internal;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
@@ -51,8 +49,6 @@ import static org.mockito.Mockito.when;
 class BundleUtilsTest {
 
     private List<AutoCloseable> closeOnTearDown = new ArrayList<>();
-    @TempDir
-    Path temporaryFolder;
 
     @AfterEach
     void tearDown() {
