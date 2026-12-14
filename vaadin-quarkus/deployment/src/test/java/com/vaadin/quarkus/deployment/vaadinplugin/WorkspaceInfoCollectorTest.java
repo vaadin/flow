@@ -24,6 +24,7 @@ import io.quarkus.bootstrap.prebuild.CodeGenException;
 import io.quarkus.bootstrap.workspace.WorkspaceModule;
 import io.quarkus.bootstrap.workspace.WorkspaceModuleId;
 import io.quarkus.deployment.CodeGenContext;
+import io.quarkus.deployment.CodeGenProvider;
 import io.smallrye.config.Config;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -100,21 +102,28 @@ class WorkspaceInfoCollectorTest {
     void shouldRun_vaadinBuildDisabled_doesNotRun() {
         initWithModule();
         configure("vaadin.build.enabled", false);
+        // Through the interface, as Quarkus calls it: shouldRun is a default
+        // method there, so a signature mismatch would compile and run that
+        // default instead, which returns true for an existing directory.
+        CodeGenProvider provider = collector;
 
-        assertFalse(collector.shouldRun(projectDir, config),
+        assertFalse(provider.shouldRun(projectDir, config),
                 "nothing consumes the information when the embedded plugin is "
                         + "switched off");
     }
 
     @Test
     void shouldRun_microProfileConfig_readsTheSameSettings() {
+        // The other tests pass a SmallRye Config, as Quarkus 4 does. Quarkus 3
+        // passes a MicroProfile Config, which reaches the other overload.
+        org.eclipse.microprofile.config.Config microProfileConfig = config;
         initWithModule();
+
+        assertTrue(collector.shouldRun(projectDir, microProfileConfig));
+
         configure("vaadin.build.enabled", false);
 
-        // The other tests pass a SmallRye Config, as Quarkus 4 does; Quarkus 3
-        // passes a MicroProfile Config to the other overload.
-        assertFalse(collector.shouldRun(projectDir,
-                (org.eclipse.microprofile.config.Config) config));
+        assertFalse(collector.shouldRun(projectDir, microProfileConfig));
     }
 
     @Test
