@@ -323,22 +323,32 @@ final class Jvm {
             return lower.equals("glibc") ? GNU : lower;
         }
 
+        /**
+         * The machine a JVM reporting {@code reported} runs on: the hardware's
+         * architecture, see {@link #hardwareArch}, and the reported C library,
+         * else the one {@link #loaderLibc} finds under {@code root}.
+         *
+         * @param reported
+         *            the daemon JVM's {@code os.name} and {@code os.arch}, and
+         *            the {@code LIBC} of its own {@code release} file
+         */
+        static Platform host(Platform reported, Function<String, String> env,
+                BooleanSupplier appleSilicon, Path root) {
+            return new Platform(reported.os,
+                    hardwareArch(reported, env, appleSilicon),
+                    reported.libc != null ? reported.libc
+                            : loaderLibc(reported.os, root));
+        }
+
         /** Holds {@link #current()}, so it is resolved on first use only. */
         private static final class Host {
 
-            private static final Platform CURRENT = resolve();
-
-            private static Platform resolve() {
-                Platform reported = of(System.getProperty("os.name"),
-                        System.getProperty("os.arch"),
-                        release(Path.of(System.getProperty("java.home")))
-                                .get("LIBC"));
-                return new Platform(reported.os,
-                        hardwareArch(reported, System::getenv,
-                                Platform::isAppleSilicon),
-                        reported.libc != null ? reported.libc
-                                : loaderLibc(reported.os, Path.of("/")));
-            }
+            private static final Platform CURRENT = host(
+                    of(System.getProperty("os.name"),
+                            System.getProperty("os.arch"),
+                            release(Path.of(System.getProperty("java.home")))
+                                    .get("LIBC")),
+                    System::getenv, Platform::isAppleSilicon, Path.of("/"));
         }
     }
 

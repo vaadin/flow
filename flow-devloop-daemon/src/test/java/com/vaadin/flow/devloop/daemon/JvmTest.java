@@ -166,6 +166,11 @@ class JvmTest {
                 .runsOn(Jvm.Platform.of("Windows 11", "aarch64")));
         assertTrue(Jvm.Platform.of("Windows", "i686")
                 .runsOn(Jvm.Platform.of("Windows 11", "amd64")));
+        assertTrue(Jvm.Platform.of("Windows", "i686")
+                .runsOn(Jvm.Platform.of("Windows 11", "aarch64")));
+        // Linux emulates nothing.
+        assertFalse(Jvm.Platform.of("Linux", "x86_64")
+                .runsOn(Jvm.Platform.of("Linux", "aarch64")));
         // x86_64 hardware runs no arm64 code.
         assertFalse(Jvm.Platform.of("Darwin", "aarch64")
                 .runsOn(Jvm.Platform.of("Mac OS X", "x86_64")));
@@ -193,10 +198,30 @@ class JvmTest {
                 "PROCESSOR_IDENTIFIER", "Intel64 Family 6 Model 154");
         assertEquals("x86_64", Jvm.Platform.hardwareArch(
                 Jvm.Platform.of("Windows 11", "x86"), wow64::get, () -> false));
+        // Native x64 Windows; the Mac check is asked on macOS only.
+        Map<String, String> intelWindows = Map.of("PROCESSOR_IDENTIFIER",
+                "Intel64 Family 6 Model 154");
         assertEquals("x86_64",
                 Jvm.Platform.hardwareArch(
-                        Jvm.Platform.of("Windows 11", "amd64"), wow64::get,
-                        () -> true));
+                        Jvm.Platform.of("Windows 11", "amd64"),
+                        intelWindows::get, () -> true));
+        assertEquals("x86_64", Jvm.Platform.hardwareArch(
+                Jvm.Platform.of("Linux", "amd64"), none::get, () -> true));
+    }
+
+    @Test
+    void theHostCLibraryFromTheReleaseFileWinsOverTheLoader(@TempDir Path root)
+            throws IOException {
+        Files.createDirectories(root.resolve("lib"));
+        Files.writeString(root.resolve("lib").resolve("ld-musl-x86_64.so.1"),
+                "");
+        Map<String, String> none = Map.of();
+        assertEquals(Jvm.Platform.of("Linux", "x86_64", "gnu"),
+                Jvm.Platform.host(Jvm.Platform.of("Linux", "amd64", "gnu"),
+                        none::get, () -> false, root));
+        assertEquals(Jvm.Platform.of("Linux", "x86_64", "musl"),
+                Jvm.Platform.host(Jvm.Platform.of("Linux", "amd64"), none::get,
+                        () -> false, root));
     }
 
     @Test
