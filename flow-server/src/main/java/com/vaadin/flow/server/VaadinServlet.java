@@ -77,6 +77,12 @@ public class VaadinServlet extends HttpServlet {
     /**
      * Called by the servlet container to indicate to a servlet that the servlet
      * is being placed into service.
+     * <p>
+     * Subclasses that override this method must call
+     * {@code super.init(servletConfig)}. This method creates the Vaadin
+     * service, and the first Vaadin servlet initialized in a servlet context
+     * stores itself in that context. Other code, such as Spring Security
+     * request matching, finds the Vaadin service through that stored servlet.
      *
      * @param servletConfig
      *            the object containing the servlet's configuration and
@@ -631,10 +637,13 @@ public class VaadinServlet extends HttpServlet {
         return u;
     }
 
-    /*
-     * (non-Javadoc)
-     *
-     * @see jakarta.servlet.GenericServlet#destroy()
+    /**
+     * Called by the servlet container to indicate to a servlet that the servlet
+     * is being taken out of service.
+     * <p>
+     * Subclasses that override this method must call {@code super.destroy()}.
+     * This method destroys the Vaadin service, and removes this servlet from
+     * the servlet context if {@link #init(ServletConfig)} stored it there.
      */
     @Override
     public void destroy() {
