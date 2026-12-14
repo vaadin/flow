@@ -292,6 +292,8 @@ class VaadinQuarkusNativeProcessorTest {
         assertTrue(isIncluded(resources, "vaadin-i18n"),
                 "The translation folder should be included in the image, as "
                         + "the translation locales are found by listing it");
+        assertTrue(isIncluded(resources, "vaadin-i18n/translations.properties"),
+                "Translation files should be included in the image");
     }
 
     @ParameterizedTest
