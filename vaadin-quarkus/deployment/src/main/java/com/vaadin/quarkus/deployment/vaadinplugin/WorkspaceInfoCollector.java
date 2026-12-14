@@ -23,7 +23,7 @@ import io.quarkus.bootstrap.prebuild.CodeGenException;
 import io.quarkus.bootstrap.workspace.WorkspaceModule;
 import io.quarkus.deployment.CodeGenContext;
 import io.quarkus.deployment.CodeGenProvider;
-import org.eclipse.microprofile.config.Config;
+import io.smallrye.config.Config;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
