@@ -69,20 +69,34 @@ public abstract class AsynchronousSignalTree extends SignalTree {
      * {@link #confirm(List)}. No further commands are submitted until that has
      * happened.
      * <p>
+     * Every submitted command must be passed back to {@link #confirm(List)}
+     * exactly once. If a command is lost or dropped, the tree keeps waiting for
+     * it and no later changes from this tree are submitted. The commands may be
+     * confirmed in several smaller lists, but in the submitted order.
+     * <p>
+     * The list may contain commands from several separate changes that were
+     * applied while the previous list was waiting for confirmation. There is no
+     * limit on its size, so an implementation with a size limit for a single
+     * message should split the list into several messages.
+     * <p>
      * This method is called while holding the tree lock, either from the thread
      * that applied a change or from {@link #confirm(List)} to submit changes
-     * that were applied while waiting for the previous confirmation. It should
-     * therefore not block while waiting for the commands to be confirmed.
+     * that were applied while waiting for the previous confirmation. In the
+     * latter case, it runs on the thread that delivers the confirmation, so
+     * anything that depends on the current thread, such as the current
+     * {@link com.vaadin.flow.server.VaadinService}, may differ from the thread
+     * that applied the change. It should not block while waiting for the
+     * commands to be confirmed.
      * <p>
      * Throwing an exception from this method is taken to mean that none of the
      * commands were handed to the event log, unless all of them have already
      * been passed to {@link #confirm(List)} before the exception is thrown. The
      * commands are then kept and submitted again together with the next applied
-     * change, and the exception is rethrown to the caller. An implementation
-     * that might already have delivered the commands when a later step fails,
-     * or that has passed only some of them to {@link #confirm(List)}, must
-     * therefore not throw, since that would cause the same commands to be
-     * submitted twice.
+     * change or with the next call to {@link #confirm(List)}, and the exception
+     * is rethrown to the caller. An implementation that might already have
+     * delivered the commands when a later step fails, or that has passed only
+     * some of them to {@link #confirm(List)}, must therefore not throw, since
+     * that would cause the same commands to be submitted twice.
      *
      * @param commands
      *            the list of commands to submit, not <code>null</code>
@@ -101,28 +115,36 @@ public abstract class AsynchronousSignalTree extends SignalTree {
      */
     public void confirm(List<SignalCommand> commands) {
         runWithLock(() -> {
-            boolean submitQueued = !inFlightCommandIds.isEmpty();
             commands.forEach(
                     command -> inFlightCommandIds.remove(command.commandId()));
-            submitQueued &= inFlightCommandIds.isEmpty();
 
-            try {
-                applyConfirmed(commands);
-            } catch (Exception e) {
-                if (submitQueued) {
-                    try {
-                        submitQueuedCommandsIfIdle();
-                    } catch (Exception submitFailure) {
-                        e.addSuppressed(submitFailure);
-                    }
-                }
-                throw e;
-            }
-
-            if (submitQueued) {
-                submitQueuedCommandsIfIdle();
-            }
+            /*
+             * Also submits commands that were put back in the queue after a
+             * failed submit, so that they are not stuck until the next applied
+             * change
+             */
+            runThenSubmitQueued(() -> applyConfirmed(commands));
         });
+    }
+
+    /*
+     * Submits queued commands even if the action throws, since the queue is
+     * otherwise only submitted again when the next change is applied. If both
+     * fail, the action's exception is thrown with the other one attached.
+     */
+    private void runThenSubmitQueued(Runnable action) {
+        try {
+            action.run();
+        } catch (Exception e) {
+            try {
+                submitQueuedCommandsIfIdle();
+            } catch (Exception submitFailure) {
+                e.addSuppressed(submitFailure);
+            }
+            throw e;
+        }
+
+        submitQueuedCommandsIfIdle();
     }
 
     /*
@@ -278,9 +300,8 @@ public abstract class AsynchronousSignalTree extends SignalTree {
                  */
                 queuedCommands.addAll(changes.getCommands());
 
-                notifyObservers(oldSnapshot, newSnapshot);
-
-                submitQueuedCommandsIfIdle();
+                runThenSubmitQueued(
+                        () -> notifyObservers(oldSnapshot, newSnapshot));
             }
 
             @Override

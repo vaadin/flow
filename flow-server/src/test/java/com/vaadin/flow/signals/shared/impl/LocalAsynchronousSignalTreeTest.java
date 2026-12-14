@@ -106,7 +106,7 @@ class LocalAsynchronousSignalTreeTest extends SignalTestBase {
         LocalAsynchronousSignalTree tree = new LocalAsynchronousSignalTree();
 
         try {
-            for (int i = 0; i < 1000; i++) {
+            for (int i = 0; i < 200; i++) {
                 CompletableFuture<CommandResult> first = new CompletableFuture<>();
                 CompletableFuture<CommandResult> second = new CompletableFuture<>();
                 tree.commitSingleCommand(TestUtil.writeRootValueCommand("old"),

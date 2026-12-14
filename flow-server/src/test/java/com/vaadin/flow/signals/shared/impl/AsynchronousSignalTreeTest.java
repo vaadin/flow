@@ -210,29 +210,19 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
     void confirm_resultHandlerThrows_nextBatchSubmitted(Exception failure) {
         AsyncTestTree tree = new AsyncTestTree();
         SignalCommand second = TestUtil.writeRootValueCommand("second");
-
-        tree.commitSingleCommand(TestUtil.writeRootValueCommand("first"),
-                result -> sneakyThrow(failure));
-        tree.commitSingleCommand(second);
-
-        assertSame(failure,
-                assertThrows(Exception.class, tree::confirmSubmitted));
-
-        assertEquals(List.of(List.of(second)), tree.submitted);
-    }
-
-    @ParameterizedTest
-    @MethodSource("applicationFailures")
-    void confirm_resultHandlerAndSubmitThrow_handlerFailureThrown(
-            Exception failure) {
-        AsyncTestTree tree = new AsyncTestTree();
-        SignalCommand second = TestUtil.writeRootValueCommand("second");
         SignalCommand third = TestUtil.writeRootValueCommand("third");
         Exception submitFailure = new IllegalStateException("submit");
 
         tree.commitSingleCommand(TestUtil.writeRootValueCommand("first"),
                 result -> sneakyThrow(failure));
-        tree.commitSingleCommand(second);
+        tree.commitSingleCommand(second, result -> sneakyThrow(failure));
+
+        assertSame(failure,
+                assertThrows(Exception.class, tree::confirmSubmitted));
+        assertEquals(List.of(List.of(second)), tree.submitted);
+
+        // Submitting the next batch fails as well
+        tree.commitSingleCommand(third);
         tree.nextSubmitFailure = submitFailure;
 
         Exception thrown = assertThrows(Exception.class,
@@ -240,9 +230,10 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
         assertSame(failure, thrown);
         assertEquals(List.of(submitFailure), List.of(thrown.getSuppressed()));
 
-        tree.commitSingleCommand(third);
+        // Retried on the next confirmation, even of an external change
+        tree.confirm(List.of(TestUtil.writeRootValueCommand("external")));
 
-        assertEquals(List.of(List.of(second, third)), tree.submitted);
+        assertEquals(List.of(List.of(third)), tree.submitted);
     }
 
     @Test
@@ -310,6 +301,22 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
         tree.commitSingleCommand(fourth);
 
         assertEquals(List.of(List.of(third, fourth)), tree.submitted);
+    }
+
+    @ParameterizedTest
+    @MethodSource("applicationFailures")
+    void applyChange_observerThrows_changeSubmitted(Exception failure) {
+        AsyncTestTree tree = new AsyncTestTree();
+        SignalCommand first = TestUtil.writeRootValueCommand("first");
+
+        tree.observeNextChange(Id.ZERO, immediate -> {
+            sneakyThrow(failure);
+            return false;
+        });
+
+        assertSame(failure, assertThrows(Exception.class,
+                () -> tree.commitSingleCommand(first)));
+        assertEquals(List.of(List.of(first)), tree.submitted);
     }
 
     @Test
