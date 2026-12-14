@@ -268,12 +268,12 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      * is still valid. The cached value remains valid until the value changes
      * for any of the inner signals.
      * <p>
-     * If a {@link RuntimeException} is thrown when getting the value of the
-     * inner signal, then that exception will be re-thrown when accessing the
-     * value of this signal. An {@link Signal#unboundEffect(EffectAction)
-     * effect} or outer cached signal that uses the value from a cached signal
-     * will not be invalidated if the inner signal is invalidated but holds the
-     * same value as before invalidation.
+     * If an exception is thrown when getting the value of the inner signal,
+     * then that exception will be re-thrown when accessing the value of this
+     * signal. An {@link Signal#unboundEffect(EffectAction) effect} or outer
+     * cached signal that uses the value from a cached signal will not be
+     * invalidated if the inner signal is invalidated but holds the same value
+     * as before invalidation.
      * 
      * @param <T>
      *            the signal type
