@@ -410,11 +410,7 @@ public class ElementListenerMap extends NodeMap {
             }
         }
 
-        /**
-         * @deprecated see {@link DomListenerRegistration#addEventData(String)}
-         */
         @Override
-        @Deprecated(since = "25.4")
         public DomListenerRegistration addEventData(String eventData) {
             if (eventData == null) {
                 throw new IllegalArgumentException(
@@ -1077,7 +1073,6 @@ public class ElementListenerMap extends NodeMap {
      *             browser
      * @since 25.4
      */
-    @SuppressWarnings("deprecation")
     @SuppressForbidden
     public static void addEventData(DomListenerRegistration registration,
             List<String> eventData) {

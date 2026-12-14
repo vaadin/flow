@@ -38,6 +38,21 @@ import com.vaadin.flow.dom.Element;
  * {@link JsCall#declaredExpression(java.lang.reflect.Method)} for which methods
  * call the element method.
  * <p>
+ * A call through {@link Element#executeJs(Class)} is owned by its element. A
+ * call through {@link Page#executeJs(Class)} is owned by its {@link Element},
+ * other {@link com.vaadin.flow.dom.Node} or
+ * {@link com.vaadin.flow.component.Component} parameter that has no
+ * {@link OptionalElement}. A method annotated with {@link OptionalElement} has
+ * no owner. A call is held on the server while its owner is not attached or not
+ * visible. So a call for a hidden component does not send its data to the
+ * browser. A call through the page that has no owner is sent with the next
+ * response. {@link Page#executeJs(Class)} throws an
+ * {@link IllegalArgumentException} for an interface with a method that has more
+ * than one owner parameter, since the owner would be ambiguous.
+ * {@link Element#executeJs(Class)} throws one for an interface with a method
+ * annotated with {@link OptionalElement}. See {@link OptionalElement} and
+ * {@link Page#executeModuleJs(Class)} for the details.
+ * <p>
  * An interface that is passed to {@link Element#executeJs(Class)} or
  * {@link Page#executeJs(Class)} must itself be annotated with
  * {@link JsDefinition}, since annotations on interfaces are not inherited. The
@@ -49,9 +64,10 @@ import com.vaadin.flow.dom.Element;
  * extends another interface is declared.
  * <p>
  * An interface whose methods only answer with {@link JsSnippet snippets}
- * extends {@link JsSnippets} instead. An interface can not extend both. Both
- * are {@link Serializable}, so an implementation can be kept in a field of a
- * component.
+ * extends {@link JsSnippets} instead, and one whose methods call what a
+ * JavaScript module exports extends {@link JsModuleInvokers}. An interface can
+ * extend only one of them. All of them are {@link Serializable}, so an
+ * implementation can be kept in a field of a component.
  *
  * <pre>
  * &#64;JsDefinition
@@ -72,6 +88,7 @@ import com.vaadin.flow.dom.Element;
  * @see Element#executeJs(Class)
  * @see Page#executeJs(Class)
  * @see JsSnippets
+ * @see JsModuleInvokers
  * @since 25.4
  */
 public interface JsInvokers extends Serializable {

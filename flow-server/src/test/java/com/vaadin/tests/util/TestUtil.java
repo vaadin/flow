@@ -73,6 +73,26 @@ public class TestUtil {
     }
 
     /**
+     * Throws the given exception without the compiler knowing about it, the way
+     * application code can throw a checked exception it does not declare.
+     * Declared to return an exception so that callers can write
+     * {@code throw sneakyThrow(e)} where the compiler needs a throw statement.
+     *
+     * @param throwable
+     *            the exception to throw, not <code>null</code>
+     * @return never returns normally
+     */
+    public static RuntimeException sneakyThrow(Throwable throwable) {
+        return TestUtil.<RuntimeException> doSneakyThrow(throwable);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> T doSneakyThrow(Throwable throwable)
+            throws T {
+        throw (T) throwable;
+    }
+
+    /**
      * Checks whether a weak reference is garbage collected. This methods also
      * tries to force collection of the reference by doing a few iterations of
      * {@link System#gc()}.

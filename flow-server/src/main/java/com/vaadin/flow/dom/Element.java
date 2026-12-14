@@ -61,8 +61,6 @@ import com.vaadin.flow.dom.impl.ThemeListImpl;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
-import com.vaadin.flow.internal.DiscardAwareExecution;
-import com.vaadin.flow.internal.ExecutionContext;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JavaScriptSemantics;
 import com.vaadin.flow.internal.JsStringFallbacks;
@@ -73,10 +71,11 @@ import com.vaadin.flow.internal.nodefeature.SignalBindingFeature;
 import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractStreamResource;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
@@ -910,6 +909,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 24.8
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyJson(String name, BaseJsonNode value) {
@@ -936,6 +936,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 4.0
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyBean(String name, Object value) {
@@ -2166,13 +2167,17 @@ public class Element extends Node<Element> {
      *         JavaScript through, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsSnippets}, has a
-     *             method that can not be answered, or has a method that
-     *             declares no JavaScript
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, has a method that
+     *             declares no JavaScript, or has a method annotated with
+     *             {@link OptionalElement}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
-        return JsDefinitionProxy.create(definitionType, this::scheduleJsCall);
+        return JsDefinitionProxy.create(definitionType,
+                JsDefinitionProxy.Role.ELEMENT, this::scheduleJsCall);
     }
 
     @SuppressForbidden
@@ -2196,8 +2201,9 @@ public class Element extends Node<Element> {
      * expression.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
-        return scheduleJavaScriptInvocation(new JavaScriptInvocation(call,
-                call.getExpression(), call.parametersFor(this)));
+        return PendingJavaScriptInvocation.schedule(getNode(),
+                new JavaScriptInvocation(call, call.getExpression(),
+                        call.parametersFor(this)));
     }
 
     private @Nullable Object[] withElementAsLastParameter(
@@ -2270,6 +2276,7 @@ public class Element extends Node<Element> {
      *            no parameters
      * @return a registration that, when removed, invokes the cleanup callback
      *         on the client
+     * @see #addJsInitializer(JsFunction)
      * @since 25.2
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
@@ -2331,7 +2338,6 @@ public class Element extends Node<Element> {
      *             if the initializer declares runtime arguments
      * @since 25.4
      */
-    @SuppressWarnings("removal")
     public Registration addJsInitializer(JsFunction initializer) {
         Objects.requireNonNull(initializer, "Initializer cannot be null");
         // No separate check of the JsCall is needed: JsFunction.ofDeclaredCall
@@ -2353,53 +2359,7 @@ public class Element extends Node<Element> {
 
     private PendingJavaScriptResult scheduleJavaScriptInvocation(
             JavaScriptInvocation invocation) {
-        StateNode node = getNode();
-
-        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
-                node, invocation);
-
-        node.runWhenAttached(ui -> {
-            // Counts the invocation if the node was not attached to any UI
-            // when it was scheduled, and there was no count to add it to
-            pending.countWhenAttached();
-            ui.getInternals().getStateTree().beforeClientResponse(node,
-                    new QueueJavaScriptInvocation(pending));
-        });
-
-        return pending;
-    }
-
-    /**
-     * Queues a scheduled invocation for the client when a response is written
-     * for the tree of its owner, and keeps the invocation out of the count of
-     * undelivered invocations while no response is coming for it.
-     */
-    private static class QueueJavaScriptInvocation
-            implements DiscardAwareExecution {
-        private final PendingJavaScriptInvocation invocation;
-
-        private QueueJavaScriptInvocation(
-                PendingJavaScriptInvocation invocation) {
-            this.invocation = invocation;
-        }
-
-        @Override
-        public void accept(ExecutionContext context) {
-            if (invocation.isCanceled()) {
-                return;
-            }
-            context.getUI().getInternals().addJavaScriptInvocation(invocation);
-        }
-
-        @Override
-        public void executionDiscarded() {
-            invocation.stopCounting();
-        }
-
-        @Override
-        public void executionRestored() {
-            invocation.countWhenAttached();
-        }
+        return PendingJavaScriptInvocation.schedule(getNode(), invocation);
     }
 
     /**

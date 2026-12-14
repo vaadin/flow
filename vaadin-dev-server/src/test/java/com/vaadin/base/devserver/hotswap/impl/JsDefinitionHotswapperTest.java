@@ -36,6 +36,10 @@ import net.bytebuddy.dynamic.loading.ClassReloadingStrategy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.flow.di.Lookup;
@@ -65,7 +69,10 @@ import com.vaadin.tests.util.MockDeploymentConfiguration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class JsDefinitionHotswapperTest {
@@ -79,6 +86,13 @@ class JsDefinitionHotswapperTest {
     @JsDefinition
     @JsDefinitionImport(from = "./greeting.js", exports = "greet")
     interface ImportingGreeterJs extends JsInvokers {
+        @JsExpression("greet(this, $0)")
+        void showGreeting(String greeting);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./missing-greeting.js", exports = "greet")
+    interface MissingModuleGreeterJs extends JsInvokers {
         @JsExpression("greet(this, $0)")
         void showGreeting(String greeting);
     }
@@ -170,13 +184,22 @@ class JsDefinitionHotswapperTest {
     static class NotADefinition {
     }
 
-    // Records what a change is warned about instead of logging it.
+    // Records what a change is warned about. A missing definition is not
+    // logged; an import the application did not load still is, so that a
+    // case can check what the developer is told.
     private static class TestHotswapper extends JsDefinitionHotswapper {
         private final List<String> reported = new ArrayList<>();
+        private final List<String> unregistered = new ArrayList<>();
 
         @Override
         void warnAboutMissingDefinitions(List<Class<?>> definitions) {
             definitions.stream().map(Class::getName).forEach(reported::add);
+        }
+
+        @Override
+        void warnAboutUnregisteredImports(List<Class<?>> definitions) {
+            definitions.stream().map(Class::getName).forEach(unregistered::add);
+            super.warnAboutUnregisteredImports(definitions);
         }
     }
 
@@ -189,7 +212,7 @@ class JsDefinitionHotswapperTest {
     private ApplicationConfiguration configuration;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws IOException {
         hotswapper = new TestHotswapper();
 
         MockDeploymentConfiguration deploymentConfiguration = new MockDeploymentConfiguration();
@@ -199,6 +222,13 @@ class JsDefinitionHotswapperTest {
         // the file where the hotswapper looks for it
         frontendFolder = FrontendUtils
                 .getProjectFrontendDir(deploymentConfiguration);
+        // What the importing definitions import from the project, as a module
+        // that can not be found is not written
+        Files.createDirectories(frontendFolder.toPath());
+        for (String module : List.of("greeting.js", "scroll.js",
+                "smooth-scroll.js")) {
+            Files.writeString(frontendFolder.toPath().resolve(module), "");
+        }
 
         configuration = mock(ApplicationConfiguration.class);
         // What a browser runs without the frontend dev server is a bundle,
@@ -238,6 +268,24 @@ class JsDefinitionHotswapperTest {
                 null).withFrontendDirectory(frontendFolder);
         TaskGenerateJsDefinitions.updateJsDefinitions(options,
                 List.of(definition));
+    }
+
+    /**
+     * Writes the generated imports of the application as the build writes them
+     * when it starts, registering the given modules by the path the generated
+     * functions look them up by.
+     */
+    private void registerModules(String... paths) throws IOException {
+        File imports = FrontendUtils.getFlowGeneratedImports(frontendFolder);
+        Files.createDirectories(imports.getParentFile().toPath());
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < paths.length; i++) {
+            lines.add("import * as $jsDefinitionModule_" + i + " from \""
+                    + paths[i] + "\";");
+            lines.add("window.Vaadin.Flow.jsDefinitionModules[\"" + paths[i]
+                    + "\"] = $jsDefinitionModule_" + i + ";");
+        }
+        Files.write(imports.toPath(), lines, StandardCharsets.UTF_8);
     }
 
     /**
@@ -299,6 +347,7 @@ class JsDefinitionHotswapperTest {
             throws IOException {
         writeGeneratedDefinitionsFor(ImportingGreeterJs.class);
         editGeneratedDefinitions("greet(this, $0)", "greet($0)");
+        registerModules("Frontend/greeting.js");
         withFrontendDevServer();
 
         classesChanged(ImportingGreeterJs.class);
@@ -306,10 +355,12 @@ class JsDefinitionHotswapperTest {
         assertTrue(hotswapper.reported.isEmpty(),
                 "the module of the import resolves as the build resolves it: "
                         + hotswapper.reported);
+        assertTrue(hotswapper.unregistered.isEmpty(),
+                "the module was loaded when the application started: "
+                        + hotswapper.unregistered);
         String generated = readGeneratedDefinitions();
         assertTrue(generated.contains("greet(this, $0)"), generated);
-        assertTrue(generated.contains("import(\"Frontend/greeting.js\")"),
-                generated);
+        assertTrue(generated.contains("\"Frontend/greeting.js\""), generated);
     }
 
     @Test
@@ -317,6 +368,8 @@ class JsDefinitionHotswapperTest {
             throws IOException {
         writeGeneratedDefinitionsFor(JarImportingGreeterJs.class);
         editGeneratedDefinitions("greet(this, $0)", "greet($0)");
+        registerModules(
+                "Frontend/generated/jar-resources/js-definition-hotswap-addon.js");
         withFrontendDevServer();
 
         classesChanged(JarImportingGreeterJs.class);
@@ -328,8 +381,25 @@ class JsDefinitionHotswapperTest {
         String generated = readGeneratedDefinitions();
         assertTrue(generated.contains("greet(this, $0)"), generated);
         assertTrue(generated.contains(
-                "import(\"Frontend/generated/jar-resources/js-definition-hotswap-addon.js\")"),
+                "\"Frontend/generated/jar-resources/js-definition-hotswap-addon.js\""),
                 generated);
+        assertTrue(hotswapper.unregistered.isEmpty(),
+                hotswapper.unregistered::toString);
+    }
+
+    @Test
+    void definitionImportingAModuleNotFound_notWrittenAndReported()
+            throws IOException, NoSuchMethodException {
+        withFrontendDevServer();
+
+        classesChanged(MissingModuleGreeterJs.class);
+
+        assertTrue(hotswapper.reported.isEmpty(),
+                "a restart stops on the module too: " + hotswapper.reported);
+        String functionId = JsCall.functionId(MissingModuleGreeterJs.class
+                .getMethod("showGreeting", String.class));
+        assertFalse(readGeneratedDefinitions().contains(functionId),
+                "the dev server would fail on the import");
     }
 
     @Test
@@ -470,8 +540,7 @@ class JsDefinitionHotswapperTest {
     }
 
     @Test
-    void extendedInterfaceRedefinedInPlace_definitionsExtendingItSeeTheNewJavaScript()
-            throws IOException {
+    void extendedInterfaceRedefinedInPlace_definitionsExtendingItSeeTheNewJavaScript() {
         // Copies, so that the redefinition leaves the classes of the other
         // cases alone. Defined without a code source, so a coverage agent does
         // not add members that the redefinition would then remove.
@@ -537,6 +606,7 @@ class JsDefinitionHotswapperTest {
                 .get(ImportingScrollingListJs.class.getName());
         writeGeneratedDefinitionsFor(definition);
         new JsCall(definition, "scrollTo", List.of(1)).getFunctionId();
+        registerModules("Frontend/scroll.js");
         withFrontendDevServer();
 
         // Only the annotation of the interface changes, in place
@@ -550,7 +620,13 @@ class JsDefinitionHotswapperTest {
         Thread thread = Thread.currentThread();
         ClassLoader contextClassLoader = thread.getContextClassLoader();
         thread.setContextClassLoader(parent.getClassLoader());
-        try {
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
+                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(JsDefinitionHotswapper.class))
+                    .thenReturn(logger);
             classesChanged(parent);
         } finally {
             thread.setContextClassLoader(contextClassLoader);
@@ -558,10 +634,15 @@ class JsDefinitionHotswapperTest {
 
         assertTrue(hotswapper.reported.isEmpty(),
                 hotswapper.reported::toString);
+        // Only the module of the import before the change was loaded when the
+        // application started, so the developer is told which definition
+        // needs a restart
+        verify(logger).warn(contains("until the application is restarted"),
+                eq(definition.getName()));
         assertTrue(
                 readGeneratedDefinitions()
-                        .contains("import(\"Frontend/smooth-scroll.js\")"),
-                "the definition extending the interface should load the module it imports now");
+                        .contains("\"Frontend/smooth-scroll.js\""),
+                "the definition extending the interface should use the module it imports now");
         assertEquals(
                 JsCall.functionId(EditedImportingScrollableJs.class
                         .getMethod("scrollTo", int.class)),
