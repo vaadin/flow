@@ -1901,6 +1901,7 @@ public class UI extends Component
      * @param modal
      *            {@code true} for modal, {@code false} for modeless
      * @see #setChildComponentModal(Component, ModalityMode)
+     * @since 23.0
      */
     /*
      * TODO decide and document whether resize listener still works for UI even

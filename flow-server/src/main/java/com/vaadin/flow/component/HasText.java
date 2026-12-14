@@ -49,6 +49,7 @@ public interface HasText extends HasElement {
      *
      * @author Vaadin Ltd
      *
+     * @since 9.0
      */
     enum WhiteSpace {
         /**
