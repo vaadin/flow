@@ -19,6 +19,7 @@ import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpSessionBindingEvent;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -322,17 +323,24 @@ class VaadinServiceTest {
     }
 
     @Test
-    void requestStart_listenerThrows_threadLocalsCleared() {
+    void requestStart_interceptorThrowsCheckedException_threadLocalsCleared() {
+        IOException failure = new IOException("BOOM");
+        VaadinRequestInterceptor interceptor = mock(
+                VaadinRequestInterceptor.class);
+        // A checked exception is not declared, but can still be thrown
+        doAnswer(i -> {
+            throw failure;
+        }).when(interceptor).requestStart(any(), any());
         MockVaadinServletService service = new MockVaadinServletService();
-        service.getEventBus().addListener(RequestStartedEvent.class, event -> {
-            throw new AssertionError("BOOM");
-        });
+        service.init(new MockInstantiator(
+                event -> event.addVaadinRequestInterceptor(interceptor)));
         VaadinRequest request = mock(VaadinRequest.class);
         VaadinResponse response = mock(VaadinResponse.class);
 
-        assertThrows(AssertionError.class,
+        Throwable thrown = assertThrows(Throwable.class,
                 () -> service.requestStart(request, response));
 
+        assertSame(failure, thrown);
         assertNull(VaadinService.getCurrent(), "VaadinService.current");
         assertNull(VaadinRequest.getCurrent(), "VaadinRequest.current");
         assertNull(VaadinResponse.getCurrent(), "VaadinResponse.current");
