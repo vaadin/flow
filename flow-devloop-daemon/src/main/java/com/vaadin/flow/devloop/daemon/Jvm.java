@@ -32,7 +32,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
-import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -181,7 +181,7 @@ final class Jvm {
         public String toString() {
             return (os == null ? "unknown OS" : os) + " "
                     + (arch == null ? "unknown architecture" : arch)
-                    + (libc == null ? "" : " " + libc);
+                    + (libc == null ? "" : (" " + libc));
         }
 
         /**
@@ -203,8 +203,8 @@ final class Jvm {
          * @return the normalized hardware architecture, or {@code null} when
          *         unknown
          */
-        static String hardwareArch(Platform reported,
-                Function<String, String> env, BooleanSupplier appleSilicon) {
+        static String hardwareArch(Platform reported, UnaryOperator<String> env,
+                BooleanSupplier appleSilicon) {
             if (reported.arch == null || AARCH64.equals(reported.arch)) {
                 return reported.arch;
             }
@@ -277,6 +277,10 @@ final class Jvm {
                 process.waitFor(5, TimeUnit.SECONDS);
                 return "1".equals(output);
             } catch (IOException e) {
+                // Not fatal: the reported architecture stands, which at worst
+                // skips a usable arm64 JVM under Rosetta 2.
+                System.err.println("could not ask sysctl for the CPU, "
+                        + "assuming the reported architecture: " + e);
                 return false;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -332,7 +336,7 @@ final class Jvm {
          *            the daemon JVM's {@code os.name} and {@code os.arch}, and
          *            the {@code LIBC} of its own {@code release} file
          */
-        static Platform host(Platform reported, Function<String, String> env,
+        static Platform host(Platform reported, UnaryOperator<String> env,
                 BooleanSupplier appleSilicon, Path root) {
             return new Platform(reported.os,
                     hardwareArch(reported, env, appleSilicon),
