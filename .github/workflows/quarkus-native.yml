@@ -15,7 +15,9 @@ env:
   # The native image build needs a GraalVM distribution; the rest of
   # validation runs on Temurin 21, which is what the compiler targets either
   # way. The build uses Mandrel because Quarkus builds native images with it
-  # by default. The latest Mandrel release for this JDK is used.
+  # by default. Quarkus 4 also needs it: Oracle GraalVM 25.0 lacks a
+  # native-image API that Quarkus 4 calls (quarkusio/quarkus#58350). The
+  # latest Mandrel release for this JDK is used.
   MANDREL_JAVA_VERSION: '25'
   # The same Maven flags validation.yml sets, for the same reasons. See the
   # note there. Artifacts the mirror lacked are cached under the
@@ -168,7 +170,7 @@ jobs:
           missing reflection or resource hint in
           \`vaadin-quarkus/deployment/src/main/java/com/vaadin/quarkus/deployment\`.
 
-          Reproduce locally with Mandrel (or another GraalVM distribution) on the path:
+          Reproduce locally with Mandrel 25 on the path (Oracle GraalVM 25.0 cannot build Quarkus 4 native images):
 
           \`\`\`sh
           mvn install -DskipTests -DskipITs -Pquarkus-tests -pl flow-tests/vaadin-quarkus-tests/embedded-plugin,vaadin-quarkus/deployment -am
