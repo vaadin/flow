@@ -227,7 +227,6 @@ class JsStringFallbacksTest {
     @ParameterizedTest
     @EnumSource(value = ContentSecurityPolicyMode.class, names = { "WARN",
             "STRICT" })
-    @SuppressWarnings("removal")
     void reportingMode_matchingShortcutLocator_delegatesThroughDeclaredFunction(
             ContentSecurityPolicyMode mode) {
         setup.getDeploymentConfiguration().setContentSecurityPolicyMode(mode);
@@ -511,7 +510,6 @@ class JsStringFallbacksTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void warn_functionWithOtherNames_withArguments_sendsTheString() {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);

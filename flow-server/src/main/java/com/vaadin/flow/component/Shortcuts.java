@@ -178,11 +178,8 @@ public final class Shortcuts {
      *             later instead, when the response that sets up a shortcut on
      *             the component is written.
      * @since 6.0.2
-     * @deprecated The browser compiles the locator from a string. Use
-     *             {@link #setShortcutListenOnElementLocator(JsFunction, Component)}
-     *             with a function declared in a {@link JsSnippets} interface.
+     * @see #setShortcutListenOnElementLocator(JsFunction, Component)
      */
-    @Deprecated(since = "25.4", forRemoval = true)
     public static Registration setShortcutListenOnElement(
             String elementLocatorJs, Component listenOnComponent) {
         Object elementLocator = elementLocatorJs;

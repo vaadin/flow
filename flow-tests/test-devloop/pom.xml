@@ -35,8 +35,8 @@
        IT jobs - which build no test module at all - resolve it. Declaring it in
        both places would put the same project in one reactor twice. -->
   <!-- Pull request validation runs the two shapes, Spring Boot and Jetty: a
-       restart takes seconds on both, so their suites fit in one IT shard. The
-       other fixtures restart through a server of their own, which takes up to
+       restart takes seconds on both, so each suite fits in an IT shard of its
+       own. The other fixtures restart through a server of their own, which takes up to
        two minutes a time, and run in the nightly build with -Pdevloop-nightly. -->
   <modules>
     <module>test-devloop-spring</module>

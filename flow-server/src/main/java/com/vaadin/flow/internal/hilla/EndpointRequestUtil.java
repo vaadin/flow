@@ -75,6 +75,8 @@ public interface EndpointRequestUtil extends Serializable {
      * Using a nested class defers the {@link Class#forName(String)} lookup
      * until {@link #isHillaAvailable()} is first called and relies on the JVM
      * class-initialization guarantees for thread safety.
+     * 
+     * @since 25.2.2
      */
     class HillaAvailability {
         private static final boolean AVAILABLE = computeAvailable();
