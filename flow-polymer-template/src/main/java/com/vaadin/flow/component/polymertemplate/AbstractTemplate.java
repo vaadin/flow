@@ -30,6 +30,7 @@ import com.vaadin.flow.internal.nodefeature.ElementPropertyMap;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.templatemodel.BeanModelType;
 import com.vaadin.flow.templatemodel.ListModelType;
@@ -321,6 +322,9 @@ public abstract class AbstractTemplate<M extends TemplateModel>
          */
         @JsExpression("$executionContext.registerUpdatableModelProperties($0, $1)")
         @JsWithExecutionContext
+        // Carries only property names, and must reach the client before the
+        // model is populated, so it is not held for the template
+        @OptionalElement
         void registerUpdatableModelProperties(Element template,
                 ArrayNode properties);
 

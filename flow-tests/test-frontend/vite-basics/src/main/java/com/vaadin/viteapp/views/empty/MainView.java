@@ -17,6 +17,7 @@ package com.vaadin.viteapp.views.empty;
 
 import com.vaadin.flow.component.dependency.CssImport;
 import com.vaadin.flow.component.dependency.JsModule;
+import com.vaadin.flow.component.dependency.NpmPackage;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.Image;
@@ -37,6 +38,8 @@ import com.vaadin.flow.uitest.ui.dependencies.ThemableTextField;
 @JsModule("./bad.ts")
 @JsModule("./testfile.css.js")
 @JsModule("./toplevelawait-main.js")
+@NpmPackage(value = "@vaadin/vaadin-usage-statistics", version = "2.1.3")
+@JsModule("./usage-statistics.js")
 @CssImport(value = "./cssimport-textfield.css", themeFor = "faux-text-field")
 @CssImport(value = "./cssimport.css")
 public class MainView extends Div {

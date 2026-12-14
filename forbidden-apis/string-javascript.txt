@@ -1,9 +1,9 @@
 # APIs that send JavaScript to the browser as a string, which the browser
 # compiles and a Content Security Policy without unsafe-eval blocks. Checked by
 # the forbiddenapis plugin of the root pom in the main classes of every module
-# outside flow-tests. Only the implementation of a deprecated string API may
-# call one: suppress that call with
-# com.vaadin.flow.internal.SuppressForbidden on its method or class.
+# outside flow-tests. Only code that must send a string, such as the
+# implementation of a string JavaScript API, may call one: suppress that call
+# with com.vaadin.flow.internal.SuppressForbidden on its method or class.
 
 # Modules that do not depend on flow-server cannot call them. As a missing class
 # is then ignored everywhere, StringJavaScriptSignaturesTest in flow-server
@@ -28,7 +28,7 @@ com.vaadin.flow.dom.DomListenerRegistration#addEventData(java.lang.String)
 com.vaadin.flow.dom.DomListenerRegistration#addEventDataElement(java.lang.String)
 com.vaadin.flow.internal.nodefeature.ElementListenerMap#addEventData(com.vaadin.flow.dom.DomListenerRegistration,java.util.List)
 
-@defaultMessage Sets an event filter as a string, which the browser compiles unless it is a property path. Declare a DomEventFilter in a @JsDefinition interface and set it with setFilterExpression(...)
+@defaultMessage Sets an event filter as a string, which the browser compiles unless it is a property path. Use setFilterByProperty(...) for a property path, or declare a DomEventFilter in a @JsDefinition interface and set it with setFilterExpression(...)
 com.vaadin.flow.dom.DomListenerRegistration#setFilter(java.lang.String)
 
 @defaultMessage Queues JavaScript sent as a string without the check of the strict Content Security Policy mode. Use UIInternals.addJavaScriptInvocation(JsCall) with a call of a @JsDefinition interface

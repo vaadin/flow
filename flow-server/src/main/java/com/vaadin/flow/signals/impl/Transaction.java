@@ -333,31 +333,37 @@ public abstract class Transaction implements Serializable {
 
         Transaction inner = transactionType.create(outer);
         currentTransaction.set(inner);
-        RuntimeException failure = null;
+        Throwable failure = null;
+        boolean committed = false;
         try {
             T value = transactionTask.supply();
             TransactionOperation<T> op = new TransactionOperation<>(value);
 
             inner.commit(op.result()::complete);
+            committed = true;
 
             return op;
-        } catch (RuntimeException e) {
-            inner.rollback();
-
+        } catch (Throwable e) {
             failure = e;
             throw e;
         } finally {
-            if (previousThreadLocal == null) {
-                currentTransaction.remove();
-            } else {
-                currentTransaction.set(previousThreadLocal);
+            try {
+                if (!committed) {
+                    inner.rollback();
+                }
+            } finally {
+                if (previousThreadLocal == null) {
+                    currentTransaction.remove();
+                } else {
+                    currentTransaction.set(previousThreadLocal);
+                }
+                finalizeAfterRun(inner, failure);
             }
-            finalizeAfterRun(inner, failure);
         }
     }
 
     private static void finalizeAfterRun(Transaction transaction,
-            @Nullable RuntimeException failure) {
+            @Nullable Throwable failure) {
         try {
             transaction.finalizeTransaction();
         } catch (RuntimeException e) {

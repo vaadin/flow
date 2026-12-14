@@ -140,8 +140,9 @@ then say what is different about it. See `guidelines/design.md`.
 
 ## Nullability
 
-Apply `@NullMarked` (JSpecify) at the package level and annotate only what
-genuinely may be null with `@Nullable`.
+Apply `@NullMarked` (JSpecify) at the package level for a new package, and
+on the class for a new class in a package that is not null-marked yet.
+Annotate only what genuinely may be null with `@Nullable`.
 
 Return an empty collection, array, map or stream — never `null` — when there
 are no values.
@@ -160,6 +161,38 @@ shape at the boundary.
 Put `@Nullable` on the declared type (`ValueSignal<@Nullable X>`). NullAway
 infers it for the constructor, so no repeated type argument or type witness is
 needed.
+
+When annotating existing classes, put `@NullMarked` on each class you have
+audited. Add it at the package level (in `package-info.java`) only once every
+class in the package has been audited, because it opts the whole package in.
+See `guidelines/design.md`.
+
+Adding `@Nullable` or `@NullMarked` to existing public API can break Kotlin
+code, which treats JSpecify annotations as strict. Mark such a change as
+breaking even though Java callers without NullAway compile unchanged: a `!` in
+the commit and pull request title and a ⚠️ Breaking change entry in the
+description's risks, as the skill linked from the Commit & PR Hygiene section
+describes. See `guidelines/design.md`.
+
+Do not introduce a wildcard such as `? extends @Nullable T` into a parameter
+type of an existing overridable method: overrides with the old signature stop
+compiling. See `guidelines/design.md`.
+
+Keep the existing delegation between overloads when annotating them. Do not
+split overloads to give them different nullness. See `guidelines/design.md`.
+
+When a generic parameter of an existing method needs a nullable type argument,
+annotate the type argument (`SerializableFunction<UI, @Nullable Registration>`)
+if callers usually pass a lambda. If they usually pass a variable of the
+unannotated type, use a wildcard (`Signal<? extends @Nullable String>`) where
+the wildcard rule above allows it. Use `@NullUnmarked` on the method only when
+neither works, as with the overridable `Element.bindText(Signal<String>)`, and
+add a short comment saying which value may be null and why it is not annotated.
+See `guidelines/design.md`.
+
+Give the same parameter the same nullness across sibling methods: all methods
+that take JavaScript arguments as varargs, such as `callJsFunction`, either
+accept a `null` array or reject it. See `guidelines/design.md`.
 
 ## `toString()`
 
@@ -273,6 +306,34 @@ calling it usually triggers a permission prompt.
 
 Update both sides in the same PR when a change touches the client-server
 protocol or a DOM event contract.
+
+Move the browser between the history entries that already exist, with
+`history.go()`, instead of writing a URL into an entry or pushing an entry the
+router did not ask for. Rewriting an entry loses the URL the user had there,
+and a pushed entry drops every entry ahead of it. See
+`guidelines/browser-integration.md`.
+
+Keep what belongs to a history entry in that entry's `history.state`, not in
+client memory, so that a reload leaves no entry behind with a wrong URL or
+state.
+
+Take a URL from the browser (`window.location` or the router's location),
+never one rebuilt from the server's location, which re-encodes and reorders
+the query and drops the fragment.
+
+A change made for one client router leaves the behaviour of the other
+unchanged. Turn code on or off for a router with an explicit option that the
+generated entry point passes, as `Flow.tsx` passes `trackHistory: false`, not
+by looking at what the router hands to Flow. Patch a browser global such as
+`history.pushState` only behind such an option, never unconditionally in
+client code both routers load. See `guidelines/browser-integration.md`.
+
+Tie client-side navigation state to the view that is shown, not to the latest
+navigation. A second back press or link click can start a navigation before
+the server has answered the first one.
+
+Give every wait for a browser event a timeout that releases what the wait
+holds. An event that never comes must not block the application.
 
 Prefer parameters over variants in anything the build generates for the
 client: one parameterized entry rather than one entry per case, since every
@@ -554,6 +615,13 @@ exercises the same area and extend it. Put a new one in the module
 for the default configuration. Exercise both the happy path and the error
 branch.
 
+Check a change to client-side routing or history against back, forward and a
+multi-step `history.go(-n)`; proceeding and cancelling a postponed navigation;
+a reload while a navigation is postponed; two navigations before the server
+answers; a URL with a query string and a fragment; and both router modes,
+React Router in `flow-tests/test-default/` and vaadin-router in
+`flow-tests/test-vaadin-router/`. See `guidelines/testing.md`.
+
 In an integration test, wait for the expected state with `waitUntil(...)` or
 `waitForElementPresent(...)` after an action that updates the page
 asynchronously — a server round trip, a React or Lit re-render, a `setTimeout`
@@ -634,3 +702,10 @@ Read it before committing or opening a pull request.
 Keep a pull request to one increment. When a follow-up — a second entry point,
 converting the existing call sites — is a behavior change of its own, open it
 on top of the branch under review instead of growing that branch.
+
+Backport a change to every minor version from the one it has to reach up to
+`main`, not only to that one, so that a fix never disappears when an
+application upgrades to a newer minor or major. For example, with `main` at
+25.5, to get a fix into 24.4 also add the `target/` labels for 24.10, 24.9 and
+every other 24.x minor down to 24.4, and for 25.4, 25.3 and every other 25.x
+minor down to 25.0.

@@ -292,6 +292,11 @@ wire shape:
   production build collects only the definitions the bytecode scanner
   reaches, plus those in flow-server's jar and the `@JsStringFallback`
   interfaces; `@Uses` on a reached class keeps one it does not reach.
+  The modules a definition imports with `@JsDefinitionImport` go into the
+  chunks of the views that reach it, as a `@JsModule` of a reached class
+  does. A chunk registers them in `window.Vaadin.Flow.jsDefinitionModules`
+  when it loads, and a function takes them from there. A call whose module
+  no loaded chunk registered fails through its error channel.
 
 ### Server side
 
@@ -315,6 +320,19 @@ and for declared JavaScript also the `JsCall` it came from — wrap it in a
   and retains the rest; detaching the owner discards them. **New code
   must not assume an `executeJs` issued during a request is sent in that
   request's response.**
+- The owner of a call of declared JavaScript made through the page is the
+  first `Element`, other `Node` or `Component` parameter of the method
+  that is not annotated with `@OptionalElement`, so
+  `module.method(element)` is held the same way as
+  `element.executeJs(Class)`: it is scheduled through the same path and
+  queued when the response is written. A connector setup call that has to
+  run before the element's other calls marks its element parameter with
+  `@OptionalElement`, so it is owned by the root node and queued when made.
+  A call without such a parameter, or of a method annotated with
+  `@OptionalElement`, is owned by the root node and sent with the next
+  response. `Element.executeJs(Class)` refuses an interface with a method
+  annotated with `@OptionalElement`, since its calls are always owned by
+  the element.
 - `then(...)` subscribes to the return value and throws
   `IllegalStateException` once the invocation has been sent. When there
   is a subscriber, `UidlWriter` appends two return-channel parameters,
@@ -392,11 +410,17 @@ travels as a single-key wrapper object whose key is reserved:
   console.
 
 `ClientJsonCodec.decodeWithTypeInfo` decodes these **recursively through
-objects and arrays**. The whole `@v-` prefix is consequently reserved on
-the wire: a bean that serializes to an object carrying one of the keys
-above is reinterpreted as a reference, and one carrying any other `@v-`
-key is rejected outright. A new wrapper type has to be added to both
-codecs at once, under a new `@v-` key.
+objects and arrays**. So that user data can never be mistaken for one of
+them, `encodeWithTypeInfo` **prefixes every key of user data that starts
+with `@` with another `@`** (`@v-fn` travels as `@@v-fn`, `@@x` as
+`@@@x`), and the client removes one `@` from every key that starts with
+two. A key with a single leading `@` is therefore always written by the
+codec itself: the wrapper keys above, and any other `@v-` key is rejected
+outright. The codec tells its own node references apart from user data by
+type, not by key: while encoding, `JacksonUtils.NodeSerializer` writes a
+node as an embedded `NodeReference` that only the codec turns into
+`@v-node`. A new wrapper type has to be added to both codecs at once,
+under a new `@v-` key.
 
 ### Client side
 

@@ -412,7 +412,6 @@ class ShortcutRegistrationTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void listenOnComponentHasElementLocatorJs_jsExecutionScheduled() {
         final ElementLocatorTestFixture fixture = new ElementLocatorTestFixture();
         final Key key = Key.KEY_A;
@@ -972,7 +971,6 @@ class ShortcutRegistrationTest {
             this(null);
         }
 
-        @SuppressWarnings("removal")
         ElementLocatorTestFixture(JsFunction declaredLocator) {
             VaadinSession session = mock(VaadinSession.class);
             when(session.hasLock()).thenReturn(true);

@@ -17,6 +17,7 @@ package com.vaadin.flow.dom;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -86,6 +87,7 @@ import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.server.ErrorEvent;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.StreamResource;
@@ -1330,6 +1332,22 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
+    void setViewTransitionNameAndClass() {
+        Element element = ElementFactory.createDiv();
+
+        element.getStyle().setViewTransitionName("task-1")
+                .setViewTransitionClass("task");
+
+        assertEquals("view-transition-name:task-1;view-transition-class:task",
+                element.getAttribute("style"));
+
+        element.getStyle().setViewTransitionName(null)
+                .setViewTransitionClass(null);
+
+        assertFalse(element.hasAttribute("style"));
+    }
+
+    @Test
     void removeStyles() {
         Element element = ElementFactory.createDiv();
 
@@ -2486,8 +2504,9 @@ class ElementTest extends AbstractNodeTest {
         List<ErrorEvent> errors = new ArrayList<>();
         ui.getSession().setErrorHandler(errors::add);
 
+        // Application code can throw a checked exception it does not declare
         child.whenAttached(ignored -> () -> {
-            throw new IllegalStateException("cleanup failed");
+            throw TestUtil.sneakyThrow(new IOException("cleanup failed"));
         });
         List<String> log = new ArrayList<>();
         logWhenAttached(child, log, "");
@@ -2810,6 +2829,37 @@ class ElementTest extends AbstractNodeTest {
         void methodWithMany(String value, Object... rest);
     }
 
+    @JsDefinition
+    interface OptionalMethodJs extends JsInvokers {
+        @OptionalElement
+        @JsExpression("this.method($0)")
+        void methodWhileHidden(String value);
+    }
+
+    @JsDefinition
+    interface OptionalParameterJs extends JsInvokers {
+        @JsExpression("this.append($0)")
+        void adopt(@OptionalElement Element other);
+    }
+
+    @Test
+    void executeJsWithDefinition_optionalElementMethodRefused_parameterAccepted() {
+        MockUI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        Element other = ElementFactory.createSpan();
+        ui.getElement().appendChild(element, other);
+        element.setVisible(false);
+
+        String message = assertThrows(IllegalArgumentException.class,
+                () -> element.executeJs(OptionalMethodJs.class)).getMessage();
+        assertTrue(message.contains("methodWhileHidden")
+                && message.contains("@OptionalElement"), message);
+
+        element.executeJs(OptionalParameterJs.class).adopt(other);
+        assertEquals(List.of(), ui.dumpPendingJsInvocations(),
+                "the element owns the call, so it should be held while hidden");
+    }
+
     @Test
     void addJsInitializer_nullExpression_throws() {
         Element element = ElementFactory.createDiv();
@@ -2909,7 +2959,6 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void addJsInitializer_runsOnAttach_emitsInitInvocation() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
