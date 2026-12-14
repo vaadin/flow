@@ -343,7 +343,9 @@ public abstract class Transaction implements Serializable {
             committed = true;
 
             return op;
-        } catch (Throwable e) {
+        } catch (Throwable e) { // NOSONAR
+            // Throwable so that a failing finalize task can't replace an error
+            // from the transaction task; it is rethrown unchanged
             failure = e;
             throw e;
         } finally {
