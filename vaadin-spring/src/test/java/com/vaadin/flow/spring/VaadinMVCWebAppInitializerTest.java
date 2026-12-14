@@ -27,6 +27,7 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockServletContext;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -80,19 +81,18 @@ class VaadinMVCWebAppInitializerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "vaadin.load-on-startup, loadOnStartup",
-            "vaadin.asyncSupported, asyncSupported" })
+    @ValueSource(strings = { "vaadin.load-on-startup",
+            "vaadin.asyncSupported" })
     void onStartup_invalidBooleanProperty_exceptionNamesPropertyAndValue(
-            String property, String parameterName) {
+            String property) {
         this.property = property;
         System.setProperty(property, "maybe");
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 VaadinMVCWebAppInitializerTest::startUp);
-        assertEquals(
-                "Invalid value 'maybe' for the property 'vaadin."
-                        + parameterName + "', expected 'true' or 'false'",
+        assertEquals("Invalid value 'maybe' for the property '" + property
+                + "', expected a boolean value such as 'true' or 'false'",
                 exception.getMessage());
     }
 

@@ -116,8 +116,9 @@ public abstract class VaadinMVCWebAppInitializer
                     .getSharedInstance().convert(value, Boolean.class));
         } catch (ConversionFailedException e) {
             throw new IllegalArgumentException(String.format(
-                    "Invalid value '%s' for the property 'vaadin.%s', expected 'true' or 'false'",
-                    value, parameterName), e);
+                    "Invalid value '%s' for the property '%s', expected a boolean value such as 'true' or 'false'",
+                    value,
+                    SpringUtil.getVaadinPropertyName(env, parameterName)), e);
         }
     }
 
