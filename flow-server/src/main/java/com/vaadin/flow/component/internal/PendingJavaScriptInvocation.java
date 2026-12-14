@@ -92,6 +92,7 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
      * @param invocation
      *            the JavaScript invocation to send, not <code>null</code>
      * @return the scheduled invocation, not <code>null</code>
+     * @since 25.4
      */
     public static PendingJavaScriptInvocation schedule(StateNode owner,
             JavaScriptInvocation invocation) {

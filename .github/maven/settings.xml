@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Global Maven settings for CI, passed with -gs in MAVEN_ARGS so that every
-     mvn a workflow starts, including the ones tests fork, reads it. The user
+     mvn a workflow starts, including the ones tests fork, reads it. Workflows
+     that run QuarkusUnitTest also pass it in MAVEN_CONFIG, see below. The user
      settings setup-java writes still apply on top.
 
      Central rate-limits by client IP, and GitHub-hosted runners share their IP
@@ -23,11 +24,18 @@
      _remote.repositories which repository id each cached file came from, and
      trusts a cached file only when a repository with that id is configured.
      Files from the mirror are recorded as central, so the cached
-     ~/.m2/repository stays valid, and so do resolvers that never read this
-     file: QuarkusUnitTest resolves in the test JVM with the Maven
-     installation's own settings, since it reads -gs only from
-     MAVEN_CMD_LINE_ARGS, which leaves out MAVEN_ARGS. Under any other id
-     those resolvers would download every cached file again from Central.
+     ~/.m2/repository stays valid for builds that do not read this file.
+
+     BOM imports are an exception. While Maven builds the project model, the
+     root pom's central repository replaces the mirror. That leaves
+     central-direct first, so BOMs are downloaded from Central and recorded as
+     central-direct. A resolver that does not read this file does not know that
+     id, and checks each such BOM again on Central. When Central answers 429,
+     that costs about ten minutes per QuarkusUnitTest class. The workflows that
+     run QuarkusUnitTest therefore also pass this file in MAVEN_CONFIG. The
+     test JVM reads -gs only from MAVEN_CMD_LINE_ARGS. The mvn script builds
+     that from MAVEN_CONFIG, not from MAVEN_ARGS. Maven 3.9 itself does not
+     read MAVEN_CONFIG, so MAVEN_ARGS still passes the file too.
 
      Some JBoss parent poms the wildfly-maven-plugin pulls in declare the public
      groups on repository.jboss.org and list them ahead of Maven Central for a
