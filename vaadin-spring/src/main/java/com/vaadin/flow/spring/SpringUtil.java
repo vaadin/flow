@@ -54,25 +54,31 @@ public class SpringUtil {
      * @return the value of the property, or {@code null} if it is not set
      */
     static String getVaadinProperty(Environment env, String parameterName) {
-        return env.getProperty(getVaadinPropertyName(env, parameterName));
+        String property = "vaadin." + parameterName;
+        String value = env.getProperty(upperCaseToDashSeparated(property));
+        if (value == null) {
+            value = env.getProperty(property);
+        }
+        return value;
     }
 
     /**
      * Gets the name under which {@link #getVaadinProperty(Environment, String)}
-     * finds the value of a Vaadin parameter, for naming it in messages.
+     * reads the value of a Vaadin parameter, for naming it in messages.
      *
      * @param env
      *            the Spring environment
      * @param parameterName
      *            the name of the Vaadin parameter, without the {@code vaadin.}
      *            prefix
-     * @return the dash-separated property name if it is set, otherwise the name
-     *         as is
+     * @return the dash-separated property name if it has a value, otherwise the
+     *         given name with the {@code vaadin.} prefix
      */
     static String getVaadinPropertyName(Environment env, String parameterName) {
         String property = "vaadin." + parameterName;
         String dashSeparated = upperCaseToDashSeparated(property);
-        return env.containsProperty(dashSeparated) ? dashSeparated : property;
+        return env.getProperty(dashSeparated) != null ? dashSeparated
+                : property;
     }
 
     private static String upperCaseToDashSeparated(String value) {
