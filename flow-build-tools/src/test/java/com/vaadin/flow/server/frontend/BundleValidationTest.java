@@ -223,7 +223,6 @@ class BundleValidationTest {
                     dependency.getValue());
         }
 
-        bundleImports.add("./generated/jar-resources/theme-util.js");
         frontendHashes.put("theme-util.js",
                 BundleValidationUtil.calculateHash(THEME_UTIL_JS));
         jarResources.put("theme-util.js", THEME_UTIL_JS);
@@ -986,10 +985,6 @@ class BundleValidationTest {
                 .put("@vaadin/router", "1.8.6");
         ArrayNode bundleImports = (ArrayNode) stats.get(BUNDLE_IMPORTS);
         bundleImports.add("@polymer/paper-checkbox/paper-checkbox.js");
-        bundleImports.add("@polymer/paper-input/paper-input.js");
-        bundleImports.add("@vaadin/grid/theme/lumo/vaadin-grid.js");
-        bundleImports
-                .add("Frontend/generated/jar-resources/dndConnector-es6.js");
 
         setupFrontendUtilsMock(stats);
 
@@ -1112,11 +1107,7 @@ class BundleValidationTest {
         ((ObjectNode) stats.get(PACKAGE_JSON_DEPENDENCIES))
                 .put("@vaadin/router", "1.8.6");
         ArrayNode bundleImports = (ArrayNode) stats.get(BUNDLE_IMPORTS);
-        bundleImports.add("@polymer/paper-checkbox/paper-checkbox.js");
-        bundleImports.add("@polymer/paper-input/paper-input.js");
         bundleImports.add("@vaadin/grid/src/vaadin-grid.js");
-        bundleImports
-                .add("Frontend/generated/jar-resources/dndConnector-es6.js");
 
         setupFrontendUtilsMock(stats);
 
@@ -2508,27 +2499,72 @@ class BundleValidationTest {
                 "In dev mode, custom 'index.html' should not require bundling");
     }
 
+    static Stream<Arguments> unusedBundleImports() {
+        return modes().flatMap(mode -> Stream.of(true, false)
+                .flatMap(applicationBundle -> Stream.of(
+                        // A project file whose import was removed, while the
+                        // file itself is still there unchanged
+                        Arguments.of(mode, applicationBundle,
+                                "Frontend/probe.ts", applicationBundle),
+                        // A module of an add-on jar that is no longer used
+                        Arguments.of(mode, applicationBundle,
+                                "Frontend/generated/jar-resources/my-addon/my-addon.js",
+                                applicationBundle),
+                        // Generated web component modules are checked
+                        // separately
+                        Arguments.of(mode, applicationBundle,
+                                "Frontend/generated/flow/web-components/my-component.js",
+                                false))));
+    }
+
     @ParameterizedTest
-    @MethodSource("modes")
-    void standardVaadinComponent_notAddedToProjectAsJar_noRebuildRequired(
-            Mode mode) throws IOException {
+    @MethodSource("unusedBundleImports")
+    void bundleHasUnusedImport_onlyApplicationBundleRebuilt(Mode mode,
+            boolean applicationBundle, String unusedImport,
+            boolean expectedRebuild) throws IOException {
         setupMode(mode);
         createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
 
+        String probeContent = "console.info('probe.ts loaded');";
+        File frontendFolder = options.getFrontendDirectory();
+        frontendFolder.mkdirs();
+        FileUtils.write(new File(frontendFolder, "probe.ts"), probeContent,
+                StandardCharsets.UTF_8);
+
         ObjectNode stats = getBasicStats();
-        ArrayNode bundleImports = (ArrayNode) stats.get(BUNDLE_IMPORTS);
-        bundleImports.add(
-                "Frontend/generated/jar-resources/vaadin-spreadsheet/vaadin-spreadsheet.js");
-        ((ObjectNode) stats.get(FRONTEND_HASHES)).put(
-                "vaadin-spreadsheet/vaadin-spreadsheet.js",
-                "e545ad23a2d1d4b3a3370a0305dd71c15bbfc645216f50c6e327bd818b7484c4");
+        ((ArrayNode) stats.get(BUNDLE_IMPORTS)).add(unusedImport);
+        ObjectNode frontendHashes = (ObjectNode) stats.get(FRONTEND_HASHES);
+        frontendHashes.put("probe.ts",
+                BundleValidationUtil.calculateHash(probeContent));
+        frontendHashes.put("my-addon/my-addon.js",
+                BundleValidationUtil.calculateHash("my-addon"));
 
         setupFrontendUtilsMock(stats);
+        if (mode.isProduction() && applicationBundle) {
+            File bundleSourceFolder = newFolder(temporaryFolder, "compiled",
+                    "config");
+            FileUtils.write(new File(bundleSourceFolder, "stats.json"),
+                    stats.toString(), StandardCharsets.UTF_8);
+            ProdBundleUtils.compressBundle(temporaryFolder,
+                    bundleSourceFolder.getParentFile());
+        } else if (!mode.isProduction() && !applicationBundle) {
+            // Only the default dev bundle of a jar
+            devBundleUtils
+                    .when(() -> DevBundleUtils.getDevBundleFolder(any(), any()))
+                    .thenReturn(new File(temporaryFolder, "no-dev-bundle"));
+            devBundleUtils.when(
+                    () -> DevBundleUtils.findBundleStatsJson(any(), any()))
+                    .thenReturn(stats.toString());
+            bundleUtils
+                    .when(() -> BundleValidationUtil.hasJarBundle(any(), any()))
+                    .thenReturn(true);
+        }
 
         boolean needsBuild = BundleValidationUtil.needsBuild(options,
                 depScanner, mode);
-        assertFalse(needsBuild,
-                "Should not require bundling if component JS is missing in jar-resources");
+        assertEquals(expectedRebuild, needsBuild, applicationBundle
+                ? "The application bundle should be rebuilt when it has an import the application no longer uses"
+                : "A default bundle has more imports than used on purpose and should be reused");
     }
 
     @ParameterizedTest
@@ -2736,10 +2772,6 @@ class BundleValidationTest {
                 .put("@vaadin/router", "1.8.6");
         ArrayNode bundleImports = (ArrayNode) stats.get(BUNDLE_IMPORTS);
         bundleImports.add("@polymer/paper-checkbox/paper-checkbox.js");
-        bundleImports.add("@polymer/paper-input/paper-input.js");
-        bundleImports.add("@vaadin/grid/theme/lumo/vaadin-grid.js");
-        bundleImports
-                .add("Frontend/generated/jar-resources/dndConnector-es6.js");
 
         File configFolder = new File(bundleSourceFolder, "config/");
         configFolder.mkdir();
@@ -2787,10 +2819,6 @@ class BundleValidationTest {
                 .put("@vaadin/router", "1.8.6");
         ArrayNode bundleImports = (ArrayNode) stats.get(BUNDLE_IMPORTS);
         bundleImports.add("@polymer/paper-checkbox/paper-checkbox.js");
-        bundleImports.add("@polymer/paper-input/paper-input.js");
-        bundleImports.add("@vaadin/grid/theme/lumo/vaadin-grid.js");
-        bundleImports
-                .add("Frontend/generated/jar-resources/dndConnector-es6.js");
 
         File configFolder = new File(bundleSourceFolder, "config/");
         configFolder.mkdir();
@@ -2836,10 +2864,6 @@ class BundleValidationTest {
                 .put("@vaadin/router", "1.8.6");
         ArrayNode bundleImports = (ArrayNode) stats.get(BUNDLE_IMPORTS);
         bundleImports.add("@polymer/paper-checkbox/paper-checkbox.js");
-        bundleImports.add("@polymer/paper-input/paper-input.js");
-        bundleImports.add("@vaadin/grid/theme/lumo/vaadin-grid.js");
-        bundleImports
-                .add("Frontend/generated/jar-resources/dndConnector-es6.js");
 
         File configFolder = new File(bundleSourceFolder, "config/");
         configFolder.mkdir();

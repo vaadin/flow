@@ -202,7 +202,8 @@ public final class BundleValidationUtil {
         }
 
         return needsBuildInternal(options, frontendDependencies,
-                statsJsonContent);
+                statsJsonContent, DevBundleUtils.getDevBundleFolder(npmFolder,
+                        options.getBuildDirectoryName()).exists());
     }
 
     private static boolean needsBuildProdBundle(Options options,
@@ -239,12 +240,24 @@ public final class BundleValidationUtil {
         }
 
         return needsBuildInternal(options, frontendDependencies,
-                statsJsonContent);
+                statsJsonContent,
+                ProdBundleUtils.getProdBundle(options.getNpmFolder()).exists());
     }
 
+    /**
+     * Checks if the bundle described by the given stats.json needs a rebuild.
+     *
+     * @param applicationBundle
+     *            {@code true} if the bundle belongs to the application,
+     *            {@code false} if it is a default bundle from a jar. A default
+     *            bundle carries more imports than an application uses on
+     *            purpose, so only an application bundle is rebuilt when it has
+     *            imports that the application no longer uses.
+     */
     private static boolean needsBuildInternal(Options options,
             FrontendDependenciesScanner frontendDependencies,
-            String statsJsonContent) throws IOException {
+            String statsJsonContent, boolean applicationBundle)
+            throws IOException {
 
         JsonNode packageJson = getPackageJson(options, frontendDependencies);
         JsonNode statsJson = JacksonUtils.readTree(statsJsonContent);
@@ -308,9 +321,18 @@ public final class BundleValidationUtil {
         ((ObjectNode) statsJson.get(FRONTEND_HASHES_STATS_KEY))
                 .remove(SERVICE_WORKER_FILES);
 
-        if (!BundleValidationUtil.frontendImportsFound(statsJson, options)) {
+        Set<String> frontendImports = collectFrontendImports(statsJson,
+                options);
+        if (!frontendImportsFound(statsJson, options, frontendImports)) {
             UsageStatistics.markAsUsed(
                     "flow/rebundle-reason-missing-frontend-import", null);
+            return true;
+        }
+
+        if (applicationBundle
+                && bundleHasUnusedImports(statsJson, frontendImports)) {
+            UsageStatistics.markAsUsed(
+                    "flow/rebundle-reason-unused-frontend-import", null);
             return true;
         }
 
@@ -800,20 +822,65 @@ public final class BundleValidationUtil {
 
     public static boolean frontendImportsFound(JsonNode statsJson,
             Options options) throws IOException {
+        return frontendImportsFound(statsJson, options,
+                collectFrontendImports(statsJson, options));
+    }
 
-        // Validate frontend requirements in flow-generated-imports.js
+    /**
+     * Collects the paths that the generated imports of the application import,
+     * in the form the bundle records them in its {@code bundleImports}.
+     */
+    private static Set<String> collectFrontendImports(JsonNode statsJson,
+            Options options) {
         final GenerateMainImports generateMainImports = new GenerateMainImports(
                 options, statsJson);
         generateMainImports.run();
-        final List<String> imports = generateMainImports.getLines().stream()
+        return generateMainImports.getLines().stream()
                 .filter(line -> line.startsWith("import"))
                 .map(BundleValidationUtil::findImportedPath)
                 .map(importString -> importString.contains("?")
                         ? importString.substring(0,
                                 importString.lastIndexOf("?"))
                         : importString)
-                .toList();
-        LinkedHashSet<String> uniqueImports = new LinkedHashSet<>(imports);
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /**
+     * Checks if the bundle has imports that the generated imports of the
+     * application no longer have, such as a removed {@code @JsModule}. Their
+     * code would still be loaded and run if the bundle were used. Modules that
+     * Flow generates into {@code generated/flow/} are left out, as some of
+     * them, such as the web component modules, are generated after this check.
+     */
+    private static boolean bundleHasUnusedImports(JsonNode statsJson,
+            Set<String> frontendImports) {
+        if (!statsJson.has("bundleImports")) {
+            return false;
+        }
+        Set<String> used = frontendImports.stream()
+                .map(BundleValidationUtil::normalizeFrontendAlias)
+                .collect(Collectors.toSet());
+        String generatedFlowFolder = normalizeFrontendAlias(
+                FrontendUtils.FRONTEND_GENERATED_FLOW_IMPORT_PATH);
+        List<String> unused = new ArrayList<>();
+        for (JsonNode bundleImport : statsJson.get("bundleImports")) {
+            String importString = normalizeFrontendAlias(
+                    bundleImport.asString());
+            if (!importString.startsWith(generatedFlowFolder)
+                    && !used.contains(importString)) {
+                unused.add(bundleImport.asString());
+            }
+        }
+        if (unused.isEmpty()) {
+            return false;
+        }
+        logChangedFiles(unused,
+                "Detected frontend imports in the bundle that are no longer used:");
+        return true;
+    }
+
+    private static boolean frontendImportsFound(JsonNode statsJson,
+            Options options, Set<String> uniqueImports) throws IOException {
         ArrayNode statsBundle = statsJson.has("bundleImports")
                 ? (ArrayNode) statsJson.get("bundleImports")
                 : JacksonUtils.createArrayNode();
@@ -1325,14 +1392,20 @@ public final class BundleValidationUtil {
     }
 
     private static boolean arrayContainsString(ArrayNode array, String string) {
-        string = string.replace("Frontend/", "./");
+        string = normalizeFrontendAlias(string);
         for (int i = 0; i < array.size(); i++) {
-            if (string.equals(
-                    array.get(i).asString().replace("Frontend/", "./"))) {
+            if (string
+                    .equals(normalizeFrontendAlias(array.get(i).asString()))) {
                 return true;
             }
         }
         return false;
+    }
+
+    // The bundle may record an import of the frontend folder with the alias
+    // or as a relative path
+    private static String normalizeFrontendAlias(String importString) {
+        return importString.replace(FrontendUtils.FRONTEND_FOLDER_ALIAS, "./");
     }
 
     public static String getStatsHash(JsonNode statsJson) {
