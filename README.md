@@ -10,7 +10,7 @@ Vaadin Flow
 
 Ask questions about Vaadin Flow in our [forum](https://vaadin.com/forum/c/flow/8).
 
-Since [Vaadin platform 23.0](https://github.com/vaadin/platform), Flow major and minor versions are aligned with platform versions:
+Since [Vaadin platform 23.0](https://github.com/vaadin/platform), Flow major and minor versions are aligned with Vaadin versions:
 
 | Branch | [Vaadin Version](https://github.com/vaadin/platform/releases) | Status                  | [Flow Version](https://github.com/vaadin/flow/releases) | Java | Node.js | Servlet / Jakarta EE | Spring Boot |
 |--------|---------------------------------------------------------------|-------------------------|---------------------------------------------------------|------|---------|----------------------|-------------|
