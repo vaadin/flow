@@ -8,13 +8,6 @@
 # sources use it.
 set -eo pipefail
 
-# Quarkus main removed QuarkusUnitTest; QuarkusExtensionTest replaces it with
-# the same API, but only exists from Quarkus 3.35.
-if grep -rqw QuarkusUnitTest vaadin-quarkus --include=*.java; then
-  grep -rlw QuarkusUnitTest vaadin-quarkus --include=*.java \
-    | xargs sed -i 's/\bQuarkusUnitTest\b/QuarkusExtensionTest/g'
-fi
-
 # Quarkus main changed the Config parameter of CodeGenProvider.shouldRun from
 # MicroProfile Config to SmallRye Config. Only the code generation provider
 # and its test are changed: other classes still get a MicroProfile Config,
