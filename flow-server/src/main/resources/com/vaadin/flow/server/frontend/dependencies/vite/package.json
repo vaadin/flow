@@ -15,7 +15,7 @@
     "@preact/signals-react": "3.13.0",
     "@rollup/plugin-replace": "6.1.0",
     "@rollup/pluginutils": "5.6.1",
-    "@babel/core": "7.29.17",
+    "@babel/core": "7.29.19",
     "@babel/types": "7.29.18",
     "@babel/plugin-transform-react-jsx-development": "7.29.17",
     "@babel/preset-react": "7.29.17",
