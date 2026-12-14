@@ -268,38 +268,6 @@ final class Jvm {
             return false;
         }
 
-        /**
-         * Whether this Mac is arm64 hardware. An Intel Mac has no
-         * {@code hw.optional.arm64}, so {@code sysctl} prints nothing there. A
-         * {@code sysctl} that cannot run answers {@code false} and is reported
-         * to {@code problems}.
-         */
-        private static boolean isAppleSilicon(List<String> problems) {
-            try {
-                Process process = new ProcessBuilder("/usr/sbin/sysctl", "-n",
-                        "hw.optional.arm64")
-                        .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-                String output;
-                try (InputStream in = process.getInputStream()) {
-                    output = new String(in.readAllBytes(),
-                            StandardCharsets.UTF_8).trim();
-                }
-                process.waitFor(5, TimeUnit.SECONDS);
-                return "1".equals(output);
-            } catch (IOException e) {
-                // Not fatal: the reported architecture stands, which at worst
-                // skips a usable arm64 JVM under Rosetta 2.
-                problems.add("could not ask sysctl for the CPU, assuming "
-                        + "the reported architecture: " + e);
-                return false;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                problems.add("interrupted asking sysctl for the CPU, "
-                        + "assuming the reported architecture");
-                return false;
-            }
-        }
-
         private static boolean differs(String mine, String theirs) {
             return mine != null && theirs != null && !mine.equals(theirs);
         }
@@ -368,6 +336,39 @@ final class Jvm {
                                     .get("LIBC")),
                     System::getenv, () -> isAppleSilicon(PROBLEMS),
                     Path.of("/"));
+
+            /**
+             * Whether this Mac is arm64 hardware. An Intel Mac has no
+             * {@code hw.optional.arm64}, so {@code sysctl} prints nothing
+             * there. A {@code sysctl} that cannot run answers {@code false} and
+             * is reported to {@code problems}.
+             */
+            private static boolean isAppleSilicon(List<String> problems) {
+                try {
+                    Process process = new ProcessBuilder("/usr/sbin/sysctl",
+                            "-n", "hw.optional.arm64")
+                            .redirectError(ProcessBuilder.Redirect.DISCARD)
+                            .start();
+                    String output;
+                    try (InputStream in = process.getInputStream()) {
+                        output = new String(in.readAllBytes(),
+                                StandardCharsets.UTF_8).trim();
+                    }
+                    process.waitFor(5, TimeUnit.SECONDS);
+                    return "1".equals(output);
+                } catch (IOException e) {
+                    // Not fatal: the reported architecture stands, which at
+                    // worst skips a usable arm64 JVM under Rosetta 2.
+                    problems.add("could not ask sysctl for the CPU, assuming "
+                            + "the reported architecture: " + e);
+                    return false;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    problems.add("interrupted asking sysctl for the CPU, "
+                            + "assuming the reported architecture");
+                    return false;
+                }
+            }
         }
     }
 
