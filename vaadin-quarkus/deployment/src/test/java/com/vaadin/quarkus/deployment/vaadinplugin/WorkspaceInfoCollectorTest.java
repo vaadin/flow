@@ -15,6 +15,7 @@
  */
 package com.vaadin.quarkus.deployment.vaadinplugin;
 
+import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
@@ -24,10 +25,13 @@ import io.quarkus.bootstrap.prebuild.CodeGenException;
 import io.quarkus.bootstrap.workspace.WorkspaceModule;
 import io.quarkus.bootstrap.workspace.WorkspaceModuleId;
 import io.quarkus.deployment.CodeGenContext;
+import io.quarkus.deployment.CodeGenProvider;
 import io.smallrye.config.Config;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -84,13 +88,6 @@ class WorkspaceInfoCollectorTest {
     }
 
     @Test
-    void shouldRun_moduleAvailableAndNothingDisabled_runs() {
-        initWithModule();
-
-        assertEquals(true, collector.shouldRun(projectDir, config));
-    }
-
-    @Test
     void shouldRun_neverInitialized_doesNotRun() {
         assertFalse(collector.shouldRun(projectDir, config),
                 "without a module there is nothing to collect");
@@ -100,10 +97,33 @@ class WorkspaceInfoCollectorTest {
     void shouldRun_vaadinBuildDisabled_doesNotRun() {
         initWithModule();
         configure("vaadin.build.enabled", false);
+        // Through the interface, as Quarkus calls it: shouldRun is a default
+        // method there, so a signature mismatch would compile and run that
+        // default instead, which returns true for an existing directory.
+        CodeGenProvider provider = collector;
 
-        assertFalse(collector.shouldRun(projectDir, config),
+        assertFalse(provider.shouldRun(projectDir, config),
                 "nothing consumes the information when the embedded plugin is "
                         + "switched off");
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = { Config.class,
+            org.eclipse.microprofile.config.Config.class })
+    void shouldRun_overloadForEachQuarkusMajor_readsTheSettings(
+            Class<?> configType) throws Exception {
+        // Quarkus 4 passes a SmallRye Config, Quarkus 3 a MicroProfile one.
+        // Looked up by exact signature: a call in source would fall back to
+        // the MicroProfile overload by widening if the SmallRye one were gone.
+        Method shouldRun = WorkspaceInfoCollector.class.getMethod("shouldRun",
+                Path.class, configType);
+        initWithModule();
+
+        assertEquals(true, shouldRun.invoke(collector, projectDir, config));
+
+        configure("vaadin.build.enabled", false);
+
+        assertEquals(false, shouldRun.invoke(collector, projectDir, config));
     }
 
     @Test
