@@ -294,6 +294,8 @@ final class Jvm {
                 return false;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                problems.add("interrupted asking sysctl for the CPU, "
+                        + "assuming the reported architecture");
                 return false;
             }
         }
