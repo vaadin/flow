@@ -60,8 +60,9 @@ public class WorkspaceInfoCollector implements CodeGenProvider {
     // CodeGenProvider passes a SmallRye Config in Quarkus 4 and a MicroProfile
     // Config in Quarkus 3. Each overload implements the method of one major,
     // so neither has @Override and one class works with both. The interface
-    // method has a default, so WorkspaceInfoCollectorTest looks both overloads
-    // up by signature to catch one that no longer matches.
+    // method has a default, so WorkspaceInfoCollectorTest calls it through
+    // the interface to catch a signature that no longer matches, and looks up
+    // each overload by exact signature to catch a missing one.
 
     /**
      * Decides whether to collect the workspace information, as called by
