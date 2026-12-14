@@ -10,7 +10,9 @@ package com.vaadin.flow.server.communication;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.List;
 
+import org.atmosphere.cpr.AtmosphereResource;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Rule;
@@ -19,12 +21,15 @@ import org.junit.rules.ExpectedException;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.DependencyList;
 import com.vaadin.flow.component.internal.UIInternals;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.MessageDigestUtil;
 import com.vaadin.flow.internal.StateTree;
+import com.vaadin.flow.router.PreserveOnRefresh;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.VaadinService;
@@ -261,6 +266,71 @@ public class ServerRpcHandlerTest {
         ui.getInternals().setSession(session);
 
         handler.handleRpc(ui, reader, request);
+    }
+
+    @Test
+    public void handleRpc_unloadBeacon_pushConnected_disconnectsPushBeforeClosingUI()
+            throws InvalidUIDLSecurityKeyException, IOException {
+        AtmosphereResource resource = Mockito.mock(AtmosphereResource.class);
+        AtmospherePushConnection pushConnection = new AtmospherePushConnection(
+                ui);
+        pushConnection.connect(resource);
+        Mockito.when(uiInternals.getPushConnection())
+                .thenReturn(pushConnection);
+        Mockito.doAnswer(invocation -> {
+            Assert.assertEquals(
+                    "Push should be disconnected before the UI is closed",
+                    AtmospherePushConnection.State.DISCONNECTED,
+                    pushConnection.getState());
+            return null;
+        }).when(ui).close();
+
+        StringReader reader = new StringReader("{\"csrfToken\": \"" + csrfToken
+                + "\", \"rpc\":[], \"UNLOAD\": true, \"clientId\":0}");
+        serverRpcHandler.handleRpc(ui, reader, request);
+
+        Mockito.verify(ui).close();
+        Mockito.verify(resource).close();
+        Assert.assertEquals(AtmospherePushConnection.State.DISCONNECTED,
+                pushConnection.getState());
+    }
+
+    @Test
+    public void handleRpc_unloadBeacon_pushNotConnected_closesUIWithoutDisconnect()
+            throws InvalidUIDLSecurityKeyException, IOException {
+        PushConnection pushConnection = Mockito.mock(PushConnection.class);
+        Mockito.when(pushConnection.isConnected()).thenReturn(false);
+        Mockito.when(uiInternals.getPushConnection())
+                .thenReturn(pushConnection);
+
+        StringReader reader = new StringReader("{\"csrfToken\": \"" + csrfToken
+                + "\", \"rpc\":[], \"UNLOAD\": true, \"clientId\":0}");
+        serverRpcHandler.handleRpc(ui, reader, request);
+
+        Mockito.verify(pushConnection, Mockito.never()).disconnect();
+        Mockito.verify(ui).close();
+    }
+
+    @Test
+    public void handleRpc_unloadBeacon_preserveOnRefresh_doesNotDisconnectPush()
+            throws InvalidUIDLSecurityKeyException, IOException {
+        PushConnection pushConnection = Mockito.mock(PushConnection.class);
+        Mockito.when(uiInternals.getPushConnection())
+                .thenReturn(pushConnection);
+        Mockito.when(uiInternals.getActiveRouterTargetsChain())
+                .thenReturn(List.of(new PreservedView()));
+
+        StringReader reader = new StringReader("{\"csrfToken\": \"" + csrfToken
+                + "\", \"rpc\":[], \"UNLOAD\": true, \"clientId\":0}");
+        serverRpcHandler.handleRpc(ui, reader, request);
+
+        Mockito.verify(pushConnection, Mockito.never()).disconnect();
+        Mockito.verify(ui, Mockito.never()).close();
+    }
+
+    @PreserveOnRefresh
+    @Tag("div")
+    private static class PreservedView extends Component {
     }
 
     private void enableDau() {
