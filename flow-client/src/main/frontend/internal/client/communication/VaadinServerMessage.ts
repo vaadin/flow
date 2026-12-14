@@ -23,7 +23,9 @@ import type { VaadinRequest } from './VaadinRequest';
  * - `applied`: the client handled the message.
  * - `discarded`: the client dropped the message without handling it: it could
  *   not be parsed, it repeated a message already handled, it was dropped while
- *   waiting for an earlier message, or the application had stopped.
+ *   waiting for an earlier message, or the application had stopped. A reply to
+ *   a request the client no longer waits for is also discarded, such as a late
+ *   reply to a copy of a request the server has already confirmed.
  * - `failed`: handling the message threw an error, so it may be applied only
  *   in part.
  */
@@ -88,7 +90,9 @@ export class VaadinServerMessage extends TypedEventTarget<VaadinServerMessageEve
   /**
    * The request this message replies to, set before `parsed`. `undefined` if
    * the server sent the message on its own, or if it repeats a reply to a
-   * request the client no longer knows.
+   * request the client no longer knows. Also `undefined` for a reply the client
+   * discards without parsing it, such as a late reply to a request the client
+   * no longer waits for.
    */
   get request(): VaadinRequest | undefined {
     return states.get(this)!.request;
