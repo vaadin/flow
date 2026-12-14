@@ -596,6 +596,27 @@ class VaadinServletServiceTest {
     }
 
     @Test
+    void requestEnd_listenerThrowsError_currentInstancesCleared()
+            throws Exception {
+        VaadinRequest request = servlet.createVaadinRequest(createRequest(
+                "http://dummy.host:8080/", "/contextpath", "/servlet", "/"));
+        VaadinResponse response = mock(VaadinResponse.class);
+        // Only exceptions are caught and logged by the event bus
+        service.getEventBus().addListener(RequestEndedEvent.class, event -> {
+            throw new AssertionError("listener");
+        });
+        service.requestStart(request, response);
+        VaadinSession.setCurrent(mocks.getSession());
+
+        assertThrows(AssertionError.class,
+                () -> service.requestEnd(request, response, null));
+
+        assertNull(VaadinSession.getCurrent());
+        assertNull(VaadinRequest.getCurrent());
+        assertNull(VaadinService.getCurrent());
+    }
+
+    @Test
     void getStaticResource_jarUrlOnJetty12_returnsUrlInsteadOfThrowing(
             @TempDir Path tempDir) throws Exception {
         // Reproduces the regression caused by Jetty 12.1.9 where

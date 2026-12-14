@@ -51,6 +51,7 @@ import com.vaadin.flow.server.ServiceException;
 import com.vaadin.flow.server.SessionExpiredException;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.VaadinRequest;
+import com.vaadin.flow.server.VaadinResponse;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.VaadinSession;
@@ -214,6 +215,39 @@ class PushHandlerTest {
         assertTrue(ended.get(0).getResponse().isEmpty());
         // The UI found under the lock is not current after the unlock
         assertNull(currentInListener.get());
+    }
+
+    @Test
+    void callWithUi_websocketRequestEndFails_sessionNotLeftCurrent()
+            throws Exception {
+        MockVaadinServletService service = new MockVaadinServletService() {
+            @Override
+            public VaadinSession findVaadinSession(VaadinRequest request) {
+                VaadinSession session = new MockVaadinSession(this);
+                VaadinSession.setCurrent(session);
+                return session;
+            }
+
+            @Override
+            public UI findUI(VaadinRequest request) {
+                return null;
+            }
+
+            @Override
+            public void requestEnd(VaadinRequest request,
+                    VaadinResponse response, VaadinSession session) {
+                throw new IllegalStateException("requestEnd");
+            }
+        };
+        // A websocket message thread starts without current instances
+        CurrentInstance.clearAll();
+
+        new PushHandler(service).callWithUi(mockWebsocketResource("1"),
+                (r, ui) -> {
+                });
+
+        assertNull(VaadinSession.getCurrent());
+        assertNull(VaadinService.getCurrent());
     }
 
     @Test

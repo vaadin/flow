@@ -409,14 +409,20 @@ public class PushHandler {
                 }
             }
         } finally {
-            try {
-                if (isWebsocket) {
+            if (isWebsocket) {
+                try {
                     service.requestEnd(vaadinRequest, null, session);
-                }
-            } catch (Exception e) {
-                getLogger().warn("Error while ending request", e);
+                } catch (Exception e) {
+                    getLogger().warn("Error while ending request", e);
 
-                // can't call ErrorHandler, we don't have a lock
+                    // can't call ErrorHandler, we don't have a lock
+                } finally {
+                    // Nothing else clears a websocket message thread, so the
+                    // session must not stay current even if requestEnd fails.
+                    // Other transports run inside VaadinService#handleRequest,
+                    // which clears when its own request ends.
+                    CurrentInstance.clearAll();
+                }
             }
         }
     }
