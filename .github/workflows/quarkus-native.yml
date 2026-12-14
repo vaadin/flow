@@ -14,8 +14,8 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   # The native image build needs a GraalVM distribution; the rest of
   # validation runs on Temurin 21, which is what the compiler targets either
-  # way. Mandrel, because it is the distribution Quarkus builds native images
-  # with by default. The latest Mandrel release for this JDK is used.
+  # way. The build uses Mandrel because Quarkus builds native images with it
+  # by default. The latest Mandrel release for this JDK is used.
   MANDREL_JAVA_VERSION: '25'
   # The same Maven flags validation.yml sets, for the same reasons. See the
   # note there. Artifacts the mirror lacked are cached under the
@@ -54,7 +54,6 @@ jobs:
         with:
           java-version: ${{ env.MANDREL_JAVA_VERSION }}
           distribution: 'mandrel'
-          version: 'mandrel-latest'
       - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: ~/.m2/repository
