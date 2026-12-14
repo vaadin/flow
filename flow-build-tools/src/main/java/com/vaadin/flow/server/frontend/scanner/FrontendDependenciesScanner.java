@@ -68,6 +68,7 @@ public interface FrontendDependenciesScanner extends Serializable {
          *            The full classpath scanning strategy ignores this flag and
          *            includes those routes.
          * @return a scanner implementation strategy
+         * @since 25.3.4
          */
         public FrontendDependenciesScanner createScanner(
                 boolean allDependenciesScan, ClassFinder finder,
