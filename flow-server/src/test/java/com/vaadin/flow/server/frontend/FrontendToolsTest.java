@@ -413,14 +413,12 @@ public class FrontendToolsTest {
                 not(containsString(vaadinHomeDir)));
         assertThat(tools.getNodeExecutable(), not(containsString(baseDir)));
 
-        assertEquals(4, tools.getNpmExecutable().size());
+        assertEquals(3, tools.getNpmExecutable().size());
         assertThat(tools.getNpmExecutable().get(0), containsString("npm"));
         assertThat(tools.getNpmExecutable().get(1),
                 containsString("--no-update-notifier"));
         assertThat(tools.getNpmExecutable().get(2),
                 containsString("--no-audit"));
-        assertThat(tools.getNpmExecutable().get(3),
-                containsString("--scripts-prepend-node-path=true"));
     }
 
     @Test
