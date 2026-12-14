@@ -129,6 +129,14 @@ final class Jvm {
         }
 
         /**
+         * What went wrong while resolving {@link #current()}, for the launch
+         * log; empty when nothing did.
+         */
+        static List<String> currentProblems() {
+            return List.copyOf(Host.PROBLEMS);
+        }
+
+        /**
          * A platform from the raw names, either a {@code release} file's
          * {@code OS_NAME} and {@code OS_ARCH} or a JVM's {@code os.name} and
          * {@code os.arch}; a missing name stays unknown, and so does the C
@@ -262,9 +270,11 @@ final class Jvm {
 
         /**
          * Whether this Mac is arm64 hardware. An Intel Mac has no
-         * {@code hw.optional.arm64}, so {@code sysctl} prints nothing there.
+         * {@code hw.optional.arm64}, so {@code sysctl} prints nothing there. A
+         * {@code sysctl} that cannot run answers {@code false} and is reported
+         * to {@code problems}.
          */
-        private static boolean isAppleSilicon() {
+        private static boolean isAppleSilicon(List<String> problems) {
             try {
                 Process process = new ProcessBuilder("/usr/sbin/sysctl", "-n",
                         "hw.optional.arm64")
@@ -279,8 +289,8 @@ final class Jvm {
             } catch (IOException e) {
                 // Not fatal: the reported architecture stands, which at worst
                 // skips a usable arm64 JVM under Rosetta 2.
-                System.err.println("could not ask sysctl for the CPU, "
-                        + "assuming the reported architecture: " + e);
+                problems.add("could not ask sysctl for the CPU, assuming "
+                        + "the reported architecture: " + e);
                 return false;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -347,12 +357,15 @@ final class Jvm {
         /** Holds {@link #current()}, so it is resolved on first use only. */
         private static final class Host {
 
+            private static final List<String> PROBLEMS = new ArrayList<>();
+
             private static final Platform CURRENT = host(
                     of(System.getProperty("os.name"),
                             System.getProperty("os.arch"),
                             release(Path.of(System.getProperty("java.home")))
                                     .get("LIBC")),
-                    System::getenv, Platform::isAppleSilicon, Path.of("/"));
+                    System::getenv, () -> isAppleSilicon(PROBLEMS),
+                    Path.of("/"));
         }
     }
 
@@ -506,7 +519,9 @@ final class Jvm {
      * skipped because it is built for another platform.
      */
     static List<Jdk> candidates(Launch.Log log) {
-        return candidates(homes(), Platform.current(), log);
+        Platform host = Platform.current();
+        Platform.currentProblems().forEach(log::line);
+        return candidates(homes(), host, log);
     }
 
     /**
