@@ -29,11 +29,13 @@ function makeRegistry(reconnectAttempts = 3, configuredHeartbeatInterval = 300) 
     endRequests: 0,
     // The order of request aborts, failed attempts and ends, as ending a
     // request re-sends.
-    requestCalls: [] as string[]
+    requestCalls: [] as string[],
+    failedPayloads: [] as Array<Record<string, unknown>>
   };
   // Whether a request is active, and whether it is an XHR left without a
-  // response that going back online aborts.
-  const request = { active: false, abortable: false };
+  // response that going offline or back online aborts, with its payload.
+  const payload: Record<string, unknown> = { rpc: [] };
+  const request = { active: false, abortable: false, payload };
   const lifecycleHandlers: StateChangeHandler[] = [];
   let state: UIState = UIState.RUNNING;
   let heartbeatInterval = 300;
@@ -75,8 +77,9 @@ function makeRegistry(reconnectAttempts = 3, configuredHeartbeatInterval = 300) 
     MessageSender: {
       sendInvocationsToServer: () => {},
       resendQueuedMessages: (attempt: number) => log.reconnectionAttempts.push(attempt),
-      failAttempt: (_payload: Record<string, unknown>, failure: VaadinRequestFailure) => {
+      failAttempt: (payload: Record<string, unknown>, failure: VaadinRequestFailure) => {
         log.requests.push(failure);
+        log.failedPayloads.push(payload);
         log.requestCalls.push(`fail:${failure.reason}`);
       },
       failPushAttempt: (failure: VaadinRequestFailure) => log.requests.push(failure),
@@ -88,7 +91,7 @@ function makeRegistry(reconnectAttempts = 3, configuredHeartbeatInterval = 300) 
         const aborted = request.abortable;
         request.abortable = false;
         log.requestCalls.push('abort');
-        return aborted ? { rpc: [] } : null;
+        return aborted ? request.payload : null;
       }
     },
     SystemErrorHandler: {
@@ -370,6 +373,7 @@ describe('DefaultConnectionStateHandler', () => {
     // Ending the request re-sends it, so the hung one is aborted and its
     // attempt reported as failed first.
     expect(registry.log.requestCalls).to.deep.equal(['abort', 'fail:network', 'end']);
+    expect(registry.log.failedPayloads[0]).to.equal(registry.request.payload);
     // The heartbeat still verifies the connection.
     expect(registry.log.heartbeatSends).to.equal(1);
     expect(getState()).to.equal(RECONNECTING);
@@ -387,6 +391,7 @@ describe('DefaultConnectionStateHandler', () => {
 
     // The attempt is reported as failed before giving up ends the request.
     expect(registry.log.requestCalls).to.deep.equal(['abort', 'fail:network', 'end']);
+    expect(registry.log.failedPayloads[0]).to.equal(registry.request.payload);
     expect(getState()).to.equal(CONNECTION_LOST);
   });
 
