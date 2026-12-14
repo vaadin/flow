@@ -15,6 +15,10 @@
  */
 package com.vaadin.flow.component.internal;
 
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serial;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -145,7 +149,9 @@ public class UIInternals implements Serializable {
      */
     public static class JavaScriptInvocation implements Serializable {
         private final String expression;
-        private final List<Object> parameters = new ArrayList<>();
+        // Written by writeObject, so that a JSON parameter keeps the Java
+        // objects that server code put into it
+        private transient List<Object> parameters = new ArrayList<>();
         private final @Nullable JsCall jsCall;
 
         /**
@@ -230,6 +236,28 @@ public class UIInternals implements Serializable {
          */
         public @Nullable JsCall getJsCall() {
             return jsCall;
+        }
+
+        /*
+         * An invocation waits for its response, or for its element to be
+         * attached, and the session can be serialized meanwhile. The parameters
+         * are written so that a JSON parameter keeps the Java objects that
+         * server code put into it. The call writes its own arguments the same
+         * way.
+         */
+
+        @Serial
+        private void writeObject(ObjectOutputStream out) throws IOException {
+            out.defaultWriteObject();
+            out.writeObject(JacksonCodec.toSerializableArguments(parameters));
+        }
+
+        @Serial
+        private void readObject(ObjectInputStream in)
+                throws IOException, ClassNotFoundException {
+            in.defaultReadObject();
+            parameters = JacksonCodec
+                    .fromSerializableArguments((List<?>) in.readObject());
         }
     }
 
