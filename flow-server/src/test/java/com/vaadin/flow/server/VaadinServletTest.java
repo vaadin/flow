@@ -34,7 +34,6 @@ import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.VaadinContextInitializer;
 import com.vaadin.pro.licensechecker.BuildType;
 import com.vaadin.pro.licensechecker.LicenseChecker;
-import com.vaadin.pro.licensechecker.LicenseException;
 
 @NotThreadSafe
 public class VaadinServletTest {
@@ -387,29 +386,11 @@ public class VaadinServletTest {
     }
 
     @Test
-    public void checkLicense_prodMode_licenseIsChecked()
+    public void checkLicense_prodMode_licenseIsNotChecked()
             throws ServletException {
         Mockito.when(configuration.isProductionMode()).thenReturn(true);
         triggerLicenseChecking();
-        licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
-                Version.getFullVersion(), BuildType.RUNTIME, null));
-    }
-
-    @Test
-    public void checkLicense_prodModeCheck_notFails() throws ServletException {
-        Mockito.when(configuration.isProductionMode()).thenReturn(true);
-        licenseChecker
-                .when(() -> LicenseChecker.checkLicense("flow",
-                        Version.getFullVersion(), BuildType.RUNTIME, null))
-                .thenThrow(new LicenseException("Test exception"));
-        try {
-            triggerLicenseChecking();
-        } catch (LicenseException e) {
-            Assert.fail(
-                    "License check should not throw exception in prod mode");
-        }
-        licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
-                Version.getFullVersion(), BuildType.RUNTIME, null));
+        licenseChecker.verifyNoInteractions();
     }
 
     private ServletConfig mockConfig() {
