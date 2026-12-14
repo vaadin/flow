@@ -251,6 +251,37 @@ class PushHandlerTest {
     }
 
     @Test
+    void callWithUi_notWebsocket_currentInstancesKeptForEnclosingRequest()
+            throws Exception {
+        MockVaadinServletService service = new MockVaadinServletService() {
+            @Override
+            public VaadinSession findVaadinSession(VaadinRequest request) {
+                return VaadinSession.getCurrent();
+            }
+
+            @Override
+            public UI findUI(VaadinRequest request) {
+                return null;
+            }
+        };
+        VaadinSession session = new MockVaadinSession(service);
+        AtmosphereResource resource = mockWebsocketResource("1");
+        when(resource.transport()).thenReturn(TRANSPORT.LONG_POLLING);
+        // The enclosing VaadinService#handleRequest has made these current
+        VaadinService.setCurrent(service);
+        VaadinSession.setCurrent(session);
+        try {
+            new PushHandler(service).callWithUi(resource, (r, ui) -> {
+            });
+
+            assertSame(session, VaadinSession.getCurrent());
+            assertSame(service, VaadinService.getCurrent());
+        } finally {
+            CurrentInstance.clearAll();
+        }
+    }
+
+    @Test
     void onConnect_websocketTransport_requestStartIsCalledOnServiceInstance() {
         VaadinServletService service = runTest((handler, resource) -> {
             when(resource.transport()).thenReturn(TRANSPORT.WEBSOCKET);

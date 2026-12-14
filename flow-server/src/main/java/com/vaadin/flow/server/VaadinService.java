@@ -2057,13 +2057,19 @@ public abstract class VaadinService implements Serializable {
                     "Can not process requests before init() has been called");
         }
         setCurrentInstances(request, response);
-        request.setAttribute(REQUEST_START_TIME_ATTRIBUTE, System.nanoTime());
-        vaadinRequestInterceptors
-                .forEach(requestInterceptor -> requestInterceptor
-                        .requestStart(request, response));
-        if (eventBus.hasListener(RequestStartedEvent.class)) {
-            eventBus.fireEvent(
-                    new RequestStartedEvent(this, request, response));
+        try {
+            request.setAttribute(REQUEST_START_TIME_ATTRIBUTE,
+                    System.nanoTime());
+            vaadinRequestInterceptors
+                    .forEach(requestInterceptor -> requestInterceptor
+                            .requestStart(request, response));
+            if (eventBus.hasListener(RequestStartedEvent.class)) {
+                eventBus.fireEvent(
+                        new RequestStartedEvent(this, request, response));
+            }
+        } catch (RuntimeException | Error e) {
+            CurrentInstance.clearAll();
+            throw e;
         }
     }
 
