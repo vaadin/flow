@@ -177,6 +177,8 @@ public interface UploadHandler extends ElementRequestHandler {
 
     /**
      * JSON response structure for rejected files.
+     * 
+     * @since 25.1
      */
     record RejectedFilesResponse(List<UploadResult.RejectedFile> rejected)
             implements
@@ -185,6 +187,8 @@ public interface UploadHandler extends ElementRequestHandler {
 
     /**
      * JSON response structure for mixed upload results.
+     * 
+     * @since 25.1
      */
     record MixedUploadResponse(List<String> accepted,
             List<UploadResult.RejectedFile> rejected)
