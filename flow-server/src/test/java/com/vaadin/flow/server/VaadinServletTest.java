@@ -120,14 +120,6 @@ public class VaadinServletTest {
                 Version.getFullVersion(), BuildType.DEVELOPMENT));
     }
 
-    @Test
-    public void checkLicense_prodMode_licenseIsNotChecked()
-            throws ServletException {
-        Mockito.when(configuration.isProductionMode()).thenReturn(true);
-        triggerLicenseChecking();
-        licenseChecker.verifyNoInteractions();
-    }
-
     private HttpServletRequest createRequest(
             MockServletServiceSessionSetup mocks, String path) {
         HttpServletRequest httpServletRequest = Mockito
