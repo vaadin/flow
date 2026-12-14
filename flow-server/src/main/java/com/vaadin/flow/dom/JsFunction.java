@@ -15,6 +15,11 @@
  */
 package com.vaadin.flow.dom;
 
+import java.io.IOException;
+import java.io.InvalidObjectException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serial;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -96,7 +101,8 @@ public final class JsFunction implements JsSnippet {
 
     private final @Nullable String body;
     private final @Nullable JsCall declaredCall;
-    private final List<@Nullable Object> captures;
+    // Written by writeObject, which keeps the Java objects in a JSON capture
+    private transient List<@Nullable Object> captures;
     private final List<String> argumentNames;
 
     private JsFunction(@Nullable String body, @Nullable JsCall declaredCall,
@@ -335,5 +341,31 @@ public final class JsFunction implements JsSnippet {
 
     private @Nullable String getFunctionId() {
         return declaredCall == null ? null : declaredCall.getFunctionId();
+    }
+
+    /*
+     * A function can be kept in the session by an initializer or a call that
+     * waits. The captures are written so that a JSON capture keeps the Java
+     * objects that server code put into it, such as a declared snippet. The
+     * function itself keeps its default form, so that an object that the
+     * captures refer back to, such as the component of a captured element, gets
+     * this same function back.
+     */
+
+    @Serial
+    private void writeObject(ObjectOutputStream out) throws IOException {
+        out.defaultWriteObject();
+        out.writeObject(JacksonCodec.toSerializableArguments(captures));
+    }
+
+    @Serial
+    private void readObject(ObjectInputStream in)
+            throws IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        if (!(in.readObject() instanceof List<?> written)) {
+            throw new InvalidObjectException("The captures are missing");
+        }
+        captures = Collections.unmodifiableList(
+                JacksonCodec.fromSerializableArguments(written));
     }
 }
