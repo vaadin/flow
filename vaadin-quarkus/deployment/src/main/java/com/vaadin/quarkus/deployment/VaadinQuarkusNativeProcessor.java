@@ -163,10 +163,12 @@ public class VaadinQuarkusNativeProcessor {
     private static final DotName JAVASCRIPT_RESULT = DotName
             .createSimple(JavaScriptResult.class);
 
-    // Visible for testing
+    // Visible for testing. The vaadin-i18n folder is listed on its own: the
+    // translation locales are found by listing it, and from Quarkus 4 on a
+    // glob that matches the files in a folder does not include the folder.
     static final List<String> NATIVE_RESOURCE_GLOBS = List.of(
-            "META-INF/VAADIN/**", "com/vaadin/**", "vaadin-i18n/**",
-            "org/atmosphere/util/version.properties",
+            "META-INF/VAADIN/**", "com/vaadin/**", "vaadin-i18n",
+            "vaadin-i18n/**", "org/atmosphere/util/version.properties",
             "META-INF/maven/com.vaadin/vaadin-core/pom.properties",
             "vaadin-featureflags.properties");
 
