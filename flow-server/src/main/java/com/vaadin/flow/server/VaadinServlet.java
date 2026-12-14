@@ -23,9 +23,6 @@ import java.util.Collections;
 import java.util.Optional;
 import java.util.Properties;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.function.DeploymentConfiguration;
@@ -37,7 +34,6 @@ import com.vaadin.flow.server.webjar.WebJarServer;
 import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.pro.licensechecker.BuildType;
 import com.vaadin.pro.licensechecker.LicenseChecker;
-import com.vaadin.pro.licensechecker.LicenseException;
 
 /**
  * The main servlet, which handles all incoming requests to the application.
@@ -102,23 +98,8 @@ public class VaadinServlet extends HttpServlet {
     }
 
     private void verifyLicense(boolean productionMode) {
-        String frameworkVersion = Version.getFullVersion();
-        if (productionMode) {
-            try {
-                LicenseChecker.checkLicense(PROJECT_NAME, frameworkVersion,
-                        BuildType.RUNTIME, null);
-            } catch (LicenseException e) {
-                getLogger().error(
-                        "No valid license found for this Vaadin version, "
-                                + "which requires an extended maintenance subscription. "
-                                + "You can get a server key or an online license checking key from "
-                                + "https://vaadin.com/myaccount/licenses#latest. "
-                                + "For distribution keys and other supported license keys, see "
-                                + "https://vaadin.com/docs/latest/flow/configuration/licenses.",
-                        e);
-            }
-        } else {
-            LicenseChecker.checkLicense(PROJECT_NAME, frameworkVersion,
+        if (!productionMode) {
+            LicenseChecker.checkLicense(PROJECT_NAME, Version.getFullVersion(),
                     BuildType.DEVELOPMENT);
         }
     }
@@ -585,9 +566,5 @@ public class VaadinServlet extends HttpServlet {
                 }
             }
         }
-    }
-
-    private static Logger getLogger() {
-        return LoggerFactory.getLogger(VaadinServlet.class.getName());
     }
 }
