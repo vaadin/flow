@@ -48,6 +48,7 @@ import com.vaadin.flow.signals.local.ValueSignal;
 import com.vaadin.flow.signals.shared.SharedListSignal;
 import com.vaadin.flow.signals.shared.SharedValueSignal;
 import com.vaadin.tests.util.MockUI;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -613,7 +614,7 @@ class ElementEffectTest {
         ValueSignal<Void> dependency = new ValueSignal<>(null);
         Signal.effect(ui, () -> {
             dependency.get();
-            throw sneakyThrow(expected);
+            throw TestUtil.sneakyThrow(expected);
         });
 
         assertEquals(1, events.size(), "Error handler should have been called");
@@ -641,7 +642,7 @@ class ElementEffectTest {
             ValueSignal<Void> dependency = new ValueSignal<>(null);
             Signal.effect(component, () -> {
                 dependency.get();
-                throw sneakyThrow(expected);
+                throw TestUtil.sneakyThrow(expected);
             });
         } finally {
             thread.setUncaughtExceptionHandler(originalHandler);
@@ -651,16 +652,6 @@ class ElementEffectTest {
                 "Uncaught exception handler should have been called");
         assertSame(expected, uncaught.get(0),
                 "The exception should be passed on as-is, without wrapping");
-    }
-
-    /**
-     * Throws the given exception without declaring it, mimicking what e.g.
-     * Kotlin or Lombok's {@code @SneakyThrows} does.
-     */
-    @SuppressWarnings("unchecked")
-    private static <T extends Throwable> RuntimeException sneakyThrow(
-            Exception exception) throws T {
-        throw (T) exception;
     }
 
     @Test
