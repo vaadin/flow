@@ -49,7 +49,6 @@ import com.vaadin.flow.server.HandlerHelper;
 import com.vaadin.flow.server.RouteRegistry;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinServlet;
-import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.auth.AccessCheckDecision;
 import com.vaadin.flow.server.auth.AccessCheckResult;
@@ -549,9 +548,13 @@ public class RequestUtil {
 
     private static VaadinServletService getVaadinService(
             HttpServletRequest request) {
-        VaadinServlet servlet = new VaadinServletContext(
-                request.getServletContext()).getAttribute(VaadinServlet.class);
-        return servlet != null ? servlet.getService() : null;
+        // Read the servlet context directly: VaadinServletContext locks the
+        // context on every read, and several matchers run for each request.
+        Object servlet = request.getServletContext()
+                .getAttribute(VaadinServlet.class.getName());
+        return servlet instanceof VaadinServlet vaadinServlet
+                ? vaadinServlet.getService()
+                : null;
     }
 
     private Logger getLogger() {
