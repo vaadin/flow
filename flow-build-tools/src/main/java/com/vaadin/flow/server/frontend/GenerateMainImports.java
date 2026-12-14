@@ -30,11 +30,11 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.frontend.scanner.CssData;
 
 /**
- * Collect generated-flow-imports content for project to use to determine if
- * dev-bundle contains all required imports.
+ * Collect generated-flow-imports content for project to use to determine if a
+ * development or production bundle has the imports the application uses, and if
+ * an application's own bundle has imports it no longer uses.
  * <p>
- * Only used when checking if dev bundle need to be rebuild in dev mode without
- * a dev server.
+ * Only used when checking if a bundle needs to be rebuilt.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  * 
