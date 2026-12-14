@@ -47,10 +47,13 @@ jobs:
         with:
           pnpm: true
       - name: Set up GraalVM
-        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        # Mandrel, not Oracle GraalVM: Quarkus 4 needs a native-image API that
+        # Oracle GraalVM 25.0 lacks (quarkusio/quarkus#58350).
+        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           java-version: ${{ env.GRAALVM_VERSION }}
-          distribution: 'graalvm'
+          distribution: 'mandrel'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: ~/.m2/repository
