@@ -14,8 +14,8 @@ Since [Vaadin platform 23.0](https://github.com/vaadin/platform), Flow major and
 
 | Branch | [Platform Version](https://github.com/vaadin/platform/releases) | [Flow Version](https://github.com/vaadin/flow/releases) | Java | Node.js | Servlet / Jakarta EE | Spring Boot |
 |--------|-----------------------------------------------------------------|---------------------------------------------------------|------|---------|----------------------|-------------|
-| 2.13   | 14.14 (LATEST commercial)                                       | 2.13                                                    | 8+   | 20+     | Servlet 3            | 2           |
-| 23.6   | 23.6 (LATEST commercial)                                        | 23.6                                                    | 11+  | 20+     | Servlet 3            | 2           |
+| 2.13   | 14.14 (LATEST 14 release)                                       | 2.13                                                    | 8+   | 20+     | Servlet 3            | 2           |
+| 23.6   | 23.6 (LATEST 23 release)                                        | 23.6                                                    | 11+  | 20+     | Servlet 3            | 2           |
 | 24.4   | 24.4 (commercially supported)                                   | 24.4                                                    | 17+  | 20+     | Jakarta EE 10        | 3           |
 | 24.7   | 24.7 (commercially supported)                                   | 24.7                                                    | 17+  | 20+     | Jakarta EE 10        | 3           |
 | 24.10  | 24.10 (LATEST 24 minor release)                                 | 24.10                                                   | 17+  | 20+     | Jakarta EE 10        | 3           |
