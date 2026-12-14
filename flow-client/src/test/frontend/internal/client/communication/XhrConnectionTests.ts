@@ -5,6 +5,18 @@ import {
   XhrConnection,
   XhrResponseHandler
 } from '../../../../../main/frontend/internal/client/communication/XhrConnection';
+import { MessageHandler } from '../../../../../main/frontend/internal/client/communication/MessageHandler';
+import {
+  MessageSender,
+  ResynchronizationState
+} from '../../../../../main/frontend/internal/client/communication/MessageSender';
+import { RequestResponseTracker } from '../../../../../main/frontend/internal/client/communication/RequestResponseTracker';
+import { UILifecycle, UIState } from '../../../../../main/frontend/internal/client/UILifecycle';
+import {
+  endEagerDependencyLoading,
+  startEagerDependencyLoading
+} from '../../../../../main/frontend/internal/client/EagerDependencyTracker';
+import { testRegistry, type TestRegistry } from '../testRegistry';
 
 function makeRegistry() {
   const calls: string[] = [];
@@ -31,10 +43,97 @@ function makeRegistry() {
         calls.push('handled');
       }
     }),
+    getMessageSender: () => ({ isStale: () => false, isAwaitingReply: () => false, replyArrived: () => {} }),
     getApplicationConfiguration: () => ({ getServiceUrl: () => '/app', getUIId: () => 7 })
   };
   return registry;
 }
+
+// A client whose sender, request tracker and message handler are the real ones,
+// so a reply runs the whole way from the XHR response to the UI. Each XHR the
+// sender makes is kept, to be answered whenever the test lets it complete.
+function makeClient() {
+  const log = { stopLoadings: 0, unrecoverableErrors: 0, connectionOks: 0, connectionFailures: 0 };
+  const xhrs: XhrResponseHandler[] = [];
+  let invocations: unknown[] = [];
+  const lifecycle = new UILifecycle();
+  lifecycle.setState(UIState.RUNNING);
+  const registry: TestRegistry = testRegistry({
+    UILifecycle: lifecycle,
+    ServerRpcQueue: {
+      isEmpty: () => invocations.length === 0,
+      toJson: () => invocations,
+      clear: () => {
+        invocations = [];
+      },
+      isFlushPending: () => false
+    },
+    XhrConnection: {
+      send: (payload: Record<string, unknown>) => {
+        const handler = new XhrResponseHandler(registry);
+        handler.setPayload(payload);
+        xhrs.push(handler);
+      }
+    },
+    ConnectionStateHandler: {
+      xhrOk: () => {
+        log.connectionOks++;
+      },
+      xhrInvalidStatusCode: () => {
+        log.connectionFailures++;
+      },
+      xhrException: () => {
+        log.connectionFailures++;
+      }
+    },
+    LoadingIndicatorStateHandler: {
+      startLoading: () => {},
+      stopLoading: () => {
+        log.stopLoadings++;
+      }
+    },
+    SystemErrorHandler: {
+      handleUnrecoverableError: () => {
+        log.unrecoverableErrors++;
+      }
+    },
+    StateTree: { prepareForResync: () => {} },
+    ConstantPool: { importFromJson: () => {} },
+    ExecuteJavaScriptProcessor: { execute: () => {} },
+    DependencyLoader: { loadDependencies: () => {} },
+    ResourceLoader: { clearLoadedResourceById: () => {} },
+    ApplicationConfiguration: { getMaxMessageSuspendTimeout: () => 1000000 },
+    PushConfiguration: { isPushEnabled: () => false }
+  });
+  // The sender registers for reconnection attempts on the tracker when created.
+  registry
+    .register('RequestResponseTracker', new RequestResponseTracker(registry))
+    .register('MessageHandler', new MessageHandler(registry))
+    .register('MessageSender', new MessageSender(registry));
+  return {
+    log,
+    xhrs,
+    registry,
+    // Sends an invocation, as a user action does.
+    act: () => {
+      invocations.push({ type: 'event' });
+      registry.getMessageSender().sendInvocationsToServer();
+    },
+    // Resends the queued messages, as a reconnect attempt does.
+    reconnect: () => registry.getRequestResponseTracker().fireReconnectionAttempt(1),
+    // The id of the last server message the client applied.
+    lastApplied: () => registry.getMessageHandler().getLastSeenServerSyncId(),
+    reply: (xhr: XhrResponseHandler, json: Record<string, unknown>) =>
+      xhr.onSuccess({ responseText: JSON.stringify(json) } as XMLHttpRequest)
+  };
+}
+
+// What the server replies to a message id it has already processed, without
+// the empty changes, which the fake state tree cannot take.
+const SYNC_ERROR = {
+  meta: { appError: { caption: 'Synchronization Error', url: null, message: null, details: null } },
+  syncId: -1
+};
 
 describe('XhrConnection', () => {
   describe('class', () => {
@@ -178,6 +277,154 @@ describe('XhrConnection', () => {
         setTimeout(resolve, 400);
       });
       expect(fake.state.sent).to.equal(sentWhenStopped);
+    });
+
+    describe('reply to a payload the client no longer waits for', () => {
+      // A request delayed in the network, a reconnect that resends its payload
+      // and gets it confirmed, and a newer request: the reply the server gives
+      // the delayed copy is a synchronization error.
+      function reconnectWhileFirstRequestIsHeld() {
+        const client = makeClient();
+        client.act(); // client id 0, held in the network
+        const held = client.xhrs[0];
+        client.reconnect();
+        client.reply(client.xhrs[1], { syncId: 0, clientId: 1 });
+        client.act(); // client id 1
+        client.reply(client.xhrs[2], { syncId: 1, clientId: 2 });
+        return { client, held };
+      }
+
+      it('keeps the UI running when the reply to a delayed copy of a confirmed payload is a sync error', () => {
+        const { client, held } = reconnectWhileFirstRequestIsHeld();
+        const stopLoadings = client.log.stopLoadings;
+        const connectionOks = client.log.connectionOks;
+
+        client.reply(held, SYNC_ERROR);
+
+        expect(client.registry.getUILifecycle().getState()).to.equal(UIState.RUNNING);
+        expect(client.log.unrecoverableErrors).to.equal(0);
+        // Not handed to the message handler at all.
+        expect(client.lastApplied()).to.equal(1);
+        expect(client.log.stopLoadings).to.equal(stopLoadings);
+        expect(client.log.connectionOks).to.equal(connectionOks);
+      });
+
+      it('does not start a reconnect when a delayed copy of a confirmed payload fails', () => {
+        const { client, held } = reconnectWhileFirstRequestIsHeld();
+
+        held.onFail({ status: 0 } as XMLHttpRequest, null);
+        held.onFail({ status: 0 } as XMLHttpRequest, new Error('network'));
+
+        expect(client.log.connectionFailures).to.equal(0);
+      });
+
+      it('leaves a newer request active until its own reply arrives', () => {
+        const { client, held } = reconnectWhileFirstRequestIsHeld();
+        client.act(); // client id 2, in flight
+        const tracker = client.registry.getRequestResponseTracker();
+        const stopLoadings = client.log.stopLoadings;
+
+        client.reply(held, SYNC_ERROR);
+        expect(tracker.hasActiveRequest()).to.be.true;
+        expect(client.log.stopLoadings).to.equal(stopLoadings);
+
+        client.reply(client.xhrs[3], { syncId: 2, clientId: 3 });
+        expect(tracker.hasActiveRequest()).to.be.false;
+        expect(client.lastApplied()).to.equal(2);
+        expect(client.registry.getMessageSender().hasQueuedMessages()).to.be.false;
+        expect(client.registry.getUILifecycle().getState()).to.equal(UIState.RUNNING);
+      });
+
+      for (const ending of ['reply', 'failure']) {
+        it(`leaves the request active when the held copy ends with a ${ending} while the reply to the resent copy is applied`, () => {
+          // An eager dependency still loading holds back applying the reply, as
+          // a slow part of handling a reply does.
+          let loading = true;
+          startEagerDependencyLoading();
+          try {
+            const client = makeClient();
+            client.act(); // client id 0, held in the network
+            const held = client.xhrs[0];
+            client.reconnect();
+            // The reply confirms the payload, then waits for the dependency.
+            client.reply(client.xhrs[1], { syncId: 0, clientId: 1 });
+            const tracker = client.registry.getRequestResponseTracker();
+            expect(tracker.hasActiveRequest()).to.be.true;
+
+            if (ending === 'reply') {
+              client.reply(held, SYNC_ERROR);
+            } else {
+              held.onFail({ status: 0 } as XMLHttpRequest, null);
+            }
+            expect(tracker.hasActiveRequest()).to.be.true;
+            expect(client.log.connectionFailures).to.equal(0);
+
+            loading = false;
+            endEagerDependencyLoading();
+            expect(tracker.hasActiveRequest()).to.be.false;
+            expect(client.lastApplied()).to.equal(0);
+            expect(client.registry.getUILifecycle().getState()).to.equal(UIState.RUNNING);
+          } finally {
+            if (loading) {
+              endEagerDependencyLoading();
+            }
+          }
+        });
+      }
+
+      it('applies the reply of a payload a resync dropped in flight, ending its request and cancelling the resync', () => {
+        const client = makeClient();
+        client.act(); // client id 0, in flight
+        // As after giving up on an out-of-order message: the resync drops the
+        // payload and waits for its request to end.
+        client.registry.getMessageSender().resynchronize();
+        expect(client.xhrs).to.have.length(1);
+
+        client.reply(client.xhrs[0], { syncId: 0, clientId: 1 });
+
+        expect(client.lastApplied()).to.equal(0);
+        expect(client.registry.getRequestResponseTracker().hasActiveRequest()).to.be.false;
+        // As before this check existed: an applied message ends a pending resync.
+        const sender = client.registry.getMessageSender();
+        expect(sender.getResynchronizationState()).to.equal(ResynchronizationState.NOT_ACTIVE);
+        expect(client.xhrs).to.have.length(1);
+      });
+
+      it('reports the failure of a payload a resync dropped in flight', () => {
+        const client = makeClient();
+        client.act(); // client id 0, in flight
+        client.registry.getMessageSender().resynchronize();
+
+        client.xhrs[0].onFail({ status: 0 } as XMLHttpRequest, null);
+
+        expect(client.log.connectionFailures).to.equal(1);
+      });
+
+      it('applies the reply to a payload a pushed message confirmed first', () => {
+        const client = makeClient();
+        client.act(); // client id 0, in flight
+        // Pushed by the server while it handled the payload, so it arrives first.
+        client.registry.getMessageHandler().handleMessage({ syncId: 0, clientId: 1, meta: { async: true } });
+        const sender = client.registry.getMessageSender();
+        expect(sender.hasQueuedMessages()).to.be.false;
+
+        client.reply(client.xhrs[0], { syncId: 1, clientId: 1 });
+
+        expect(client.lastApplied()).to.equal(1);
+        expect(client.registry.getRequestResponseTracker().hasActiveRequest()).to.be.false;
+        expect(sender.getResynchronizationState()).to.equal(ResynchronizationState.NOT_ACTIVE);
+        expect(client.xhrs).to.have.length(1);
+      });
+
+      it('still stops the UI on an application error replying to a pending payload', () => {
+        const client = makeClient();
+        client.act(); // client id 0
+
+        client.reply(client.xhrs[0], SYNC_ERROR);
+
+        expect(client.log.unrecoverableErrors).to.equal(1);
+        expect(client.registry.getUILifecycle().getState()).to.equal(UIState.TERMINATED);
+      });
     });
 
     it('refuses to send a payload holding a dom node reference', () => {
