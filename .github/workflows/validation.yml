@@ -1534,7 +1534,7 @@ jobs:
           # are reported.
           cancelled=$(jq -r '[to_entries[] | select(.value.result == "cancelled") | .key] | join(", ")' <<<"$_NEEDS")
           if [ -n "$cancelled" ]; then
-            failed="$failed (after $cancelled was cancelled or timed out)"
+            failed="$failed (cancelled or timed out: $cancelled)"
           fi
           branch=${_BRANCH_REF#refs/heads/}
           commit_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"
