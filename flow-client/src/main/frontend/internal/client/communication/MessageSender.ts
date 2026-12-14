@@ -66,7 +66,17 @@ export class MessageSender {
 
   #pushPendingMessage: Payload | null = null;
 
+  // A payload pending over push that is sent over XHR once the connection only
+  // receives. It is in no queue, so it is tracked here until another payload is
+  // sent over XHR.
+  #unqueuedXhrMessage: Payload | null = null;
+
   #messageQueue: Payload[] = [];
+
+  // The payload transmitted last over XHR, until a reply to it arrives. Each
+  // transmission starts the active request or takes it over, so while this is
+  // set, an active request is still waiting for that reply.
+  #awaitingReply: Payload | null = null;
 
   #resendMessageTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -243,13 +253,22 @@ export class MessageSender {
       // server confirms it.
       Console.debug('send PUSH');
       this.#pushPendingMessage = payload;
+      this.#awaitingReply = null;
       this.#push.push(payload);
     } else {
       Console.debug('send XHR');
+      this.#unqueuedXhrMessage = this.#messageQueue.includes(payload) ? null : payload;
       this.#resetTimer();
-      this.#registry.getXhrConnection().send(payload);
+      this.#sendXhr(payload);
       this.#scheduleResend(payload);
     }
+  }
+
+  // Every transmission of a payload over XHR goes through here, so that the
+  // payload counts as awaiting a reply, whatever made the client send it.
+  #sendXhr(payload: Payload): void {
+    this.#awaitingReply = payload;
+    this.#registry.getXhrConnection().send(payload);
   }
 
   #resetTimer(): void {
@@ -268,7 +287,7 @@ export class MessageSender {
       // has not been processed, the reconnection-attempt listener resends.
       if (!this.#registry.getRequestResponseTracker().hasActiveRequest()) {
         this.#registry.getRequestResponseTracker().startRequest();
-        this.#registry.getXhrConnection().send(payload);
+        this.#sendXhr(payload);
       }
     }, timeout);
   }
@@ -414,6 +433,53 @@ export class MessageSender {
 
   hasQueuedMessages(): boolean {
     return this.#messageQueue.length !== 0;
+  }
+
+  /**
+   * Checks whether the client no longer waits for a reply to a sent payload.
+   * That is the case once the server has confirmed it, or once the client has
+   * dropped it, for example for a resynchronization. A reply to such a payload
+   * arrives when an earlier copy of it was delayed in the network.
+   *
+   * @param payload - a payload sent over XHR
+   * @returns true if the payload is no longer pending; false otherwise
+   */
+  isStale(payload: Payload): boolean {
+    const clientId = payload[CLIENT_TO_SERVER_ID];
+    return (
+      typeof clientId === 'number' &&
+      clientId < this.#clientToServerMessageId &&
+      payload !== this.#unqueuedXhrMessage &&
+      payload !== this.#pushPendingMessage &&
+      !this.#messageQueue.includes(payload)
+    );
+  }
+
+  /**
+   * Checks whether the active request is still waiting for a reply to the given
+   * payload. That can be the case for a stale payload too: a message pushed
+   * before the reply can confirm it, and a resynchronization can drop it while
+   * it is in flight.
+   *
+   * @param payload - a payload sent over XHR
+   * @returns true if a request is active, the payload was transmitted last, and
+   *          no reply to it has arrived since; false otherwise
+   */
+  isAwaitingReply(payload: Payload): boolean {
+    return payload === this.#awaitingReply && this.#registry.getRequestResponseTracker().hasActiveRequest();
+  }
+
+  /**
+   * Records that a reply to a payload sent over XHR has arrived. The active
+   * request then no longer waits for a reply, even while the reply is still
+   * being applied.
+   *
+   * @param payload - the payload the reply answers
+   */
+  replyArrived(payload: Payload): void {
+    if (payload === this.#awaitingReply) {
+      this.#awaitingReply = null;
+    }
   }
 }
 
