@@ -20,12 +20,12 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -534,6 +534,34 @@ public class DataCommunicatorTest {
         dataCommunicator.setViewportRange(0, 50);
         // Should not throw IndexOutOfBoundsException
         fakeClientCommunication();
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, 0, 50", "false, 0, 50", "true, 50, 0", "false, 50, 0" })
+    void staleViewportAfterDataEmptied_noIndexOutOfBounds(
+            boolean dataProviderWithParallelStream, int viewportStart,
+            int staleViewportStart) {
+        this.dataProviderWithParallelStream = dataProviderWithParallelStream;
+        dataCommunicator.setDataProvider(createDataProvider(), null);
+        dataCommunicator.setViewportRange(viewportStart, 50);
+        fakeClientCommunication();
+
+        dataCommunicator.setDataProvider(
+                DataProvider.ofCollection(new ArrayList<Item>()), null);
+        fakeClientCommunication();
+
+        // The client scrolled before it received the empty data set and
+        // requests a range that no longer exists
+        lastSet = null;
+        dataCommunicator.setViewportRange(staleViewportStart, 50);
+        fakeClientCommunication();
+        assertTrue(lastSet == null || lastSet.isEmpty(),
+                "Expected no items for the stale range, got " + lastSet);
+
+        dataCommunicator.setDataProvider(createDataProvider(), null);
+        dataCommunicator.setViewportRange(0, 50);
+        fakeClientCommunication();
+        assertEquals(Range.withLength(0, 50), lastSet);
     }
 
     @ParameterizedTest
@@ -1396,11 +1424,11 @@ public class DataCommunicatorTest {
 
         verify(dataProvider, times(3)).fetch(queryCaptor.capture());
 
-        List<Item> items = stream.collect(Collectors.toList());
+        List<Item> items = stream.toList();
         assertEquals(30, items.size());
 
-        assertEquals(IntStream.range(0, 30).mapToObj(Item::new)
-                .collect(Collectors.toList()), items);
+        assertEquals(IntStream.range(0, 30).mapToObj(Item::new).toList(),
+                items);
 
         List<Query> allQueries = queryCaptor.getAllValues();
         assertEquals(3, allQueries.size());
@@ -1446,11 +1474,11 @@ public class DataCommunicatorTest {
 
         verify(dataProvider).fetch(queryCaptor.capture());
 
-        List<Item> items = stream.collect(Collectors.toList());
+        List<Item> items = stream.toList();
         assertEquals(50, items.size());
 
-        assertEquals(IntStream.range(0, 50).mapToObj(Item::new)
-                .collect(Collectors.toList()), items);
+        assertEquals(IntStream.range(0, 50).mapToObj(Item::new).toList(),
+                items);
 
         Query query = queryCaptor.getValue();
         assertEquals(0, query.getOffset());
@@ -1476,11 +1504,11 @@ public class DataCommunicatorTest {
 
         verify(dataProvider).fetch(queryCaptor.capture());
 
-        List<Item> items = stream.collect(Collectors.toList());
+        List<Item> items = stream.toList();
         assertEquals(42, items.size());
 
-        assertEquals(IntStream.range(10, 52).mapToObj(Item::new)
-                .collect(Collectors.toList()), items);
+        assertEquals(IntStream.range(10, 52).mapToObj(Item::new).toList(),
+                items);
 
         Query query = queryCaptor.getValue();
         assertEquals(10, query.getOffset());
@@ -1508,11 +1536,11 @@ public class DataCommunicatorTest {
 
         verify(dataProvider).fetch(queryCaptor.capture());
 
-        List<Item> items = stream.collect(Collectors.toList());
+        List<Item> items = stream.toList();
         assertEquals(123, items.size());
 
-        assertEquals(IntStream.range(0, 123).mapToObj(Item::new)
-                .collect(Collectors.toList()), items);
+        assertEquals(IntStream.range(0, 123).mapToObj(Item::new).toList(),
+                items);
 
         List<Query> allQueries = queryCaptor.getAllValues();
         assertEquals(1, allQueries.size());

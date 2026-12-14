@@ -33,16 +33,32 @@ import com.vaadin.flow.component.dependency.JavaScript;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.dependency.StyleSheet;
 import com.vaadin.flow.component.internal.DependencyList;
+import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.dom.DomListenerRegistration;
 import com.vaadin.flow.dom.Element;
+import com.vaadin.flow.dom.Element.ElementJs;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.function.SerializableConsumer;
+import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.internal.CssBundler;
+import com.vaadin.flow.internal.JsStringFallbacks;
+import com.vaadin.flow.internal.StateNode;
+import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.internal.UrlUtil;
+import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
+import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
+import com.vaadin.flow.js.internal.JsWithExecutionContext;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.ContentSecurityPolicyViolationException;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.shared.Registration;
 import com.vaadin.flow.shared.ui.Dependency;
@@ -148,15 +164,17 @@ public class Page implements Serializable {
      * Adds the given style sheet to the page and ensures that it is loaded
      * successfully.
      * <p>
-     * Relative URLs are interpreted as relative to the static web resources
-     * directory. So if the {@code url} value is {@code "some.js"} and
+     * Relative URLs are resolved against the page's base URI, which is the
+     * Vaadin servlet mapping path. So if the {@code url} value is
+     * {@code "some.js"}, the servlet is mapped to the context root and
      * {@code src/main/webapp} is used as a location for static web resources
-     * (which is the default location) then the file system path for the
+     * (which is the default location), then the file system path for the
      * resource should be {@code src/main/webapp/some.js}.
      * <p>
      * You can prefix the URL with {@code context://} to make it relative to the
      * context path or use an absolute URL to refer to files outside the
-     * frontend directory.
+     * frontend directory. The {@code context://} and {@code base://} rules of
+     * {@link StyleSheet#value()} apply here as well.
      * <p>
      * For component related style sheet dependencies, you should use the
      * {@link StyleSheet @StyleSheet} annotation.
@@ -176,15 +194,17 @@ public class Page implements Serializable {
      * Adds the given style sheet to the page and ensures that it is loaded
      * successfully.
      * <p>
-     * Relative URLs are interpreted as relative to the static web resources
-     * directory. So if the {@code url} value is {@code "some.js"} and
+     * Relative URLs are resolved against the page's base URI, which is the
+     * Vaadin servlet mapping path. So if the {@code url} value is
+     * {@code "some.js"}, the servlet is mapped to the context root and
      * {@code src/main/webapp} is used as a location for static web resources
-     * (which is the default location) then the file system path for the
+     * (which is the default location), then the file system path for the
      * resource should be {@code src/main/webapp/some.js}.
      * <p>
      * You can prefix the URL with {@code context://} to make it relative to the
      * context path or use an absolute URL to refer to files outside the
-     * frontend directory.
+     * frontend directory. The {@code context://} and {@code base://} rules of
+     * {@link StyleSheet#value()} apply here as well.
      * <p>
      * For component related style sheet dependencies, you should use the
      * {@link StyleSheet @StyleSheet} annotation.
@@ -277,15 +297,17 @@ public class Page implements Serializable {
      * Adds the given JavaScript to the page and ensures that it is loaded
      * successfully.
      * <p>
-     * Relative URLs are interpreted as relative to the static web resources
-     * directory. So if the {@code url} value is {@code "some.js"} and
+     * Relative URLs are resolved against the page's base URI, which is the
+     * Vaadin servlet mapping path. So if the {@code url} value is
+     * {@code "some.js"}, the servlet is mapped to the context root and
      * {@code src/main/webapp} is used as a location for static web resources
-     * (which is the default location) then the file system path for the
+     * (which is the default location), then the file system path for the
      * resource should be {@code src/main/webapp/some.js}.
      * <p>
      * You can prefix the URL with {@code context://} to make it relative to the
      * context path or use an absolute URL to refer to files outside the
-     * frontend directory.
+     * frontend directory. The {@code context://} and {@code base://} rules of
+     * {@link JavaScript#value()} apply here as well.
      * <p>
      * For component related JavaScript dependencies, you should use the
      * {@link JavaScript @JavaScript} annotation.
@@ -304,15 +326,17 @@ public class Page implements Serializable {
      * Adds the given JavaScript to the page and ensures that it is loaded
      * successfully.
      * <p>
-     * Relative URLs are interpreted as relative to the static web resources
-     * directory. So if the {@code url} value is {@code "some.js"} and
+     * Relative URLs are resolved against the page's base URI, which is the
+     * Vaadin servlet mapping path. So if the {@code url} value is
+     * {@code "some.js"}, the servlet is mapped to the context root and
      * {@code src/main/webapp} is used as a location for static web resources
-     * (which is the default location) then the file system path for the
+     * (which is the default location), then the file system path for the
      * resource should be {@code src/main/webapp/some.js}.
      * <p>
      * You can prefix the URL with {@code context://} to make it relative to the
      * context path or use an absolute URL to refer to files outside the
-     * frontend directory.
+     * frontend directory. The {@code context://} and {@code base://} rules of
+     * {@link JavaScript#value()} apply here as well.
      * <p>
      * For component related JavaScript dependencies, you should use the
      * {@link JavaScript @JavaScript} annotation.
@@ -331,10 +355,12 @@ public class Page implements Serializable {
      * Adds the given JavaScript to the page and ensures that it is loaded
      * successfully.
      * <p>
-     * Relative URLs are interpreted as relative to the static web resources
-     * directory. You can prefix the URL with {@code context://} to make it
-     * relative to the context path or use an absolute URL to refer to files
-     * outside the frontend directory.
+     * Relative URLs are resolved against the page's base URI, which is the
+     * Vaadin servlet mapping path. You can prefix the URL with
+     * {@code context://} to make it relative to the context path or use an
+     * absolute URL to refer to files outside the frontend directory. The
+     * {@code context://} and {@code base://} rules of
+     * {@link JavaScript#value()} apply here as well.
      * <p>
      * The {@code type} parameter selects the kind of {@code <script>} tag the
      * browser receives: {@link JavaScript.Type#SCRIPT} renders a classic
@@ -411,14 +437,82 @@ public class Page implements Serializable {
      * {@code Promise} of the {@code expression} is completed. It behaves like
      * other dependencies ({@link #addJavaScript(String)},
      * {@link #addJsModule(String)}, etc.)
-     *
+     * <p>
+     * The browser compiles the expression from a string, which a Content
+     * Security Policy without {@code unsafe-eval} blocks. Use
+     * {@link #addDynamicImport(JsFunction)} with a function declared by a
+     * {@link JsSnippets} interface to keep the JavaScript in the bundle.
      *
      * @param expression
      *            the JavaScript expression which return a Promise
+     * @see #addDynamicImport(JsFunction)
      * @since 2.1
+     * @throws ContentSecurityPolicyViolationException
+     *             in the {@link ContentSecurityPolicyMode#STRICT} Content
+     *             Security Policy mode, unless the string is declared in an
+     *             interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}
      */
     public void addDynamicImport(String expression) {
+        JsCall fallback = JsStringFallbacks.findDeclaredFunction(expression,
+                new Object[0]);
+        if (fallback != null) {
+            addDynamicImport(JsFunction.ofDeclaredCall(fallback));
+            return;
+        }
+        ContentSecurityPolicyViolationReporter
+                .reportStringDynamicImport(expression);
         addDependency(new Dependency(Type.DYNAMIC_IMPORT, expression));
+    }
+
+    /**
+     * Adds a dynamic import that calls the given function, which is supposed to
+     * return a JavaScript {@code Promise}.
+     * <p>
+     * No change will be applied on the client side until the resulting
+     * {@code Promise} is completed, as with {@link #addDynamicImport(String)}.
+     * Unlike that method, which sends an expression that the browser compiles,
+     * this one sends a function value, so a function declared by a
+     * {@link JsSnippets} interface and obtained from
+     * {@link JsSnippets#of(Class)} loads without anything being compiled in the
+     * browser:
+     *
+     * <pre>
+     * &#64;JsDefinition
+     * public interface ReportEditorJs extends JsSnippets {
+     *     &#64;JsExpression("return import('./report-editor/report-editor.js');")
+     *     JsFunction loadEditor();
+     * }
+     *
+     * page.addDynamicImport(JsSnippets.of(ReportEditorJs.class).loadEditor());
+     * // Defined by the time it is attached, as the import blocks later changes
+     * layout.add(new ReportEditor());
+     * </pre>
+     *
+     * The build puts the expression into the bundle, where the bundler can
+     * split a module imported with a literal path into a file of its own that
+     * is loaded only when the import runs. A path starting with {@code ./}
+     * names a file in the frontend folder or in {@code META-INF/frontend} of a
+     * jar, as for {@link com.vaadin.flow.component.dependency.JsModule}.
+     * <p>
+     * A function that is added again with the same captured values is loaded
+     * only once. The function cannot capture an element or a component,
+     * attached or not, as the browser loads dependencies before it applies the
+     * changes of the same round trip, and a detached element cannot be
+     * referenced. This is checked for a capture itself and for what a
+     * collection, a map, an array or a captured function holds. Bean properties
+     * are only checked for attached elements; a detached one in a bean is sent
+     * as {@code null}, as it is for any other value sent to the browser.
+     *
+     * @param dynamicImport
+     *            the function that returns a Promise, not {@code null}
+     * @throws IllegalArgumentException
+     *             if the function captures an element or a component, as
+     *             described above
+     * @since 25.4
+     */
+    public void addDynamicImport(JsFunction dynamicImport) {
+        addDependency(new Dependency(dynamicImport));
     }
 
     /**
@@ -428,12 +522,13 @@ public class Page implements Serializable {
      * that the method declares, with the arguments of the call as its
      * parameters.
      * <p>
-     * The interface is annotated with {@link JsDefinition}, and each of its
-     * methods declares the JavaScript it runs with {@link JsExpression}:
+     * The interface is annotated with {@link JsDefinition}, which is what the
+     * build finds it by, extends {@link JsInvokers}, and each of its methods
+     * declares the JavaScript it runs with {@link JsExpression}:
      *
      * <pre>
      * &#64;JsDefinition
-     * public interface ClipboardJs extends Serializable {
+     * public interface ClipboardJs extends JsInvokers {
      *     &#64;JsExpression("return navigator.clipboard.readText()")
      *     PendingJavaScriptResult readText();
      * }
@@ -450,16 +545,34 @@ public class Page implements Serializable {
      * <code>return</code> value the same way. It runs on nothing in particular
      * - page JavaScript works on globals - where the JavaScript of
      * {@link Element#executeJs(Class)} runs on the element it was obtained
-     * from.
+     * from. So every method of the interface is annotated with
+     * {@link JsExpression}, even when {@link Element#executeJs(Class)} would
+     * call the method of the same name on the element for a method without it.
      * <p>
      * What differs from an expression is that nothing about the JavaScript is
-     * decided at the call site: the build collects the declarations of every
-     * JavaScript definition into the bundle, and the client runs the collected
+     * decided at the call site: the build collects the declarations of the
+     * JavaScript definitions into the bundle, and the client runs the collected
      * function after looking it up by an identifier of the JavaScript itself.
-     * No expression is sent and none is compiled in the browser, so the call
-     * works under a content security policy without <code>unsafe-eval</code>,
-     * and what declared the JavaScript in Java is not sent to a production
-     * browser either.
+     * An optimized production build collects only the definitions it can reach
+     * from the entry points of the application; see {@link JsDefinition} for
+     * how to keep one that it does not reach. No expression is sent and none is
+     * compiled in the browser, so the call works under a content security
+     * policy without <code>unsafe-eval</code>, and what declared the JavaScript
+     * in Java is not sent to a production browser either.
+     * <p>
+     * A call of a method that has an {@link Element}, another
+     * {@link com.vaadin.flow.dom.Node} or a
+     * {@link com.vaadin.flow.component.Component} parameter without
+     * {@link OptionalElement} is held while that element is not attached or not
+     * visible, as described for {@link #executeModuleJs(Class)}. This method
+     * refuses an interface with a method that has more than one such parameter,
+     * since the owner of a call would be ambiguous. Neither applies to a method
+     * annotated with {@link OptionalElement}, whose calls have no owner.
+     * {@link Element#executeJs(Class)} accepts such an interface, since the
+     * element always owns its calls.
+     * <p>
+     * To call the functions of a JavaScript module, use
+     * {@link #executeModuleJs(Class)}.
      *
      * @param <T>
      *            the JavaScript definition type
@@ -469,15 +582,178 @@ public class Page implements Serializable {
      *         JavaScript through, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, or has a method that can not be
-     *             answered
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, has a method that is
+     *             not annotated with {@link JsExpression}, or has a method that
+     *             is not annotated with {@link OptionalElement} and has more
+     *             than one element parameter without it
      * @since 25.4
      */
-    public <T> T executeJs(Class<T> definitionType) {
-        // Queued the way an expression given to the page is, so that the two
-        // reach the client in the order they were made
+    public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
         return JsDefinitionProxy.create(definitionType,
-                ui.getInternals()::addJavaScriptInvocation);
+                JsDefinitionProxy.Role.PAGE, this::scheduleJsCall);
+    }
+
+    /**
+     * Returns an instance of the given interface that queues calls to the
+     * functions of a JavaScript module. In the JavaScript of a call, the module
+     * is <code>this</code>.
+     * <p>
+     * Use this method when the JavaScript you call is in a module, for example
+     * the connector of a component. Use {@link #executeJs(Class)} when the
+     * JavaScript works on global objects, such as <code>document</code> or
+     * <code>navigator</code>. The differences between the two methods are:
+     * <ul>
+     * <li>Here, <code>this</code> is the module. With
+     * {@link #executeJs(Class)}, <code>this</code> is not a particular
+     * object.</li>
+     * <li>Here, a method without {@link JsExpression} calls the function of the
+     * module with the same name. {@link #executeJs(Class)} refuses such a
+     * method.</li>
+     * <li>The interface extends {@link JsModuleInvokers} here, and
+     * {@link JsInvokers} for {@link #executeJs(Class)}. One interface can not
+     * be used with both methods.</li>
+     * </ul>
+     * Everything else works the same way: the arguments, the return types, how
+     * the build collects the JavaScript, and that no JavaScript is compiled in
+     * the browser.
+     * <p>
+     * Calling a method of the instance adds a call to the queue. The queued
+     * calls are sent to the browser with the response to the current request,
+     * and run there, unless they are held for a hidden element as described
+     * below. In the JavaScript, <code>this</code> is the module, and the
+     * arguments of the method are <code>$0</code>, <code>$1</code> and so on. A
+     * method without {@link JsExpression} calls the function of the module that
+     * has the same name, as <code>this.name(...)</code>. A method with
+     * {@link JsExpression} runs that JavaScript instead, for example to call a
+     * function with other arguments, or more than one function.
+     *
+     * <pre>
+     * &#64;JsDefinition
+     * // The module: this in the JavaScript of each method
+     * &#64;JsDefinitionImport(from = "./grid-connector.js")
+     * // Another module: formatRow can be used by name
+     * &#64;JsDefinitionImport(from = "./grid-format.js", exports = "formatRow")
+     * public interface GridConnectorJs extends JsModuleInvokers {
+     *
+     *     // runs this.initLazy($0) before the grid calls of the same round
+     *     // trip; call it while the grid is attached, or $0 is null
+     *     void initLazy(&#64;OptionalElement Element grid);
+     *
+     *     &#64;JsExpression("this.setRowFormatter($0, formatRow)")
+     *     void useRowFormatter(Element grid);
+     * }
+     *
+     * page.executeModuleJs(GridConnectorJs.class).initLazy(grid.getElement());
+     * </pre>
+     *
+     * The interface must:
+     * <ul>
+     * <li>be annotated with {@link JsDefinition},</li>
+     * <li>extend {@link JsModuleInvokers}, and no other marker interface,</li>
+     * <li>when it declares methods, name its module with
+     * {@link JsDefinitionImport}<code>(from = ...)</code>, without
+     * <code>defaultExport</code>, <code>namespace</code> or
+     * <code>exports</code>. This import is required, and only one import of the
+     * interface can be written this way.</li>
+     * <li>not be annotated with {@link JsStringFallback}.</li>
+     * </ul>
+     * Imports are not inherited. When methods are declared in an interface that
+     * the definition extends, that interface needs its own import without
+     * names, and its methods run with that module as <code>this</code>. An
+     * interface that declares no methods, such as a definition that only
+     * inherits them, must not have any {@link JsDefinitionImport}.
+     * <p>
+     * If a method has an {@link Element}, another
+     * {@link com.vaadin.flow.dom.Node} or a
+     * {@link com.vaadin.flow.component.Component} parameter without
+     * {@link OptionalElement}, that element is the owner of the call, unless
+     * the method itself is annotated with {@link OptionalElement}. The call is
+     * held on the server while its owner is not attached or not visible, so a
+     * call for a hidden component does not send its data to the browser. The
+     * call is queued when the response is written while the owner is attached.
+     * If the owner is detached before that, the call waits until the owner is
+     * attached again. Once queued, the call is held while the owner is hidden,
+     * and discarded if the owner is detached. It is queued like a call made on
+     * the owner with {@link Element#executeJs(Class)}, in the order the calls
+     * of the owner were made, and its answer is ignored while the owner is
+     * disabled, as for such a call. An interface with a method that has more
+     * than one such parameter is refused, since the owner would be ambiguous.
+     * <p>
+     * Whether a call survives a detach of its owner thus depends on whether a
+     * response was written between the call and the detach, which the
+     * application cannot tell. So after the owner is attached again, do not
+     * rely on the calls made before it was detached: set the owner up again on
+     * attach. A call that waited for the owner to be attached again is queued
+     * ahead of the owner calls made by attach listeners. A setup call made on
+     * attach and owned by the same element therefore runs after it, and a call
+     * that needs that setup can fail in the browser.
+     * <p>
+     * To run a setup call before the other calls of an element, such as one
+     * that installs a connector, annotate its element parameter with
+     * {@link OptionalElement}. If no other parameter owns it, the call has no
+     * owner. It is then queued when it is made. It runs ahead of the element
+     * calls of the same round trip and of the calls that waited for the element
+     * to be attached again. It is not held while the element is hidden, so it
+     * must not carry component data. See {@link OptionalElement} for an element
+     * parameter that does not own the call, and for a method whose calls have
+     * no owner.
+     * <p>
+     * An {@link Element} argument that does not own the call is sent as
+     * <code>null</code> when the element is not attached at the time the call
+     * is sent. A method without {@link JsExpression} passes that
+     * <code>null</code> on, so when the module function can not take it,
+     * declare the method with {@link JsExpression} and check the argument
+     * there, for example
+     * <code>&#64;JsExpression("if ($1) this.linkLegend($0, $1)")</code>.
+     * <p>
+     * The interface can import other modules too. Each of these imports must
+     * set <code>defaultExport</code>, <code>namespace</code> or
+     * <code>exports</code>, and the JavaScript of a method uses what it imports
+     * by those names. See {@link JsModuleInvokers} for when the modules are
+     * loaded.
+     * <p>
+     * When the build can not find the file of a module that the interface
+     * imports, including the module that is <code>this</code>, the build fails.
+     * See {@link JsDefinitionImport} for which files the build checks.
+     *
+     * @param <T>
+     *            the type of the interface
+     * @param definitionType
+     *            the interface that describes the module, not <code>null</code>
+     * @return an instance of the interface, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if the interface does not follow the rules above, if a method
+     *             returns something other than <code>void</code>,
+     *             <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, or if a method that is
+     *             not annotated with {@link OptionalElement} has more than one
+     *             element parameter without it
+     * @since 25.4
+     */
+    public <T extends JsModuleInvokers> T executeModuleJs(
+            Class<T> definitionType) {
+        return JsDefinitionProxy.createModuleInvokers(definitionType,
+                this::scheduleJsCall);
+    }
+
+    /**
+     * Schedules a call made through a JavaScript definition. A call that has an
+     * owner element is scheduled the way a call made on that element is, so it
+     * is held while the element is not attached or not visible. Any other call
+     * is queued the way an expression given to the page is, so that the two
+     * reach the client in the order they were made.
+     */
+    private PendingJavaScriptResult scheduleJsCall(JsCall call) {
+        StateNode owner = JsDefinitionProxy.findCallOwner(call);
+        if (owner == null) {
+            return ui.getInternals().addJavaScriptInvocation(call);
+        }
+        return PendingJavaScriptInvocation.schedule(owner,
+                new JavaScriptInvocation(call, call.getExpression(),
+                        call.parametersFor(null)));
     }
 
     // When updating JavaDocs here, keep in sync with Element.executeJavaScript
@@ -517,19 +793,41 @@ public class Page implements Serializable {
      * <code>'prefix' + $0</code> instead of <code>'prefix$0'</code> and
      * <code>value[$0]</code> instead of <code>value.$0</code> since JavaScript
      * variables aren't evaluated inside strings or property names.
+     * <p>
+     * The expression is sent to the browser and compiled there, which a content
+     * security policy without <code>unsafe-eval</code> does not allow, so the
+     * {@link ContentSecurityPolicyMode} of the application reports or refuses
+     * the call. {@link #executeJs(Class)} runs JavaScript that is declared in
+     * Java and collected into the bundle instead, and sends no expression.
      *
      * @param expression
      *            the JavaScript expression to invoke
      * @param parameters
-     *            parameters to pass to the expression
+     *            parameters to pass to the expression, or <code>null</code> for
+     *            no parameters
      * @return a pending result that can be used to get a value returned from
      *         the expression
+     * @see #executeJs(Class)
      * @since 25.0
+     * @throws ContentSecurityPolicyViolationException
+     *             in the {@link ContentSecurityPolicyMode#STRICT} Content
+     *             Security Policy mode, unless the string is declared in an
+     *             interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}
      */
+    @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
             Object... parameters) {
+        Object[] arguments = parameters == null ? new Object[0] : parameters;
+        JsCall fallback = JsStringFallbacks.findDeclaredCall(expression,
+                arguments);
+        if (fallback != null) {
+            return ui.getInternals().addJavaScriptInvocation(fallback);
+        }
+        ContentSecurityPolicyViolationReporter.reportStringExecuteJs(expression,
+                arguments.length);
         return ui.getInternals().addJavaScriptInvocation(
-                new JavaScriptInvocation(expression, parameters));
+                new JavaScriptInvocation(expression, arguments));
     }
 
     /**
@@ -540,12 +838,14 @@ public class Page implements Serializable {
      * @param expression
      *            the JavaScript expression to execute
      * @param parameters
-     *            parameters to pass to the expression
+     *            parameters to pass to the expression, or <code>null</code> for
+     *            no parameters
      * @return a pending result that can be used to get a value returned from
      *         the expression
      * @since 2.0
      */
     @Deprecated
+    @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
             Serializable[] parameters) {
         return executeJs(expression, (Object[]) parameters);
@@ -634,15 +934,7 @@ public class Page implements Serializable {
     private void ensureResizeListener() {
         if (resizeReceiver == null) {
             // "republish" on the UI element, so can be listened with core APIs
-            ui.getElement().executeJs("""
-                        const el = this;
-                        window.addEventListener('resize', evt => {
-                            const event = new Event("window-resize");
-                            event.w = document.documentElement.clientWidth;
-                            event.h = document.documentElement.clientHeight;
-                            el.dispatchEvent(event);
-                        });
-                    """);
+            ui.getElement().executeJs(ElementJs.class).forwardWindowResize();
             resizeReceiver = ui.getElement()
                     .addEventListener("window-resize", e -> {
                         int w = e.getEventData().get("event.w").intValue();
@@ -655,7 +947,7 @@ public class Page implements Serializable {
                             new ArrayList<>(resizeListeners)
                                     .forEach(l -> l.browserWindowResized(evt));
                         }
-                    }).addEventData("event.w").addEventData("event.h")
+                    }).addEventDataPath("event.w").addEventDataPath("event.h")
                     .debounce(300).allowInert();
         }
     }
@@ -831,10 +1123,7 @@ public class Page implements Serializable {
         // The vaadin-redirect-pending event might be useful to block other
         // client side
         // reload/redirection triggered by other components, for example Vite.
-        executeJs(
-                "window.dispatchEvent(new CustomEvent('vaadin-redirect-pending', {detail: {url: $0}})); "
-                        + "if ($1 == '_self') this.stopApplication(); window.open($0, $1)",
-                url, windowName);
+        executeJs(NavigationJs.class).open(url, windowName);
     }
 
     /**
@@ -986,7 +1275,7 @@ public class Page implements Serializable {
      * @since 25.4
      */
     @JsDefinition
-    public interface PageJs extends Serializable {
+    public interface PageJs extends JsInvokers {
 
         /**
          * The address the browser is at.
@@ -1033,6 +1322,40 @@ public class Page implements Serializable {
          */
         @JsExpression("return document.dir")
         PendingJavaScriptResult readDirection();
+    }
+
+    /**
+     * What this page runs to open a URL, as a JavaScript definition for
+     * {@link #executeJs(Class)}. Kept apart from {@link PageJs} since it
+     * reaches the execution context of the client and does not check the URL,
+     * which {@link #open(String, String)} does before calling it.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     * 
+     * @since 25.4
+     */
+    @JsDefinition
+    public interface NavigationJs extends JsInvokers {
+
+        /**
+         * Opens a URL in the window with the given name, after telling the
+         * client that a redirect is pending. Opening it in this window stops
+         * the application first, so that the client does not try to talk to the
+         * server while the page unloads.
+         *
+         * @param url
+         *            the URL to open
+         * @param windowName
+         *            the name of the window to open it in, or
+         *            <code>_self</code> for this window
+         */
+        @JsExpression("""
+                window.dispatchEvent(new CustomEvent('vaadin-redirect-pending', {detail: {url: $0}}));
+                if ($1 == '_self') $executionContext.stopApplication();
+                window.open($0, $1);
+                """)
+        @JsWithExecutionContext
+        void open(String url, String windowName);
     }
 
     /**

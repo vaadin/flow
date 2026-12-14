@@ -44,6 +44,15 @@ env:
   _HEAD_REF: ${{ github.head_ref }}
   _HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   _PR_NUMBER: ${{ github.event.number }}
+  # The same Maven flags validation.yml sets, for the same reasons. See the
+  # note there. Artifacts the mirror lacked are cached under the
+  # central-direct id from the global settings file. A build without that file
+  # treats them as unavailable and checks each one again online.
+  MAVEN_ARGS: >-
+    -gs ${{ github.workspace }}/.github/maven/settings.xml
+    -Daether.connector.http.retryHandler.count=3
+    -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504,403
+    -Daether.connector.http.connectionMaxTtl=25
 
 jobs:
   snapshot:
@@ -56,8 +65,13 @@ jobs:
     #
     # The label has to be present for both event types, and a `labeled` event
     # for some other label must not start a build of its own.
+    #
+    # Only in vaadin/flow: a copy of this repository that has the organization
+    # secrets would otherwise deploy its own build to the shared snapshot
+    # repository.
     if: >-
-      !github.event.pull_request.head.repo.fork
+      github.repository == 'vaadin/flow'
+      && !github.event.pull_request.head.repo.fork
       && contains(github.event.pull_request.labels.*.name, 'snapshot build')
       && (github.event.action != 'labeled' || github.event.label.name == 'snapshot build')
     timeout-minutes: 90
@@ -135,12 +149,24 @@ jobs:
               ;;
           esac
           echo "version=$base.$qualifier-SNAPSHOT" >> $GITHUB_OUTPUT
+          # The platform shares Flow's major and minor version, so the vaadin-bom
+          # to pair the snapshot with is the snapshot of the branch it is built
+          # on: 25.4.my-thing-SNAPSHOT goes with vaadin-bom 25.4-SNAPSHOT.
+          echo "platform-version=$base-SNAPSHOT" >> $GITHUB_OUTPUT
       - name: Set the snapshot version
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           echo "Building $VERSION" | tee -a $GITHUB_STEP_SUMMARY
           ./scripts/computeMatrix.js set-version --version="$VERSION"
+      - name: Route Gradle through the Central mirror
+        # The deploy below builds flow-gradle-plugin, which exec-maven-plugin
+        # builds with Gradle, as in the unit-tests job in validation.yml.
+        # Without this, its plugin resolution goes to Central via the Plugin
+        # Portal and fails with 429.
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
       - name: Build and deploy the snapshot
         id: deploy
         env:
@@ -186,6 +212,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
+          PLATFORM_VERSION: ${{ steps.version.outputs.platform-version }}
           DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
         run: |
           marker='<!-- flow-pr-snapshot -->'
@@ -236,11 +263,19 @@ jobs:
                 <type>pom</type>
                 <scope>import</scope>
               </dependency>
+              <!-- After flow-bom, so that its Flow version wins -->
+              <dependency>
+                <groupId>com.vaadin</groupId>
+                <artifactId>vaadin-bom</artifactId>
+                <version>$PLATFORM_VERSION</version>
+                <type>pom</type>
+                <scope>import</scope>
+              </dependency>
             </dependencies>
           </dependencyManagement>
           \`\`\`
 
-          Import \`flow-bom\` before \`vaadin-bom\` for it to win over the platform's Flow version.
+          Replace the application's own \`vaadin-bom\` import with these two rather than adding them next to it: with two \`vaadin-bom\` imports, the first one decides the platform version. \`flow-bom\` has to come before \`vaadin-bom\`: Maven takes the first version it finds for an artifact, so the other order leaves the platform's own Flow version in use. \`$PLATFORM_VERSION\` is the unreleased platform snapshot of the same minor version as this one, so this also moves the application off its released platform version.
           </details>
           EOF
           # One comment per pull request, edited in place, so a series of pushes

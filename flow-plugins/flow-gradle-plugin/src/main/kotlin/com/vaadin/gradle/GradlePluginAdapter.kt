@@ -263,6 +263,10 @@ internal class GradlePluginAdapter private constructor(
         )
     }
 
+    @Deprecated(
+        "use frontendOutputDirectory instead",
+        replaceWith = ReplaceWith("frontendOutputDirectory()")
+    )
     override fun webpackOutputDirectory(): File = frontendOutputDirectory()
 
     override fun frontendOutputDirectory(): File =
@@ -332,6 +336,9 @@ internal class GradlePluginAdapter private constructor(
 
     override fun isNpmExcludeWebComponents(): Boolean =
         config.npmExcludeWebComponents.get()
+
+    override fun isNpmAllowExoticVersions(): Boolean =
+        config.npmAllowExoticVersions.get()
 
     override fun checkRuntimeDependency(
         groupId: String,

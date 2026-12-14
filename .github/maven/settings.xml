@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Global Maven settings for CI, passed with -gs in MAVEN_ARGS so that every
+     mvn a workflow starts, including the ones tests fork, reads it. Workflows
+     that run QuarkusUnitTest also pass it in MAVEN_CONFIG, see below. The user
+     settings setup-java writes still apply on top.
+
+     Central rate-limits by client IP, and GitHub-hosted runners share their IP
+     ranges with every other project on GitHub, so a validation run's parallel
+     jobs get 429 answers from repo.maven.apache.org. Artifacts are therefore
+     read from Google's mirror of Central first, which serves the same
+     artifacts without that limit.
+
+     The mirror is not a <mirror> of central: a mirror replaces Central, and
+     Google syncs from Central with a delay, so an artifact that was released
+     minutes ago is missing there and the build fails. Instead an active
+     settings profile redefines the repository central with the mirror's URL
+     and adds Central itself after it as central-direct. Settings profile
+     repositories come before the repositories of the poms, so Maven asks the
+     mirror first and falls back to Central, and then to the pom repositories,
+     when the mirror answers 404. Only artifacts the mirror does not have yet
+     are downloaded from Central.
+
+     The mirror keeps the id central because Maven records in
+     _remote.repositories which repository id each cached file came from, and
+     trusts a cached file only when a repository with that id is configured.
+     Files from the mirror are recorded as central, so the cached
+     ~/.m2/repository stays valid for builds that do not read this file.
+
+     BOM imports are an exception. While Maven builds the project model, the
+     root pom's central repository replaces the mirror. That leaves
+     central-direct first, so BOMs are downloaded from Central and recorded as
+     central-direct. A resolver that does not read this file does not know that
+     id, and checks each such BOM again on Central. When Central answers 429,
+     that costs about ten minutes per QuarkusUnitTest class. The workflows that
+     run QuarkusUnitTest therefore also pass this file in MAVEN_CONFIG. The
+     test JVM reads -gs only from MAVEN_CMD_LINE_ARGS. The mvn script builds
+     that from MAVEN_CONFIG, not from MAVEN_ARGS. Maven 3.9 itself does not
+     read MAVEN_CONFIG, so MAVEN_ARGS still passes the file too.
+
+     Some JBoss parent poms the wildfly-maven-plugin pulls in declare the public
+     groups on repository.jboss.org and list them ahead of Maven Central for a
+     few BOMs. When that host is slow or answers 503, every such artifact waits
+     through the resolver's retries before falling back to Central, which costs
+     the JBoss EAP dev loop job 7 to 11 minutes of its test budget. Everything
+     the build resolves through them is also on Central, so they are read from
+     the Central mirror instead. A mirror matches repository ids, not hosts:
+     the list holds every id the build's dependency poms give those groups
+     under. -->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+  <mirrors>
+    <mirror>
+      <id>jboss-public-via-central</id>
+      <mirrorOf>jboss-public-repository-group,jboss-public-repository,jboss,JBoss-Archive,nexus,public-jboss,public-jboss-plugins</mirrorOf>
+      <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+    </mirror>
+  </mirrors>
+  <profiles>
+    <profile>
+      <id>google-mirror-first</id>
+      <repositories>
+        <repository>
+          <id>central</id>
+          <name>Google Cloud Storage mirror of Maven Central</name>
+          <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+          <releases>
+            <enabled>true</enabled>
+          </releases>
+          <snapshots>
+            <enabled>false</enabled>
+          </snapshots>
+        </repository>
+        <repository>
+          <id>central-direct</id>
+          <name>Maven Central, for artifacts the mirror does not have yet</name>
+          <url>https://repo.maven.apache.org/maven2/</url>
+          <releases>
+            <enabled>true</enabled>
+          </releases>
+          <snapshots>
+            <enabled>false</enabled>
+          </snapshots>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>central</id>
+          <name>Google Cloud Storage mirror of Maven Central</name>
+          <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+          <releases>
+            <enabled>true</enabled>
+          </releases>
+          <snapshots>
+            <enabled>false</enabled>
+          </snapshots>
+        </pluginRepository>
+        <pluginRepository>
+          <id>central-direct</id>
+          <name>Maven Central, for plugins the mirror does not have yet</name>
+          <url>https://repo.maven.apache.org/maven2/</url>
+          <releases>
+            <enabled>true</enabled>
+          </releases>
+          <snapshots>
+            <enabled>false</enabled>
+          </snapshots>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>google-mirror-first</activeProfile>
+  </activeProfiles>
+</settings>

@@ -40,12 +40,26 @@ import com.vaadin.flow.router.internal.RouteUtil;
 public final class MenuConfiguration {
 
     private static final String STATISTICS_DYNAMIC_MENU_ENTRIES = "flow/dynamic-menu-entries";
+    private static final String STATISTICS_DYNAMIC_MENU_ENTRIES_TREE = "flow/dynamic-menu-entries-tree";
 
     /**
      * Collect ordered list of menu entries for menu population. All client
      * views are collected and any accessible server views.
+     * <p>
+     * Can be called without a current request, e.g. in {@code UI.access}, as
+     * long as there is a current UI. The access controls then check access
+     * without a request. The default {@code NavigationAccessControl} treats the
+     * user as anonymous and includes only views that allow anonymous access.
+     * The Spring integration finds the logged-in user through the session.
+     * <p>
+     * A current {@link com.vaadin.flow.server.VaadinService} is required. If it
+     * is current but there is neither a current UI nor a current request, e.g.
+     * in {@code VaadinSession.access}, no server views are included.
      *
      * @return ordered list of {@link MenuEntry} instances
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
      */
     public static List<MenuEntry> getMenuEntries() {
         UsageStatistics.markAsUsed(STATISTICS_DYNAMIC_MENU_ENTRIES, null);
@@ -61,11 +75,65 @@ public final class MenuConfiguration {
      *            locale to use for ordering. null for default locale.
      *
      * @return ordered list of {@link MenuEntry} instances
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
+     * @see #getMenuEntries()
      */
     public static List<MenuEntry> getMenuEntries(Locale locale) {
         UsageStatistics.markAsUsed(STATISTICS_DYNAMIC_MENU_ENTRIES, null);
         return MenuRegistry.collectMenuItemsList(locale).stream()
                 .map(MenuConfiguration::createMenuEntry).toList();
+    }
+
+    /**
+     * Collect the menu entries as a hierarchy for menu population, nested
+     * according to the route hierarchy.
+     * <p>
+     * The same views as {@link #getMenuEntries()} are returned, but as a tree:
+     * server views are nested under
+     * {@link com.vaadin.flow.router.Menu#parent() @Menu(parent)} when it is
+     * defined, and otherwise according to
+     * {@link com.vaadin.flow.router.RouteParent @RouteParent} (with URL-prefix
+     * walking as fallback, which does not nest views under the index route of
+     * the application or of a {@link com.vaadin.flow.router.RoutePrefix}
+     * layout). Only root entries are returned; the descendants are reachable
+     * via {@link MenuEntry#children()}.
+     * <p>
+     * Hilla/TypeScript client views have no server-side route hierarchy and are
+     * always returned as root entries without children.
+     *
+     * @return ordered list of root {@link MenuEntry} instances with nested
+     *         children
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
+     * @since 25.4
+     */
+    public static List<MenuEntry> getMenuEntriesTree() {
+        UsageStatistics.markAsUsed(STATISTICS_DYNAMIC_MENU_ENTRIES_TREE, null);
+        return MenuRegistry.collectMenuItemsTree().stream()
+                .map(MenuConfiguration::createMenuTreeEntry).toList();
+    }
+
+    /**
+     * Collect the menu entries as a hierarchy for menu population, nested
+     * according to the route hierarchy.
+     *
+     * @param locale
+     *            locale to use for ordering. null for default locale.
+     * @return ordered list of root {@link MenuEntry} instances with nested
+     *         children
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
+     * @see #getMenuEntriesTree()
+     * @since 25.4
+     */
+    public static List<MenuEntry> getMenuEntriesTree(Locale locale) {
+        UsageStatistics.markAsUsed(STATISTICS_DYNAMIC_MENU_ENTRIES_TREE, null);
+        return MenuRegistry.collectMenuItemsTree(locale).stream()
+                .map(MenuConfiguration::createMenuTreeEntry).toList();
     }
 
     /**
@@ -183,5 +251,13 @@ public final class MenuConfiguration {
                                 : viewInfo.title()),
                 viewInfo.menu().order(), viewInfo.menu().icon(),
                 viewInfo.menu().menuClass());
+    }
+
+    private static MenuEntry createMenuTreeEntry(AvailableViewInfo viewInfo) {
+        MenuEntry entry = createMenuEntry(viewInfo);
+        List<MenuEntry> children = viewInfo.children().stream()
+                .map(MenuConfiguration::createMenuTreeEntry).toList();
+        return new MenuEntry(entry.path(), entry.title(), entry.order(),
+                entry.icon(), entry.menuClass(), children);
     }
 }

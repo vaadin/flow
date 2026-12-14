@@ -43,7 +43,6 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import com.googlecode.gentyref.GenericTypeReflector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
@@ -143,8 +142,7 @@ public class VaadinServletContextInitializer
             "com/nimbusds", "elemental/util", "org/reflections",
             "org/aopalliance", "org/objectweb",
 
-            "com/vaadin/hilla", "com/vaadin/copilot")
-            .collect(Collectors.toList());
+            "com/vaadin/hilla", "com/vaadin/copilot").toList();
 
     /**
      * Packages that should be scanned by default and can't be overriden by a
@@ -160,9 +158,11 @@ public class VaadinServletContextInitializer
                     Element.class.getPackage().getName(),
                     Route.class.getPackage().getName(),
                     IndexHtmlRequestHandler.class.getPackage().getName(),
-                    "com.vaadin.shrinkwrap", "com.vaadin.copilot.startup",
-                    "com.vaadin.hilla.startup")
-            .collect(Collectors.toList());
+                    // named as a string, as the dev server is not on the
+                    // class path of a production application
+                    "com.vaadin.base.devserver", "com.vaadin.shrinkwrap",
+                    "com.vaadin.copilot.startup", "com.vaadin.hilla.startup")
+            .toList();
 
     /**
      * Packages marked by the user to be scanned exclusively.
@@ -355,7 +355,7 @@ public class VaadinServletContextInitializer
 
                     List<Class<?>> routeClasses = findByAnnotation(
                             routePackages, Route.class, RouteAlias.class)
-                            .collect(Collectors.toList());
+                            .toList();
 
                     if (devModeCachingEnabled) {
                         ReloadCache.routePackages = routeClasses.stream()
@@ -445,11 +445,10 @@ public class VaadinServletContextInitializer
                 RouteConfiguration routeConfiguration,
                 Class<? extends Component> configuredNavigationTarget,
                 Class<? extends Component> navigationTarget) {
-            if (GenericTypeReflector.isSuperType(navigationTarget,
-                    configuredNavigationTarget)) {
+            if (navigationTarget.isAssignableFrom(configuredNavigationTarget)) {
                 return true;
-            } else if (GenericTypeReflector.isSuperType(
-                    configuredNavigationTarget, navigationTarget)) {
+            } else if (configuredNavigationTarget
+                    .isAssignableFrom(navigationTarget)) {
                 routeConfiguration.removeRoute(configuredNavigationTarget);
                 routeConfiguration.setAnnotatedRoute(navigationTarget);
                 return true;
@@ -750,24 +749,8 @@ public class VaadinServletContextInitializer
     public VaadinServletContextInitializer(ApplicationContext context) {
         appContext = context;
 
-        String neverScanProperty = appContext.getEnvironment()
-                .getProperty("vaadin.blocked-packages");
-        if (neverScanProperty == null) {
-            neverScanProperty = appContext.getEnvironment()
-                    .getProperty("vaadin.blacklisted-packages");
-            if (neverScanProperty != null) {
-                getLogger().warn(
-                        "vaadin.blacklisted-packages is deprecated and may not be supported in the future. Use vaadin.blocked-packages instead.");
-            }
-        }
-        List<String> neverScan;
-        if (neverScanProperty == null) {
-            neverScan = Collections.emptyList();
-        } else {
-            neverScan = Arrays.stream(neverScanProperty.split(","))
-                    .map(pkg -> pkg.replace('.', '/').trim())
-                    .collect(Collectors.toList());
-        }
+        List<String> neverScan = getBlockedPackages(
+                appContext.getEnvironment());
 
         String onlyScanProperty = appContext.getEnvironment()
                 .getProperty("vaadin.allowed-packages");
@@ -786,7 +769,7 @@ public class VaadinServletContextInitializer
         } else {
             customScanOnly = Arrays.stream(onlyScanProperty.split(","))
                     .map(onlyPackage -> onlyPackage.replace('/', '.').trim())
-                    .collect(Collectors.toList());
+                    .toList();
             customLoader = new CustomResourceLoader(appContext);
         }
 
@@ -794,6 +777,47 @@ public class VaadinServletContextInitializer
             getLogger().warn(
                     "vaadin.blocked-packages is ignored because both vaadin.allowed-packages and vaadin.blocked-packages have been set.");
         }
+    }
+
+    /**
+     * Creates the resource loader that development mode reads classes through
+     * when it scans the whole class path, which it does when
+     * {@code vaadin.allowed-packages} is not set. The loader skips the
+     * libraries that are never scanned, the packages in
+     * {@code vaadin.blocked-packages}, and what the
+     * {@code META-INF/VAADIN/package.properties} of a jar or module leaves out.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param resourceLoader
+     *            the resource loader to read the classes with
+     * @param environment
+     *            the environment to read the blocked packages from
+     * @return the filtering resource loader
+     * @since 25.4
+     */
+    public static ResourceLoader createClassPathScanLoader(
+            ResourceLoader resourceLoader, Environment environment) {
+        return new CustomResourceLoader(resourceLoader,
+                getBlockedPackages(environment));
+    }
+
+    private static List<String> getBlockedPackages(Environment environment) {
+        String neverScanProperty = environment
+                .getProperty("vaadin.blocked-packages");
+        if (neverScanProperty == null) {
+            neverScanProperty = environment
+                    .getProperty("vaadin.blacklisted-packages");
+            if (neverScanProperty != null) {
+                getLogger().warn(
+                        "vaadin.blacklisted-packages is deprecated and may not be supported in the future. Use vaadin.blocked-packages instead.");
+            }
+        }
+        if (neverScanProperty == null) {
+            return Collections.emptyList();
+        }
+        return Arrays.stream(neverScanProperty.split(","))
+                .map(pkg -> pkg.replace('.', '/').trim()).toList();
     }
 
     @Override
@@ -981,7 +1005,7 @@ public class VaadinServletContextInitializer
                 .getBeanNamesForType(VaadinScanPackages.class).length > 0) {
             VaadinScanPackages packages = appContext
                     .getBean(VaadinScanPackages.class);
-            packagesList = packages.getScanPackages();
+            packagesList = packages.scanPackages();
 
         }
         if (!packagesList.isEmpty()) {
@@ -995,12 +1019,11 @@ public class VaadinServletContextInitializer
     }
 
     private List<String> getLookupPackages() {
-        return Stream
-                .concat(getDefaultPackages().stream(),
-                        Stream.of("com.vaadin.hilla.frontend",
-                                "com.vaadin.flow.component.polymertemplate.rpc",
-                                "com.vaadin.base.devserver"))
-                .collect(Collectors.toList());
+        return Stream.concat(getDefaultPackages().stream(),
+                Stream.of("com.vaadin.hilla.frontend",
+                        "com.vaadin.flow.component.polymertemplate.rpc",
+                        "com.vaadin.base.devserver"))
+                .toList();
     }
 
     private static void collectHandleTypes(Class<?> clazz,
@@ -1034,7 +1057,7 @@ public class VaadinServletContextInitializer
 
         private final PrefixTree scanAlways = new PrefixTree(DEFAULT_SCAN_ONLY
                 .stream().map(packageName -> packageName.replace('.', '/'))
-                .collect(Collectors.toList()));
+                .toList());
 
         /**
          * If true, only filter based on the package.properties in jar/module.
