@@ -24,7 +24,7 @@ import io.quarkus.bootstrap.prebuild.CodeGenException;
 import io.quarkus.bootstrap.workspace.WorkspaceModule;
 import io.quarkus.bootstrap.workspace.WorkspaceModuleId;
 import io.quarkus.deployment.CodeGenContext;
-import org.eclipse.microprofile.config.Config;
+import io.smallrye.config.Config;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -104,6 +104,17 @@ class WorkspaceInfoCollectorTest {
         assertFalse(collector.shouldRun(projectDir, config),
                 "nothing consumes the information when the embedded plugin is "
                         + "switched off");
+    }
+
+    @Test
+    void shouldRun_microProfileConfig_readsTheSameSettings() {
+        initWithModule();
+        configure("vaadin.build.enabled", false);
+
+        // The other tests pass a SmallRye Config, as Quarkus 4 does; Quarkus 3
+        // passes a MicroProfile Config to the other overload.
+        assertFalse(collector.shouldRun(projectDir,
+                (org.eclipse.microprofile.config.Config) config));
     }
 
     @Test
