@@ -168,6 +168,8 @@ public interface ClickNotifier<T extends Component> extends Serializable {
      * them from a string.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
+     * 
+     * @since 25.4
      */
     @JsDefinition
     interface ClickFiltersJs extends JsSnippets {
