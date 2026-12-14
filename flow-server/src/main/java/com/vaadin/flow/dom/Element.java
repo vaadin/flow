@@ -61,20 +61,21 @@ import com.vaadin.flow.dom.impl.ThemeListImpl;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
-import com.vaadin.flow.internal.DiscardAwareExecution;
-import com.vaadin.flow.internal.ExecutionContext;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JavaScriptSemantics;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.StateNode;
+import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.internal.nodefeature.ElementAttributeMap;
 import com.vaadin.flow.internal.nodefeature.SignalBindingFeature;
 import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractStreamResource;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
@@ -908,6 +909,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 24.8
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyJson(String name, BaseJsonNode value) {
@@ -934,6 +936,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 4.0
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyBean(String name, Object value) {
@@ -2063,13 +2066,23 @@ public class Element extends Node<Element> {
      * @since 25.0
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
-     *             Security Policy mode
+     *             Security Policy mode, unless the string is declared in an
+     *             interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}
      */
     public PendingJavaScriptResult executeJs(String expression,
             @Nullable Object @Nullable... parameters) {
-        ContentSecurityPolicyViolationReporter.reportStringJavaScript();
-        return scheduleExecuteJs(expression,
-                parameters == null ? new @Nullable Object[0] : parameters);
+        @Nullable
+        Object[] arguments = parameters == null ? new @Nullable Object[0]
+                : parameters;
+        JsCall fallback = JsStringFallbacks.findDeclaredCall(expression,
+                arguments);
+        if (fallback != null) {
+            return scheduleJsCall(fallback);
+        }
+        ContentSecurityPolicyViolationReporter.reportStringExecuteJs(expression,
+                arguments.length);
+        return scheduleExecuteJs(expression, arguments);
     }
 
     /**
@@ -2080,19 +2093,27 @@ public class Element extends Node<Element> {
      * arguments of the call as its parameters.
      * <p>
      * The interface is annotated with {@link JsDefinition}, which is what the
-     * build finds it by, extends {@link JsInvokers}, and each of its methods
-     * declares the JavaScript it runs with {@link JsExpression}:
+     * build finds it by, and extends {@link JsInvokers}. Each of its methods
+     * declares the JavaScript it runs with {@link JsExpression}, or leaves the
+     * annotation out to call the method of the same name on this element, with
+     * the arguments of the call:
      *
      * <pre>
      * &#64;JsDefinition
      * public interface GreeterJs extends JsInvokers {
      *     &#64;JsExpression("window.alert($0)")
      *     void showGreeting(String greeting);
+     *
+     *     // Runs return this.showPopover();
+     *     void showPopover();
      * }
      *
      * element.executeJs(GreeterJs.class).showGreeting("Hello");
      * </pre>
      *
+     * See {@link JsCall#declaredExpression(java.lang.reflect.Method)} for which
+     * methods call the element method and the JavaScript they run.
+     * <p>
      * The declared JavaScript runs the way an expression given to
      * {@link #executeJs(String, Object...)} does: in an <code>async</code>
      * JavaScript method, with this element available as <code>this</code> and
@@ -2105,12 +2126,17 @@ public class Element extends Node<Element> {
      * handlers already converted to that type.
      * <p>
      * What differs is that nothing about the JavaScript is decided at the call
-     * site: the build collects the declarations of every JavaScript definition
+     * site: the build collects the declarations of the JavaScript definitions
      * into the bundle, and the client runs the collected function after looking
-     * it up by an identifier of the JavaScript itself. No expression is sent
-     * and none is compiled in the browser, so the call works under a content
-     * security policy without <code>unsafe-eval</code>, and what declared the
-     * JavaScript in Java is not sent to a production browser either.
+     * it up by an identifier of the JavaScript itself. An optimized production
+     * build collects only the definitions it can reach from the entry points of
+     * the application; see {@link JsDefinition} for how to keep one that it
+     * does not reach. No expression is sent and none is compiled in the
+     * browser, so the call works under a content security policy without
+     * <code>unsafe-eval</code>, and what declared the JavaScript in Java is not
+     * sent to a production browser either. A method without
+     * {@link JsExpression} is the exception: the JavaScript it runs is a call
+     * of the method of the same name, so that name is in the bundle.
      * <p>
      * The scheduled invocation carries the call as a {@link JsCall}, so a
      * driver of the client side that can not run JavaScript can recognize it,
@@ -2141,14 +2167,20 @@ public class Element extends Node<Element> {
      *         JavaScript through, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsSnippets}, or has
-     *             a method that can not be answered
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, has a method that
+     *             declares no JavaScript, or has a method annotated with
+     *             {@link OptionalElement}
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
-        return JsDefinitionProxy.create(definitionType, this::scheduleJsCall);
+        return JsDefinitionProxy.create(definitionType,
+                JsDefinitionProxy.Role.ELEMENT, this::scheduleJsCall);
     }
 
+    @SuppressForbidden
     private PendingJavaScriptResult scheduleExecuteJs(String expression,
             @Nullable Object[] parameters) {
 
@@ -2156,8 +2188,8 @@ public class Element extends Node<Element> {
         String wrappedExpression = "return (async function() { " + expression
                 + "}).apply($" + parameters.length + ")";
 
-        return scheduleJavaScriptInvocation(null, wrappedExpression,
-                withElementAsLastParameter(parameters));
+        return scheduleJavaScriptInvocation(new JavaScriptInvocation(
+                wrappedExpression, withElementAsLastParameter(parameters)));
     }
 
     /**
@@ -2169,8 +2201,9 @@ public class Element extends Node<Element> {
      * expression.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
-        return scheduleJavaScriptInvocation(call, call.getExpression(),
-                call.parametersFor(this));
+        return PendingJavaScriptInvocation.schedule(getNode(),
+                new JavaScriptInvocation(call, call.getExpression(),
+                        call.parametersFor(this)));
     }
 
     private @Nullable Object[] withElementAsLastParameter(
@@ -2199,6 +2232,7 @@ public class Element extends Node<Element> {
      * @since 25.4
      */
     @Deprecated
+    @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
             @Nullable Serializable @Nullable [] parameters) {
         return executeJs(expression, (Object[]) parameters);
@@ -2242,11 +2276,15 @@ public class Element extends Node<Element> {
      *            no parameters
      * @return a registration that, when removed, invokes the cleanup callback
      *         on the client
+     * @see #addJsInitializer(JsFunction)
      * @since 25.2
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
-     *             Security Policy mode
+     *             Security Policy mode, unless the string is declared in an
+     *             interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}
      */
+    @SuppressForbidden
     public Registration addJsInitializer(String expression,
             @Nullable Object @Nullable... parameters) {
         Objects.requireNonNull(expression, "Expression cannot be null");
@@ -2300,7 +2338,6 @@ public class Element extends Node<Element> {
      *             if the initializer declares runtime arguments
      * @since 25.4
      */
-    @SuppressWarnings("removal")
     public Registration addJsInitializer(JsFunction initializer) {
         Objects.requireNonNull(initializer, "Initializer cannot be null");
         // No separate check of the JsCall is needed: JsFunction.ofDeclaredCall
@@ -2321,58 +2358,8 @@ public class Element extends Node<Element> {
     }
 
     private PendingJavaScriptResult scheduleJavaScriptInvocation(
-            @Nullable JsCall jsCall, String expression,
-            @Nullable Object[] parameters) {
-        StateNode node = getNode();
-
-        JavaScriptInvocation invocation = new JavaScriptInvocation(jsCall,
-                expression, parameters);
-
-        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
-                node, invocation);
-
-        node.runWhenAttached(ui -> {
-            // Counts the invocation if the node was not attached to any UI
-            // when it was scheduled, and there was no count to add it to
-            pending.countWhenAttached();
-            ui.getInternals().getStateTree().beforeClientResponse(node,
-                    new QueueJavaScriptInvocation(pending));
-        });
-
-        return pending;
-    }
-
-    /**
-     * Queues a scheduled invocation for the client when a response is written
-     * for the tree of its owner, and keeps the invocation out of the count of
-     * undelivered invocations while no response is coming for it.
-     */
-    private static class QueueJavaScriptInvocation
-            implements DiscardAwareExecution {
-        private final PendingJavaScriptInvocation invocation;
-
-        private QueueJavaScriptInvocation(
-                PendingJavaScriptInvocation invocation) {
-            this.invocation = invocation;
-        }
-
-        @Override
-        public void accept(ExecutionContext context) {
-            if (invocation.isCanceled()) {
-                return;
-            }
-            context.getUI().getInternals().addJavaScriptInvocation(invocation);
-        }
-
-        @Override
-        public void executionDiscarded() {
-            invocation.stopCounting();
-        }
-
-        @Override
-        public void executionRestored() {
-            invocation.countWhenAttached();
-        }
+            JavaScriptInvocation invocation) {
+        return PendingJavaScriptInvocation.schedule(getNode(), invocation);
     }
 
     /**

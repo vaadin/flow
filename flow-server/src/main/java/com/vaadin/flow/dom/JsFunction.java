@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.internal.JacksonCodec;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippet;
@@ -125,16 +126,29 @@ public final class JsFunction implements JsSnippet {
      *            the values to capture; each must be a type supported as a
      *            parameter to {@link Element#executeJs(String, Object...)}
      * @return a new {@code JsFunction} instance
+     * @see JsSnippets#of(Class)
      * @throws IllegalArgumentException
      *             if any capture has a type that cannot be sent to the client
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
-     *             Security Policy mode
+     *             Security Policy mode, unless the string is declared in an
+     *             interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}
      */
     public static JsFunction of(String body, @Nullable Object... captures) {
         Objects.requireNonNull(body, "body");
         Objects.requireNonNull(captures, "captures");
-        ContentSecurityPolicyViolationReporter.reportStringJavaScript();
+        JsCall fallback = JsStringFallbacks.findDeclaredFunction(body,
+                captures);
+        if (fallback != null) {
+            // Keeps the body, which withArguments falls back to when the names
+            // it is given are not the declared ones
+            JsFunction declared = ofDeclaredCall(fallback);
+            return new JsFunction(body, fallback, declared.captures,
+                    declared.argumentNames);
+        }
+        ContentSecurityPolicyViolationReporter.reportStringFunction(body,
+                captures.length);
         @Nullable
         Object[] copy = captures.clone();
         // Dry-run encode each capture so unsupported types fail fast. Mirrors
@@ -214,8 +228,25 @@ public final class JsFunction implements JsSnippet {
      *             if this function is declared by a {@link JsSnippets}
      *             interface, which declares its arguments with
      *             {@link JsFunctionParameterNames}
+     * @throws ContentSecurityPolicyViolationException
+     *             in the {@link ContentSecurityPolicyMode#STRICT} Content
+     *             Security Policy mode, if {@link #of(String, Object...)} used
+     *             a function declared in an interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback} that does not
+     *             declare the same names with {@link JsFunctionParameterNames}
      */
     public JsFunction withArguments(String... argumentNames) {
+        if (declaredCall != null && body != null) {
+            // Created by of from a string that a @JsStringFallback interface
+            // declares, which declares the names the function is called with
+            List<String> names = List.of(argumentNames);
+            if (names.equals(this.argumentNames)) {
+                return this;
+            }
+            ContentSecurityPolicyViolationReporter.reportStringFunction(body,
+                    captures.size(), names);
+            return new JsFunction(body, null, captures, names);
+        }
         if (declaredCall != null) {
             throw new IllegalStateException(
                     "The arguments of a function declared by a JsSnippets"
@@ -236,14 +267,9 @@ public final class JsFunction implements JsSnippet {
      * @throws IllegalStateException
      *             if this function is declared by a {@link JsSnippets}
      *             interface, whose JavaScript is in the bundle rather than in
-     *             the function
-     * @deprecated The body is what the client compiles the function from, and a
-     *             function declared by a {@link JsSnippets} interface, which is
-     *             not compiled from a string, has none. The body of a function
-     *             created with {@link #of(String, Object...)} is the one passed
-     *             to it.
+     *             the function, and was not created with
+     *             {@link #of(String, Object...)}
      */
-    @Deprecated(since = "25.4", forRemoval = true)
     public String getBody() {
         if (body == null) {
             throw new IllegalStateException(
@@ -272,12 +298,7 @@ public final class JsFunction implements JsSnippet {
      *
      * @return an unmodifiable list of argument names; empty if none were
      *         declared
-     * @deprecated The names are part of the JavaScript of the function, which
-     *             is what the client compiles from them. They are the ones
-     *             passed to {@link #withArguments(String...)} or declared with
-     *             {@link JsFunctionParameterNames}.
      */
-    @Deprecated(since = "25.4", forRemoval = true)
     public List<String> getArgumentNames() {
         return argumentNames;
     }

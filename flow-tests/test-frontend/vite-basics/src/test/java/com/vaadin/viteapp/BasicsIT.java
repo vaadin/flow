@@ -39,6 +39,59 @@ public class BasicsIT extends ViteDevModeIT {
     }
 
     @Test
+    public void devModeEntryPointLoadedWithoutInlineEventHandler() {
+        // A wrong URL in the import that loads it shows as a failed request
+        Assert.assertEquals("vite-devmode.ts should have been loaded", 200L,
+                executeScript("""
+                        return performance.getEntriesByType('resource')
+                            .find(entry => new URL(entry.name).pathname
+                                === '/VAADIN/generated/vite-devmode.ts')
+                            ?.responseStatus
+                        """));
+        // A Content Security Policy that only allows scripts with a nonce
+        // blocks inline event handlers
+        Assert.assertEquals(
+                "The scripts of the page should have no inline event handler",
+                "", executeScript(
+                        """
+                                return [...document.scripts]
+                                    .flatMap(script => [...script.attributes])
+                                    .filter(attribute => attribute.name.startsWith('on'))
+                                    .map(attribute => attribute.ownerElement.outerHTML)
+                                    .join('\\n')
+                                """));
+    }
+
+    @Test
+    public void usageStatisticsRunWithoutFunctionConstructor() {
+        // The development mode detector runs code that is left in a dev mode
+        // comment with new Function, which a strict Content Security Policy
+        // blocks. With the code taken out of the comment, it is not called.
+        Assert.assertEquals(
+                "The usage statistics should run without new Function",
+                "ran without new Function", executeScript("""
+                        // Something else may have run them already
+                        delete window.Vaadin.usageStatsChecker;
+                        const original = window.Function;
+                        let functionCalled = false;
+                        window.Function = function () {
+                            functionCalled = true;
+                            throw new Error('new Function called');
+                        };
+                        try {
+                            window.runUsageStatistics();
+                        } finally {
+                            window.Function = original;
+                        }
+                        if (functionCalled) {
+                            return 'new Function called';
+                        }
+                        return window.Vaadin.usageStatsChecker
+                            ? 'ran without new Function' : 'did not run';
+                        """));
+    }
+
+    @Test
     public void noTypescriptErrors() throws Exception {
         // Ensure the file was loaded
         Assert.assertEquals("good", executeScript("return window.bad()"));
@@ -87,6 +140,54 @@ public class BasicsIT extends ViteDevModeIT {
             // Leave the checker without errors for the other tests
             waitUntil(driver -> !hasTypescriptErrorOverlay(), 60);
         }
+    }
+
+    @Test
+    public void checkerOverlay_viewportHighPage_noScrollbar() {
+        waitUntil(driver -> (Boolean) executeScript(
+                "return !!document.querySelector('vite-plugin-checker-overlay')"),
+                60);
+        Assert.assertEquals(
+                "A page that fills the viewport should not overflow it",
+                Boolean.TRUE, executeScript(
+                        """
+                                for (const child of document.body.children) {
+                                    if (child.localName !== 'vite-plugin-checker-overlay') {
+                                        child.style.display = 'none';
+                                    }
+                                }
+                                document.documentElement.style.height = '100%';
+                                document.body.style.margin = '0';
+                                document.body.style.height = '100%';
+                                const shell = document.createElement('div');
+                                shell.style.height = '100%';
+                                document.body.prepend(shell);
+                                return document.documentElement.scrollHeight
+                                    === window.innerHeight;
+                                """));
+    }
+
+    @Test
+    public void checkerOverlay_coveredByPositionedContent_staysOnTop() {
+        waitUntil(driver -> (Boolean) executeScript("""
+                return !!document.querySelector('vite-plugin-checker-overlay')
+                    ?.shadowRoot?.querySelector('.badge')
+                """), 60);
+        Assert.assertEquals(
+                "The checker overlay should stay above positioned content",
+                Boolean.TRUE, executeScript(
+                        """
+                                const cover = document.createElement('div');
+                                cover.style.cssText = 'position: fixed; inset: 0; z-index: 1000';
+                                document.body.append(cover);
+                                const host = document.querySelector('vite-plugin-checker-overlay');
+                                // The badge only shows when there are problems
+                                const target = host.shadowRoot.querySelector('.badge');
+                                target.hidden = false;
+                                const { x, y, width, height } = target.getBoundingClientRect();
+                                return document.elementFromPoint(x + width / 2, y + height / 2)
+                                    === host;
+                                """));
     }
 
     private boolean hasTypescriptErrorOverlay() {

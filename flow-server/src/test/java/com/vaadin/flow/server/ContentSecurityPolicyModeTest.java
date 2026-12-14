@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.server;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
@@ -54,12 +55,15 @@ import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
+import com.vaadin.flow.js.FlowCodeReport;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.communication.UidlWriter;
 import com.vaadin.flow.shared.JsonConstants;
+import com.vaadin.tests.csp.ApplicationView;
 import com.vaadin.tests.util.MockUI;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -67,6 +71,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
@@ -195,7 +200,7 @@ class ContentSecurityPolicyModeTest {
                         }).setFilter("event.x == 1")),
                 // The deprecated locator is an expression for the browser
                 call(JsFunction.class, "of",
-                        ContentSecurityPolicyModeTest::delegateShortcutToStringLocator));
+                        ApplicationView::listenOnFirstChild));
     }
 
     private static Arguments call(Class<?> api, String method,
@@ -248,6 +253,7 @@ class ContentSecurityPolicyModeTest {
             registration.addEventDetail(AsciiDetail.class);
             registration.addEventDataElement("event.target.parentElement");
             registration.setFilter("event.isTrusted");
+            registration.setFilterByProperty("event.key?.length");
             // The client runs these without compiling them, also when Flow
             // adds the always-true filter for the debounce
             registration.preventDefault();
@@ -369,12 +375,22 @@ class ContentSecurityPolicyModeTest {
 
         ContentSecurityPolicyViolationException exception = assertThrows(
                 ContentSecurityPolicyViolationException.class,
-                () -> reportFromComponent("series[2].formatter"));
+                () -> reportFromComponent(
+                        "the option \"series[2].formatter\""));
+        // A Flow class that is not excluded from the call site, such as a
+        // renderer, is not code outside Flow either
+        String fromFlowClass = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> FlowCodeReport.reportStringJavaScript(
+                        "the option \"series[2].formatter\""))
+                .getMessage();
 
-        assertTrue(
-                exception.getMessage().endsWith(
-                        " The JavaScript is in \"series[2].formatter\"."),
+        // The package of this test, com.vaadin.flow.server, stands for Flow's
+        // request handling, as while the response is written
+        String expected = " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it. The JavaScript is in the option \"series[2].formatter\".";
+        assertTrue(exception.getMessage().endsWith(expected),
                 exception.getMessage());
+        assertTrue(fromFlowClass.endsWith(expected), fromFlowClass);
         assertTraceLeadsFromApiToTest(exception,
                 ContentSecurityPolicyModeTest.class, "reportFromComponent");
     }
@@ -393,10 +409,10 @@ class ContentSecurityPolicyModeTest {
 
             // One call site, as for a component that reports before the
             // client response
-            reportFromComponent("tooltip.formatter");
-            reportFromComponent("tooltip.formatter");
-            reportFromComponent("series[2].formatter");
-            reportFromOtherComponent("tooltip.formatter");
+            reportFromComponent("the option \"tooltip.formatter\"");
+            reportFromComponent("the option \"tooltip.formatter\"");
+            reportFromComponent("the option \"series[2].formatter\"");
+            reportFromOtherComponent("the option \"tooltip.formatter\"");
         }
 
         ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
@@ -419,13 +435,334 @@ class ContentSecurityPolicyModeTest {
     }
 
     @Test
-    void stringJavaScriptWithNullDetail_throws() {
+    void strict_stringJavaScriptWithDetailFromApplication_throwsWithTraceToCallerDetailAndFix() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+
+        String detailOnly = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> ApplicationView.reportStringJavaScript(
+                        "the template \"<b>${item.name}</b>\""))
+                .getMessage();
+        // A fix that already ends its sentence gets no second period
+        String withFix = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> ApplicationView.reportStringJavaScript(
+                        "the template \"<b>${item.name}</b>\"",
+                        "Declare it in a JsSnippets interface."))
+                .getMessage();
+
+        // A Flow class that application code calls, such as a renderer
+        String throughFlowClass = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> ApplicationView.reportThroughFlowClass(
+                        "the template \"<b>${item.name}</b>\""))
+                .getMessage();
+
+        String expected = " blocks. The stack trace leads from the API to the code that called it. The JavaScript is in the template \"<b>${item.name}</b>\".";
+        assertTrue(detailOnly.endsWith(expected), detailOnly);
+        assertTrue(throughFlowClass.endsWith(expected), throughFlowClass);
+        assertTrue(
+                withFix.endsWith(
+                        expected + " Declare it in a JsSnippets interface."),
+                withFix);
+    }
+
+    @Test
+    void stringJavaScriptWithNullDetailOrFix_throws() {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
 
         assertThrows(NullPointerException.class,
                 () -> ContentSecurityPolicyViolationReporter
                         .reportStringJavaScript(null));
+        assertThrows(NullPointerException.class,
+                () -> ContentSecurityPolicyViolationReporter
+                        .reportStringJavaScript(null, "fix"));
+        assertThrows(NullPointerException.class,
+                () -> ContentSecurityPolicyViolationReporter
+                        .reportStringJavaScript("detail", null));
+    }
+
+    @Test
+    void strict_stringExecuteJs_messageHasMethodToDeclareForIt() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+
+        Element element = ui.getElement();
+        ContentSecurityPolicyViolationException exception = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> ApplicationView.executeJs(element, "return \"a\"\n  + $0",
+                        "b"));
+
+        assertTrue(exception.getMessage().contains("@JsStringFallback"),
+                exception.getMessage());
+        assertTrue(
+                exception.getMessage().contains(
+                        """
+                                    @JsDefinition
+                                    public interface YourJs extends JsInvokers {
+                                        @JsExpression("return \\"a\\"\\n  + $0")
+                                        PendingJavaScriptResult applicationViewExecuteJs(Object arg0);
+                                    }
+                                """),
+                exception.getMessage());
+        // Own code calls the method, an add-on gets the interface marked
+        assertTrue(exception.getMessage().contains(
+                "element.executeJs(YourJs.class).applicationViewExecuteJs(arg0)"),
+                exception.getMessage());
+        assertTraceLeadsFromApiToTest(exception, Element.class, "executeJs");
+
+        Page page = ui.getPage();
+        ContentSecurityPolicyViolationException onPage = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> page.executeJs("return 1"));
+        // Called from Flow's own package, which names no method
+        assertTrue(
+                onPage.getMessage()
+                        .contains("page.executeJs(YourJs.class).call()"),
+                onPage.getMessage());
+    }
+
+    @Test
+    void strict_stringFunction_messageDeclaresFunctionForEachUse() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+
+        String plain = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> ApplicationView.createFunction("this.title = $0", "tip"))
+                .getMessage();
+        Element element = ui.getElement();
+        String initializer = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> element.addJsInitializer("this.title = $0", "tip"))
+                .getMessage();
+        Page page = ui.getPage();
+        String dynamicImport = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> page.addDynamicImport("return Promise.resolve()"))
+                .getMessage();
+
+        assertTrue(plain.contains("""
+                        @JsExpression("this.title = $0")
+                        JsFunction applicationViewCreateFunction(Object arg0);
+                """), plain);
+        assertTrue(
+                plain.contains(
+                        "public interface YourFunctions extends JsSnippets {"),
+                plain);
+        assertTrue(plain.contains(": JsSnippets.of(YourFunctions.class)."),
+                plain);
+        assertTrue(initializer.contains(
+                "element.addJsInitializer(JsSnippets.of(YourFunctions.class)."),
+                initializer);
+        assertTrue(dynamicImport.contains(
+                "page.addDynamicImport(JsSnippets.of(YourFunctions.class)."),
+                dynamicImport);
+        assertTrue(dynamicImport.contains("@JsStringFallback"), dynamicImport);
+
+        ContentSecurityPolicyViolationException locator = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> ApplicationView.listenOnFirstChild(ui));
+        assertTrue(
+                locator.getMessage().contains(
+                        "@JsExpression(\"return (this.firstElementChild);\")"),
+                locator.getMessage());
+        assertTrue(locator.getMessage().contains(
+                "Shortcuts.setShortcutListenOnElementLocator(JsSnippets.of(YourFunctions.class).applicationViewListenOnFirstChild(), listenOnComponent)"),
+                locator.getMessage());
+    }
+
+    @Test
+    void warn_stringLocator_loggedAtTheCallWithTraceToCaller() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            // Logged before any response is written
+            ApplicationView.listenOnFirstChild(ui);
+        }
+
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Throwable> warning = ArgumentCaptor
+                .forClass(Throwable.class);
+        verify(logger).warn(messages.capture(), warning.capture());
+        assertTraceLeadsFromApiToTest(warning.getValue(), JsFunction.class,
+                "of");
+        List<String> frames = Stream.of(warning.getValue().getStackTrace()).map(
+                frame -> frame.getClassName() + "." + frame.getMethodName())
+                .toList();
+        int api = frames.indexOf(
+                Shortcuts.class.getName() + ".setShortcutListenOnElement");
+        assertTrue(api >= 0, frames.toString());
+        assertEquals(ApplicationView.class.getName() + ".listenOnFirstChild",
+                frames.get(api + 1));
+        assertTrue(messages.getValue().contains(
+                "The stack trace leads from the API to the code that called it."),
+                messages.getValue());
+        assertTrue(messages.getValue().contains(
+                ".applicationViewListenOnFirstChild(), listenOnComponent)"),
+                messages.getValue());
+    }
+
+    @Test
+    void strict_stringLocatorSetWithoutCurrentService_reportedWhenResponseIsWritten() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+        Clickable owner = new Clickable();
+        ui.add(owner);
+        owner.addClickShortcut(Key.ENTER).listenOn(owner);
+        // As for a component built in a background thread before attaching
+        VaadinService.setCurrent(null);
+        ApplicationView.listenOnFirstChild(owner);
+        VaadinService.setCurrent(setup.getService());
+        UidlWriter writer = new UidlWriter();
+
+        String message = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> writer.createUidl(ui, false)).getMessage();
+
+        // No detail follows to tell which JavaScript it is
+        assertTrue(message.contains(
+                " The JavaScript was sent while the response was written, so the stack trace does not reach the code that set it. Declare"),
+                message);
+        // No method is named after the response writer
+        assertTrue(message.contains(
+                "Shortcuts.setShortcutListenOnElementLocator(JsSnippets.of(YourFunctions.class).call(), listenOnComponent)"),
+                message);
+    }
+
+    @Test
+    void strict_stringFilterAndEventData_messagesDeclareThemBothWays() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+        DomListenerRegistration registration = ui.getElement()
+                .addEventListener("click", e -> {
+                });
+
+        String filter = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> registration.setFilter("event.button == \"left\""))
+                .getMessage();
+        String eventData = assertThrows(
+                ContentSecurityPolicyViolationException.class,
+                () -> registration.addEventData("event.x * 2")).getMessage();
+
+        // Own code declares a snippet, an add-on lists the string
+        assertTrue(filter.contains(
+                "@JsExpression(\"return (event.button == \\\"left\\\");\")"),
+                filter);
+        assertTrue(filter.contains("DomEventFilter "), filter);
+        assertTrue(filter.contains(
+                "@JsStringFallback(filters = \"event.button == \\\"left\\\"\")"),
+                filter);
+        assertTrue(eventData.contains("DomEventData<Object> "), eventData);
+        assertTrue(
+                eventData.contains(
+                        "@JsStringFallback(eventData = \"event.x * 2\")"),
+                eventData);
+        for (String message : List.of(filter, eventData)) {
+            assertTrue(message.contains(
+                    "public interface YourEventJs extends JsSnippets {"),
+                    message);
+            assertTrue(message.contains(
+                    "public interface YourFallbacks extends JsSnippets {"),
+                    message);
+        }
+    }
+
+    @Test
+    void strict_callSiteSendingManyDifferentStrings_messageSaysOneDeclarationMatchesOneString() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+
+        // One call site, as for an add-on that concatenates a value into the
+        // expression. A few different strings, as from a helper called with
+        // constants, can each be declared, so they get no hint
+        List<String> messages = new ArrayList<>();
+        for (String color : List.of("orange", "orange", "blue", "green", "red",
+                "black")) {
+            messages.add(
+                    assertThrows(ContentSecurityPolicyViolationException.class,
+                            () -> executeJsOnUi("return '" + color + "'"))
+                            .getMessage());
+        }
+
+        String hint = "different JavaScript strings, so the string is probably built";
+        for (String message : messages.subList(0, 5)) {
+            assertFalse(message.contains(hint), message);
+        }
+        String varying = messages.get(5);
+        assertTrue(varying.contains(hint), varying);
+        assertTrue(
+                varying.contains(
+                        "@JsStringFallback does not support strings like this"),
+                varying);
+    }
+
+    @Test
+    void warn_stringExecuteJs_logsOncePerCallSiteAndExpression() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            // One call site, as for an add-on that concatenates a value into
+            // the expression
+            executeJsOnUi("return 1");
+            executeJsOnUi("return 1");
+            executeJsOnUi("return 2");
+        }
+
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        verify(logger, times(2)).warn(messages.capture(), any(Throwable.class));
+        assertTrue(messages.getAllValues().get(0)
+                .contains("@JsExpression(\"return 1\")"));
+        assertTrue(messages.getAllValues().get(1)
+                .contains("@JsExpression(\"return 2\")"));
+    }
+
+    @Test
+    void warn_callSiteSendingManyStrings_stopsLoggingAtTheLimit() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        Logger logger = mock(Logger.class);
+        // The number of reports a call site logs at most
+        int limit = 10;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            // One call site, as for an add-on that concatenates a changing
+            // value into the expression
+            for (int i = 0; i < limit + 5; i++) {
+                executeJsOnUi("return " + i);
+            }
+            executeJsOnUi("return 0");
+        }
+
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        verify(logger, times(limit)).warn(messages.capture(),
+                any(Throwable.class));
+        assertFalse(messages.getAllValues().get(limit - 2)
+                .contains("further ones from it are not logged"));
+        assertTrue(messages.getAllValues().get(limit - 1)
+                .contains("further ones from it are not logged"));
     }
 
     private static void reportFromComponent(String detail) {
@@ -436,17 +773,12 @@ class ContentSecurityPolicyModeTest {
         ContentSecurityPolicyViolationReporter.reportStringJavaScript(detail);
     }
 
-    @SuppressWarnings("removal")
-    private static void delegateShortcutToStringLocator(UI ui) {
-        Clickable owner = new Clickable();
-        ui.add(owner);
-        Shortcuts.setShortcutListenOnElement("this.firstElementChild", owner);
-        owner.addClickShortcut(Key.ENTER).listenOn(owner);
-        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
-    }
-
     private void executeJsOnUi() {
         ui.getElement().executeJs("return 1");
+    }
+
+    private void executeJsOnUi(String expression, Object... parameters) {
+        ui.getElement().executeJs(expression, parameters);
     }
 
     private static void assertTraceLeadsFromApiToTest(Throwable violation,

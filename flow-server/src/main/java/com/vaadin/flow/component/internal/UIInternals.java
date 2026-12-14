@@ -158,24 +158,32 @@ public class UIInternals implements Serializable {
          * @since 25.0
          */
         public JavaScriptInvocation(String expression, Object... parameters) {
-            this((JsCall) null, expression, parameters);
+            this(expression, parameters, (JsCall) null);
         }
 
         /**
          * Creates a new invocation for the given call, whose expression and
-         * parameters the caller has already resolved.
+         * parameters the caller has already resolved. Use
+         * {@link #JavaScriptInvocation(String, Object...)} for plain
+         * JavaScript.
          *
          * @param jsCall
-         *            the call that this invocation performs, or
-         *            <code>null</code> if the invocation is plain JavaScript
+         *            the call that this invocation performs, not
+         *            <code>null</code>
          * @param expression
          *            the expression to invoke
          * @param parameters
          *            a list of parameters to use when invoking the script
          * @since 25.4
          */
-        public JavaScriptInvocation(@Nullable JsCall jsCall, String expression,
+        public JavaScriptInvocation(JsCall jsCall, String expression,
                 Object... parameters) {
+            this(expression, parameters,
+                    Objects.requireNonNull(jsCall, "jsCall"));
+        }
+
+        private JavaScriptInvocation(String expression, Object[] parameters,
+                @Nullable JsCall jsCall) {
             /*
              * To ensure attached elements are actually attached, the parameters
              * won't be serialized until the phase the UIDL message is created.
@@ -377,6 +385,8 @@ public class UIInternals implements Serializable {
     private ArrayDeque<ModalityEntry> modalityStack;
 
     private Element wrapperElement;
+
+    private boolean viewTransitionRequested;
 
     /*
      * Unlike the rest of the UI state, this is not protected by the session
@@ -1366,6 +1376,21 @@ public class UIInternals implements Serializable {
         return session;
     }
 
+    /**
+     * Checks whether the current thread may use the related UI directly: the UI
+     * is the current UI and the current thread holds the lock of its session.
+     * <p>
+     * The current UI alone is not enough, as code that sets the current UI
+     * without locking the session would otherwise use the UI without the lock.
+     *
+     * @return {@code true} if the related UI is the current UI and its session
+     *         is locked by the current thread, {@code false} otherwise
+     * @since 25.4
+     */
+    public boolean isCurrentAndLocked() {
+        return UI.getCurrent() == ui && session != null && session.hasLock();
+    }
+
     private static Logger getLogger() {
         return LoggerFactory.getLogger(UIInternals.class.getName());
     }
@@ -1415,6 +1440,35 @@ public class UIInternals implements Serializable {
      */
     public void clearPendingStyleSheetRemovals() {
         pendingStyleSheetRemovals.clear();
+    }
+
+    /**
+     * Checks whether the changes sent to the client in the response currently
+     * being built should be applied within a view transition.
+     *
+     * @return {@code true} if the changes should be applied within a view
+     *         transition, {@code false} otherwise
+     * @since 25.5
+     */
+    public boolean isViewTransitionRequested() {
+        return viewTransitionRequested;
+    }
+
+    /**
+     * Sets whether the changes sent to the client in the response currently
+     * being built should be applied within a view transition.
+     * <p>
+     * The flag is reset once the response has been written, so it only affects
+     * a single response.
+     *
+     * @param viewTransitionRequested
+     *            {@code true} to apply the changes within a view transition,
+     *            {@code false} otherwise
+     * @since 25.5
+     */
+    public void setViewTransitionRequested(boolean viewTransitionRequested) {
+        session.checkHasLock();
+        this.viewTransitionRequested = viewTransitionRequested;
     }
 
     /**

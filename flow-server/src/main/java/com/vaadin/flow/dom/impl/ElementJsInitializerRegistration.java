@@ -25,11 +25,12 @@ import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.internal.StateTree;
+import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.shared.Registration;
@@ -77,6 +78,7 @@ public final class ElementJsInitializerRegistration implements Registration {
      * @param parameters
      *            the user-supplied parameters, captured by the JsFunction
      */
+    @SuppressForbidden
     public ElementJsInitializerRegistration(StateNode node, String expression,
             @Nullable Object[] parameters) {
         // JsFunction.of validates each capture, so unsupported parameter
@@ -159,10 +161,12 @@ public final class ElementJsInitializerRegistration implements Registration {
      */
     private InitializerJs createInitializerJs(UI ui) {
         Element element = Element.get(node);
-        return JsDefinitionProxy.create(InitializerJs.class,
-                call -> ui.getInternals().addJavaScriptInvocation(node,
-                        new JavaScriptInvocation(call, call.getExpression(),
-                                call.parametersFor(element))));
+        return JsDefinitionProxy
+                .create(InitializerJs.class, JsDefinitionProxy.Role.ELEMENT,
+                        call -> ui.getInternals().addJavaScriptInvocation(node,
+                                new JavaScriptInvocation(call,
+                                        call.getExpression(),
+                                        call.parametersFor(element))));
     }
 
     @Override

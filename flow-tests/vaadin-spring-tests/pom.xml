@@ -14,7 +14,7 @@
 
   <properties>
     <maven.deploy.skip>true</maven.deploy.skip>
-    <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
+    <nimbus-jose-jwt.version>10.11</nimbus-jose-jwt.version>
   </properties>
 
   <dependencyManagement>
@@ -263,7 +263,7 @@
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>license-maven-plugin</artifactId>
-          <version>2.9.0</version>
+          <version>2.10.1</version>
           <configuration>
             <!-- Default is system -->
             <excludedScopes>system,test</excludedScopes>
@@ -367,6 +367,7 @@
         </property>
       </activation>
       <modules>
+        <module>test-spring-native-addon</module>
         <module>test-spring-native</module>
       </modules>
     </profile>

@@ -76,13 +76,13 @@ public class FrontendTools {
      * 
      * @since 4.0
      */
-    public static final String DEFAULT_NODE_VERSION = "v26.13.1";
+    public static final String DEFAULT_NODE_VERSION = "v26.15.0";
     /**
      * This is the version shipped with the default Node version.
      * 
      * @since 9.0
      */
-    public static final String DEFAULT_NPM_VERSION = "11.20.0";
+    public static final String DEFAULT_NPM_VERSION = "11.21.3";
 
     public static final String DEFAULT_PNPM_VERSION = "11.28.9";
 
