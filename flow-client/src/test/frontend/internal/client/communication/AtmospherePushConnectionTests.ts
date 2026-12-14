@@ -308,6 +308,32 @@ describe('AtmospherePushConnection', () => {
       expect(request.fallbackTransport).to.equal('none');
     });
 
+    it('skips fallback transports equal to the one before them', async () => {
+      const { registry, capture, fakeSocket } = setupPush(
+        '/app/',
+        '/',
+        new Map([
+          ['transport', 'sse'],
+          ['fallbackTransport', 'sse,websocket,websocket,long-polling']
+        ])
+      );
+      new AtmospherePushConnection(registry);
+      await tick();
+      expect(capture.config!.fallbackTransport).to.equal('websocket');
+      const request = fakeSocket.request as Record<string, unknown>;
+
+      capture.config!.onTransportFailure('sse failed', request);
+      await Promise.resolve();
+      expect(request.fallbackTransport).to.equal('long-polling');
+    });
+
+    it('keeps a fallback transport equal to the primary one if it is the only one', async () => {
+      const { registry, capture } = setupPush('/app/', '/', new Map([['fallbackTransport', 'websocket']]));
+      new AtmospherePushConnection(registry);
+      await tick();
+      expect(capture.config!.fallbackTransport).to.equal('websocket');
+    });
+
     describe('switching back to the primary transport', () => {
       let clock: sinon.SinonFakeTimers;
       afterEach(() => clock?.restore());
@@ -377,6 +403,20 @@ describe('AtmospherePushConnection', () => {
         expect(capture.configs).to.have.length(2);
         connection.disconnect(() => {});
         expect(log.disconnected[1]).to.equal('/app/VAADIN/push?v-r=push&v-uiId=1&v-pushAttempt=1');
+      });
+
+      it('starts the fallback transports from the first one after switching back', async () => {
+        const { capture } = await onFallback(new Map([['fallbackTransport', 'sse,long-polling']]));
+        await Promise.resolve();
+        clock.tick(30000);
+        capture.configs[1].onOpen(response('websocket'));
+        expect(capture.sockets[1].request).to.include({ fallbackTransport: 'sse' });
+
+        // atmosphere.js switches to the first one and clears it.
+        capture.configs[1].onTransportFailure('websocket failed', capture.sockets[1].request);
+        capture.sockets[1].request.fallbackTransport = 'none';
+        await Promise.resolve();
+        expect(capture.sockets[1].request.fallbackTransport).to.equal('long-polling');
       });
 
       it('drops a failed attempt, keeps the fallback and tries again later', async () => {

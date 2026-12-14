@@ -26,6 +26,7 @@ import com.vaadin.flow.shared.ui.Transport;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -89,7 +90,7 @@ class PushConfigurationMapTest
 
     @Test
     void fallbackTransportChain() {
-        ns.setFallbackTransports(Transport.SERVER_SENT_EVENTS,
+        ns.setFallbackTransport(Transport.SERVER_SENT_EVENTS,
                 Transport.LONG_POLLING);
         assertEquals("sse,long-polling", ns.getParameter("fallbackTransport"));
         assertEquals(Transport.SERVER_SENT_EVENTS, ns.getFallbackTransport());
@@ -101,14 +102,29 @@ class PushConfigurationMapTest
     @Test
     void fallbackTransportChainWithWebsocketXHR() {
         assertThrows(IllegalArgumentException.class,
-                () -> ns.setFallbackTransports(Transport.LONG_POLLING,
+                () -> ns.setFallbackTransport(Transport.WEBSOCKET,
                         Transport.WEBSOCKET_XHR));
     }
 
     @Test
-    void fallbackTransportNone() {
+    void fallbackTransportChainWithLongPollingNotLast() {
         assertThrows(IllegalArgumentException.class,
-                () -> ns.setFallbackTransports());
+                () -> ns.setFallbackTransport(Transport.LONG_POLLING,
+                        Transport.WEBSOCKET));
+        assertNull(ns.getParameter("fallbackTransport"));
+    }
+
+    @Test
+    void fallbackTransportSingleReplacesChain() {
+        ns.setFallbackTransport(Transport.WEBSOCKET, Transport.LONG_POLLING);
+        ns.setFallbackTransport(Transport.WEBSOCKET);
+        assertEquals(List.of(Transport.WEBSOCKET), ns.getFallbackTransports());
+    }
+
+    @Test
+    void fallbackTransportSetAsParameter() {
+        ns.setParameter("fallbackTransport", "websocket");
+        assertEquals(List.of(Transport.WEBSOCKET), ns.getFallbackTransports());
     }
 
     @Test

@@ -274,6 +274,10 @@ export class AtmospherePushConnection implements PushConnection {
   // The fallback transports in the order to try them.
   readonly #fallbackTransports: string[];
 
+  // The position in #fallbackTransports of the one atmosphere.js falls back to
+  // next.
+  #fallbackIndex = 0;
+
   constructor(registry: Registry) {
     this.#registry = registry;
     registry.getUILifecycle().addHandler((event) => {
@@ -301,7 +305,14 @@ export class AtmospherePushConnection implements PushConnection {
       });
 
     // The server sends the fallback transports as a comma separated list.
-    this.#fallbackTransports = String(this.#config.fallbackTransport).split(',');
+    const fallbackTransports = String(this.#config.fallbackTransport).split(',');
+    // atmosphere.js does not fall back from a websocket to a websocket, so one
+    // equal to the transport before it, the primary included, would block the
+    // rest. Kept if it is all there is, as with a single fallback.
+    const distinct = fallbackTransports.filter(
+      (transport, i) => transport !== (i === 0 ? this.#config.transport : fallbackTransports[i - 1])
+    );
+    this.#fallbackTransports = distinct.length > 0 ? distinct : fallbackTransports;
     this.#config.fallbackTransport = this.#fallbackTransports[0];
 
     this.#url = this.#computePushUrl();
@@ -422,6 +433,7 @@ export class AtmospherePushConnection implements PushConnection {
       connectTimeout: -1,
       disableDisconnect: false
     });
+    this.#fallbackIndex = 0;
     this.#connectedAt = null;
     this.onOpen(response);
   }
@@ -600,10 +612,9 @@ export class AtmospherePushConnection implements PushConnection {
     Console.warn('Push connection using the primary method failed. Trying the fallback transport.');
     // atmosphere.js knows a single fallback and clears it right after this
     // callback, so hand it the next one afterwards.
-    const request = (this.#socket as { request?: { fallbackTransport?: string } } | null)?.request;
-    const index = this.#fallbackTransports.indexOf(String(request?.fallbackTransport));
-    const next = index >= 0 ? this.#fallbackTransports[index + 1] : undefined;
+    const next = this.#fallbackTransports[this.#fallbackIndex + 1];
     if (next !== undefined) {
+      this.#fallbackIndex += 1;
       queueMicrotask(() => updateRequest(this.#socket, { fallbackTransport: next }));
     }
   }

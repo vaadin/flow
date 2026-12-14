@@ -111,7 +111,7 @@ public interface PushConfiguration extends Serializable {
 
     /**
      * Returns the fallback transport type for push, the first one if several
-     * are set with {@link #setFallbackTransports(Transport...)}.
+     * are set with {@link #setFallbackTransport(Transport, Transport...)}.
      * <p>
      * Note that if you set the transport type using
      * {@link #setParameter(String, String)} to an unsupported type this method
@@ -122,8 +122,9 @@ public interface PushConfiguration extends Serializable {
     Transport getFallbackTransport();
 
     /**
-     * Sets the fallback transport type for push. Use
-     * {@link #setFallbackTransports(Transport...)} to set several.
+     * Sets the fallback transport type for push. It replaces all fallback
+     * transport types set before, also several set with
+     * {@link #setFallbackTransport(Transport, Transport...)}.
      * <p>
      * Note that the new transport type will not be used until the push channel
      * is disconnected and reconnected if already active.
@@ -147,23 +148,54 @@ public interface PushConfiguration extends Serializable {
      * for a type set using {@link #setParameter(String, String)} that is not
      * defined by {@link Transport}.
      *
-     * @return The fallback transport types, empty if none is set
+     * @return The fallback transport types as an unmodifiable list, empty if
+     *         none is set
      */
     List<Transport> getFallbackTransports();
 
     /**
-     * Sets the fallback transport types for push. When the primary transport
-     * fails, the client tries them in the given order, each one when the one
-     * before it fails too. The client only moves on when a transport fails to
-     * connect, not when an established connection is lost.
+     * Sets several fallback transport types for push. When the primary
+     * transport fails, the client tries them in the given order, each one when
+     * the one before it fails too. The client skips a type equal to the one
+     * before it, or for the first one equal to the primary transport, unless no
+     * other is left. It replaces all fallback transport types set before.
+     * <p>
+     * The client moves on when a transport fails to connect, not when an
+     * established connection is lost. A websocket that keeps closing shortly
+     * after connecting also moves on once its reconnect attempts
+     * ({@code maxWebsocketErrorRetries}) are used up. Long polling keeps
+     * retrying and never moves on, so it can only be the last one. A
+     * server-sent events connection that a proxy holds open without delivering
+     * anything does not count as failed either, so the client does not move on
+     * from it.
+     * <p>
+     * Switching back to the primary transport works as described for
+     * {@link #setFallbackTransport(Transport)}; afterwards a failure starts
+     * again with the first fallback transport.
+     * <p>
+     * The parameter {@code fallbackTransport} (see
+     * {@link #getParameter(String)}) holds the identifiers as a comma separated
+     * list, for example {@code "sse,long-polling"}.
      * <p>
      * Note that the new transport types will not be used until the push channel
      * is disconnected and reconnected if already active.
      *
-     * @param fallbackTransports
-     *            The fallback transport types, at least one
+     * @param firstFallback
+     *            The fallback transport type to try first
+     * @param additionalFallbacks
+     *            The fallback transport types to try after it, in order
+     * @throws IllegalArgumentException
+     *             if a type is {@link Transport#WEBSOCKET_XHR}, which can only
+     *             be the primary transport, or if
+     *             {@link Transport#LONG_POLLING} is not the last one
+     * @throws com.vaadin.experimental.DisabledFeatureException
+     *             if a type is {@link Transport#SERVER_SENT_EVENTS} and its
+     *             feature flag is not enabled
+     * @throws NullPointerException
+     *             if a type is {@code null}
      */
-    void setFallbackTransports(Transport... fallbackTransports);
+    void setFallbackTransport(Transport firstFallback,
+            Transport... additionalFallbacks);
 
     /**
      * Returns the given parameter, if set.
@@ -301,7 +333,8 @@ class PushConfigurationImpl implements PushConfiguration {
 
     @Override
     public void setFallbackTransport(Transport fallbackTransport) {
-        setFallbackTransports(fallbackTransport);
+        checkTransportEnabled(fallbackTransport);
+        getPushConfigurationMap().setFallbackTransport(fallbackTransport);
     }
 
     @Override
@@ -310,11 +343,14 @@ class PushConfigurationImpl implements PushConfiguration {
     }
 
     @Override
-    public void setFallbackTransports(Transport... fallbackTransports) {
-        for (Transport fallbackTransport : fallbackTransports) {
+    public void setFallbackTransport(Transport firstFallback,
+            Transport... additionalFallbacks) {
+        checkTransportEnabled(firstFallback);
+        for (Transport fallbackTransport : additionalFallbacks) {
             checkTransportEnabled(fallbackTransport);
         }
-        getPushConfigurationMap().setFallbackTransports(fallbackTransports);
+        getPushConfigurationMap().setFallbackTransport(firstFallback,
+                additionalFallbacks);
     }
 
     /**

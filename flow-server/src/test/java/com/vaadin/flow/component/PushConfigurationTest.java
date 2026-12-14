@@ -82,18 +82,35 @@ class PushConfigurationTest {
 
     @Test
     void setFallbackTransport_chainWithServerSentEventsWithoutFeatureFlag_throws() {
+        ui.getPushConfiguration().setFallbackTransport(Transport.WEBSOCKET);
+
         assertThrows(DisabledFeatureException.class,
-                () -> ui.getPushConfiguration().setFallbackTransports(
+                () -> ui.getPushConfiguration().setFallbackTransport(
                         Transport.LONG_POLLING, Transport.SERVER_SENT_EVENTS));
-        assertEquals("long-polling",
+        assertEquals("websocket",
                 ui.getPushConfiguration().getParameter("fallbackTransport"));
+    }
+
+    @Test
+    void setFallbackTransport_chainWithWebsocketXhr_throws() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ui.getPushConfiguration().setFallbackTransport(
+                        Transport.WEBSOCKET, Transport.WEBSOCKET_XHR));
+        assertEquals(Transport.LONG_POLLING,
+                ui.getPushConfiguration().getFallbackTransport());
+    }
+
+    @Test
+    void setFallbackTransport_null_throws() {
+        assertThrows(NullPointerException.class,
+                () -> ui.getPushConfiguration().setFallbackTransport(null));
     }
 
     @Test
     void setFallbackTransport_chainWithFeatureFlag_keepsOrder() {
         enableServerSentEvents();
 
-        ui.getPushConfiguration().setFallbackTransports(
+        ui.getPushConfiguration().setFallbackTransport(
                 Transport.SERVER_SENT_EVENTS, Transport.LONG_POLLING);
 
         assertEquals("sse,long-polling",
