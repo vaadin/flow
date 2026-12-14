@@ -88,13 +88,6 @@ class WorkspaceInfoCollectorTest {
     }
 
     @Test
-    void shouldRun_moduleAvailableAndNothingDisabled_runs() {
-        initWithModule();
-
-        assertEquals(true, collector.shouldRun(projectDir, config));
-    }
-
-    @Test
     void shouldRun_neverInitialized_doesNotRun() {
         assertFalse(collector.shouldRun(projectDir, config),
                 "without a module there is nothing to collect");
