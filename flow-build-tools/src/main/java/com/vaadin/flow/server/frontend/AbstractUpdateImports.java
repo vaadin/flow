@@ -1122,21 +1122,16 @@ abstract class AbstractUpdateImports implements Runnable {
                                 "?inline");
                         String resolvedPath = resolve(importedPath, filePath,
                                 path);
-                        File file = getImportedFrontendFile(resolvedPath);
-                        if (file == null && !importedPath.startsWith("./")) {
+                        if (getImportedFrontendFile(resolvedPath) == null) {
                             // In case such file doesn't exist it may be
                             // external: inside node_modules folder
-                            if (!nodeModuleExists(importedPath)) {
+                            if (importedPath.startsWith("./")
+                                    || !nodeModuleExists(importedPath)) {
+                                // don't do anything if such file doesn't
+                                // exist at all
                                 return null;
                             }
                             resolvedPath = importedPath;
-                            file = getFile(options.getNodeModulesFolder(),
-                                    importedPath);
-                        }
-                        if (file == null) {
-                            // don't do anything if such file doesn't exist at
-                            // all
-                            return null;
                         }
                         return normalizePath(
                                 resolvedPath.replaceAll("\\\\", "/"));
