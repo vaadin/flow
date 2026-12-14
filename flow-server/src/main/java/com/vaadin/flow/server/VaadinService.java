@@ -2067,7 +2067,7 @@ public abstract class VaadinService implements Serializable {
                 eventBus.fireEvent(
                         new RequestStartedEvent(this, request, response));
             }
-        } catch (RuntimeException | Error e) {
+        } catch (Throwable e) {
             CurrentInstance.clearAll();
             throw e;
         }
