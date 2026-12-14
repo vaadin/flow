@@ -17,18 +17,23 @@ package com.vaadin.flow.server.communication;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.List;
 
+import org.atmosphere.cpr.AtmosphereResource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.DependencyList;
 import com.vaadin.flow.component.internal.UIInternals;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.MessageDigestUtil;
 import com.vaadin.flow.internal.StateTree;
+import com.vaadin.flow.router.PreserveOnRefresh;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.VaadinService;
@@ -44,6 +49,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ServerRpcHandlerTest {
     private VaadinRequest request;
@@ -296,6 +306,70 @@ class ServerRpcHandlerTest {
 
         assertThrows(DauEnforcementException.class,
                 () -> handler.handleRpc(ui, reader, request));
+    }
+
+    @Test
+    void handleRpc_unloadBeacon_pushConnected_disconnectsPushBeforeClosingUI()
+            throws InvalidUIDLSecurityKeyException, IOException,
+            ServerRpcHandler.MessageIdSyncException {
+        AtmosphereResource resource = mock(AtmosphereResource.class);
+        AtmospherePushConnection pushConnection = new AtmospherePushConnection(
+                ui);
+        pushConnection.connect(resource);
+        when(uiInternals.getPushConnection()).thenReturn(pushConnection);
+        doAnswer(invocation -> {
+            assertEquals(AtmospherePushConnection.State.DISCONNECTED,
+                    pushConnection.getState(),
+                    "Push should be disconnected before the UI is closed");
+            return null;
+        }).when(ui).close();
+
+        StringReader reader = new StringReader("{\"csrfToken\": \"" + csrfToken
+                + "\", \"rpc\":[], \"UNLOAD\": true, \"clientId\":0}");
+        serverRpcHandler.handleRpc(ui, reader, request);
+
+        verify(ui).close();
+        verify(resource).close();
+        assertEquals(AtmospherePushConnection.State.DISCONNECTED,
+                pushConnection.getState());
+    }
+
+    @Test
+    void handleRpc_unloadBeacon_pushNotConnected_closesUIWithoutDisconnect()
+            throws InvalidUIDLSecurityKeyException, IOException,
+            ServerRpcHandler.MessageIdSyncException {
+        PushConnection pushConnection = mock(PushConnection.class);
+        when(pushConnection.isConnected()).thenReturn(false);
+        when(uiInternals.getPushConnection()).thenReturn(pushConnection);
+
+        StringReader reader = new StringReader("{\"csrfToken\": \"" + csrfToken
+                + "\", \"rpc\":[], \"UNLOAD\": true, \"clientId\":0}");
+        serverRpcHandler.handleRpc(ui, reader, request);
+
+        verify(pushConnection, never()).disconnect();
+        verify(ui).close();
+    }
+
+    @Test
+    void handleRpc_unloadBeacon_preserveOnRefresh_doesNotDisconnectPush()
+            throws InvalidUIDLSecurityKeyException, IOException,
+            ServerRpcHandler.MessageIdSyncException {
+        PushConnection pushConnection = mock(PushConnection.class);
+        when(uiInternals.getPushConnection()).thenReturn(pushConnection);
+        when(uiInternals.getActiveRouterTargetsChain())
+                .thenReturn(List.of(new PreservedView()));
+
+        StringReader reader = new StringReader("{\"csrfToken\": \"" + csrfToken
+                + "\", \"rpc\":[], \"UNLOAD\": true, \"clientId\":0}");
+        serverRpcHandler.handleRpc(ui, reader, request);
+
+        verify(pushConnection, never()).disconnect();
+        verify(ui, never()).close();
+    }
+
+    @PreserveOnRefresh
+    @Tag("div")
+    private static class PreservedView extends Component {
     }
 
     private void enableDau() {
