@@ -21,7 +21,7 @@
     "react-router": "7.18.7"
   },
   "devDependencies": {
-    "@babel/core": "7.29.17",
+    "@babel/core": "7.29.19",
     "@babel/plugin-transform-react-jsx-development": "7.29.17",
     "@babel/preset-react": "7.29.17",
     "@babel/types": "7.29.18",
@@ -53,7 +53,7 @@
       "react-router": "7.18.7"
     },
     "devDependencies": {
-      "@babel/core": "7.29.17",
+      "@babel/core": "7.29.19",
       "@babel/plugin-transform-react-jsx-development": "7.29.17",
       "@babel/preset-react": "7.29.17",
       "@babel/types": "7.29.18",
