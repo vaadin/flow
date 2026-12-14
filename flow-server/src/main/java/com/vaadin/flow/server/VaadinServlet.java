@@ -657,8 +657,9 @@ public class VaadinServlet extends HttpServlet {
         if (!isServletInitialized) {
             return;
         }
-        // No lock needed: other servlets only store the attribute when it is
-        // empty, so once it holds this servlet only this servlet changes it.
+        // The get and the remove need not be one atomic step: other servlets
+        // only store the attribute when it is empty, so while it holds this
+        // servlet no other servlet can replace or remove it in between.
         VaadinServletContext vaadinContext = new VaadinServletContext(
                 getServletContext());
         if (vaadinContext.getAttribute(VaadinServlet.class) == this) {
