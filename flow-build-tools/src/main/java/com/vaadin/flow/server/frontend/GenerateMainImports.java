@@ -96,6 +96,18 @@ public class GenerateMainImports extends AbstractUpdateImports {
         // Basically it means theme file import path like:
         // "@vaadin/accordion/theme/lumo/accordion.js" instead of
         // "@vaadin/accordion/src/accordion.js"
+        return bundleHasImport(importName);
+    }
+
+    @Override
+    boolean nodeModuleExists(String importedPath) {
+        // node_modules is only installed when the bundle is built, so an
+        // import that a frontend file makes into it is found in the bundle
+        return super.nodeModuleExists(importedPath)
+                || bundleHasImport(importedPath);
+    }
+
+    private boolean bundleHasImport(String importName) {
         ArrayNode statsBundle = statsJson.has("bundleImports")
                 ? (ArrayNode) statsJson.get("bundleImports")
                 : JacksonUtils.createArrayNode();

@@ -1126,12 +1126,12 @@ abstract class AbstractUpdateImports implements Runnable {
                         if (file == null && !importedPath.startsWith("./")) {
                             // In case such file doesn't exist it may be
                             // external: inside node_modules folder
-                            file = getFile(options.getNodeModulesFolder(),
-                                    importedPath);
-                            if (!file.exists()) {
-                                file = null;
+                            if (!nodeModuleExists(importedPath)) {
+                                return null;
                             }
                             resolvedPath = importedPath;
+                            file = getFile(options.getNodeModulesFolder(),
+                                    importedPath);
                         }
                         if (file == null) {
                             // don't do anything if such file doesn't exist at
@@ -1159,6 +1159,18 @@ abstract class AbstractUpdateImports implements Runnable {
             }
             handleImports(resolvedPath, theme, imports, visitedImports);
         }
+    }
+
+    /**
+     * Checks if an import of a frontend file that is not in the frontend folder
+     * can be found in {@code node_modules}.
+     *
+     * @param importedPath
+     *            the path as it is imported, for example {@code lit}
+     * @return {@code true} if the import is found
+     */
+    boolean nodeModuleExists(String importedPath) {
+        return getFile(options.getNodeModulesFolder(), importedPath).exists();
     }
 
     void handleImports(String path, AbstractTheme theme,

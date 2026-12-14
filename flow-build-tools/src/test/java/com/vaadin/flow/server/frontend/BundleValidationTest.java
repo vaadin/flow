@@ -2539,25 +2539,22 @@ class BundleValidationTest {
         frontendHashes.put("my-addon/my-addon.js",
                 BundleValidationUtil.calculateHash("my-addon"));
 
-        setupFrontendUtilsMock(stats);
-        if (mode.isProduction() && applicationBundle) {
-            File bundleSourceFolder = newFolder(temporaryFolder, "compiled",
-                    "config");
-            FileUtils.write(new File(bundleSourceFolder, "stats.json"),
-                    stats.toString(), StandardCharsets.UTF_8);
-            ProdBundleUtils.compressBundle(temporaryFolder,
-                    bundleSourceFolder.getParentFile());
-        } else if (!mode.isProduction() && !applicationBundle) {
-            // Only the default dev bundle of a jar
-            devBundleUtils
-                    .when(() -> DevBundleUtils.getDevBundleFolder(any(), any()))
-                    .thenReturn(new File(temporaryFolder, "no-dev-bundle"));
-            devBundleUtils.when(
-                    () -> DevBundleUtils.findBundleStatsJson(any(), any()))
-                    .thenReturn(stats.toString());
-            bundleUtils
-                    .when(() -> BundleValidationUtil.hasJarBundle(any(), any()))
-                    .thenReturn(true);
+        if (applicationBundle) {
+            givenApplicationBundle(stats);
+        } else {
+            setupFrontendUtilsMock(stats);
+            if (!mode.isProduction()) {
+                // Only the default dev bundle of a jar
+                devBundleUtils.when(
+                        () -> DevBundleUtils.getDevBundleFolder(any(), any()))
+                        .thenReturn(new File(temporaryFolder, "no-dev-bundle"));
+                devBundleUtils.when(
+                        () -> DevBundleUtils.findBundleStatsJson(any(), any()))
+                        .thenReturn(stats.toString());
+                bundleUtils.when(
+                        () -> BundleValidationUtil.hasJarBundle(any(), any()))
+                        .thenReturn(true);
+            }
         }
 
         boolean needsBuild = BundleValidationUtil.needsBuild(options,
@@ -2565,6 +2562,48 @@ class BundleValidationTest {
         assertEquals(expectedRebuild, needsBuild, applicationBundle
                 ? "The application bundle should be rebuilt when it has an import the application no longer uses"
                 : "A default bundle has more imports than used on purpose and should be reused");
+    }
+
+    @ParameterizedTest
+    @MethodSource("modes")
+    void applicationBundle_projectFileImportsNpmModule_noNodeModules_noRebuild(
+            Mode mode) throws IOException {
+        setupMode(mode);
+        createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
+
+        String viewContent = "import { html } from 'lit';";
+        File frontendFolder = options.getFrontendDirectory();
+        frontendFolder.mkdirs();
+        FileUtils.write(new File(frontendFolder, "lit-view.ts"), viewContent,
+                StandardCharsets.UTF_8);
+        when(depScanner.getModules()).thenReturn(Collections.singletonMap(
+                ChunkInfo.GLOBAL, Collections.singletonList("./lit-view.ts")));
+
+        // As recorded by a build that had node_modules installed
+        ObjectNode stats = getBasicStats();
+        ArrayNode bundleImports = (ArrayNode) stats.get(BUNDLE_IMPORTS);
+        bundleImports.add("Frontend/lit-view.ts");
+        bundleImports.add("lit");
+        ((ObjectNode) stats.get(FRONTEND_HASHES)).put("lit-view.ts",
+                BundleValidationUtil.calculateHash(viewContent));
+        givenApplicationBundle(stats);
+
+        boolean needsBuild = BundleValidationUtil.needsBuild(options,
+                depScanner, mode);
+        assertFalse(needsBuild,
+                "An npm import of a used project file is not unused, though node_modules is not installed");
+    }
+
+    private void givenApplicationBundle(ObjectNode stats) throws IOException {
+        setupFrontendUtilsMock(stats);
+        if (mode.isProduction()) {
+            File bundleSourceFolder = newFolder(temporaryFolder, "compiled",
+                    "config");
+            FileUtils.write(new File(bundleSourceFolder, "stats.json"),
+                    stats.toString(), StandardCharsets.UTF_8);
+            ProdBundleUtils.compressBundle(temporaryFolder,
+                    bundleSourceFolder.getParentFile());
+        }
     }
 
     @ParameterizedTest
