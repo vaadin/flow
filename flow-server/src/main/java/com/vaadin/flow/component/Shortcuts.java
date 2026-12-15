@@ -16,7 +16,8 @@
 package com.vaadin.flow.component;
 
 import com.vaadin.flow.dom.JsFunction;
-import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
+import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.shared.Registration;
 
@@ -166,15 +167,32 @@ public final class Shortcuts {
      * @return a registration for removing the locator, does not affect active
      *         shortcuts or if the locator has changed from what was set for
      *         this registration
+     * @throws com.vaadin.flow.server.ContentSecurityPolicyViolationException
+     *             in the
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT}
+     *             Content Security Policy mode, unless the function
+     *             {@code return (elementLocatorJs);} is declared in an
+     *             interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}. Called without a
+     *             current service, e.g. in a background thread, it is thrown
+     *             later instead, when the response that sets up a shortcut on
+     *             the component is written.
      * @since 6.0.2
-     * @deprecated The browser compiles the locator from a string. Use
-     *             {@link #setShortcutListenOnElementLocator(JsFunction, Component)}
-     *             with a function declared in a {@link JsDefinition} interface.
+     * @see #setShortcutListenOnElementLocator(JsFunction, Component)
      */
-    @Deprecated(since = "25.4", forRemoval = true)
     public static Registration setShortcutListenOnElement(
             String elementLocatorJs, Component listenOnComponent) {
-        return setElementLocator(elementLocatorJs, listenOnComponent);
+        Object elementLocator = elementLocatorJs;
+        if (elementLocatorJs != null
+                && ContentSecurityPolicyViolationReporter.isEnabled()) {
+            // Created here so that the report leads to the code that calls
+            // this method. Without a current service, e.g. in a background
+            // thread, it is created when the shortcut is set up, where the
+            // declared fallbacks can be found.
+            elementLocator = ShortcutRegistration
+                    .toLocatorFunction(elementLocatorJs);
+        }
+        return setElementLocator(elementLocator, listenOnComponent);
     }
 
     /**
@@ -195,13 +213,13 @@ public final class Shortcuts {
      * <p>
      * The function is called without arguments and with the element of the
      * listen-on component as {@code this}, and returns the element to listen
-     * on. Declare it in a {@link JsDefinition} interface, so that the browser
+     * on. Declare it in a {@link JsSnippets} interface, so that the browser
      * does not compile it from a string, which also works with a Content
      * Security Policy that does not allow {@code unsafe-eval}:
      *
      * <pre>
      * &#64;JsDefinition
-     * public interface OverlayJs extends Serializable {
+     * public interface OverlayJs extends JsSnippets {
      *
      *     &#64;JsExpression("return this.$.overlay;")
      *     JsFunction locateOverlay();

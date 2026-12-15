@@ -17,7 +17,6 @@ package com.vaadin.flow.server.communication;
 
 import jakarta.servlet.http.HttpServletRequest;
 
-import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -59,6 +58,7 @@ import com.vaadin.flow.internal.StateTree;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.router.ParentLayout;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouteConfiguration;
@@ -73,6 +73,7 @@ import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.VaadinServletRequest;
 import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.shared.ApplicationConstants;
+import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.flow.shared.ui.Dependency;
 import com.vaadin.flow.shared.ui.LoadMode;
 import com.vaadin.tests.util.MockUI;
@@ -155,6 +156,8 @@ class UidlWriterTest {
 
     @Tag("using")
     @Uses(UsedComponent.class)
+    // Not a component, so it has no chunk of its own
+    @Uses(TestJs.class)
     public static class UsingComponent extends Component {
     }
 
@@ -422,7 +425,7 @@ class UidlWriterTest {
     }
 
     @JsDefinition
-    interface TestJs extends Serializable {
+    interface TestJs extends JsInvokers {
         @JsExpression("this.method($0)")
         void method(String value);
 
@@ -742,6 +745,51 @@ class UidlWriterTest {
                 response.get(ApplicationConstants.RESYNCHRONIZE_ID)
                         .booleanValue(),
                 "Response resynchronize field is set to true");
+    }
+
+    @Test
+    void viewTransitionRequested_metaContainsViewTransition_andFlagReset()
+            throws Exception {
+        UI ui = initializeUIForDependenciesTest(new TestUI());
+        UidlWriter uidlWriter = new UidlWriter();
+
+        ui.getInternals().setViewTransitionRequested(true);
+
+        ObjectNode response = uidlWriter.createUidl(ui, false);
+        assertTrue(response.has("meta"), "Response should contain meta");
+        assertTrue(
+                response.get("meta").get(JsonConstants.META_VIEW_TRANSITION)
+                        .booleanValue(),
+                "Meta should request a view transition");
+
+        assertFalse(ui.getInternals().isViewTransitionRequested(),
+                "View transition flag should be reset after writing response");
+
+        // The flag only applies to a single response
+        ObjectNode nextResponse = uidlWriter.createUidl(ui, false);
+        assertFalse(
+                nextResponse.has("meta") && nextResponse.get("meta")
+                        .has(JsonConstants.META_VIEW_TRANSITION),
+                "View transition should not be requested in a subsequent response");
+    }
+
+    @Test
+    void viewTransitionRequestedInBeforeClientResponse_appliesToSameResponse()
+            throws Exception {
+        UI ui = initializeUIForDependenciesTest(new TestUI());
+        UidlWriter uidlWriter = new UidlWriter();
+
+        ui.beforeClientResponse(ui,
+                context -> ui.getInternals().setViewTransitionRequested(true));
+
+        ObjectNode response = uidlWriter.createUidl(ui, false);
+        assertTrue(response.has("meta"), "Response should contain meta");
+        assertTrue(
+                response.get("meta").get(JsonConstants.META_VIEW_TRANSITION)
+                        .booleanValue(),
+                "Meta should request a view transition");
+        assertFalse(ui.getInternals().isViewTransitionRequested(),
+                "View transition flag should be reset after writing response");
     }
 
     @Test

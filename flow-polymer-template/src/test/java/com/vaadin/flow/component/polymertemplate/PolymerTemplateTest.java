@@ -209,9 +209,16 @@ class PolymerTemplateTest extends HasCurrentService {
 
     }
 
+    // Has the tag of TemplateChild but is not a component, so it maps no tag
+    // to a sub-template rather than colliding with TemplateChild
+    @Tag("child-template")
+    interface TaggedNonComponent {
+    }
+
     @Tag("parent-inject-child")
     @Uses(TestPolymerTemplate.class)
     @Uses(TemplateChild.class)
+    @Uses(TaggedNonComponent.class)
     private static class BundledTemplateInTemplate
             extends PolymerTemplate<ModelClass> {
 
@@ -983,6 +990,24 @@ class PolymerTemplateTest extends HasCurrentService {
         // all model properties except 'list' which has no getter
         assertTrue(props.contains("message"));
         assertTrue(props.contains("title"));
+    }
+
+    @Test
+    void initModel_hiddenTemplate_sendsUpdatablePropertiesAnyway() {
+        UI currentUI = UI.getCurrent();
+        currentUI.getInternals().setSession(currentUI.getSession());
+        InitModelTemplate template = new InitModelTemplate();
+        template.setVisible(false);
+
+        currentUI.add(template);
+        currentUI.getInternals().getStateTree()
+                .runExecutionsBeforeClientResponse();
+
+        assertTrue(
+                collectCalls(currentUI).stream()
+                        .anyMatch(call -> call.methodName()
+                                .equals("registerUpdatableModelProperties")),
+                "the client needs the property names before the model is populated");
     }
 
     private static List<JsCall> collectCalls(UI ui) {

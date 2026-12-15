@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.component.geolocation;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -35,6 +36,7 @@ import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
 import com.vaadin.flow.server.ErrorHandler;
 import com.vaadin.flow.shared.Registration;
 import com.vaadin.tests.util.MockUI;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -183,8 +185,9 @@ class GeolocationTest {
         ErrorHandler handler = event -> caught.add(event.getThrowable());
         when(ui.getSession().getErrorHandler()).thenReturn(handler);
 
+        // Application code can throw a checked exception it does not declare
         Geolocation.getPosition(pos -> {
-            throw new RuntimeException("boom");
+            throw TestUtil.sneakyThrow(new IOException("boom"));
         }, err -> {
         }, ui);
 

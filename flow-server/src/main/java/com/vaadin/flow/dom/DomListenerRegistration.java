@@ -24,9 +24,10 @@ import tools.jackson.core.type.TypeReference;
 
 import com.vaadin.flow.function.SerializableRunnable;
 import com.vaadin.flow.internal.BeanUtil;
+import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
-import com.vaadin.flow.server.CspMode;
-import com.vaadin.flow.server.CspViolationException;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.ContentSecurityPolicyViolationException;
 import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.flow.shared.Registration;
 
@@ -66,27 +67,24 @@ public interface DomListenerRegistration extends Registration {
      * browser without compiling it. Any other expression is compiled by the
      * browser from a string, so it does not work with a Content Security Policy
      * that does not allow <code>unsafe-eval</code>. To get such event data
-     * without that, declare it in a {@link com.vaadin.flow.js.JsDefinition}
+     * without that, declare it in a {@link com.vaadin.flow.js.JsSnippets}
      * interface and use {@link #addEventData(DomEventData)}.
      *
      * @param eventData
      *            definition for data that should be passed back to the server
      *            together with the event, not <code>null</code>
      * @return this registration, for chaining
-     * @throws CspViolationException
-     *             in the {@link CspMode#STRICT} Content Security Policy mode,
-     *             unless the expression is a property path
+     * @throws ContentSecurityPolicyViolationException
+     *             in the {@link ContentSecurityPolicyMode#STRICT} Content
+     *             Security Policy mode, unless the expression is a property
+     *             path or is listed in
+     *             {@link com.vaadin.flow.js.JsStringFallback#eventData()}
      * @see #addEventDataElementPath(String) for mapping an element
      * @see #mapEventTargetElement() to map the {@code event.target} to an
      *      element
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Use {@link #addEventDataPath(String)} for a property
-     *             path, a {@link DomEventData} with
-     *             {@link #addEventData(DomEventData)} for any other expression,
-     *             and {@link #preventDefault()} or {@link #stopPropagation()}
-     *             instead of calling them in an expression.
+     * @see #addEventDataPath(String)
+     * @see #addEventData(DomEventData)
      */
-    @Deprecated(since = "25.4")
     DomListenerRegistration addEventData(String eventData);
 
     /**
@@ -102,7 +100,7 @@ public interface DomListenerRegistration extends Registration {
      * as the key in the JSON object. The browser reads the path without
      * compiling anything, so this also works with a Content Security Policy
      * that does not allow <code>unsafe-eval</code>. To get data that is not a
-     * property path, declare it in a {@link com.vaadin.flow.js.JsDefinition}
+     * property path, declare it in a {@link com.vaadin.flow.js.JsSnippets}
      * interface and use {@link #addEventData(DomEventData)}.
      *
      * @param path
@@ -126,7 +124,8 @@ public interface DomListenerRegistration extends Registration {
      * {@link DomEvent#getEventData(DomEventData)}:
      *
      * <pre>
-     * DomEventData&lt;String&gt; label = JS.attribute("data-label");
+     * DomEventData&lt;String&gt; label = DomEventData
+     *         .closestAttribute("[data-label]", "data-label");
      * button.getElement()
      *         .addEventListener("click",
      *                 event -&gt; show(event.getEventData(label)))
@@ -180,7 +179,7 @@ public interface DomListenerRegistration extends Registration {
      * <code>event.key?.length</code> passes the same events as
      * <code>typeof(event.key) === 'string' &amp;&amp; event.key.length &gt;
      * 0</code>. To filter events in other ways, declare the filter in a
-     * {@link com.vaadin.flow.js.JsDefinition} interface and use
+     * {@link com.vaadin.flow.js.JsSnippets} interface and use
      * {@link #setFilterExpression(DomEventFilter)}. The
      * {@link com.vaadin.flow.component.DomEvent#filter()} of a component event
      * is put into the frontend bundle when the application is built instead.
@@ -189,11 +188,52 @@ public interface DomListenerRegistration extends Registration {
      *            the JavaScript filter expression, or <code>null</code> to
      *            clear the filter
      * @return this registration, for chaining
-     * @throws CspViolationException
-     *             in the {@link CspMode#STRICT} Content Security Policy mode,
-     *             unless the filter is a property path
+     * @throws ContentSecurityPolicyViolationException
+     *             in the {@link ContentSecurityPolicyMode#STRICT} Content
+     *             Security Policy mode, unless the filter is a property path or
+     *             is listed in
+     *             {@link com.vaadin.flow.js.JsStringFallback#filters()}
+     * @see #setFilterByProperty(String)
+     * @see #setFilterExpression(DomEventFilter)
      */
     DomListenerRegistration setFilter(String filter);
+
+    /**
+     * Filters events to this listener by the value of a property. When an event
+     * is fired in the browser, the browser reads the property at the given path
+     * and sends the event to the server only if its value is truthy. The path
+     * is <code>event</code>, which refers to the fired event, or
+     * <code>element</code>, which refers to this element, followed by property
+     * names that each start with <code>.</code> or <code>?.</code>, for example
+     * <code>event.isTrusted</code> or <code>event.key?.length</code>.
+     * <p>
+     * The browser reads the path without compiling anything, so this also works
+     * with a Content Security Policy that does not allow
+     * <code>unsafe-eval</code>. To filter events in other ways, declare the
+     * filter in a {@link com.vaadin.flow.js.JsSnippets} interface and use
+     * {@link #setFilterExpression(DomEventFilter)}.
+     * <p>
+     * Any previous filter for this registration is discarded, also one set with
+     * {@link #setFilterExpression(DomEventFilter)}. {@link #getFilter()}
+     * returns the path.
+     *
+     * @param propertyPath
+     *            the property path, or <code>null</code> to clear the filter
+     * @return this registration, for chaining
+     * @throws IllegalArgumentException
+     *             if the string is not a property path
+     * @since 25.4
+     */
+    // A property path is never compiled or reported by setFilter(String)
+    @SuppressForbidden
+    default DomListenerRegistration setFilterByProperty(String propertyPath) {
+        if (propertyPath != null
+                && !ElementListenerMap.isPropertyPath(propertyPath)) {
+            throw notPropertyPath(propertyPath,
+                    "Declare other filters in a JsSnippets interface and set them as a DomEventFilter.");
+        }
+        return setFilter(propertyPath);
+    }
 
     /**
      * Sets declared JavaScript that filters the events for this listener. When
@@ -203,7 +243,7 @@ public interface DomListenerRegistration extends Registration {
      *
      * <pre>
      * field.getElement().addEventListener("keydown", event -&gt; submit())
-     *         .setFilterExpression(JS.isKey("Enter"));
+     *         .setFilterExpression(DomEventFilter.isKey("Enter"));
      * </pre>
      * <p>
      * The browser does not compile any JavaScript from a string, unlike with
@@ -211,7 +251,7 @@ public interface DomListenerRegistration extends Registration {
      * Policy that does not allow <code>unsafe-eval</code>.
      * <p>
      * Any previous filter for this registration is discarded, also one set with
-     * {@link #setFilter(String)}.
+     * {@link #setFilterByProperty(String)}.
      *
      * @param filter
      *            the filter, or <code>null</code> to clear the filter
@@ -234,7 +274,7 @@ public interface DomListenerRegistration extends Registration {
      * {@link #setFilterExpression(DomEventFilter)}, because such a filter has
      * no expression.
      *
-     * @see #setFilter(String)
+     * @see #setFilterByProperty(String)
      *
      * @return the current filter expression, or <code>null</code> if no filter
      *         is in use
@@ -500,7 +540,7 @@ public interface DomListenerRegistration extends Registration {
      * the browser from a string, so it does not work with a Content Security
      * Policy that does not allow <code>unsafe-eval</code>. To get such an
      * element without that, declare <code>DomEventData&lt;Element&gt;</code> in
-     * a {@link com.vaadin.flow.js.JsDefinition} interface and use
+     * a {@link com.vaadin.flow.js.JsSnippets} interface and use
      * {@link #addEventData(DomEventData)}.
      *
      * @param eventData
@@ -510,17 +550,9 @@ public interface DomListenerRegistration extends Registration {
      * @since 9.0
      * @see #mapEventTargetElement() to map the {@code event.target} to an
      *      element
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Use {@link #addEventDataElementPath(String)} for a
-     *             property path, such as
-     *             <code>event.target.parentElement</code>. For any other
-     *             expression, such as <code>event.composedPath()[0]</code>,
-     *             declare <code>DomEventData&lt;Element&gt;</code> in a
-     *             {@link com.vaadin.flow.js.JsDefinition} interface, add it
-     *             with {@link #addEventData(DomEventData)} and read it with
-     *             {@link DomEvent#getEventDataElement(DomEventData)}.
+     * @see #addEventDataElementPath(String)
+     * @see #addEventData(DomEventData)
      */
-    @Deprecated(since = "25.4")
     default DomListenerRegistration addEventDataElement(String eventData) {
         Objects.requireNonNull(eventData);
         return addEventDataElementEntry(eventData);
@@ -580,14 +612,17 @@ public interface DomListenerRegistration extends Registration {
     }
 
     /**
-     * Adds an internal token or a property path as event data. Not through
-     * {@link #addEventData(String)}, which is deprecated for JavaScript
-     * expressions, since the browser reads these without compiling anything.
+     * Adds an internal token or a property path as event data. The browser
+     * reads these without compiling anything, so they skip
+     * {@link #addEventData(String)}, which reports JavaScript expressions as
+     * Content Security Policy violations.
      *
      * @param eventData
      *            the token or property path, not <code>null</code>
      * @return this registration, for chaining
      */
+    // Also gets the expressions of addEventDataElement(String)
+    @SuppressForbidden
     private DomListenerRegistration addEventDataEntry(String eventData) {
         ElementListenerMap.addEventData(this, List.of(eventData));
         return this;
@@ -606,24 +641,41 @@ public interface DomListenerRegistration extends Registration {
     private static String requirePropertyPath(String path) {
         Objects.requireNonNull(path, "Event data path cannot be null");
         if (!ElementListenerMap.isPropertyPath(path)) {
-            throw new IllegalArgumentException("'" + path
-                    + "' is not a property path, which is 'event' or 'element' followed by property names that each start with '.' or '?.'. Declare other event data in a JsDefinition interface and add it as a DomEventData.");
+            throw notPropertyPath(path,
+                    "Declare other event data in a JsSnippets interface and add it as a DomEventData.");
         }
         return path;
     }
 
     /**
+     * Creates the exception for a string that is not a property path.
+     *
+     * @param value
+     *            the string that is not a property path
+     * @param alternative
+     *            what to do instead, appended to the message
+     * @return the exception to throw
+     */
+    private static IllegalArgumentException notPropertyPath(String value,
+            String alternative) {
+        return new IllegalArgumentException("'" + value
+                + "' is not a property path, which is 'event' or 'element' followed by property names that each start with '.' or '?.'. "
+                + alternative);
+    }
+
+    /**
      * Stops propagation of the event to upper level DOM elements.
      * <p>
-     * When used with {@link #setFilter(String)} or
+     * When used with {@link #setFilterByProperty(String)} or
      * {@link #setFilterExpression(DomEventFilter)}, stopPropagation will only
      * be called when the filter condition is met. For example, if you set a
      * filter for specific keys, stopPropagation will only apply to those keys.
      * <p>
-     * Nothing is compiled from a string in the browser, unless the filter is
-     * set with {@link #setFilter(String)}. So without a filter, or with a
-     * {@link DomEventFilter}, this works under a Content Security Policy
-     * without <code>unsafe-eval</code>.
+     * Nothing is compiled from a string in the browser, unless the filter is an
+     * expression set with {@link #setFilter(String)}. So without a filter, with
+     * {@link #setFilterByProperty(String)} or with a {@link DomEventFilter},
+     * this works under a Content Security Policy without
+     * <code>unsafe-eval</code>.
      *
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/API/Event/stopPropagation">MDN
@@ -642,15 +694,16 @@ public interface DomListenerRegistration extends Registration {
      * as shortcut action on key press or context menu on "right click". This
      * might not be possible for some events.
      * <p>
-     * When used with {@link #setFilter(String)} or
+     * When used with {@link #setFilterByProperty(String)} or
      * {@link #setFilterExpression(DomEventFilter)}, preventDefault will only be
      * called when the filter condition is met. For example, if you set a filter
      * for specific keys, preventDefault will only apply to those keys.
      * <p>
-     * Nothing is compiled from a string in the browser, unless the filter is
-     * set with {@link #setFilter(String)}. So without a filter, or with a
-     * {@link DomEventFilter}, this works under a Content Security Policy
-     * without <code>unsafe-eval</code>.
+     * Nothing is compiled from a string in the browser, unless the filter is an
+     * expression set with {@link #setFilter(String)}. So without a filter, with
+     * {@link #setFilterByProperty(String)} or with a {@link DomEventFilter},
+     * this works under a Content Security Policy without
+     * <code>unsafe-eval</code>.
      *
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/API/Event/preventDefault">MDN
@@ -709,6 +762,7 @@ public interface DomListenerRegistration extends Registration {
      * @see #addEventDataPath(String)
      * @since 25.0
      */
+    @SuppressForbidden
     default DomListenerRegistration addEventData(Class<?> type) {
         if (type == null) {
             throw new IllegalArgumentException("Type cannot be null");
@@ -842,6 +896,7 @@ public interface DomListenerRegistration extends Registration {
      * @see DomEvent#getEventDetail(TypeReference)
      * @since 25.0
      */
+    @SuppressForbidden
     default DomListenerRegistration addEventDetail(Class<?> type) {
         if (type == null) {
             throw new IllegalArgumentException("Type cannot be null");

@@ -162,12 +162,12 @@ public class ElementListenersTest
     }
 
     @Test
-    void addEventDataWithoutCspReport_addsKeysLikeAddEventData() {
+    void addEventDataWithoutContentSecurityPolicyReport_addsKeysLikeAddEventData() {
         DomListenerRegistration registration = ns.add("eventType", noOp)
                 .addEventData("data1");
 
-        ElementListenerMap.addEventDataWithoutCspReport(registration,
-                List.of("data1", "data2"));
+        ElementListenerMap.addEventDataWithoutContentSecurityPolicyReport(
+                registration, List.of("data1", "data2"));
 
         assertEquals(Set.of("data1", "data2"), getExpressions("eventType"));
     }
@@ -225,6 +225,37 @@ public class ElementListenersTest
         assertThrows(IllegalArgumentException.class,
                 () -> registration.addEventDataElementPath(path));
         assertEquals(Set.of(), getExpressions("eventType"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "event.x * 2", "event.composedPath()[0]",
+            "window.location", "event.", "event..x", "detail.value", "" })
+    void setFilterByProperty_notPropertyPath_throwsAndKeepsPreviousFilter(
+            String path) {
+        DomListenerRegistration registration = ns.add("eventType", noOp)
+                .setFilterByProperty("event.isTrusted");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> registration.setFilterByProperty(path));
+        assertEquals("event.isTrusted", registration.getFilter());
+        assertEquals(Set.of("event.isTrusted"), getExpressions("eventType"));
+    }
+
+    @Test
+    void setFilterByProperty_propertyPath_replacesFilterAndNullClears() {
+        DomListenerRegistration registration = ns.add("keydown", noOp)
+                .setFilterExpression(JS.isKey("Enter"))
+                .setFilterByProperty("event.key?.length");
+
+        assertEquals("event.key?.length", registration.getFilter());
+        assertEquals(List.of("event.key?.length"),
+                JacksonUtils.getKeys(eventSettings(ns, "keydown")));
+
+        registration.setFilterByProperty(null);
+
+        assertNull(registration.getFilter());
+        assertEquals(List.of(),
+                JacksonUtils.getKeys(eventSettings(ns, "keydown")));
     }
 
     @Test
@@ -377,7 +408,7 @@ public class ElementListenersTest
     }
 
     @JsDefinition
-    public interface EventJs extends Serializable {
+    public interface EventJs extends JsSnippets {
         @JsExpression("return element.closest($0).tagName;")
         DomEventData<String> closestTag(String selector);
 
@@ -661,11 +692,11 @@ public class ElementListenersTest
         AtomicInteger emptyCount = new AtomicInteger();
         AtomicInteger nullCount = new AtomicInteger();
         ns.add("keydown", e -> keyCount.incrementAndGet())
-                .setFilter("event.key");
+                .setFilterByProperty("event.key");
         ns.add("keydown", e -> emptyCount.incrementAndGet())
-                .setFilter("event.code");
+                .setFilterByProperty("event.code");
         ns.add("keydown", e -> nullCount.incrementAndGet())
-                .setFilter("event.target.value");
+                .setFilterByProperty("event.target.value");
 
         ObjectNode fromClient = JacksonUtils.createObjectNode();
         fromClient.put("event.key", "Enter");
