@@ -39,6 +39,7 @@ import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.ResourceFolderUtil;
 import com.vaadin.flow.server.AbstractPropertyConfiguration;
 import com.vaadin.flow.server.VaadinContext;
 
@@ -192,7 +193,7 @@ public class DefaultApplicationConfigurationFactory
      * be the correct file, but it's the best we could find.
      * <p>
      * A candidate that cannot be used for the application that is being run is
-     * skipped, see {@link #getReasonToIgnore(String)}.
+     * skipped, see {@link #getReasonToIgnore(URL, String)}.
      *
      * @return the token file content, or {@code null} if no usable file was
      *         found
@@ -230,7 +231,7 @@ public class DefaultApplicationConfigurationFactory
         for (URL candidate : candidates) {
             String content = FrontendUtils
                     .streamToString(candidate.openStream());
-            String reasonToIgnore = getReasonToIgnore(content);
+            String reasonToIgnore = getReasonToIgnore(candidate, content);
             if (reasonToIgnore != null) {
                 getLogger().warn(
                         "Ignoring the file '{}' found inside a jar, as {}.",
@@ -267,19 +268,28 @@ public class DefaultApplicationConfigurationFactory
      * A file from a production build carries no folders of the machine it was
      * built on and is always used, as it is the file of a packaged application.
      * A file from a development build is used only when it was written for the
-     * application that is being run: the project it names has to be on this
-     * machine and, when the project folder of the application can be told from
-     * the class path or the working directory, has to be that folder. This
-     * keeps an application packaged in development mode working, and leaves out
-     * a file packaged into a dependency, whether the dependency was built
-     * somewhere else or on this machine.
+     * application that is being run, and the project it names has to be on this
+     * machine. When the project folder of the application can be told from the
+     * class path, the file has to name exactly that folder. Otherwise, when the
+     * working directory is a project, the file has to name that folder or a
+     * folder inside it. When neither tells the project, the jar holding the
+     * file has to be inside the project the file names, as the jar of an
+     * application packaged in development mode is in the output folder of its
+     * project, while a dependency is read from a repository or a copy.
+     * <p>
+     * This keeps an application packaged in development mode working when it is
+     * run from the jar its build wrote, and leaves out a file packaged into a
+     * dependency, whether the dependency was built somewhere else or on this
+     * machine.
      *
+     * @param candidate
+     *            the location of the token file inside a jar, not {@code null}
      * @param content
      *            the token file content, not {@code null}
      * @return the reason not to use the file, or {@code null} when it can be
      *         used
      */
-    private String getReasonToIgnore(String content) {
+    private String getReasonToIgnore(URL candidate, String content) {
         JsonNode buildInfo;
         try {
             buildInfo = JacksonUtils.readTree(content);
@@ -313,10 +323,20 @@ public class DefaultApplicationConfigurationFactory
             // The working directory is only a hint: a multi-module build may
             // be started from its root, so a project inside it is accepted
             File workingDirectory = getWorkingDirectoryProjectFolder();
-            if (workingDirectory != null
-                    && !isInsideFolder(project, workingDirectory)) {
-                return notWrittenForThisApplication(projectFolder,
-                        workingDirectory);
+            if (workingDirectory != null) {
+                if (!isInsideFolder(project, workingDirectory)) {
+                    return notWrittenForThisApplication(projectFolder,
+                            workingDirectory);
+                }
+            } else {
+                // Nothing tells the project of the application, so only the
+                // jar that the build of the named project wrote is trusted
+                File jar = ResourceFolderUtil.getJarFile(candidate);
+                if (!isInsideFolder(jar, project)) {
+                    return String.format(
+                            "it is not from a production build and the jar it is in, '%s', is not inside the project it was written for, '%s', so it is packaged into a dependency by mistake",
+                            jar, projectFolder);
+                }
             }
         }
         return null;

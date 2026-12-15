@@ -198,8 +198,8 @@ class DefaultApplicationConfigurationFactoryTest {
     @Test
     void create_developmentModeTokenFileInsideJarForAnotherProject_tokenFileIsIgnored()
             throws IOException {
-        VaadinContext context = Mockito.mock(VaadinContext.class);
-        VaadinConfig config = Mockito.mock(VaadinConfig.class);
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
@@ -230,15 +230,15 @@ class DefaultApplicationConfigurationFactoryTest {
     @ValueSource(booleans = { true, false })
     void create_developmentModeTokenFileInsideJarForThisProject_tokenFileIsUsed(
             boolean projectFolderKnown) throws IOException {
-        VaadinContext context = Mockito.mock(VaadinContext.class);
-        VaadinConfig config = Mockito.mock(VaadinConfig.class);
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
         // An application packaged into a jar in development mode and run on
-        // the machine it was built on, where the project is still there
+        // the machine it was built on, from the jar its build wrote
         File projectFolder = temporaryFolder.toFile();
-        mockJarTokenFile(resourceProvider, "application.jar",
+        mockJarTokenFile(resourceProvider, jarInOutputFolder(projectFolder),
                 developmentModeTokenFile(projectFolder, USABLE_NODE_VERSION));
 
         ApplicationConfiguration configuration = factoryRunningFrom(
@@ -257,8 +257,8 @@ class DefaultApplicationConfigurationFactoryTest {
     @ValueSource(booleans = { true, false })
     void create_developmentModeTokenFileInsideJarStartedFromWorkingDirectory_projectInsideItIsUsed(
             boolean projectInsideWorkingDirectory) throws IOException {
-        VaadinContext context = Mockito.mock(VaadinContext.class);
-        VaadinConfig config = Mockito.mock(VaadinConfig.class);
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
@@ -285,8 +285,8 @@ class DefaultApplicationConfigurationFactoryTest {
     @ValueSource(booleans = { true, false })
     void create_developmentModeTokenFileInsideJar_workingDirectoryIsUsedOnlyWhenItIsAProject(
             boolean workingDirectoryIsProject) throws IOException {
-        VaadinContext context = Mockito.mock(VaadinContext.class);
-        VaadinConfig config = Mockito.mock(VaadinConfig.class);
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
@@ -298,7 +298,7 @@ class DefaultApplicationConfigurationFactoryTest {
         }
         File addonFolder = Files
                 .createDirectory(temporaryFolder.resolve("addon")).toFile();
-        mockJarTokenFile(resourceProvider, "addon.jar",
+        mockJarTokenFile(resourceProvider, jarInOutputFolder(addonFolder),
                 developmentModeTokenFile(addonFolder, USABLE_NODE_VERSION));
 
         // The real lookups: nothing on the test class path is the output
@@ -319,27 +319,32 @@ class DefaultApplicationConfigurationFactoryTest {
                 "The file of another project should be ignored only when the working directory is a project");
     }
 
-    @Test
-    void create_developmentModeTokenFileInsideJarOfDependencyBuiltOnThisMachine_tokenFileIsIgnored()
-            throws IOException {
-        VaadinContext context = Mockito.mock(VaadinContext.class);
-        VaadinConfig config = Mockito.mock(VaadinConfig.class);
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void create_developmentModeTokenFileInsideJarOfDependencyBuiltOnThisMachine_tokenFileIsIgnored(
+            boolean projectFolderKnown) throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
         // An add-on built on this machine packages the token file of its own
-        // project, which is still there, while the application is run from
-        // another project
+        // project, which is still there, and is read from the local
+        // repository by an application run from its project or, when
+        // packaged, from anywhere else
         File addonFolder = Files
                 .createDirectory(temporaryFolder.resolve("addon")).toFile();
         File applicationFolder = Files
                 .createDirectory(temporaryFolder.resolve("application"))
                 .toFile();
-        mockJarTokenFile(resourceProvider, "addon.jar",
+        String addonJar = temporaryFolder
+                .resolve("repository/addon/1.0/addon-1.0.jar").toUri()
+                .toString();
+        mockJarTokenFile(resourceProvider, addonJar,
                 developmentModeTokenFile(addonFolder, USABLE_NODE_VERSION));
 
         ApplicationConfiguration configuration = factoryRunningFrom(
-                applicationFolder).create(context);
+                projectFolderKnown ? applicationFolder : null).create(context);
 
         assertNull(
                 configuration.getStringProperty(InitParameters.NODE_VERSION,
@@ -354,8 +359,8 @@ class DefaultApplicationConfigurationFactoryTest {
     @Test
     void create_productionModeTokenFileInsideJar_tokenFileIsUsed()
             throws IOException {
-        VaadinContext context = Mockito.mock(VaadinContext.class);
-        VaadinConfig config = Mockito.mock(VaadinConfig.class);
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
@@ -375,8 +380,8 @@ class DefaultApplicationConfigurationFactoryTest {
     @Test
     void create_developmentModeTokenFileInsideJarIsFoundFirst_productionModeOneIsUsed()
             throws IOException {
-        VaadinContext context = Mockito.mock(VaadinContext.class);
-        VaadinConfig config = Mockito.mock(VaadinConfig.class);
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
@@ -399,14 +404,14 @@ class DefaultApplicationConfigurationFactoryTest {
     @Test
     void create_packagedApplicationWithNestedJars_tokenFileOfTheApplicationIsUsed()
             throws IOException {
-        VaadinContext context = Mockito.mock(VaadinContext.class);
-        VaadinConfig config = Mockito.mock(VaadinConfig.class);
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
         // The jar of flow-server is inside the jar of the application, so
         // the application is packaged
-        Mockito.when(resourceProvider
+        when(resourceProvider
                 .getApplicationResource(FrontendUtils.VITE_GENERATED_CONFIG))
                 .thenReturn(new URL("file", "", -1,
                         "/opt/app.jar!/BOOT-INF/lib/flow-server.jar!/"
@@ -461,8 +466,8 @@ class DefaultApplicationConfigurationFactoryTest {
     @Test
     void create_unparseableTokenFileInsideJar_tokenFileIsIgnored()
             throws IOException {
-        VaadinContext context = Mockito.mock(VaadinContext.class);
-        VaadinConfig config = Mockito.mock(VaadinConfig.class);
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
@@ -563,6 +568,11 @@ class DefaultApplicationConfigurationFactoryTest {
                 + "\", \"node.version\": \"" + nodeVersion + "\" }";
     }
 
+    private static String jarInOutputFolder(File projectFolder) {
+        return new File(projectFolder, "target/application.jar").toURI()
+                .toString();
+    }
+
     private static DefaultApplicationConfigurationFactory factoryRunningFrom(
             File classpathProjectFolder) {
         return factoryRunningFrom(classpathProjectFolder, null);
@@ -597,7 +607,7 @@ class DefaultApplicationConfigurationFactoryTest {
     private void mockClassPathTokenFile(ResourceProvider resourceProvider,
             String pathPrefix, String content)
             throws IOException, MalformedURLException {
-        Mockito.when(resourceProvider
+        when(resourceProvider
                 .getApplicationResources(VAADIN_SERVLET_RESOURCES + TOKEN_FILE))
                 .thenReturn(Collections
                         .singletonList(mockTokenFileUrl(pathPrefix, content)));
