@@ -175,6 +175,16 @@ public record ClassIndex(Set<String> classNames,
                 warnUnreadable(file, e);
                 return FileVisitResult.CONTINUE;
             }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path dir, IOException e) {
+                if (e != null) {
+                    // Listing stopped part way, the files visited before
+                    // are kept
+                    warnUnreadable(dir, e);
+                }
+                return FileVisitResult.CONTINUE;
+            }
         });
         return classes;
     }
