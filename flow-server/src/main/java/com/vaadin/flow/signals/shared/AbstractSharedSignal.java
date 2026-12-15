@@ -20,6 +20,8 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
@@ -211,18 +213,46 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
          * Extract value before registering since extracting sets up state that
          * is used by registerDepedency in the case of computed signals.
          */
-        T value = extractValue(data);
-        if (UsageTracker.isActive()) {
-            Usage usage;
-            if (OVERRIDES_LEGACY_CREATE_USAGE.get(getClass()).booleanValue()) {
-                // Deprecated method still called while subclasses override it
-                usage = createUsage(transaction); // NOSONAR
-            } else {
-                usage = createUsage(transaction, data);
+        T value;
+        try {
+            value = extractValue(data);
+        } catch (Exception e) {
+            /*
+             * The caller still depends on the value, e.g. for a value that
+             * cannot be converted or a cached signal holding an exception, so
+             * register the usage also in this case. This includes a checked
+             * exception that application code throws without declaring it. A
+             * failing registration, e.g. a tracker that denies reading signals,
+             * must not hide the original exception. It is not attached to it
+             * either: a cached signal throws the same stored instance on every
+             * read, so the attached failures would pile up there and show up in
+             * unrelated reads. It is only logged at debug level.
+             */
+            if (UsageTracker.isActive() && dependsOnFailedRead(transaction)) {
+                try {
+                    UsageTracker
+                            .registerUsage(createUsageFor(transaction, data));
+                } catch (Exception registrationFailure) {
+                    // Not rethrown, the original exception is thrown below
+                    getLogger().debug(
+                            "Could not register the usage of a failed signal read",
+                            registrationFailure);
+                }
             }
-            UsageTracker.registerUsage(usage);
+            throw e;
+        }
+        if (UsageTracker.isActive()) {
+            UsageTracker.registerUsage(createUsageFor(transaction, data));
         }
         return value;
+    }
+
+    private Usage createUsageFor(Transaction transaction, @Nullable Data data) {
+        if (OVERRIDES_LEGACY_CREATE_USAGE.get(getClass()).booleanValue()) {
+            // Deprecated method still called while subclasses override it
+            return createUsage(transaction); // NOSONAR
+        }
+        return createUsage(transaction, data);
     }
 
     @SuppressWarnings("NullAway")
@@ -298,6 +328,25 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
      *         <code>null</code>
      */
     protected abstract @Nullable Object usageChangeValue(Data data);
+
+    /**
+     * Checks whether a caller still depends on this signal after reading its
+     * value has thrown an exception. In that case, the usage of this signal is
+     * registered so that the caller is invalidated when the value changes, e.g.
+     * when it can be read again.
+     * <p>
+     * The default implementation returns <code>true</code>. A signal that could
+     * not produce any state has nothing to depend on and can return
+     * <code>false</code>.
+     *
+     * @param transaction
+     *            the transaction of the read, not <code>null</code>
+     * @return <code>true</code> to register the usage of this signal,
+     *         <code>false</code> to not register it
+     */
+    protected boolean dependsOnFailedRead(Transaction transaction) {
+        return true;
+    }
 
     /**
      * Checks if the given command is valid according to this signal's
@@ -584,6 +633,15 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
                 }
 
             }
+
+            @Override
+            public Registration onNextWrite(TransientListener listener) {
+                /*
+                 * Every write to the node notifies the listener, without
+                 * comparing with the value captured by this usage
+                 */
+                return tree().observeNextChange(id(), listener);
+            }
         };
     }
 
@@ -783,5 +841,9 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
         assert node instanceof Data;
 
         return fromJson(((Data) node).value(), valueType);
+    }
+
+    private static Logger getLogger() {
+        return LoggerFactory.getLogger(AbstractSharedSignal.class);
     }
 }

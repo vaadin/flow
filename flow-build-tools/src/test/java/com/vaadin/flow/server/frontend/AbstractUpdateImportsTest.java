@@ -214,12 +214,8 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
         nodeModulesPath = new File(tmpRoot, NODE_MODULES);
         tokenFile = new File(tmpRoot, TOKEN_FILE);
 
-        ClassFinder classFinder = getClassFinder();
         featureFlags = mock(FeatureFlags.class);
-        options = new MockOptions(classFinder, tmpRoot).withTokenFile(tokenFile)
-                .withProductionMode(true).withFeatureFlags(featureFlags)
-                .withBundleBuild(true)
-                .withFrontendDependenciesScanner(getScanner(classFinder));
+        options = createOptions(getClassFinder());
         updater = new UpdateImports(options);
         assertTrue(nodeModulesPath.mkdirs());
         createExpectedImports(frontendDirectory, nodeModulesPath);
@@ -234,6 +230,17 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
 
     protected abstract FrontendDependenciesScanner getScanner(
             ClassFinder finder);
+
+    /**
+     * Creates the options of a production build that finds its classes, and
+     * scans them, with the given finder.
+     */
+    protected Options createOptions(ClassFinder classFinder) {
+        return new MockOptions(classFinder, tmpRoot).withTokenFile(tokenFile)
+                .withProductionMode(true).withFeatureFlags(featureFlags)
+                .withBundleBuild(true)
+                .withFrontendDependenciesScanner(getScanner(classFinder));
+    }
 
     @Test
     void importsFilesAreNotFound_throws() {

@@ -32,8 +32,8 @@ import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsonDecodingException;
 import com.vaadin.flow.js.JsCall;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 
 /**
  * Represents an html import, stylesheet or JavaScript to include on the page.

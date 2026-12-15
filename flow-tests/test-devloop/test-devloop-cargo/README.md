@@ -92,7 +92,7 @@ it is asserted for what it is rather than worked around.
 ## Running
 
 ```
-mvn verify -pl flow-tests/test-devloop/test-devloop-cargo/devloop-app
+mvn verify -Pdevloop-nightly -pl flow-tests/test-devloop/test-devloop-cargo/devloop-app
 ```
 
 Nothing else is needed: `VaadinDevCli` pins the daemon's reactor root to this

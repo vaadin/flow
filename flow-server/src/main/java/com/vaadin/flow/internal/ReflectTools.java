@@ -114,6 +114,7 @@ public class ReflectTools implements Serializable {
      *            the name of the field
      * @return an optional containing the field, or an empty optional if no
      *         class in the hierarchy declares a field with that name
+     * @since 25.3
      */
     // S3011: reaching also private members is the point of the lookup, the
     // callers read and write internal state of Vaadin's own classes
@@ -152,6 +153,7 @@ public class ReflectTools implements Serializable {
      * @return an optional containing the method, or an empty optional if no
      *         class in the hierarchy declares a method with that name and those
      *         parameter types
+     * @since 25.3
      */
     // S3011: reaching also private members is the point of the lookup, the
     // callers invoke internal methods of Vaadin's own classes
@@ -170,6 +172,42 @@ public class ReflectTools implements Serializable {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * Gets the public methods of the given type, like
+     * {@link Class#getMethods()}, but with each method read from the class that
+     * declares it.
+     * <p>
+     * A class keeps the methods it inherits as they were when it first listed
+     * them. Redefining the class that declares a method, as a hotswap does,
+     * refreshes the methods of that class but not the copies its subtypes hold,
+     * so the annotations of an inherited method would still be the ones from
+     * before the redefinition. Reading each method from its declaring class
+     * gives the current ones.
+     *
+     * @param type
+     *            the type to get the public methods of, not <code>null</code>
+     * @return the public methods of the type, not <code>null</code>
+     * @since 25.4
+     */
+    public static List<Method> getCurrentPublicMethods(Class<?> type) {
+        List<Method> methods = new ArrayList<>();
+        for (Method method : type.getMethods()) {
+            Class<?> declaringClass = method.getDeclaringClass();
+            if (declaringClass == type) {
+                methods.add(method);
+                continue;
+            }
+            try {
+                methods.add(declaringClass.getDeclaredMethod(method.getName(),
+                        method.getParameterTypes()));
+            } catch (NoSuchMethodException e) { // NOSONAR
+                // Only a redefinition between the two lookups can remove it
+                methods.add(method);
+            }
+        }
+        return methods;
     }
 
     /**
@@ -556,6 +594,7 @@ public class ReflectTools implements Serializable {
      *             if class instance creation fails, for example when the
      *             constructor is not public and the package of the class is in
      *             a named module that does not open it to Vaadin
+     * @since 25.4
      */
     public static <T> T createInstanceWithAccessibleConstructor(Class<T> cls) {
         checkClassAccessibility(cls);
