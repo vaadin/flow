@@ -18,6 +18,9 @@ package com.vaadin.flow.component;
 import java.io.Serializable;
 
 import com.vaadin.flow.dom.DomEventFilter;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.shared.Registration;
 
 /**
@@ -155,5 +158,34 @@ public interface ClickNotifier<T extends Component> extends Serializable {
                 event -> ComponentUtil.fireEvent(thisComponent,
                         new ClickEvent<>(thisComponent)),
                 key).withModifiers(keyModifiers).allowBrowserDefault();
+    }
+
+    /**
+     * The click count filters of {@link ClickNotifier}, as JavaScript snippets
+     * for {@link JsSnippets#of(Class)}, so that the browser does not compile
+     * them from a string.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     * 
+     * @deprecated Use {@link DomEventFilter#isClickCountBetween(int, int)}
+     *             instead
+     * @since 25.4
+     */
+    @Deprecated(forRemoval = true)
+    @JsDefinition
+    interface ClickFiltersJs extends JsSnippets {
+
+        /**
+         * Accepts a click whose click count, the <code>detail</code> of the
+         * event, is within the given range.
+         *
+         * @param min
+         *            the lowest click count to accept
+         * @param max
+         *            the highest click count to accept
+         * @return the filter, not <code>null</code>
+         */
+        @JsExpression("return event.detail >= $0 && event.detail <= $1;")
+        DomEventFilter isClickCountBetween(int min, int max);
     }
 }
