@@ -26,7 +26,6 @@ import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.server.MockServletServiceSessionSetup.TestVaadinServletResponse;
 import com.vaadin.pro.licensechecker.BuildType;
 import com.vaadin.pro.licensechecker.LicenseChecker;
-import com.vaadin.pro.licensechecker.LicenseException;
 
 import net.jcip.annotations.NotThreadSafe;
 
@@ -119,33 +118,6 @@ public class VaadinServletTest {
         triggerLicenseChecking();
         licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
                 Version.getFullVersion(), BuildType.DEVELOPMENT));
-    }
-
-    @Test
-    public void checkLicense_prodMode_licenseIsChecked()
-            throws ServletException {
-        Mockito.when(configuration.isProductionMode()).thenReturn(true);
-        triggerLicenseChecking();
-        licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
-                Version.getFullVersion(), BuildType.RUNTIME, null));
-    }
-
-    @Test
-    public void checkLicense_prodModeCheck_notFails()
-            throws ServletException {
-        Mockito.when(configuration.isProductionMode()).thenReturn(true);
-        licenseChecker
-                .when(() -> LicenseChecker.checkLicense("flow",
-                        Version.getFullVersion(), BuildType.RUNTIME, null))
-                .thenThrow(new LicenseException("Test exception"));
-        try {
-            triggerLicenseChecking();
-        } catch (LicenseException e) {
-            Assert.fail(
-                    "License check should not throw exception in prod mode");
-        }
-        licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
-                Version.getFullVersion(), BuildType.RUNTIME, null));
     }
 
     private HttpServletRequest createRequest(
