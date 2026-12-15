@@ -14,10 +14,6 @@ import {
 import { RequestResponseTracker } from '../../../../../main/frontend/internal/client/communication/RequestResponseTracker';
 import { ClientEvents } from '../../../../../main/frontend/internal/client/ClientEvents';
 import { UILifecycle, UIState } from '../../../../../main/frontend/internal/client/UILifecycle';
-import {
-  endEagerDependencyLoading,
-  startEagerDependencyLoading
-} from '../../../../../main/frontend/internal/client/EagerDependencyTracker';
 import { testRegistry, type TestRegistry } from '../testRegistry';
 
 function makeRegistry() {
@@ -345,16 +341,25 @@ describe('XhrConnection', () => {
 
       for (const ending of ['reply', 'failure']) {
         it(`leaves the request active when the held copy ends with a ${ending} while the reply to the resent copy is applied`, () => {
-          // Holds back applying the reply, as loading an eager dependency does.
-          startEagerDependencyLoading();
-          let loading = true;
+          const original = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
+          let pendingUpdate: (() => void) | null = null;
+          // Like the real API, runs the update only once the snapshot is taken.
+          Object.defineProperty(document, 'startViewTransition', {
+            configurable: true,
+            writable: true,
+            value: (update: () => void) => {
+              pendingUpdate = update;
+              const done = Promise.resolve();
+              return { ready: done, updateCallbackDone: done, finished: done };
+            }
+          });
           try {
             const client = makeClient();
             client.act(); // client id 0, held in the network
             const held = client.xhrs[0];
             client.registry.getMessageSender().resendQueuedMessages(1);
-            // The reply confirms the payload, then waits for the dependency.
-            client.reply(client.xhrs[1], { syncId: 0, clientId: 1 });
+            // The reply confirms the payload, then waits for the view transition.
+            client.reply(client.xhrs[1], { syncId: 0, clientId: 1, meta: { viewTransition: true } });
             const tracker = client.registry.getRequestResponseTracker();
             expect(tracker.hasActiveRequest()).to.be.true;
 
@@ -366,13 +371,14 @@ describe('XhrConnection', () => {
             expect(tracker.hasActiveRequest()).to.be.true;
             expect(client.log.connectionFailures).to.equal(0);
 
-            loading = false;
-            endEagerDependencyLoading();
+            pendingUpdate!();
             expect(tracker.hasActiveRequest()).to.be.false;
             expect(client.registry.getUILifecycle().getState()).to.equal(UIState.RUNNING);
           } finally {
-            if (loading) {
-              endEagerDependencyLoading();
+            if (original) {
+              Object.defineProperty(document, 'startViewTransition', original);
+            } else {
+              delete (document as { startViewTransition?: unknown }).startViewTransition;
             }
           }
         });
