@@ -169,6 +169,25 @@ class JsFunctionTest {
     }
 
     @Test
+    void toString_treeWithFunctions_writesFunctionsAsSent() {
+        // A declared function has no body to read, so the JSON text of a tree
+        // that holds one, such as in a log message, can not be built from its
+        // properties
+        JsFunction declared = JsSnippets.of(LoggerJs.class)
+                .createPrefixLogger("Value:");
+        JsFunction withBody = JsFunction.of("return $0;", "a");
+        ObjectNode options = JacksonUtils.createObjectNode();
+        options.putPOJO("declared", declared);
+        options.putPOJO("withBody", withBody);
+
+        assertEquals(
+                "{\"declared\":" + JacksonCodec.encodeWithTypeInfo(declared)
+                        + ",\"withBody\":"
+                        + JacksonCodec.encodeWithTypeInfo(withBody) + "}",
+                options.toString());
+    }
+
+    @Test
     void serialize_arrayCapture_staysTheArrayOfTheCaller() {
         // A captured array is sent with its current contents, so it stays the
         // array that the caller holds and may change later

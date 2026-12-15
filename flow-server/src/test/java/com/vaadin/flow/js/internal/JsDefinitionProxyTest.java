@@ -75,6 +75,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1029,6 +1030,31 @@ class JsDefinitionProxyTest {
                 events.isKey("Enter").getDeclaredCall());
         assertEquals(new JsCall(EventJs.class, "attribute", List.of("id")),
                 events.attribute("id").getDeclaredCall());
+    }
+
+    @Test
+    void findDeclaredCall_everySnippetOfAJsSnippetsMethod_answersItsCall() {
+        EventJs events = JsDefinitionProxy.createSnippets(EventJs.class);
+        LoggerJs loggers = JsDefinitionProxy.createSnippets(LoggerJs.class);
+        TemplateJs templates = JsDefinitionProxy
+                .createSnippets(TemplateJs.class);
+
+        assertEquals(new JsCall(LoggerJs.class, "createLogger", List.of("A")),
+                JsDefinitionProxy.findDeclaredCall(loggers.createLogger("A")));
+        assertEquals(new JsCall(EventJs.class, "isKey", List.of("Enter")),
+                JsDefinitionProxy.findDeclaredCall(events.isKey("Enter")));
+        assertEquals(new JsCall(EventJs.class, "attribute", List.of("id")),
+                JsDefinitionProxy.findDeclaredCall(events.attribute("id")));
+        assertEquals(new JsCall(TemplateJs.class, "label", List.of("Name")),
+                JsDefinitionProxy.findDeclaredCall(templates.label("Name")));
+    }
+
+    @Test
+    void findDeclaredCall_snippetNotDeclared_answersNull() {
+        assertNull(
+                JsDefinitionProxy.findDeclaredCall(JsFunction.of("return 1;")));
+        assertNull(JsDefinitionProxy.findDeclaredCall(new JsSnippet() {
+        }));
     }
 
     @Test

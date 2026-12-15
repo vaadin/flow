@@ -31,6 +31,8 @@ import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.Page;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
+import com.vaadin.flow.dom.DomEventData;
+import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.js.JsDefinition;
@@ -182,6 +184,12 @@ class PageTest {
     interface ElementSnippets extends JsSnippets {
         @JsExpression("return $0;")
         ElementSnippet capture(Element element);
+
+        @JsExpression("return $0.contains(event.target);")
+        DomEventFilter inside(Element element);
+
+        @JsExpression("return $0.contains(event.target);")
+        DomEventData<Boolean> containsTarget(Element element);
     }
 
     interface ElementSnippet extends JsSnippet {
@@ -191,7 +199,10 @@ class PageTest {
         // Detached, so only the check on the Java values can catch them
         return Stream.of(JsFunction.of("return $0", new Element("div")),
                 JsSnippets.of(ElementSnippets.class)
-                        .capture(new Element("div")));
+                        .capture(new Element("div")),
+                JsSnippets.of(ElementSnippets.class).inside(new Element("div")),
+                JsSnippets.of(ElementSnippets.class)
+                        .containsTarget(new Element("div")));
     }
 
     @ParameterizedTest
