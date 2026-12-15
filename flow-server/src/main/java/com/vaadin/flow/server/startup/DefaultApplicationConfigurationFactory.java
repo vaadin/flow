@@ -280,9 +280,11 @@ public class DefaultApplicationConfigurationFactory
      * run from the jar its build wrote, from any directory, but not from a copy
      * of that jar elsewhere. A file packaged into a dependency that is read
      * from a repository is left out, whether the dependency was built somewhere
-     * else or on this machine. The exception is a dependency whose project is
-     * inside the working directory, such as another module of the build the
-     * application is started from: its file is used.
+     * else or on this machine. The exception is when the class path does not
+     * tell the project of the application and the working directory is a Maven
+     * or Gradle project. Then the file of a dependency whose project is inside
+     * the working directory is used, such as another module of the build the
+     * application is started from.
      *
      * @param candidate
      *            the location of the token file inside a jar, not {@code null}
