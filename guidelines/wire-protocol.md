@@ -420,13 +420,17 @@ outright. The codec tells its own node references apart from user data by
 type, not by key: while encoding, `JacksonUtils.NodeSerializer` writes a
 node as an embedded `NodeReference` that only the codec turns into
 `@v-node`. Declared snippets follow the same rule: a `JsSnippet` or
-`JsFunction` that server code puts into a JSON parameter with `putPOJO`
-is written as an unescaped `@v-fn` with its id and captures, so a library
-configuration can carry functions at nested paths. Only a snippet declared
-by a `@JsDefinition` qualifies, and any other snippet in a JSON tree, such
-as a `JsFunction` with a body, fails to encode. Parsing JSON text never
+`JsFunction` that server code puts into a JSON parameter with `putPOJO`,
+or into a map, a list or a bean, is written as an unescaped `@v-fn` with
+its id and captures, so a library configuration can carry functions at
+nested paths. While encoding, `JacksonUtils.SnippetSerializer` writes a
+snippet as an embedded POJO, as for a node. Only a snippet declared by a
+`@JsDefinition` qualifies, and any other snippet in such a place, such as
+a `JsFunction` with a body, fails to encode. Parsing JSON text never
 creates a POJO, so data can not produce this marker. This applies only to
-parameters of JavaScript calls, not to property values. The session can be
+parameters of JavaScript calls, not to property values. Elsewhere, such
+as in the JSON text of a tree, Jackson writes a function or a declared
+snippet as the JSON the client gets for it, as data. The session can be
 serialized while such a tree is still kept on the server: by a call that
 waits for its response or for a detached element to be attached, by an
 initializer that runs again on each attach, or by a snippet that either of

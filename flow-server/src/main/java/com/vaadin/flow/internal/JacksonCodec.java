@@ -91,10 +91,10 @@ public class JacksonCodec {
 
     /**
      * Serialization attribute that makes {@link JacksonUtils.NodeSerializer}
-     * write an attached node into the JSON tree as a {@link NodeReference}
-     * instead of its wire format, so that
-     * {@link #prefixUserKeys(JsonNode, boolean)} can tell it apart from user
-     * data.
+     * write an attached node into the JSON tree as a {@link NodeReference}, and
+     * {@link JacksonUtils.SnippetSerializer} write a snippet as itself, instead
+     * of their wire format, so that {@link #prefixUserKeys(JsonNode, boolean)}
+     * can tell it apart from user data.
      */
     static final Object NODE_REFERENCES = new Object();
 
@@ -266,7 +266,7 @@ public class JacksonCodec {
             obj.put("@v-node", reference.nodeId());
             return obj;
         } else if (pojo instanceof JsSnippet snippet) {
-            JsCall declaredCall = findDeclaredCallOf(snippet);
+            JsCall declaredCall = JsDefinitionProxy.findDeclaredCall(snippet);
             if (declaredCall == null) {
                 throw new IllegalArgumentException(
                         "Only a snippet declared by a JsDefinition can be put "
@@ -304,13 +304,6 @@ public class JacksonCodec {
         // A JacksonSerializable, which only has its JSON once written
         default -> mapper.writeValueAsString(raw);
         };
-    }
-
-    private static JsCall findDeclaredCallOf(JsSnippet snippet) {
-        if (snippet instanceof JsFunction function) {
-            return function.getDeclaredCall();
-        }
-        return JsDefinitionProxy.findDeclaredCall(snippet);
     }
 
     private static JsonNode encodeReturnChannel(

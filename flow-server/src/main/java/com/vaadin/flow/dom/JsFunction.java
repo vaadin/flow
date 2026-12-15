@@ -25,7 +25,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
+import com.fasterxml.jackson.annotation.JsonValue;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.internal.JacksonCodec;
@@ -210,6 +212,19 @@ public final class JsFunction implements JsSnippet {
      */
     public @Nullable JsCall getDeclaredCall() {
         return declaredCall;
+    }
+
+    /**
+     * Gets the JSON that Jackson writes for this function, such as in the JSON
+     * text of a tree that holds it: the function as the client gets it. Not the
+     * properties of the function, since a declared function has no body to
+     * read.
+     *
+     * @return the function as the client gets it
+     */
+    @JsonValue
+    private JsonNode toJson() {
+        return JacksonCodec.encodeWithTypeInfo(this);
     }
 
     /**
