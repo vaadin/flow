@@ -794,6 +794,15 @@ public class Page implements Serializable {
      * <code>value[$0]</code> instead of <code>value.$0</code> since JavaScript
      * variables aren't evaluated inside strings or property names.
      * <p>
+     * The invocation belongs to the UI, not to an element, so an
+     * {@link Element} parameter does not hold it: it is sent with the next
+     * response, with all its parameters, even while that element is hidden.
+     * Send the data of a component that can be hidden in a call that its
+     * element owns instead, such as one made with
+     * {@link Element#executeJs(Class)}, or with {@link #executeJs(Class)} or
+     * {@link #executeModuleJs(Class)} with the element as an argument. Such a
+     * call is held while the element is hidden.
+     * <p>
      * The expression is sent to the browser and compiled there, which a content
      * security policy without <code>unsafe-eval</code> does not allow, so the
      * {@link ContentSecurityPolicyMode} of the application reports or refuses
