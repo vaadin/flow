@@ -70,8 +70,11 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
  * bundle. The browser does not transpile the string. A dynamic
  * <code>import()</code> in it must use a URL the browser can load, such as an
- * absolute path. A <code>./</code> path or a package name fails, since only the
- * build resolves those.
+ * absolute path, marked with <code>/* &#64;vite-ignore *&#47;</code> so that
+ * the build leaves it alone when the definition is bundled:
+ * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. A
+ * <code>./</code> path or a package name fails, since only the build resolves
+ * those.
  * <p>
  * The annotation, rather than the marker interface, is what the interface is
  * found by, since a servlet container is not required to report the interfaces
