@@ -25,8 +25,9 @@ updates:
       # to be the next one, so the non-LTS 3.2 and 3.3 releases are skipped.
       - dependency-name: "tools.jackson*"
         versions: ["[3.2,3.4)"]
-      # flow-maven-plugin needs plexus-xml 3.x, the line for Maven 3. The 4.x
-      # line is for Maven 4 (see the comment on the dependency in
+      # flow-maven-plugin stays on plexus-xml 3.x, which works on Maven 3 and
+      # Maven 4. 4.x needs the Maven 4 API (maven-api-xml), which Maven 3 does
+      # not have (see the comment on the dependency in
       # flow-plugins/flow-maven-plugin/pom.xml).
       - dependency-name: "org.codehaus.plexus:plexus-xml"
         update-types: ["version-update:semver-major"]
