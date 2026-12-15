@@ -49,11 +49,15 @@ public abstract class AsynchronousSignalTree extends SignalTree {
     private Snapshot submitted = new Snapshot(id(), true);
 
     /*
-     * Ids of the commands that have been submitted but not yet confirmed, and
-     * commands applied after that which are waiting to be submitted.
+     * Ids of the submitted commands that are not yet confirmed. Nothing more is
+     * submitted until this is empty.
      */
     private Set<Id> inFlightCommandIds = new HashSet<>();
 
+    /*
+     * Commands that have been applied but not yet submitted, in the order they
+     * were applied.
+     */
     private final List<SignalCommand> queuedCommands = new ArrayList<>();
 
     /**
@@ -131,14 +135,16 @@ public abstract class AsynchronousSignalTree extends SignalTree {
      * Submits queued commands even if the action throws, since the queue is
      * otherwise only submitted again when the next change is applied. If both
      * fail, the action's exception is thrown with the other one attached.
+     * Errors are included since an AssertionError from application code
+     * shouldn't leave the queue unsubmitted either; they are always rethrown.
      */
     private void runThenSubmitQueued(Runnable action) {
         try {
             action.run();
-        } catch (Exception e) {
+        } catch (Exception | Error e) { // NOSONAR always rethrown
             try {
                 submitQueuedCommandsIfIdle();
-            } catch (Exception submitFailure) {
+            } catch (Exception | Error submitFailure) { // NOSONAR attached
                 e.addSuppressed(submitFailure);
             }
             throw e;
