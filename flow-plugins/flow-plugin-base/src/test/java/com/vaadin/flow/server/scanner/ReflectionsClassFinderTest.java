@@ -41,6 +41,7 @@ import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.vaadin.flow.component.Component;
@@ -203,6 +204,32 @@ class ReflectionsClassFinderTest {
                 List.of("com.vaadin.flow.test.app.AppComponent",
                         "org.yamlx.YamlxComponent"),
                 toList(finder.getSubTypesOf(Component.class)));
+    }
+
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void classExtendingItself_scanCompletes() throws Exception {
+        Path sources = externalModules.resolve("cycle/src");
+        File buildDir = Files
+                .createDirectories(externalModules.resolve("cycle/target"))
+                .toFile();
+        String pkg = "com.vaadin.flow.test.cycle";
+        writeSource(sources, pkg, "CycB", "public class CycB {}");
+        Path cycA = writeSource(sources, pkg, "CycA",
+                "public class CycA extends CycB {}");
+        compile(cycA.toFile(), sources.toFile(), buildDir);
+        // Broken bytecode: CycA names itself as its superclass
+        Path classFile = buildDir.toPath()
+                .resolve(pkg.replace('.', '/') + "/CycA.class");
+        String bytes = new String(Files.readAllBytes(classFile),
+                StandardCharsets.ISO_8859_1);
+        Files.write(classFile, bytes.replace("CycB", "CycA")
+                .getBytes(StandardCharsets.ISO_8859_1));
+
+        ReflectionsClassFinder finder = new ReflectionsClassFinder(
+                buildDir.toURI().toURL());
+
+        assertTrue(finder.shouldInspectClass(pkg + ".CycA"));
     }
 
     @Test
