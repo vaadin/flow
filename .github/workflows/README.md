@@ -15,108 +15,11 @@ files directly — edit the source `.md` file and regenerate.
 
 | Source (edit this) | Generated (do not edit) | Purpose |
 |---|---|---|
-| `doc-bot.md` | `doc-bot.lock.yml` | Documentation bot that analyzes a pull request merged into `main` and opens a draft documentation pull request for it in `vaadin/docs`. |
-| `diagram-bot.md` | `diagram-bot.lock.yml` | Diagram bot that posts a Mermaid diagram on pull requests whose change is about structure, flow, or ordering. |
 | `guidelines-bot.md` | `guidelines-bot.lock.yml` | Guidelines bot that distils recurring code review feedback into `CONVENTIONS.md` and `guidelines/`. |
 | _(none — generated automatically)_ | `agentics-maintenance.yml` | Scheduled maintenance job that closes expired discussions, issues, and pull requests created by agentic workflows. Regenerated whenever any agentic workflow uses the `expires` field on a safe-output. |
 
 Pinned action versions and SHAs used by the generated workflows are
 tracked in [`../aw/actions-lock.json`](../aw/actions-lock.json).
-
-### Documentation Bot
-
-`doc-bot.md` runs once per pull request, when it is merged into `main`.
-Running after the merge rather than on every push means the change has
-already been reviewed and approved, so the documentation is written
-against its final shape instead of an in-progress feature — and one run
-replaces the burst of runs a long-lived pull request used to trigger.
-
-It reads the whole pull request and decides whether the change is
-something a reader of [vaadin/docs](https://github.com/vaadin/docs) would
-need to know about. When it is, the bot opens a draft documentation pull
-request there.
-
-Four filters keep the bot off pull requests that cannot need
-documentation, cheapest first:
-
-1. **Base branch.** Only merges into `main` count. Development lands
-   there and is cherry-picked into the maintenance branches, so `main`
-   sees every change once, and a backport does not open a second
-   documentation pull request for a change already documented.
-2. **Paths.** A pull request that touches only tests, build files,
-   `.github/`, or Markdown never starts a runner.
-3. **Conventional-commit type.** Titles starting with `test:`, `ci:`,
-   `refactor:`, `chore:`, or `build:` (with or without a scope) are
-   skipped. `fix:`, `feat:`, `docs:`, and `perf:` are not.
-4. **The agent itself.** It classifies the diff and stops when everything
-   in it is internal, test-only, or build-only.
-
-Every run that gets as far as the agent leaves one standing comment on the
-source pull request saying how it ended — a link to the documentation pull
-request, or the reason no documentation was needed. A later run replaces
-that comment rather than adding another. Whoever merged the pull request
-should not have to open a run log to find out whether the change was
-documented, which is why the "nothing to document" outcome is a comment
-and not just a line in the log.
-
-There is no manual trigger. A pull request the type filter passed over
-gets no documentation pull request, and the way to correct that is to
-document the change by hand in `vaadin/docs`. To make the bot look at a
-pull request again, re-run the workflow from the Actions UI; Phase 0 then
-finds the documentation pull request an earlier run opened and commits
-onto its branch instead of opening a second one.
-
-An abandoned documentation pull request closes itself: `expires: 30` marks
-it, and the scheduled `agentics-maintenance` workflow does the closing.
-
-The trigger is `pull_request_target`, not `pull_request`, because the
-workflow runs at the one moment the head branch no longer exists — GitHub
-deletes it on merge. For a `pull_request` trigger gh-aw always emits a
-"Checkout PR branch" step that fetches that branch, so every run failed it
-and wrote an expected-failure warning into its summary; gh-aw suppresses
-the step for `pull_request_target`. The workspace is pinned to the merge
-commit, which is already on `main`, and the workflow never builds or runs
-the project, so the usual `pull_request_target` hazard of executing
-untrusted fork code does not arise. `gh aw compile` warns about the
-trigger-and-checkout combination all the same, because it matches on the
-shape rather than on the ref. One behaviour follows from the switch:
-merged pull requests from forks are documented now. A `pull_request` run
-from a fork is given no secrets, so those merges used to go silently
-undocumented.
-
-### Diagram Bot
-
-`diagram-bot.md` runs once per pull request, on `opened` and on
-`ready_for_review`. It reads the diff and the surrounding code, then
-decides for itself whether a picture would help the reviewer. Most pull
-requests do not get one: the bot only draws when the change is about
-structure, flow, or ordering — a rerouted call path, a changed lifecycle,
-a hop added or removed, a different shape of data crossing the
-client/server boundary. When it decides against a diagram it records the
-reason in the run log and leaves the pull request untouched.
-
-The diagram is a Mermaid block, which GitHub renders inline in the
-comment. A re-run hides the previous comment instead of stacking another
-diagram onto the conversation.
-
-A block that does not parse renders as an error box rather than a
-picture, so the bot checks its figure before posting with
-`.github/scripts/validate-mermaid.mjs`, which parses it with the same
-Mermaid version GitHub uses and reports the line at fault. The script
-takes a `.mmd` file, a `.md` file whose fenced `mermaid` blocks it
-extracts, or the figure on stdin, and it is useful by hand too:
-
-```bash
-node .github/scripts/validate-mermaid.mjs .github/workflows/diagram-bot.md
-```
-
-To ask for a diagram on a pull request the bot passed over, add the
-`diagram` label. That skips the decision and draws the most useful figure
-the change supports.
-
-Like every agentic workflow, it runs only for pull requests from branches
-in this repository, opened by users with write access — `gh-aw` gates
-both. Pull requests from forks never trigger it.
 
 ### Guidelines Bot
 
@@ -185,6 +88,42 @@ Commit the regenerated files together with the source `.md` changes.
 - Agentic workflows documentation: https://github.github.com/gh-aw/
 - `gh-aw` CLI: https://github.com/github/gh-aw
 
+## Branch snapshots
+
+`validation.yml` publishes the snapshot of `main` and of each maintenance
+branch, such as `25.5-SNAPSHOT`, from the run that validates the commit. The
+`snapshot-build` job builds the branch's own version in parallel with the
+tests, into a local directory, because the build job's output is versioned
+`999.99-SNAPSHOT`. The `snapshot-deploy` job uploads that directory once every
+test job has passed. This happens for merge groups into `main` and for pushes
+to a maintenance branch, but not for pull requests or docs-only merge groups.
+A push always builds, because the docs-only check has nothing to compare a
+push against.
+
+A snapshot repository serves the newest upload of a version, so the job only
+publishes the commit at the head of its branch, which keeps an older run that
+finishes late from moving the snapshot back. If newer commits are already on
+the branch, they publish their own snapshot, unless only docs changed since. A
+merge group is checked after it has been merged into `main`, and a group that
+is not merged publishes nothing. Uploads for a branch run one at a time, and a
+newer push to a maintenance branch does not cancel a validation run that is
+already running, so an upload is never stopped halfway. When the credentials
+below are not available to a run, the upload is skipped with a notice.
+
+When a snapshot is not published because something failed, the
+`snapshot-failure-notify` job posts a line with the failed jobs and a link to
+the run to Slack, through the Slack app incoming webhook in the
+`SLACK_SNAPSHOT_FAILURE_WEBHOOK` secret. Slack binds an incoming webhook to the
+channel it was created for, so there is no separate channel setting. A failing merge group leaves `main` unchanged, so for it only a
+failed upload is reported, or a snapshot build that fails while the validation
+build passes. For a push to a maintenance branch any failed job is reported. Without the secret the job skips with a
+notice.
+
+It uses the same `SNAPSHOT_USERNAME`, `SNAPSHOT_PASSWORD` and
+`MAVEN_SNAPSHOT_DEPLOY_URL` as the pull request snapshots below. Each
+maintenance branch runs its own copy of `validation.yml`, so a branch only
+publishes once these jobs have been backported to it.
+
 ## Pull request snapshots
 
 `pr-snapshot.yml` builds and publishes a Flow snapshot for a single pull
@@ -199,7 +138,9 @@ dropped, so `fix/my-thing` on a `25.4-SNAPSHOT` branch publishes
 snapshot builds of the other Vaadin repositories use, so snapshots built from
 equally named branches of two repositories resolve each other. The workflow
 comments the version and a copy-pasteable `flow-bom` import on the pull
-request, editing the same comment on every rebuild.
+request, followed by the matching `vaadin-bom` import (`25.4-SNAPSHOT` for
+the branch above) in the order Maven needs for the snapshot to win, editing
+the same comment on every rebuild.
 
 Dropping the prefix means the version is only as unique as the part of the
 branch name after the last slash: `fix/npe` and `issues/npe` both publish
@@ -216,10 +157,138 @@ Configuration:
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `SNAPSHOT_USERNAME` | organization secret | User the snapshot is deployed as, shared with the other builds that publish, so the account stays inventoried in one place. |
+| `SNAPSHOT_USERNAME` | organization secret | User the snapshot is deployed as, here and by the branch snapshots, shared with the other builds that publish, so the account stays inventoried in one place. |
 | `SNAPSHOT_PASSWORD` | organization secret | Its password or token. |
-| `MAVEN_SNAPSHOT_DEPLOY_URL` | variable | Address the snapshot is uploaded to, which is the deploy endpoint of the repository rather than `MAVEN_SNAPSHOT_READ_URL` below: uploads go to the repository itself, resolving goes through the public address in front of it. It is the value the TeamCity snapshot builds deploy to, `%snapshot.target%`. Pointing this at the read address is refused with a 403. A variable rather than a secret, so the upload lines in the run log stay readable. |
+| `MAVEN_SNAPSHOT_DEPLOY_URL` | variable | Address the snapshot is uploaded to, which is the deploy endpoint of the repository rather than `MAVEN_SNAPSHOT_READ_URL` below: uploads go to the repository itself, resolving goes through the public address in front of it. Pointing this at the read address is refused with a 403. A variable rather than a secret, so the upload lines in the run log stay readable. |
 | `MAVEN_SNAPSHOT_READ_URL` | variable (optional) | Address the pull request comment tells people to resolve from. Defaults to `https://maven.vaadin.com/vaadin-prereleases`, so only a repository publishing elsewhere has to set it. Public by nature - it is handed out in a comment. |
 
 The `snapshot build` label has to exist in the repository for it to be
 selectable.
+
+## Formatter suggestions
+
+`formatter.yml` runs `mvn spotless:apply` on every pull request and fails
+when it changes anything. `formatter-suggestions.yml` then reports the
+result on the pull request with the
+[`formatter-suggestions`](https://github.com/vaadin/github-actions/tree/main/formatter-suggestions)
+action of `vaadin/github-actions`: a comment listing the files that are not
+formatted, and a review that suggests the changes on the lines they apply
+to, so the author can accept them with **Commit suggestions** instead of
+running the formatter locally. At most 12 changes are suggested per review;
+the comment counts the rest, along with changes outside the lines of the
+pull request diff, and points at `mvn spotless:apply`. Suggestions a later
+run no longer makes are deleted, unless someone replied to them, and the
+comment is deleted once the format is fixed.
+
+The two are split so that pull requests from forks get the report too. The
+formatter runs code of the pull request — its build files and Maven plugins
+— so it runs without write access and only uploads the diff.
+`formatter-suggestions.yml` is triggered by `workflow_run`, which runs it
+from the default branch with `pull-requests` and `issues` write access. It
+does not check out the pull request: the action reads the diff as text and
+suggests changes only in files the pull request changes. Being a
+`workflow_run` workflow, a change to `formatter-suggestions.yml` takes
+effect only once it is on the default branch. It is triggered by the
+`Formatter` runs of maintenance branches too, which post their own comment;
+those upload a differently named artifact, so the report is skipped for
+them.
+
+## Memory footprint
+
+`memory-footprint.yml` reports how a pull request changes the memory a UI
+uses. It runs `UIMemoryFootprintTest` (in `flow-html-components`) on the head
+of the pull request and on the commit it branches from, and
+`scripts/memoryFootprint.js` compares the two. Each scenario of the test opens
+a view and measures:
+
+- the bytes a UI retains on the heap, as the size of the object graph that one
+  more identical UI adds to a session. Anything shared by all UIs is not
+  counted.
+- the size of the session serialized with one UI open, which is what is stored
+  when sessions are persisted or replicated.
+
+Both are exact rather than sampled from the heap, so the same build always
+measures the same, and any difference comes from the change. Comparing two
+numbers is only meaningful on the same JDK, which is why the base is measured
+in the same run unless it is cached for that JDK. The comment also lists, per
+scenario, the classes whose retained instances or bytes changed.
+
+The workflow also measures `main` on every push, and caches the measurements
+of each base commit under a key made of the commit and the exact JDK version. A
+pull request can read what runs on its base branch cached, so its base is
+usually restored and only its head is measured.
+
+The comment is posted once a pull request changes a measurement and then
+updated on every push, also when the difference goes away again. Pull requests
+from forks are skipped, because GitHub gives them no token that can comment.
+Runs that Dependabot triggers get a read-only token too; they still measure,
+but only write the comparison to the job summary.
+The test writes one JSON report per scenario to
+`flow-html-components/target/memory-footprint`, also when run locally. A report
+names and describes its scenario and lists its metrics, each with an id, a
+title, a unit and a value. The script matches scenarios and metrics by id and
+reports whatever it finds, so adding or changing one only takes a change to the
+test. Keep an id as long as it measures the same thing, so that the base and
+the head can be compared.
+
+## Bundle size
+
+`bundle-size.yml` reports how a pull request changes what Flow adds to the
+production bundle of every application. It runs the production build of
+`flow-tests/test-express-build/test-prod-bundle`, an application with no code
+of its own, on the head of the pull request and on the commit it branches
+from, and `scripts/bundleSize.js` compares the two. The bundle holds the Flow
+client, the files Flow generates, such as the functions of every
+`@JsDefinition`, and the npm packages Flow brings in, as the application's Vite
+build bundles and minifies them.
+
+The comment lists every JavaScript and CSS file of the bundle with its
+minified size and its size compressed with Brotli, which is what the build
+precompresses the files with, and the total. The content hashes in the file
+names are left out, so that a file can be compared with itself. A collapsed
+table lists the modules whose size in the bundle changed, as the build reports
+them in `config/bundle-size.html`; those are sizes before minification, which
+tell what changed rather than by how much.
+
+The base is built in the same run instead of being cached: the build resolves
+npm packages without a lock file, so a base built days earlier could hold
+other versions of the packages Flow depends on, and their difference would be
+reported as the pull request's.
+
+As with the memory footprint, the comment is posted once a pull request changes
+the minified size of a file and then updated on every push, also when the difference
+goes away again. Pull requests from forks are skipped, and runs that Dependabot
+triggers only write the comparison to the job summary.
+
+To run it locally, build the application with
+`mvn package -pl flow-tests/test-express-build/test-prod-bundle -am -DskipTests`
+in both checkouts, measure each with
+`node scripts/bundleSize.js measure flow-tests/test-express-build/test-prod-bundle/target/classes/vaadin-prod-bundle <report>`,
+and compare the reports with
+`node scripts/bundleSize.js compare <base report> <head report> <base commit>`.
+
+## Code review
+
+`code-review.yml` has Claude review a pull request and post the findings as
+one review under the `vaadin-review-bot` identity. The review itself is the
+shared [`vaadin/github-actions/code-review`](https://github.com/vaadin/github-actions/tree/main/code-review)
+action; the workflow only decides when it runs.
+
+A review starts when a pull request against `main` is opened or marked ready
+for review, so a draft can be iterated on without one. Pull requests from
+bots and ones titled `chore:` are skipped, and so are pull requests from forks,
+because GitHub gives those no secrets. A review can also be asked for at any
+time by commenting `/code-review` on the pull request, which works for forks
+too, or by requesting a review from `vaadin-review-bot`. Only users with write,
+maintain, or admin permission on the repository can trigger it. The one
+exception is the `totally-not-ai[bot]` app, which can request a review from
+`vaadin-review-bot`: an app is not a repository collaborator, so the
+permission check would always reject it.
+
+Configuration:
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `FLOW_ANTHROPIC_API_KEY` | secret | Key the review runs with. |
+| `VAADIN_REVIEW_BOT` | secret | Token of the `vaadin-review-bot` account, used to post the review and react to the trigger. Without it both fall back to the workflow token. |
+| `CLAUDE_DEBUG` | variable (optional) | Set to `true` to upload the full execution log as a run artifact. It contains every tool call and its result, so it is world-readable on this public repository. |

@@ -21,17 +21,19 @@ import jakarta.inject.Singleton;
 import java.util.concurrent.Executor;
 
 import io.quarkus.arc.Unremovable;
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.mockito.Mockito;
 
 import com.vaadin.quarkus.annotation.VaadinServiceEnabled;
+
+import static org.mockito.Mockito.mock;
 
 class QuarkusVaadinServletServiceCustomExecutorTest
         extends AbstractVaadinServiceExecutorTestSupport {
 
     @RegisterExtension
-    static final QuarkusUnitTest config = quarkusUnitTest(TestConfig.class);
+    static final QuarkusExtensionTest config = quarkusExtensionTest(
+            TestConfig.class);
 
     @Override
     Executor expectedExecutor() {
@@ -40,7 +42,7 @@ class QuarkusVaadinServletServiceCustomExecutorTest
 
     static class TestConfig {
 
-        static final Executor CUSTOM_EXECUTOR = Mockito.mock(Executor.class);
+        static final Executor CUSTOM_EXECUTOR = mock(Executor.class);
 
         @Produces
         @Singleton

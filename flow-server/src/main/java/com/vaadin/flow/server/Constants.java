@@ -29,7 +29,7 @@ import java.util.Set;
 public final class Constants implements Serializable {
 
     // Keep the version number in sync with flow-push/pom.xml
-    public static final String REQUIRED_ATMOSPHERE_RUNTIME_VERSION = "3.0.5.slf4jvaadin1";
+    public static final String REQUIRED_ATMOSPHERE_RUNTIME_VERSION = "3.0.5.slf4jvaadin2";
 
     /**
      * The prefix used for System property parameters.
@@ -71,6 +71,16 @@ public final class Constants implements Serializable {
      */
     public static final String TEMPLATE_DIRECTORY = Constants.VAADIN_CONFIGURATION
             + "templates/";
+
+    /**
+     * The resource that lists the {@code @JsStringFallback} interfaces the
+     * build found, one class name per entry of a JSON array, relative to
+     * {@link #VAADIN_SERVLET_RESOURCES}.
+     * 
+     * @since 25.4
+     */
+    public static final String JS_STRING_FALLBACKS_FILE = Constants.VAADIN_CONFIGURATION
+            + "js-string-fallbacks.json";
 
     /**
      * Name of the <code>npm</code> main file.
@@ -593,6 +603,27 @@ public final class Constants implements Serializable {
      * @since 25.1.12
      */
     public static final String URL_SAFE_SCHEMES_WILDCARD = "*";
+
+    /**
+     * The class name that asks the Aura and Lumo themes to style plain HTML
+     * elements, such as a <code>&lt;table&gt;</code>. It works on the element
+     * itself and on an ancestor, where it covers every native element inside
+     * it; with {@link InitParameters#THEMED_HTML}, the page's {@code <body>}
+     * carries it.
+     *
+     * @see #UNTHEMED_HTML_CLASS_NAME
+     * @since 25.3.1
+     */
+    public static final String THEMED_HTML_CLASS_NAME = "vaadin-themed-html";
+
+    /**
+     * The class name that keeps the theme's styles off a plain HTML element
+     * under an ancestor with {@link #THEMED_HTML_CLASS_NAME}, leaving the
+     * element to the browser or to the application's own styles.
+     * 
+     * @since 25.3.1
+     */
+    public static final String UNTHEMED_HTML_CLASS_NAME = "vaadin-unthemed-html";
 
     private Constants() {
         // prevent instantiation constants class only

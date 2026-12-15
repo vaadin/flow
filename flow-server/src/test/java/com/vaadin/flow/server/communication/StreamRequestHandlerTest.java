@@ -28,14 +28,17 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Mockito;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.Tag;
@@ -56,6 +59,7 @@ import com.vaadin.flow.server.VaadinServletRequest;
 import com.vaadin.flow.server.VaadinServletResponse;
 import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.server.WrappedSession;
+import com.vaadin.flow.server.streams.DownloadDisposition;
 import com.vaadin.flow.server.streams.DownloadHandler;
 import com.vaadin.flow.server.streams.DownloadResponse;
 import com.vaadin.flow.server.streams.ElementRequestHandler;
@@ -70,7 +74,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.anyLong;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Isolated
@@ -88,8 +99,8 @@ class StreamRequestHandlerTest {
     void setUp() throws ServletException, ServiceException {
         service = new MockVaadinServletService();
 
-        WrappedSession wrappedSession = Mockito.mock(WrappedSession.class);
-        Mockito.when(wrappedSession.getId()).thenReturn("session-id");
+        WrappedSession wrappedSession = mock(WrappedSession.class);
+        when(wrappedSession.getId()).thenReturn("session-id");
 
         session = new AlwaysLockedVaadinSession(service) {
             @Override
@@ -103,12 +114,11 @@ class StreamRequestHandlerTest {
             }
         };
         streamResourceRegistry = new StreamResourceRegistry(session);
-        request = Mockito.mock(VaadinServletRequest.class);
-        ServletContext servletContext = Mockito.mock(ServletContext.class);
-        Mockito.when(servletContext.getMimeType(Mockito.anyString()))
-                .thenReturn(null);
-        Mockito.when(request.getServletContext()).thenReturn(servletContext);
-        response = Mockito.mock(VaadinResponse.class);
+        request = mock(VaadinServletRequest.class);
+        ServletContext servletContext = mock(ServletContext.class);
+        when(servletContext.getMimeType(anyString())).thenReturn(null);
+        when(request.getServletContext()).thenReturn(servletContext);
+        response = mock(VaadinResponse.class);
         ui = new MockUI(session);
         UI.setCurrent(ui);
     }
@@ -202,7 +212,7 @@ class StreamRequestHandlerTest {
     void stateNodeStates_handlerMustNotReplyWhenNodeDisabled()
             throws IOException {
         stateNodeStatesTestInternal(false, true);
-        Mockito.verify(response).sendError(403, "Resource not available");
+        verify(response).sendError(403, "Resource not available");
     }
 
     @Test
@@ -211,8 +221,7 @@ class StreamRequestHandlerTest {
         TestElementHandlerBuilder builder = new TestElementHandlerBuilder()
                 .withDisabledUpdateMode(DisabledUpdateMode.ALWAYS);
         stateNodeStatesTestInternal(builder);
-        Mockito.verify(response, Mockito.never()).sendError(Mockito.anyInt(),
-                Mockito.anyString());
+        verify(response, never()).sendError(anyInt(), anyString());
     }
 
     @Test
@@ -220,7 +229,7 @@ class StreamRequestHandlerTest {
         TestElementHandlerBuilder builder = new TestElementHandlerBuilder()
                 .withInert(true);
         stateNodeStatesTestInternal(builder);
-        Mockito.verify(response).sendError(403, "Resource not available");
+        verify(response).sendError(403, "Resource not available");
     }
 
     @Test
@@ -228,8 +237,7 @@ class StreamRequestHandlerTest {
         TestElementHandlerBuilder builder = new TestElementHandlerBuilder()
                 .withInert(true).withAllowInert(true);
         stateNodeStatesTestInternal(builder);
-        Mockito.verify(response, Mockito.never()).sendError(Mockito.anyInt(),
-                Mockito.anyString());
+        verify(response, never()).sendError(anyInt(), anyString());
     }
 
     @Test
@@ -237,22 +245,75 @@ class StreamRequestHandlerTest {
         TestElementHandlerBuilder builder = new TestElementHandlerBuilder()
                 .withVisible(false);
         stateNodeStatesTestInternal(builder);
-        Mockito.verify(response).sendError(403, "Resource not available");
+        verify(response).sendError(403, "Resource not available");
     }
 
     @Test
     void stateNodeStates_handlerMustNotReplyWhenNodeDetached()
             throws IOException {
         stateNodeStatesTestInternal(true, false);
-        Mockito.verify(response).sendError(403, "Resource not available");
+        verify(response).sendError(403, "Resource not available");
     }
 
     @Test
     void stateNodeStates_handlerMustReplyWhenNodeAttachedAndEnabled()
             throws IOException {
         stateNodeStatesTestInternal(true, true);
-        Mockito.verify(response, Mockito.never()).sendError(Mockito.anyInt(),
-                Mockito.anyString());
+        verify(response, never()).sendError(anyInt(), anyString());
+    }
+
+    @ParameterizedTest
+    @EnumSource(DownloadDisposition.class)
+    void resourceWithDisposition_fileNameServedWithDisposition(
+            DownloadDisposition disposition) throws IOException {
+        registerDownloadResource(event -> event.fileName("q3.pdf"),
+                disposition);
+
+        handler.handleRequest(session, request, response);
+
+        verify(response).setHeader("Content-Disposition",
+                (disposition == DownloadDisposition.INLINE ? "inline"
+                        : "attachment") + "; filename=\"q3.pdf\"");
+    }
+
+    @Test
+    void dispositionChangedAfterRegistration_appliesToLaterRequests()
+            throws IOException {
+        StreamResourceRegistry.ElementStreamResource res = registerDownloadResource(
+                event -> event.fileName("q3.pdf"), null);
+
+        handler.handleRequest(session, request, response);
+        verify(response).setHeader("Content-Disposition",
+                "attachment; filename=\"q3.pdf\"");
+
+        res.setDisposition(DownloadDisposition.INLINE);
+        handler.handleRequest(session, request, response);
+        verify(response).setHeader("Content-Disposition",
+                "inline; filename=\"q3.pdf\"");
+    }
+
+    private StreamResourceRegistry.ElementStreamResource registerDownloadResource(
+            DownloadHandler downloadHandler, DownloadDisposition disposition) {
+        Map<String, Object> attributes = new HashMap<>();
+        doAnswer(invocation -> attributes.put(invocation.getArgument(0),
+                invocation.getArgument(1))).when(request)
+                .setAttribute(anyString(), any());
+        when(request.getAttribute(anyString())).thenAnswer(
+                invocation -> attributes.get(invocation.getArgument(0)));
+
+        Element owner = mock(Element.class);
+        StateNode stateNode = mock(StateNode.class);
+        when(owner.getNode()).thenReturn(stateNode);
+        when(stateNode.isEnabled()).thenReturn(true);
+        when(stateNode.isAttached()).thenReturn(true);
+        when(stateNode.isVisible()).thenReturn(true);
+        StreamResourceRegistry.ElementStreamResource res = new StreamResourceRegistry.ElementStreamResource(
+                downloadHandler, owner, disposition);
+        streamResourceRegistry.registerResource(res);
+        when(request.getPathInfo()).thenReturn(String.format("/%s%s/%s/%s",
+                DYN_RES_PREFIX, ui.getId().orElse("-1"), res.getId(),
+                StreamRequestHandler.sanitizeNameForUrl(res.getName())));
+        return res;
     }
 
     private VaadinResponse stateNodeStatesTestInternal(boolean enabled,
@@ -269,30 +330,25 @@ class StreamRequestHandlerTest {
         TestStateNodeProperties testStateNodeProperties = builder
                 .buildStateNodeProperties();
 
-        Element owner = Mockito.mock(Element.class);
-        StateNode stateNode = Mockito.mock(StateNode.class);
-        Mockito.when(owner.getNode()).thenReturn(stateNode);
+        Element owner = mock(Element.class);
+        StateNode stateNode = mock(StateNode.class);
+        when(owner.getNode()).thenReturn(stateNode);
 
-        Mockito.when(stateNode.isEnabled())
-                .thenReturn(testStateNodeProperties.enabled);
-        Mockito.when(stateNode.isAttached())
+        when(stateNode.isEnabled()).thenReturn(testStateNodeProperties.enabled);
+        when(stateNode.isAttached())
                 .thenReturn(testStateNodeProperties.attached);
-        Mockito.when(stateNode.isVisible())
-                .thenReturn(testStateNodeProperties.visible);
-        Mockito.when(stateNode.isInert())
-                .thenReturn(testStateNodeProperties.inert);
+        when(stateNode.isVisible()).thenReturn(testStateNodeProperties.visible);
+        when(stateNode.isInert()).thenReturn(testStateNodeProperties.inert);
 
         StreamResourceRegistry.ElementStreamResource res = new StreamResourceRegistry.ElementStreamResource(
                 stateHandler, owner);
 
         streamResourceRegistry.registerResource(res);
 
-        ServletOutputStream outputStream = Mockito
-                .mock(ServletOutputStream.class);
-        Mockito.when(response.getOutputStream()).thenReturn(outputStream);
-        Mockito.when(request.getPathInfo()).thenReturn(String.format(
-                "/%s%s/%s/%s", DYN_RES_PREFIX, ui.getId().orElse("-1"),
-                res.getId(),
+        ServletOutputStream outputStream = mock(ServletOutputStream.class);
+        when(response.getOutputStream()).thenReturn(outputStream);
+        when(request.getPathInfo()).thenReturn(String.format("/%s%s/%s/%s",
+                DYN_RES_PREFIX, ui.getId().orElse("-1"), res.getId(),
                 StreamRequestHandler.sanitizeNameForUrl(res.getName())));
 
         handler.handleRequest(session, request, response);
@@ -309,21 +365,18 @@ class StreamRequestHandlerTest {
 
         streamResourceRegistry.registerResource(res);
 
-        ServletOutputStream outputStream = Mockito
-                .mock(ServletOutputStream.class);
-        Mockito.when(response.getOutputStream()).thenReturn(outputStream);
-        Mockito.when(request.getPathInfo()).thenReturn(String.format(
-                "/%s%s/%s/%s", DYN_RES_PREFIX, ui.getId().orElse("-1"),
-                res.getId(),
+        ServletOutputStream outputStream = mock(ServletOutputStream.class);
+        when(response.getOutputStream()).thenReturn(outputStream);
+        when(request.getPathInfo()).thenReturn(String.format("/%s%s/%s/%s",
+                DYN_RES_PREFIX, ui.getId().orElse("-1"), res.getId(),
                 StreamRequestHandler.sanitizeNameForUrl(res.getName())));
 
         handler.handleRequest(session, request, response);
 
-        Mockito.verify(response).getOutputStream();
+        verify(response).getOutputStream();
 
         ArgumentCaptor<byte[]> argument = ArgumentCaptor.forClass(byte[].class);
-        Mockito.verify(outputStream).write(argument.capture(), Mockito.anyInt(),
-                Mockito.anyInt());
+        verify(outputStream).write(argument.capture(), anyInt(), anyInt());
 
         byte[] buf = new byte[1024];
         for (int i = 0; i < testBytes.length; i++) {
@@ -331,8 +384,8 @@ class StreamRequestHandlerTest {
         }
         assertArrayEquals(buf, argument.getValue(),
                 "Output differed from expected");
-        Mockito.verify(response).setCacheTime(Mockito.anyLong());
-        Mockito.verify(response).setContentType("application/octet-stream");
+        verify(response).setCacheTime(anyLong());
+        verify(response).setContentType("application/octet-stream");
     }
 
     private void testStreamResourceStreamResourceWriter(String testString,
@@ -344,25 +397,23 @@ class StreamRequestHandlerTest {
 
         streamResourceRegistry.registerResource(res);
 
-        ServletOutputStream outputStream = Mockito
-                .mock(ServletOutputStream.class);
-        Mockito.when(response.getOutputStream()).thenReturn(outputStream);
-        Mockito.when(request.getPathInfo()).thenReturn(String.format(
-                "/%s%s/%s/%s", DYN_RES_PREFIX, ui.getId().orElse("-1"),
-                res.getId(),
+        ServletOutputStream outputStream = mock(ServletOutputStream.class);
+        when(response.getOutputStream()).thenReturn(outputStream);
+        when(request.getPathInfo()).thenReturn(String.format("/%s%s/%s/%s",
+                DYN_RES_PREFIX, ui.getId().orElse("-1"), res.getId(),
                 StreamRequestHandler.sanitizeNameForUrl(res.getName())));
 
         handler.handleRequest(session, request, response);
 
-        Mockito.verify(response).getOutputStream();
+        verify(response).getOutputStream();
 
         ArgumentCaptor<byte[]> argument = ArgumentCaptor.forClass(byte[].class);
-        Mockito.verify(outputStream).write(argument.capture());
+        verify(outputStream).write(argument.capture());
 
         assertArrayEquals(testBytes, argument.getValue(),
                 "Output differed from expected");
-        Mockito.verify(response).setCacheTime(Mockito.anyLong());
-        Mockito.verify(response).setContentType("application/octet-stream");
+        verify(response).setCacheTime(anyLong());
+        verify(response).setContentType("application/octet-stream");
     }
 
     @Test

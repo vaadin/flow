@@ -20,15 +20,16 @@ import jakarta.inject.Inject;
 
 import java.util.concurrent.Executor;
 
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 import org.eclipse.microprofile.context.ManagedExecutor;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.asset.EmptyAsset;
 import org.jboss.shrinkwrap.api.spec.JavaArchive;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import com.vaadin.flow.server.ServiceException;
+
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 abstract class AbstractVaadinServiceExecutorTestSupport {
 
@@ -46,11 +47,11 @@ abstract class AbstractVaadinServiceExecutorTestSupport {
         var service = new TestQuarkusVaadinServletService(beanManager);
         service.init();
         var executor = service.getExecutor();
-        Assertions.assertSame(expectedExecutor(), executor);
+        assertSame(expectedExecutor(), executor);
     }
 
-    static QuarkusUnitTest quarkusUnitTest(Class<?>... testClasses) {
-        return new QuarkusUnitTest()
+    static QuarkusExtensionTest quarkusExtensionTest(Class<?>... testClasses) {
+        return new QuarkusExtensionTest()
                 .setArchiveProducer(() -> ShrinkWrap.create(JavaArchive.class)
                         .addClass(TestQuarkusVaadinServletService.class)
                         .addClasses(testClasses).addAsManifestResource(

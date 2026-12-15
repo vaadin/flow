@@ -86,6 +86,8 @@ import static com.vaadin.flow.dom.ElementConstants.STYLE_TOP;
 import static com.vaadin.flow.dom.ElementConstants.STYLE_TRANSFORM;
 import static com.vaadin.flow.dom.ElementConstants.STYLE_TRANSFORM_ORIGIN;
 import static com.vaadin.flow.dom.ElementConstants.STYLE_TRANSITION;
+import static com.vaadin.flow.dom.ElementConstants.STYLE_VIEW_TRANSITION_CLASS;
+import static com.vaadin.flow.dom.ElementConstants.STYLE_VIEW_TRANSITION_NAME;
 import static com.vaadin.flow.dom.ElementConstants.STYLE_VISIBILITY;
 import static com.vaadin.flow.dom.ElementConstants.STYLE_WHITE_SPACE;
 import static com.vaadin.flow.dom.ElementConstants.STYLE_WIDTH;
@@ -369,6 +371,8 @@ public interface Style extends Serializable {
     }
 
     /**
+     * The values of the <code>box-sizing</code> property.
+     *
      * @since 24.1
      */
     public enum BoxSizing {
@@ -494,6 +498,8 @@ public interface Style extends Serializable {
     }
 
     /**
+     * The values of the <code>display</code> property.
+     *
      * @since 24.1
      */
     public enum Display {
@@ -741,6 +747,8 @@ public interface Style extends Serializable {
     }
 
     /**
+     * The values of the <code>overflow</code> property.
+     *
      * @since 24.1
      */
     public enum Overflow {
@@ -945,6 +953,46 @@ public interface Style extends Serializable {
      */
     default Style setTransition(String value) {
         return set(STYLE_TRANSITION, value);
+    }
+
+    /**
+     * Sets the <code>view-transition-name</code> property. A view transition
+     * animates an element with a name as its own group, from its old position
+     * and size to its new ones.
+     * <p>
+     * A name must be unique in the page while a view transition captures it. If
+     * two rendered elements have the same name, the browser skips the
+     * transition.
+     *
+     * @param value
+     *            the style property value, a CSS identifier or
+     *            <code>none</code> (if <code>null</code>, the property will be
+     *            removed)
+     * @return this style instance
+     * @see com.vaadin.flow.component.UI#enableViewTransition()
+     * @since 25.5
+     */
+    default Style setViewTransitionName(String value) {
+        return set(STYLE_VIEW_TRANSITION_NAME, value);
+    }
+
+    /**
+     * Sets the <code>view-transition-class</code> property. A
+     * <code>::view-transition-group(.class)</code> rule, and the other view
+     * transition pseudo-elements, can then style the groups of many named
+     * elements at once. The class has an effect only on an element that also
+     * has a <code>view-transition-name</code>.
+     *
+     * @param value
+     *            the style property value, one or more CSS identifiers
+     *            separated by spaces (if <code>null</code>, the property will
+     *            be removed)
+     * @return this style instance
+     * @see #setViewTransitionName(String)
+     * @since 25.5
+     */
+    default Style setViewTransitionClass(String value) {
+        return set(STYLE_VIEW_TRANSITION_CLASS, value);
     }
 
     /**

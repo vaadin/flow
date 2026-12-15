@@ -30,19 +30,21 @@ import java.io.InputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
-import org.mockito.Mockito;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentEvent;
@@ -82,8 +84,12 @@ import static com.vaadin.flow.server.communication.StreamRequestHandler.DYN_RES_
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -137,19 +143,17 @@ class UploadHandlerTest {
             }
         };
         streamResourceRegistry = new StreamResourceRegistry(session);
-        request = Mockito.mock(VaadinServletRequest.class);
-        ServletContext servletContext = Mockito.mock(ServletContext.class);
-        Mockito.when(servletContext.getMimeType(Mockito.anyString()))
-                .thenReturn(null);
-        Mockito.when(request.getServletContext()).thenReturn(servletContext);
-        stateNode = Mockito.mock(StateNode.class);
+        request = mock(VaadinServletRequest.class);
+        ServletContext servletContext = mock(ServletContext.class);
+        when(servletContext.getMimeType(anyString())).thenReturn(null);
+        when(request.getServletContext()).thenReturn(servletContext);
+        stateNode = mock(StateNode.class);
         when(stateNode.isAttached()).thenReturn(true);
-        element = Mockito.mock(Element.class);
+        element = mock(Element.class);
         component = new TestComponent();
-        Mockito.when(element.getNode()).thenReturn(stateNode);
-        Mockito.when(element.getComponent())
-                .thenReturn(Optional.of(this.component));
-        response = Mockito.mock(VaadinResponse.class);
+        when(element.getNode()).thenReturn(stateNode);
+        when(element.getComponent()).thenReturn(Optional.of(this.component));
+        response = mock(VaadinResponse.class);
     }
 
     @AfterEach
@@ -166,9 +170,9 @@ class UploadHandlerTest {
 
         handler.handleRequest(request, response, session, element);
 
-        Mockito.verify(response).setContentType(
+        verify(response).setContentType(
                 ApplicationConstants.CONTENT_TYPE_TEXT_HTML_UTF_8);
-        Mockito.verify(response, Mockito.times(1)).setStatus(200);
+        verify(response, times(1)).setStatus(200);
     }
 
     @Test
@@ -179,7 +183,7 @@ class UploadHandlerTest {
             capturedFilename[0] = event.getFileName();
         };
 
-        Mockito.when(request.getHeader("X-Filename")).thenReturn("test.txt");
+        when(request.getHeader("X-Filename")).thenReturn("test.txt");
 
         handler.handleRequest(request, response, session, element);
 
@@ -195,7 +199,7 @@ class UploadHandlerTest {
         };
 
         // encodeURIComponent("my file åäö.txt") in JavaScript
-        Mockito.when(request.getHeader("X-Filename"))
+        when(request.getHeader("X-Filename"))
                 .thenReturn("my%20file%20%C3%A5%C3%A4%C3%B6.txt");
 
         handler.handleRequest(request, response, session, element);
@@ -212,9 +216,8 @@ class UploadHandlerTest {
             capturedContentType[0] = event.getContentType();
         };
 
-        Mockito.when(request.getHeader("X-Filename")).thenReturn("test.txt");
-        Mockito.when(request.getHeader("Content-Type"))
-                .thenReturn("text/plain");
+        when(request.getHeader("X-Filename")).thenReturn("test.txt");
+        when(request.getHeader("Content-Type")).thenReturn("text/plain");
 
         handler.handleRequest(request, response, session, element);
 
@@ -230,8 +233,8 @@ class UploadHandlerTest {
             capturedContentType[0] = event.getContentType();
         };
 
-        Mockito.when(request.getHeader("X-Filename")).thenReturn("test.txt");
-        Mockito.when(request.getHeader("Content-Type")).thenReturn(null);
+        when(request.getHeader("X-Filename")).thenReturn("test.txt");
+        when(request.getHeader("Content-Type")).thenReturn(null);
 
         handler.handleRequest(request, response, session, element);
 
@@ -247,7 +250,7 @@ class UploadHandlerTest {
 
         handler.handleRequest(request, response, session, element);
 
-        Mockito.verify(response, Mockito.times(1)).setStatus(500);
+        verify(response, times(1)).setStatus(500);
     }
 
     @Test
@@ -413,8 +416,7 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, MULTIPART_STREAM_CONTENT);
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
 
         handler.handleRequest(session, request, response);
 
@@ -439,7 +441,7 @@ class UploadHandlerTest {
         parts.add(createPart(createInputStream("two"), MULTIPART_CONTENT_TYPE,
                 "two.txt", 3));
 
-        Mockito.when(request.getParts()).thenReturn(parts);
+        when(request.getParts()).thenReturn(parts);
 
         List<String> outList = new ArrayList<>(2);
         List<String> fileNames = new ArrayList<>(2);
@@ -462,8 +464,7 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, testContent);
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
 
         handler.handleRequest(session, request, response);
 
@@ -489,7 +490,7 @@ class UploadHandlerTest {
         parts.add(createPart(createInputStream("two"), MULTIPART_CONTENT_TYPE,
                 "two.txt", 3));
 
-        Mockito.when(request.getParts()).thenReturn(parts);
+        when(request.getParts()).thenReturn(parts);
 
         AtomicBoolean handled = new AtomicBoolean(false);
 
@@ -511,8 +512,7 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, testContent);
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
 
         handler.handleRequest(session, request, response);
 
@@ -543,8 +543,7 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, MULTIPART_STREAM_CONTENT);
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
 
         handler.handleRequest(session, request, response);
 
@@ -563,7 +562,7 @@ class UploadHandlerTest {
         parts.add(createPart(createInputStream("two"), MULTIPART_CONTENT_TYPE,
                 "two.txt", 3));
 
-        Mockito.when(request.getParts()).thenReturn(parts);
+        when(request.getParts()).thenReturn(parts);
 
         AtomicBoolean handled = new AtomicBoolean(false);
 
@@ -584,8 +583,7 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, testContent);
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
 
         handler.handleRequest(session, request, response);
 
@@ -616,8 +614,7 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, MULTIPART_STREAM_CONTENT);
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
 
         handler.handleRequest(session, request, response);
 
@@ -686,8 +683,7 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, MULTIPART_STREAM_CONTENT);
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
 
         handler.handleRequest(request, response, session, element);
         assertEquals(2, startFired.get(), "Start event was not fired");
@@ -703,7 +699,7 @@ class UploadHandlerTest {
         parts.add(createPart(createInputStream("two"), MULTIPART_CONTENT_TYPE,
                 "two.txt", 3));
 
-        Mockito.when(request.getParts()).thenReturn(parts);
+        when(request.getParts()).thenReturn(parts);
 
         AtomicInteger startFired = new AtomicInteger(0);
         AtomicInteger completeFired = new AtomicInteger(0);
@@ -721,8 +717,7 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, MULTIPART_STREAM_CONTENT);
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
 
         handler.handleRequest(request, response, session, element);
         assertEquals(2, startFired.get(), "Start event was not fired");
@@ -759,14 +754,13 @@ class UploadHandlerTest {
             }
         };
 
-        Mockito.when(request.getHeader("X-Filename")).thenReturn("test.zip");
-        Mockito.when(response.getWriter())
-                .thenReturn(Mockito.mock(java.io.PrintWriter.class));
+        when(request.getHeader("X-Filename")).thenReturn("test.zip");
+        when(response.getWriter()).thenReturn(mock(java.io.PrintWriter.class));
 
         handler.handleRequest(request, response, session, element);
 
-        Mockito.verify(response).setStatus(422);
-        Mockito.verify(response).setContentType("application/json");
+        verify(response).setStatus(422);
+        verify(response).setContentType("application/json");
     }
 
     @Test
@@ -775,11 +769,11 @@ class UploadHandlerTest {
             // Accept the file
         };
 
-        Mockito.when(request.getHeader("X-Filename")).thenReturn("test.png");
+        when(request.getHeader("X-Filename")).thenReturn("test.png");
 
         handler.handleRequest(request, response, session, element);
 
-        Mockito.verify(response).setStatus(200);
+        verify(response).setStatus(200);
     }
 
     @Test
@@ -794,14 +788,234 @@ class UploadHandlerTest {
             }
         };
 
-        Mockito.when(request.getHeader("X-Filename")).thenReturn("test.zip");
-        Mockito.when(response.getWriter())
-                .thenReturn(Mockito.mock(java.io.PrintWriter.class));
+        when(request.getHeader("X-Filename")).thenReturn("test.zip");
+        when(response.getWriter()).thenReturn(mock(java.io.PrintWriter.class));
 
         handler.handleRequest(request, response, session, element);
 
         assertTrue(rejected.get(), "File should have been rejected");
-        Mockito.verify(response).setStatus(422);
+        verify(response).setStatus(422);
+    }
+
+    @Test
+    void xhrUpload_declaredSizeOverRequestSizeMax_handlerNotCalled()
+            throws IOException {
+        AtomicBoolean handlerCalled = new AtomicBoolean(false);
+        List<UploadResult> results = new ArrayList<>();
+        UploadHandler uploadHandler = new UploadHandler() {
+            @Override
+            public void handleUploadRequest(UploadEvent event) {
+                handlerCalled.set(true);
+            }
+
+            @Override
+            public long getRequestSizeMax() {
+                return 4;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        when(request.getContentLengthLong()).thenReturn(5L);
+
+        uploadHandler.handleRequest(request, response, session, element);
+
+        assertFalse(handlerCalled.get(),
+                "Handler should not be called for an oversized upload");
+        assertInstanceOf(UploadSizeLimitExceededException.class,
+                results.get(0).exception());
+    }
+
+    @Test
+    void xhrUpload_declaredSizeOverFileSizeMax_handlerNotCalled()
+            throws IOException {
+        AtomicBoolean handlerCalled = new AtomicBoolean(false);
+        List<UploadResult> results = new ArrayList<>();
+        UploadHandler uploadHandler = new UploadHandler() {
+            @Override
+            public void handleUploadRequest(UploadEvent event) {
+                handlerCalled.set(true);
+            }
+
+            @Override
+            public long getFileSizeMax() {
+                return 4;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        when(request.getContentLengthLong()).thenReturn(5L);
+
+        uploadHandler.handleRequest(request, response, session, element);
+
+        assertFalse(handlerCalled.get(),
+                "Handler should not be called for an oversized upload");
+        assertInstanceOf(UploadFileSizeLimitExceededException.class,
+                results.get(0).exception());
+    }
+
+    @Test
+    void xhrUpload_undeclaredSizeOverRequestSizeMaxBelowFileSizeMax_readingFails()
+            throws IOException {
+        List<UploadResult> results = new ArrayList<>();
+        UploadHandler uploadHandler = new UploadHandler() {
+            @Override
+            public void handleUploadRequest(UploadEvent event)
+                    throws IOException {
+                try (InputStream inputStream = event.getInputStream()) {
+                    inputStream.readAllBytes();
+                }
+            }
+
+            @Override
+            public long getRequestSizeMax() {
+                return 4;
+            }
+
+            @Override
+            public long getFileSizeMax() {
+                return 9;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        when(request.getContentLengthLong()).thenReturn(-1L);
+        when(request.getInputStream()).thenReturn(createInputStream("qwerty"));
+
+        uploadHandler.handleRequest(request, response, session, element);
+
+        assertFalse(results.get(0).success());
+        assertInstanceOf(UploadSizeLimitExceededException.class,
+                results.get(0).exception());
+    }
+
+    @Test
+    void xhrUpload_fileHandlerOverFileSizeMax_partialFileDeleted(
+            @TempDir Path tempDir) throws IOException {
+        // Larger than the transfer buffer, so the first chunk is written to
+        // the file before the limit is hit on the second one
+        int fileSizeMax = TransferUtil.DEFAULT_BUFFER_SIZE + 10;
+        String content = "a".repeat(TransferUtil.DEFAULT_BUFFER_SIZE * 2);
+        AtomicReference<File> createdFile = new AtomicReference<>();
+        AtomicBoolean successCalled = new AtomicBoolean(false);
+        List<UploadResult> results = new ArrayList<>();
+        FileUploadHandler uploadHandler = new FileUploadHandler(
+                (meta, file) -> successCalled.set(true), meta -> {
+                    File file = tempDir.resolve("upload.txt").toFile();
+                    createdFile.set(file);
+                    return file;
+                }) {
+            @Override
+            public long getFileSizeMax() {
+                return fileSizeMax;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        AbstractStreamResource res = streamResourceRegistry
+                .registerResource(uploadHandler).getResource();
+        mockRequest(res, content);
+        when(request.getContentLengthLong()).thenReturn(-1L);
+
+        handler.handleRequest(session, request, response);
+
+        assertInstanceOf(UploadFileSizeLimitExceededException.class,
+                results.get(0).exception());
+        assertFalse(successCalled.get(),
+                "Success callback should not be called for an oversized upload");
+        assertNotNull(createdFile.get(),
+                "The upload should have been written to a file");
+        assertFalse(createdFile.get().exists(),
+                "The partly written file should have been deleted");
+    }
+
+    @Test
+    void xhrUpload_undeclaredSizeOverFileSizeMax_readingFails()
+            throws IOException {
+        List<UploadResult> results = new ArrayList<>();
+        UploadHandler uploadHandler = new UploadHandler() {
+            @Override
+            public void handleUploadRequest(UploadEvent event)
+                    throws IOException {
+                try (InputStream inputStream = event.getInputStream()) {
+                    inputStream.readAllBytes();
+                }
+            }
+
+            @Override
+            public long getFileSizeMax() {
+                return 4;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        when(request.getContentLengthLong()).thenReturn(-1L);
+        when(request.getInputStream()).thenReturn(createInputStream("qwerty"));
+
+        uploadHandler.handleRequest(request, response, session, element);
+
+        assertFalse(results.get(0).success());
+        assertInstanceOf(UploadFileSizeLimitExceededException.class,
+                results.get(0).exception());
+    }
+
+    @Test
+    void xhrUpload_undeclaredSizeWithinLimits_wholeBodyRead()
+            throws IOException {
+        AtomicReference<String> content = new AtomicReference<>();
+        List<UploadResult> results = new ArrayList<>();
+        UploadHandler uploadHandler = new UploadHandler() {
+            @Override
+            public void handleUploadRequest(UploadEvent event)
+                    throws IOException {
+                try (InputStream inputStream = event.getInputStream()) {
+                    content.set(new String(inputStream.readAllBytes(),
+                            StandardCharsets.UTF_8));
+                }
+            }
+
+            @Override
+            public long getRequestSizeMax() {
+                return 4;
+            }
+
+            @Override
+            public long getFileSizeMax() {
+                return 9;
+            }
+
+            @Override
+            public void responseHandled(UploadResult result) {
+                results.add(result);
+            }
+        };
+
+        when(request.getContentLengthLong()).thenReturn(-1L);
+        when(request.getInputStream()).thenReturn(createInputStream("qwer"));
+
+        uploadHandler.handleRequest(request, response, session, element);
+
+        assertTrue(results.get(0).success());
+        assertEquals("qwer", content.get());
     }
 
     @Test
@@ -815,7 +1029,7 @@ class UploadHandlerTest {
         parts.add(createPart(createInputStream("three"), MULTIPART_CONTENT_TYPE,
                 "file3.png", 5));
 
-        Mockito.when(request.getParts()).thenReturn(parts);
+        when(request.getParts()).thenReturn(parts);
 
         List<String> processedFiles = new ArrayList<>();
 
@@ -832,10 +1046,8 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, "testContent");
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
-        Mockito.when(response.getWriter())
-                .thenReturn(Mockito.mock(java.io.PrintWriter.class));
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
+        when(response.getWriter()).thenReturn(mock(java.io.PrintWriter.class));
 
         handler.handleRequest(session, request, response);
 
@@ -848,8 +1060,8 @@ class UploadHandlerTest {
                 "file3.png should be in processed files");
 
         // Should return 207 Multi-Status for mixed results
-        Mockito.verify(response).setStatus(207);
-        Mockito.verify(response).setContentType("application/json");
+        verify(response).setStatus(207);
+        verify(response).setContentType("application/json");
     }
 
     @Test
@@ -897,7 +1109,7 @@ class UploadHandlerTest {
         parts.add(createPart(createInputStream("two"), MULTIPART_CONTENT_TYPE,
                 "file2.exe", 3));
 
-        Mockito.when(request.getParts()).thenReturn(parts);
+        when(request.getParts()).thenReturn(parts);
 
         UploadHandler uploadHandler = (event) -> {
             event.reject("File type not allowed");
@@ -908,16 +1120,14 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, "testContent");
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
-        Mockito.when(response.getWriter())
-                .thenReturn(Mockito.mock(java.io.PrintWriter.class));
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
+        when(response.getWriter()).thenReturn(mock(java.io.PrintWriter.class));
 
         handler.handleRequest(session, request, response);
 
         // Should return 422 for all rejected
-        Mockito.verify(response).setStatus(422);
-        Mockito.verify(response).setContentType("application/json");
+        verify(response).setStatus(422);
+        verify(response).setContentType("application/json");
     }
 
     @Test
@@ -929,7 +1139,7 @@ class UploadHandlerTest {
         parts.add(createPart(createInputStream("two"), MULTIPART_CONTENT_TYPE,
                 "file2.png", 3));
 
-        Mockito.when(request.getParts()).thenReturn(parts);
+        when(request.getParts()).thenReturn(parts);
 
         UploadHandler uploadHandler = (event) -> {
             // Accept all files
@@ -940,13 +1150,12 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, "testContent");
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
 
         handler.handleRequest(session, request, response);
 
         // Should return 200 for all accepted
-        Mockito.verify(response).setStatus(200);
+        verify(response).setStatus(200);
     }
 
     @Test
@@ -957,7 +1166,7 @@ class UploadHandlerTest {
                 MULTIPART_CONTENT_TYPE, "file.zip", 7);
         parts.add(rejectedPart);
 
-        Mockito.when(request.getParts()).thenReturn(parts);
+        when(request.getParts()).thenReturn(parts);
 
         AtomicBoolean inputStreamAccessed = new AtomicBoolean(false);
 
@@ -980,16 +1189,14 @@ class UploadHandlerTest {
         AbstractStreamResource res = streamRegistration.getResource();
 
         mockRequest(res, "testContent");
-        Mockito.when(request.getContentType())
-                .thenReturn(MULTIPART_CONTENT_TYPE);
-        Mockito.when(response.getWriter())
-                .thenReturn(Mockito.mock(java.io.PrintWriter.class));
+        when(request.getContentType()).thenReturn(MULTIPART_CONTENT_TYPE);
+        when(response.getWriter()).thenReturn(mock(java.io.PrintWriter.class));
 
         handler.handleRequest(session, request, response);
 
         assertFalse(inputStreamAccessed.get(),
                 "Input stream should not be accessed for rejected file");
-        Mockito.verify(response).setStatus(422);
+        verify(response).setStatus(422);
     }
 
     private Part createPart(InputStream inputStream, String contentType,
@@ -1005,20 +1212,18 @@ class UploadHandlerTest {
     private void mockRequest(AbstractStreamResource res, String content)
             throws IOException {
 
-        ServletOutputStream outputStream = Mockito
-                .mock(ServletOutputStream.class);
-        Mockito.when(response.getOutputStream()).thenReturn(outputStream);
-        Mockito.when(request.getPathInfo())
+        ServletOutputStream outputStream = mock(ServletOutputStream.class);
+        when(response.getOutputStream()).thenReturn(outputStream);
+        when(request.getPathInfo())
                 .thenReturn(String.format("/%s%s/%s/%s", DYN_RES_PREFIX,
                         ui.getId().orElse("-1"), res.getId(), res.getName()));
-        Mockito.when(request.getContentLengthLong())
+        when(request.getContentLengthLong())
                 .thenReturn(Long.valueOf(content.length()));
-        Mockito.when(request.getContentLength()).thenReturn(content.length());
-        Mockito.when(request.getHeader("Content-length"))
+        when(request.getContentLength()).thenReturn(content.length());
+        when(request.getHeader("Content-length"))
                 .thenReturn(String.valueOf(content.length()));
-        Mockito.when(request.getInputStream())
-                .thenReturn(createInputStream(content));
-        Mockito.when(request.getMethod()).thenReturn("POST");
+        when(request.getInputStream()).thenReturn(createInputStream(content));
+        when(request.getMethod()).thenReturn("POST");
 
         // Mock getParts() for multipart content
         if (content.equals(MULTIPART_STREAM_CONTENT)) {
@@ -1028,7 +1233,7 @@ class UploadHandlerTest {
                         "sound.txt", 5));
                 parts.add(createPart(createInputStream("Bytes"), "text/plain",
                         "bytes.txt", 5));
-                Mockito.when(request.getParts()).thenReturn(parts);
+                when(request.getParts()).thenReturn(parts);
             } catch (ServletException e) {
                 throw new IOException(e);
             }

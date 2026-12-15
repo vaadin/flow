@@ -40,7 +40,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.mockito.Mockito;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
@@ -54,6 +53,7 @@ import com.vaadin.flow.server.VaadinResponse;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinServletRequest;
 import com.vaadin.tests.util.AlwaysLockedVaadinSession;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -61,9 +61,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -92,29 +98,27 @@ class UploadTransferProgressTest {
             }
         };
         streamResourceRegistry = new StreamResourceRegistry(session);
-        request = Mockito.mock(VaadinServletRequest.class);
-        ServletContext servletContext = Mockito.mock(ServletContext.class);
-        Mockito.when(servletContext.getMimeType(Mockito.anyString()))
-                .thenReturn(null);
-        Mockito.when(request.getServletContext()).thenReturn(servletContext);
-        element = Mockito.mock(Element.class);
-        response = Mockito.mock(VaadinResponse.class);
+        request = mock(VaadinServletRequest.class);
+        ServletContext servletContext = mock(ServletContext.class);
+        when(servletContext.getMimeType(anyString())).thenReturn(null);
+        when(request.getServletContext()).thenReturn(servletContext);
+        element = mock(Element.class);
+        response = mock(VaadinResponse.class);
         // The upload content is served through the multipart Part; individual
         // tests re-stub this to control the bytes and reads they need.
-        part = Mockito.mock(Part.class);
-        Mockito.when(part.getInputStream())
+        part = mock(Part.class);
+        when(part.getInputStream())
                 .thenReturn(createRandomBytes(DUMMY_CONTENT_LENGTH));
-        Component componentOwner = Mockito.mock(Component.class);
-        Mockito.when(element.getComponent())
-                .thenReturn(Optional.of(componentOwner));
-        ui = Mockito.mock(UI.class);
+        Component componentOwner = mock(Component.class);
+        when(element.getComponent()).thenReturn(Optional.of(componentOwner));
+        ui = mock(UI.class);
         // run the command immediately
-        Mockito.doAnswer(invocation -> {
+        doAnswer(invocation -> {
             Command command = invocation.getArgument(0);
             command.execute();
             return null;
-        }).when(ui).access(Mockito.any(Command.class));
-        Mockito.when(componentOwner.getUI()).thenReturn(Optional.of(ui));
+        }).when(ui).access(any(Command.class));
+        when(componentOwner.getUI()).thenReturn(Optional.of(ui));
 
         uploadEvent = new UploadEvent(request, response, session,
                 DUMMY_FILE_NAME, DUMMY_CONTENT_LENGTH,
@@ -187,10 +191,9 @@ class UploadTransferProgressTest {
         List<String> invocations = new ArrayList<>();
 
         InputStream inputStream = mock(InputStream.class);
-        Mockito.doThrow(new IOException("Test exception")).when(inputStream)
-                .read(Mockito.any(byte[].class), Mockito.anyInt(),
-                        Mockito.anyInt());
-        Mockito.when(part.getInputStream()).thenReturn(inputStream);
+        doThrow(new IOException("Test exception")).when(inputStream)
+                .read(any(byte[].class), anyInt(), anyInt());
+        when(part.getInputStream()).thenReturn(inputStream);
 
         UploadHandler handler = UploadHandler.toTempFile((meta, file) -> {
         }, createErrorTransferProgressListener(invocations));
@@ -224,10 +227,9 @@ class UploadTransferProgressTest {
         List<String> invocations = new ArrayList<>();
 
         InputStream inputStream = mock(InputStream.class);
-        Mockito.doThrow(new IOException("Test exception")).when(inputStream)
-                .read(Mockito.any(byte[].class), Mockito.anyInt(),
-                        Mockito.anyInt());
-        Mockito.when(part.getInputStream()).thenReturn(inputStream);
+        doThrow(new IOException("Test exception")).when(inputStream)
+                .read(any(byte[].class), anyInt(), anyInt());
+        when(part.getInputStream()).thenReturn(inputStream);
 
         UploadHandler handler = UploadHandler.inMemory((meta, bytes) -> {
         }, createErrorTransferProgressListener(invocations));
@@ -351,31 +353,75 @@ class UploadTransferProgressTest {
     }
 
     @Test
-    void validateComplete_throwsRuntimeException_toFile_fileDeleted() {
+    void validateComplete_throwsUndeclaredCheckedException_toFile_fileDeletedAndErrorReported() {
         AtomicReference<File> createdFile = new AtomicReference<>();
         AtomicBoolean completed = new AtomicBoolean();
         List<String> events = new ArrayList<>();
+        Exception failure = new Exception("Validation blew up");
         UploadHandler handler = UploadHandler
                 .toFile((meta, file) -> completed.set(true),
                         capturingFileFactory(createdFile),
                         recordingListener(events))
                 .validateComplete((event, content) -> {
-                    throw new IllegalStateException("Validation blew up");
+                    // Application code can throw a checked exception it does
+                    // not declare
+                    throw TestUtil.sneakyThrow(failure);
                 });
 
-        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+        Exception thrown = assertThrows(Exception.class,
                 () -> handler.handleUploadRequest(uploadEvent));
-        assertEquals("Validation blew up", thrown.getMessage());
+        assertSame(failure, thrown);
 
         assertFalse(completed.get(),
                 "Success callback must not run when validation fails");
         assertFalse(createdFile.get().exists(),
                 "File should be deleted when validation throws");
-        // An unchecked failure is not reported via onError.
         // The transfer's onComplete already fired, so a complete-phase failure
         // is reported via onError to avoid a false "success" signal.
         assertTrue(events.contains("onError:IOException"),
                 "A complete-phase failure should be reported via onError");
+    }
+
+    @Test
+    void validateComplete_throwsUndeclaredCheckedException_inMemory_errorReported() {
+        AtomicBoolean completed = new AtomicBoolean();
+        List<String> events = new ArrayList<>();
+        Exception failure = new Exception("Validation blew up");
+        UploadHandler handler = UploadHandler
+                .inMemory((meta, bytes) -> completed.set(true),
+                        recordingListener(events))
+                .validateComplete((event, content) -> {
+                    throw TestUtil.sneakyThrow(failure);
+                });
+
+        Exception thrown = assertThrows(Exception.class,
+                () -> handler.handleUploadRequest(uploadEvent));
+        assertSame(failure, thrown);
+
+        assertFalse(completed.get(),
+                "Success callback must not run when validation fails");
+        assertTrue(events.contains("onError:IOException"),
+                "A complete-phase failure should be reported via onError");
+    }
+
+    @Test
+    void progressListenerThrowsUndeclaredCheckedException_toFile_fileDeleted() {
+        AtomicReference<File> createdFile = new AtomicReference<>();
+        Exception failure = new Exception("Listener blew up");
+        UploadHandler handler = UploadHandler.toFile((meta, file) -> {
+        }, capturingFileFactory(createdFile), new TransferProgressListener() {
+            @Override
+            public void onProgress(TransferContext context,
+                    long transferredBytes, long totalBytes) {
+                throw TestUtil.sneakyThrow(failure);
+            }
+        });
+
+        Exception thrown = assertThrows(Exception.class,
+                () -> handler.handleUploadRequest(uploadEvent));
+        assertSame(failure, thrown);
+        assertFalse(createdFile.get().exists(),
+                "File should be deleted when the transfer fails");
     }
 
     @Test

@@ -43,9 +43,12 @@ public interface DetachNotifier extends Serializable {
                     DetachEvent.class, event -> {
                         try {
                             listener.onComponentEvent(event);
-                        } catch (RuntimeException e) {
-                            VaadinSession.getCurrent().getErrorHandler()
-                                    .error(new ErrorEvent(e));
+                        } catch (Exception e) {
+                            VaadinSession session = VaadinSession.getCurrent();
+                            if (session == null) {
+                                throw e;
+                            }
+                            session.getErrorHandler().error(new ErrorEvent(e));
                         }
                     });
         } else {

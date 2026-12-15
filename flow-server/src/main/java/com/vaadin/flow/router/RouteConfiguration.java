@@ -23,6 +23,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import org.slf4j.LoggerFactory;
+
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.internal.CurrentInstance;
@@ -39,6 +41,7 @@ import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinSession;
+import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.server.startup.ApplicationRouteRegistry;
 import com.vaadin.flow.shared.Registration;
 
@@ -108,6 +111,9 @@ public class RouteConfiguration implements Serializable {
      *            not {@code null}
      * @return the logical parent reference, or an empty {@link Optional} if the
      *         target has no logical parent
+     * @throws InvalidRouteConfigurationException
+     *             if a parent declared through {@link RouteParent} is not a
+     *             registered route
      * @since 25.2
      */
     public Optional<RouteReference> getRouteParent(
@@ -136,6 +142,9 @@ public class RouteConfiguration implements Serializable {
      *            not {@code null}
      * @return the chain of the target and its logical ancestors, ordered from
      *         root to the navigation target, never empty
+     * @throws InvalidRouteConfigurationException
+     *             if a parent declared through {@link RouteParent} is not a
+     *             registered route
      * @since 25.2
      */
     public List<RouteReference> getRouteHierarchy(
@@ -262,6 +271,9 @@ public class RouteConfiguration implements Serializable {
      * Giving a navigation target here will handle the {@link Route} annotation
      * to get the path and also register any {@link RouteAlias} that may be on
      * the class.
+     * <p>
+     * A navigation target with {@link Route#developmentOnly()} set is not
+     * registered when the application runs in production mode.
      *
      * @param navigationTarget
      *            navigation target to register
@@ -269,11 +281,19 @@ public class RouteConfiguration implements Serializable {
      *             thrown if exact route already defined in this scope
      */
     public void setAnnotatedRoute(Class<? extends Component> navigationTarget) {
-        if (!navigationTarget.isAnnotationPresent(Route.class)) {
+        Route routeAnnotation = navigationTarget.getAnnotation(Route.class);
+        if (routeAnnotation == null) {
             String message = String.format(
                     "Given navigationTarget %s is missing the '@Route' annotation.",
                     navigationTarget.getName());
             throw new InvalidRouteConfigurationException(message);
+        }
+        if (routeAnnotation.developmentOnly() && ApplicationConfiguration
+                .get(handledRegistry.getContext()).isProductionMode()) {
+            LoggerFactory.getLogger(RouteConfiguration.class).debug(
+                    "Not registering route {} because it is development only and the application runs in production mode.",
+                    navigationTarget.getName());
+            return;
         }
         String route = RouteUtil.getRoutePath(handledRegistry.getContext(),
                 navigationTarget);
@@ -540,6 +560,9 @@ public class RouteConfiguration implements Serializable {
     /**
      * Gets the url which navigates to given navigationTarget using given
      * parameters.
+     * <p>
+     * The url carries no query string; use
+     * {@link #getUrl(Class, RouteParameters, QueryParameters)} to append one.
      *
      * @param navigationTarget
      *            navigation target.
@@ -565,16 +588,50 @@ public class RouteConfiguration implements Serializable {
         return targetUrl.get();
     }
 
+    /**
+     * Gets the url which navigates to given navigationTarget using given route
+     * parameters, followed by the query string of given query parameters.
+     *
+     * <pre>{@code
+     * // => "orders/1001?tab=items"
+     * config.getUrl(OrderView.class, new RouteParameters("orderId", "1001"),
+     *         QueryParameters.of("tab", "items"));
+     * }</pre>
+     *
+     * The {@code ?} is only added when there are query parameters, so for
+     * {@link QueryParameters#empty()} this returns the same url as
+     * {@link #getUrl(Class, RouteParameters)}.
+     *
+     * @param navigationTarget
+     *            navigation target.
+     * @param parameters
+     *            route parameters.
+     * @param queryParameters
+     *            query parameters to append to the url.
+     * @return the url which navigates to given navigationTarget with given
+     *         query parameters.
+     * @throws NotFoundException
+     *             in case the navigationTarget is not registered with a url
+     *             template matching the given parameters.
+     * @since 25.4
+     */
+    public String getUrl(Class<? extends Component> navigationTarget,
+            RouteParameters parameters, QueryParameters queryParameters) {
+        String url = getUrl(navigationTarget, parameters);
+        String queryString = queryParameters.getQueryString();
+        return queryString.isEmpty() ? url : url + "?" + queryString;
+    }
+
     /* Private methods */
 
     private static RouteRegistry getApplicationRegistry() {
         return ApplicationRouteRegistry
-                .getInstance(VaadinService.getCurrent().getContext());
+                .getInstance(VaadinService.getCurrentOrThrow().getContext());
     }
 
     private static RouteRegistry getSessionRegistry() {
         return SessionRouteRegistry
-                .getSessionRegistry(VaadinSession.getCurrent());
+                .getSessionRegistry(VaadinSession.getCurrentOrThrow());
     }
 
     @SafeVarargs
@@ -595,7 +652,12 @@ public class RouteConfiguration implements Serializable {
      * targets with a menu information. Access checking depends on the active
      * {@link VaadinService} and {@link VaadinRequest}.
      * <p>
-     * Automatically adds access controls from UI if available.
+     * Automatically adds access controls from UI if available. Returns an empty
+     * list if there is neither a current UI nor a current request, as the
+     * access controls are then unknown. With a current UI but no request, e.g.
+     * in {@code UI.access}, the access controls check access without a request.
+     * The default {@code NavigationAccessControl} treats the user as anonymous.
+     * The Spring integration finds the logged-in user through the session.
      *
      * @return list of accessible menu routes available for handled registry
      * @since 24.5
@@ -609,6 +671,11 @@ public class RouteConfiguration implements Serializable {
                     .map(BeforeEnterListener.class::cast).toList();
             return getRegisteredAccessibleMenuRoutes(accessControls);
         }
+        // Without a UI or a request (e.g. a background thread) the access
+        // controls are unknown, so list nothing rather than all routes
+        if (VaadinRequest.getCurrent() == null) {
+            return Collections.emptyList();
+        }
 
         return getRegisteredAccessibleMenuRoutes(Collections.emptyList());
     }
@@ -618,6 +685,15 @@ public class RouteConfiguration implements Serializable {
      * targets with a menu information. Access checking depends on the active
      * {@link VaadinService} and {@link VaadinRequest} and the given collection
      * of access controls.
+     * <p>
+     * If the given collection has no {@code NavigationAccessControl}, all menu
+     * routes are returned unfiltered.
+     * <p>
+     * Without a current request, e.g. in {@code UI.access}, the current
+     * {@link VaadinService} is used, and an empty list is returned if there is
+     * none. The access controls then check access without a request. The
+     * default {@code NavigationAccessControl} treats the user as anonymous. The
+     * Spring integration finds the logged-in user through the session.
      *
      * @param accessControls
      *            the access controls to use for checking access

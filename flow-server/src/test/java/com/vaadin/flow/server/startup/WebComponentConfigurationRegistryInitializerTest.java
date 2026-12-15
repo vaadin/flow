@@ -19,6 +19,8 @@ import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -29,20 +31,26 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
+import com.vaadin.experimental.CoreFeatureFlagProvider;
+import com.vaadin.experimental.FeatureFlags;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.WebComponentExporter;
 import com.vaadin.flow.component.WebComponentExporterFactory;
+import com.vaadin.flow.component.page.Push;
 import com.vaadin.flow.component.webcomponent.WebComponent;
 import com.vaadin.flow.component.webcomponent.WebComponentConfiguration;
+import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.CurrentInstance;
+import com.vaadin.flow.server.InvalidApplicationConfigurationException;
 import com.vaadin.flow.server.InvalidCustomElementNameException;
 import com.vaadin.flow.server.MockInstantiator;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.VaadinService;
+import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.webcomponent.WebComponentConfigurationRegistry;
+import com.vaadin.flow.shared.ui.Transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -50,7 +58,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Isolated
@@ -70,13 +82,11 @@ class WebComponentConfigurationRegistryInitializerTest {
     @BeforeEach
     void init() {
         MockitoAnnotations.initMocks(this);
-        Mockito.when(vaadinService.getContext()).thenReturn(context);
-        Mockito.when(
-                context.getAttribute(WebComponentConfigurationRegistry.class))
+        when(vaadinService.getContext()).thenReturn(context);
+        when(context.getAttribute(WebComponentConfigurationRegistry.class))
                 .thenReturn(registry);
-        Mockito.when(context.getAttribute(
-                eq(WebComponentConfigurationRegistry.class), any()))
-                .thenReturn(registry);
+        when(context.getAttribute(eq(WebComponentConfigurationRegistry.class),
+                any())).thenReturn(registry);
 
         initializer = new WebComponentConfigurationRegistryInitializer();
         when(servletContext.getAttribute(
@@ -100,7 +110,7 @@ class WebComponentConfigurationRegistryInitializerTest {
                         ExporterFactory.class).collect(Collectors.toSet()),
                 servletContext);
         ArgumentCaptor<Set> captor = ArgumentCaptor.forClass(Set.class);
-        Mockito.verify(registry).setConfigurations(captor.capture());
+        verify(registry).setConfigurations(captor.capture());
         Set<?> set = captor.getValue();
         assertEquals(3, set.size());
         Set<Class> componentClasses = set.stream()
@@ -121,7 +131,7 @@ class WebComponentConfigurationRegistryInitializerTest {
         }
         // Expect a call to setWebComponents even if we have an empty or null
         // set
-        Mockito.verify(registry).setConfigurations(Collections.emptySet());
+        verify(registry).setConfigurations(Collections.emptySet());
     }
 
     @Test
@@ -144,7 +154,46 @@ class WebComponentConfigurationRegistryInitializerTest {
         } catch (Exception e) {
             fail("WebComponentRegistryInitializer.process should not throw with empty set");
         }
-        Mockito.verify(registry).setConfigurations(Collections.emptySet());
+        verify(registry).setConfigurations(Collections.emptySet());
+    }
+
+    @Test
+    void pushWithServerSentEventsWithoutFeatureFlag_exceptionIsThrown() {
+        useAttributeMapForServletContext();
+
+        Set<Class<?>> exporters = Set.of(SsePushExporter.class);
+        InvalidApplicationConfigurationException thrown = assertThrows(
+                InvalidApplicationConfigurationException.class,
+                () -> initializer.process(exporters, servletContext));
+        assertTrue(thrown.getMessage().contains("web component exporter"));
+    }
+
+    @Test
+    void pushWithServerSentEventsWithFeatureFlag_noExceptionIsThrown()
+            throws ServletException {
+        useAttributeMapForServletContext();
+        VaadinServletContext vaadinContext = new VaadinServletContext(
+                servletContext);
+        FeatureFlags.get(vaadinContext).getFeatures().stream()
+                .filter(CoreFeatureFlagProvider.SSE_PUSH_TRANSPORT::equals)
+                .forEach(feature -> feature.setEnabled(true));
+
+        initializer.process(Set.of(SsePushExporter.class), servletContext);
+
+        assertTrue(WebComponentConfigurationRegistry.getInstance(vaadinContext)
+                .getConfiguration("sse-push-component").isPresent());
+    }
+
+    private void useAttributeMapForServletContext() {
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put(Lookup.class.getName(), mock(Lookup.class));
+        attributes.put(ApplicationConfiguration.class.getName(),
+                mock(ApplicationConfiguration.class));
+        when(servletContext.getAttribute(anyString())).thenAnswer(
+                invocation -> attributes.get(invocation.getArgument(0)));
+        doAnswer(invocation -> attributes.put(invocation.getArgument(0),
+                invocation.getArgument(1))).when(servletContext)
+                .setAttribute(anyString(), any());
     }
 
     @Test
@@ -293,6 +342,21 @@ class WebComponentConfigurationRegistryInitializerTest {
         public void configureInstance(WebComponent<MyComponent> webComponent,
                 MyComponent component) {
 
+        }
+    }
+
+    @Push(transport = Transport.SERVER_SENT_EVENTS)
+    public static class SsePushExporter
+            extends WebComponentExporter<MyComponent> {
+
+        public SsePushExporter() {
+            super("sse-push-component");
+        }
+
+        @Override
+        public void configureInstance(WebComponent<MyComponent> webComponent,
+                MyComponent component) {
+            // Only the @Push annotation matters for the test
         }
     }
 

@@ -18,14 +18,17 @@ package com.vaadin.flow.plugin.maven;
 import javax.inject.Inject;
 
 import java.io.File;
+import java.net.JarURLConnection;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.net.URLConnection;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import org.apache.maven.artifact.Artifact;
@@ -39,15 +42,20 @@ import org.apache.maven.plugin.descriptor.PluginDescriptor;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.classworlds.ClassWorld;
-import org.hamcrest.MatcherAssert;
-import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import com.vaadin.flow.utils.FlowFileUtils;
 
 import static com.vaadin.flow.plugin.maven.BuildFrontendMojoTest.getClassPath;
 import static com.vaadin.flow.utils.FlowFileUtils.convertToUrl;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasProperty;
+import static org.hamcrest.Matchers.hasToString;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -87,20 +95,18 @@ class ReflectorTest {
         MyMojo source = new MyMojo();
         source.fillFields();
         Mojo target = reflector.createMojo(source);
-        MatcherAssert.assertThat("foo field", target,
-                Matchers.hasProperty("foo", Matchers.equalTo(source.foo)));
-        MatcherAssert.assertThat("bar field", target,
-                Matchers.hasProperty("bar", Matchers.equalTo(source.bar)));
-        MatcherAssert.assertThat("notAnnotated field", target,
-                Matchers.hasProperty("notAnnotated",
-                        Matchers.equalTo(source.notAnnotated)));
-        MatcherAssert.assertThat("mojoExecution field", target,
-                Matchers.hasProperty("mojoExecution",
-                        Matchers.equalTo(source.mojoExecution)));
-        MatcherAssert.assertThat("maven project field", target, Matchers
-                .hasProperty("project", Matchers.equalTo(source.project)));
-        MatcherAssert.assertThat("classFinder field", target,
-                Matchers.hasProperty("classFinder", Matchers.notNullValue()));
+        assertThat("foo field", target,
+                hasProperty("foo", equalTo(source.foo)));
+        assertThat("bar field", target,
+                hasProperty("bar", equalTo(source.bar)));
+        assertThat("notAnnotated field", target,
+                hasProperty("notAnnotated", equalTo(source.notAnnotated)));
+        assertThat("mojoExecution field", target,
+                hasProperty("mojoExecution", equalTo(source.mojoExecution)));
+        assertThat("maven project field", target,
+                hasProperty("project", equalTo(source.project)));
+        assertThat("classFinder field", target,
+                hasProperty("classFinder", notNullValue()));
     }
 
     @Test
@@ -108,23 +114,20 @@ class ReflectorTest {
         SubClassMojo source = new SubClassMojo();
         source.fillFields();
         Mojo target = reflector.createMojo(source);
-        MatcherAssert.assertThat("foo field", target,
-                Matchers.hasProperty("foo", Matchers.equalTo(source.foo)));
-        MatcherAssert.assertThat("bar field", target,
-                Matchers.hasProperty("bar", Matchers.equalTo(source.bar)));
-        MatcherAssert.assertThat("childProperty field", target,
-                Matchers.hasProperty("childProperty",
-                        Matchers.equalTo(source.childProperty)));
-        MatcherAssert.assertThat("notAnnotated field", target,
-                Matchers.hasProperty("notAnnotated",
-                        Matchers.equalTo(source.notAnnotated)));
-        MatcherAssert.assertThat("mojoExecution field", target,
-                Matchers.hasProperty("mojoExecution",
-                        Matchers.equalTo(source.mojoExecution)));
-        MatcherAssert.assertThat("maven project field", target, Matchers
-                .hasProperty("project", Matchers.equalTo(source.project)));
-        MatcherAssert.assertThat("classFinder field", target,
-                Matchers.hasProperty("classFinder", Matchers.notNullValue()));
+        assertThat("foo field", target,
+                hasProperty("foo", equalTo(source.foo)));
+        assertThat("bar field", target,
+                hasProperty("bar", equalTo(source.bar)));
+        assertThat("childProperty field", target,
+                hasProperty("childProperty", equalTo(source.childProperty)));
+        assertThat("notAnnotated field", target,
+                hasProperty("notAnnotated", equalTo(source.notAnnotated)));
+        assertThat("mojoExecution field", target,
+                hasProperty("mojoExecution", equalTo(source.mojoExecution)));
+        assertThat("maven project field", target,
+                hasProperty("project", equalTo(source.project)));
+        assertThat("classFinder field", target,
+                hasProperty("classFinder", notNullValue()));
     }
 
     @Test
@@ -145,16 +148,14 @@ class ReflectorTest {
         CloneableFieldsMojo source = new CloneableFieldsMojo();
         source.fillFields();
         Mojo target = reflector.createMojo(source);
-        MatcherAssert.assertThat("cloneable field", target, Matchers
-                .hasProperty("cloneableField", Matchers.notNullValue()));
-        MatcherAssert.assertThat("cloneable field value", target,
-                Matchers.hasProperty("cloneableField",
-                        Matchers.hasToString("TEST-CLONEABLE-FIELD")));
-        MatcherAssert.assertThat("cloneable type", target,
-                Matchers.hasProperty("cloneableType", Matchers.notNullValue()));
-        MatcherAssert.assertThat("cloneable type value", target,
-                Matchers.hasProperty("cloneableType",
-                        Matchers.hasToString("TEST-CLONEABLE-TYPE")));
+        assertThat("cloneable field", target,
+                hasProperty("cloneableField", notNullValue()));
+        assertThat("cloneable field value", target, hasProperty(
+                "cloneableField", hasToString("TEST-CLONEABLE-FIELD")));
+        assertThat("cloneable type", target,
+                hasProperty("cloneableType", notNullValue()));
+        assertThat("cloneable type value", target, hasProperty("cloneableType",
+                hasToString("TEST-CLONEABLE-TYPE")));
     }
 
     @Test
@@ -220,6 +221,66 @@ class ReflectorTest {
         assertNotNull(
                 isolatedClassLoader.getResource("org/json/CookieList.class"));
         assertNotNull(isolatedClassLoader.loadClass("org.json.CookieList"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("classGraphArtifactIds")
+    void reflector_projectPinsClassGraphArtifact_usesPluginVersion(
+            String artifactId) throws Exception {
+        MavenProject project = new MavenProject();
+        project.setGroupId("com.vaadin.test");
+        project.setArtifactId("reflector-tests");
+        project.setBuild(new Build());
+        project.getBuild().setOutputDirectory(PROJECT_TARGET_FOLDER);
+        project.setArtifacts(Set.of(createArtifact("io.github.classgraph",
+                artifactId, "4.0.0", "compile", true)));
+
+        MojoExecution mojoExecution = new MojoExecution(new MojoDescriptor());
+        PluginDescriptor pluginDescriptor = new PluginDescriptor();
+        mojoExecution.getMojoDescriptor().setPluginDescriptor(pluginDescriptor);
+        pluginDescriptor
+                .setArtifacts(List.of(createArtifact("io.github.classgraph",
+                        artifactId, "5.0.2", "compile", true)));
+        pluginDescriptor.setClassRealm(
+                new ClassWorld("maven.api", null).newRealm("maven-plugin"));
+
+        Set<String> urlSet = Arrays
+                .stream(Reflector.of(project, mojoExecution, null)
+                        .getIsolatedClassLoader().getURLs())
+                .map(URL::toExternalForm).collect(Collectors.toSet());
+
+        assertEquals(Set.of(toURLExternalForm(PROJECT_TARGET_FOLDER),
+                toURLExternalForm(
+                        "io.github.classgraph-" + artifactId + "-5.0.2.jar")),
+                urlSet);
+    }
+
+    /**
+     * Lists the ClassGraph artifacts that the plugin really depends on, from
+     * the Maven metadata of the jars on the classpath, so that a new or renamed
+     * ClassGraph module is tested without updating a copy of the list.
+     */
+    static Set<String> classGraphArtifactIds() throws Exception {
+        String prefix = "META-INF/maven/io.github.classgraph/";
+        Set<String> artifactIds = new TreeSet<>();
+        for (URL url : Collections.list(
+                ReflectorTest.class.getClassLoader().getResources(prefix))) {
+            JarURLConnection connection = (JarURLConnection) url
+                    .openConnection();
+            connection.setUseCaches(false);
+            try (var jar = connection.getJarFile()) {
+                jar.stream().map(entry -> entry.getName())
+                        .filter(name -> name.startsWith(prefix)
+                                && name.endsWith("/pom.properties"))
+                        .map(name -> name.substring(prefix.length(),
+                                name.indexOf('/', prefix.length())))
+                        .forEach(artifactIds::add);
+            }
+        }
+        assertTrue(artifactIds.contains("classgraph") && artifactIds.size() > 1,
+                "Expected the ClassGraph jars on the classpath, found "
+                        + artifactIds);
+        return artifactIds;
     }
 
     @Test

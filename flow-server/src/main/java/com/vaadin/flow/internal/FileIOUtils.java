@@ -32,10 +32,13 @@ import java.nio.file.PathMatcher;
 import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -123,6 +126,7 @@ public class FileIOUtils {
      *            the URL to read
      * @return string from the content
      * @throws IOException
+     *             if reading the content fails
      */
     public static String urlToString(URL url) throws IOException {
         try (InputStream input = url.openStream()) {
@@ -132,6 +136,12 @@ public class FileIOUtils {
 
     /**
      * Copies a directory recursively.
+     * <p>
+     * Relative symbolic links that point to a location inside the source
+     * directory are copied as links, so they keep working in the copy. Other
+     * symbolic links to files are followed and the file content is copied.
+     * Other symbolic links to directories are not traversed: an empty directory
+     * is created in their place.
      *
      * @param source
      *            the source directory
@@ -146,7 +156,8 @@ public class FileIOUtils {
     }
 
     /**
-     * Copies a directory recursively with a file filter.
+     * Copies a directory recursively with a file filter. Symbolic links are
+     * handled as in {@link #copyDirectory(File, File)}.
      *
      * @param source
      *            the source directory
@@ -180,12 +191,26 @@ public class FileIOUtils {
             public FileVisitResult visitFile(Path file,
                     BasicFileAttributes attrs) throws IOException {
                 if (filter == null || filter.accept(file.toFile())) {
-                    Files.copy(file, target.resolve(source.relativize(file)),
-                            StandardCopyOption.REPLACE_EXISTING);
+                    Path targetFile = target.resolve(source.relativize(file));
+                    if (attrs.isSymbolicLink()
+                            && isRelativeLinkWithin(file, source)) {
+                        Files.copy(file, targetFile, LinkOption.NOFOLLOW_LINKS,
+                                StandardCopyOption.REPLACE_EXISTING);
+                    } else {
+                        Files.copy(file, targetFile,
+                                StandardCopyOption.REPLACE_EXISTING);
+                    }
                 }
                 return FileVisitResult.CONTINUE;
             }
         });
+    }
+
+    private static boolean isRelativeLinkWithin(Path link, Path directory)
+            throws IOException {
+        Path linkTarget = Files.readSymbolicLink(link);
+        return !linkTarget.isAbsolute() && link.getParent().resolve(linkTarget)
+                .normalize().startsWith(directory.normalize());
     }
 
     /**
@@ -513,14 +538,21 @@ public class FileIOUtils {
      * or momentarily missing file while the content is being updated. Observing
      * such an intermediate state would otherwise make the dev server fail to
      * resolve imports between generated files.
+     * <p>
+     * A new file gets the default permissions of the process (as limited by the
+     * umask) and an existing file keeps its POSIX permission bits.
      */
     private static void writeAtomically(Path target, String content)
             throws IOException {
-        Path directory = target.getParent();
-        Path tempFile = Files.createTempFile(directory,
-                target.getFileName().toString(), ".tmp");
+        // Files.createTempFile is not used because it restricts the file to
+        // the owner, which would make generated files unreadable for a server
+        // running as another user than the build
+        Path tempFile = target.resolveSibling(
+                target.getFileName() + "." + UUID.randomUUID() + ".tmp");
         try {
-            Files.writeString(tempFile, content);
+            Files.writeString(tempFile, content, StandardOpenOption.CREATE_NEW,
+                    StandardOpenOption.WRITE);
+            copyPosixPermissions(target, tempFile);
             try {
                 Files.move(tempFile, target, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
@@ -535,6 +567,24 @@ public class FileIOUtils {
             }
         } finally {
             Files.deleteIfExists(tempFile);
+        }
+    }
+
+    private static void copyPosixPermissions(Path source, Path target)
+            throws IOException {
+        PosixFileAttributeView sourceView = Files.getFileAttributeView(source,
+                PosixFileAttributeView.class);
+        if (sourceView == null || !Files.exists(source)) {
+            return;
+        }
+        try {
+            Files.setPosixFilePermissions(target,
+                    sourceView.readAttributes().permissions());
+        } catch (NoSuchFileException e) {
+            log().debug(
+                    "'{}' was removed while being rewritten, keeping "
+                            + "default permissions for the new file",
+                    source, e);
         }
     }
 
@@ -621,19 +671,74 @@ public class FileIOUtils {
      *         output folder of a Gradle source set
      */
     private static File getGradleProjectFolder(Path outputFolder) {
+        Path buildFolder = getGradleBuildFolder(outputFolder);
+        return (buildFolder == null) ? null : buildFolder.getParent().toFile();
+    }
+
+    /**
+     * Gets the build directory of the Gradle project whose source set output
+     * folder is the given folder, following the rules of
+     * {@link #getGradleProjectFolder(Path)}.
+     *
+     * @param outputFolder
+     *            a folder on the classpath
+     * @return the build directory, or {@code null} if the folder is not the
+     *         output folder of a Gradle source set
+     */
+    private static Path getGradleBuildFolder(Path outputFolder) {
         int names = outputFolder.getNameCount();
         Path candidate = null;
         if (names > 2 && "resources"
                 .equals(outputFolder.getName(names - 2).toString())) {
-            candidate = ancestor(outputFolder, 3);
+            candidate = ancestor(outputFolder, 2);
         } else if (names > 3 && "classes"
                 .equals(outputFolder.getName(names - 3).toString())) {
-            candidate = ancestor(outputFolder, 4);
+            candidate = ancestor(outputFolder, 3);
         }
-        if (candidate != null && belongsToGradleBuild(candidate)) {
-            return candidate.toFile();
+        if (candidate != null && candidate.getParent() != null
+                && belongsToGradleBuild(candidate.getParent())) {
+            return candidate;
         }
         return null;
+    }
+
+    /**
+     * Tries to determine, from the classpath, the folder where Gradle puts the
+     * resources of the source set that is running, which is
+     * {@code <project>/<buildDir>/resources/<sourceSet>}.
+     * <p>
+     * The build directory is read from the classpath, so that it is found also
+     * when nothing configured its name, as in development mode before the
+     * Vaadin Gradle plugin has written the build info file.
+     *
+     * @return the resources folder, or {@code null} if the application does not
+     *         run from the output of a Gradle source set or the folder does not
+     *         exist
+     * @since 25.4
+     */
+    public static File getGradleResourceFolderFromClasspath() {
+        try {
+            URL url = FileIOUtils.class.getClassLoader().getResource(".");
+            if (url != null && url.getProtocol().equals("file")) {
+                return getGradleResourceFolder(url);
+            }
+        } catch (Exception e) {
+            log().debug("Unable to determine the Gradle resources folder"
+                    + " using classpath", e);
+        }
+        return null;
+    }
+
+    static File getGradleResourceFolder(URL outputFolder)
+            throws URISyntaxException {
+        Path path = Path.of(outputFolder.toURI());
+        Path buildFolder = getGradleBuildFolder(path);
+        if (buildFolder == null) {
+            return null;
+        }
+        File resources = buildFolder.resolve("resources")
+                .resolve(path.getFileName().toString()).toFile();
+        return resources.isDirectory() ? resources : null;
     }
 
     /**

@@ -18,17 +18,26 @@ package com.vaadin.flow.server.communication;
 import java.io.IOException;
 import java.io.PrintWriter;
 
+import org.atmosphere.cpr.ApplicationConfig;
+import org.atmosphere.cpr.AtmosphereConfig;
 import org.atmosphere.cpr.AtmosphereRequest;
 import org.atmosphere.cpr.AtmosphereResource;
 import org.atmosphere.cpr.AtmosphereResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.VaadinServletService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class PushAtmosphereHandlerTest {
 
@@ -38,19 +47,26 @@ class PushAtmosphereHandlerTest {
     private AtmosphereResponse response;
     private PrintWriter printWriter;
 
+    private AtmosphereConfig atmosphereConfig;
+
     private PushAtmosphereHandler atmosphereHandler;
 
     @BeforeEach
     void setup() throws IOException {
-        request = Mockito.mock(AtmosphereRequest.class);
-        response = Mockito.mock(AtmosphereResponse.class);
-        printWriter = Mockito.mock(PrintWriter.class);
-        Mockito.when(response.getWriter()).thenReturn(printWriter);
+        request = mock(AtmosphereRequest.class);
+        response = mock(AtmosphereResponse.class);
+        printWriter = mock(PrintWriter.class);
+        when(response.getWriter()).thenReturn(printWriter);
 
-        resource = Mockito.mock(AtmosphereResource.class);
-        Mockito.when(resource.getRequest()).thenReturn(request);
-        Mockito.when(resource.getResponse()).thenReturn(response);
-        Mockito.when(resource.uuid()).thenReturn("1");
+        resource = mock(AtmosphereResource.class);
+        when(resource.getRequest()).thenReturn(request);
+        when(resource.getResponse()).thenReturn(response);
+        when(resource.uuid()).thenReturn("1");
+        atmosphereConfig = mock(AtmosphereConfig.class);
+        when(atmosphereConfig
+                .getInitParameter(ApplicationConfig.JSR356_MAPPING_PATH))
+                .thenReturn("/VAADIN/push");
+        when(resource.getAtmosphereConfig()).thenReturn(atmosphereConfig);
 
         // The service must be initialized, otherwise the push handler waits
         // for it to become ready instead of reporting the expired session
@@ -74,7 +90,7 @@ class PushAtmosphereHandlerTest {
 
     private void writeSessionExpiredAsync(String httpMethod)
             throws IOException {
-        Mockito.when(request.getMethod()).thenReturn(httpMethod);
+        when(request.getMethod()).thenReturn(httpMethod);
 
         atmosphereHandler.onRequest(resource);
 
@@ -84,6 +100,61 @@ class PushAtmosphereHandlerTest {
         // response shouldn't contain async
         assertEquals("{\"meta\":{\"async\":true,\"sessionExpired\":true}}",
                 responseContent, "Invalid response");
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "/")
+    void webSocketAtPushPath_handled(String pathInfo) throws Exception {
+        when(resource.transport())
+                .thenReturn(AtmosphereResource.TRANSPORT.WEBSOCKET);
+        when(request.getPathInfo()).thenReturn(pathInfo);
+
+        writeSessionExpiredAsync("GET");
+
+        verify(resource, never()).close();
+    }
+
+    @Test
+    void webSocketBelowPushPath_closedWithoutHandling() throws Exception {
+        when(resource.transport())
+                .thenReturn(AtmosphereResource.TRANSPORT.WEBSOCKET);
+        when(request.getPathInfo()).thenReturn("/other");
+        when(request.getMethod()).thenReturn("GET");
+
+        atmosphereHandler.onRequest(resource);
+
+        verify(resource).close();
+        verifyNoInteractions(printWriter);
+    }
+
+    @Test
+    void longPollingWithPathInfo_handled() throws Exception {
+        // HTTP transports arrive through the servlet, so their path info is
+        // the servlet's, not relative to the push path
+        when(resource.transport())
+                .thenReturn(AtmosphereResource.TRANSPORT.LONG_POLLING);
+        when(request.getPathInfo()).thenReturn("/VAADIN/push");
+
+        writeSessionExpiredAsync("GET");
+
+        verify(resource, never()).close();
+    }
+
+    @Test
+    void webSocketWithoutConfiguredPushPath_handled() throws Exception {
+        // Without a configured mapping path, Atmosphere guesses one and the
+        // path info is not relative to the push path
+        when(atmosphereConfig
+                .getInitParameter(ApplicationConfig.JSR356_MAPPING_PATH))
+                .thenReturn(null);
+        when(resource.transport())
+                .thenReturn(AtmosphereResource.TRANSPORT.WEBSOCKET);
+        when(request.getPathInfo()).thenReturn("/VAADIN/push");
+
+        writeSessionExpiredAsync("GET");
+
+        verify(resource, never()).close();
     }
 
 }

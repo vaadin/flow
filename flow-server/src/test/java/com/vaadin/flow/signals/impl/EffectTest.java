@@ -29,12 +29,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.function.SerializableExecutor;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.server.VaadinRequest;
+import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.shared.Registration;
 import com.vaadin.flow.signals.MissingSignalUsageException;
 import com.vaadin.flow.signals.Signal;
@@ -52,6 +52,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class EffectTest extends SignalTestBase {
 
@@ -687,6 +689,167 @@ class EffectTest extends SignalTestBase {
     }
 
     @Test
+    void passivateActivate_changeThroughNestedCached_callbackReRun() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> inner = Signal.cached(source.map(value -> value * 10));
+        Signal<Integer> outer = Signal.cached(() -> inner.get() + 1);
+        ArrayList<Integer> invocations = new ArrayList<>();
+
+        Effect effect = new Effect(() -> {
+            invocations.add(outer.get());
+        });
+        assertEquals(List.of(11), invocations);
+
+        effect.passivate();
+        source.set(2);
+        effect.activate();
+        assertEquals(List.of(11, 21), invocations);
+
+        source.set(3);
+        assertEquals(List.of(11, 21, 31), invocations,
+                "Effect should remain active after activate");
+    }
+
+    @Test
+    void passivateActivate_cachedReadsNoSignalOnActivate_effectRecovers() {
+        ValueSignal<Boolean> enabled = new ValueSignal<>(true);
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> cached = Signal
+                .cached(() -> enabled.peek() ? source.get() : 0);
+        ArrayList<Object> invocations = new ArrayList<>();
+
+        Effect effect = new Effect(() -> {
+            try {
+                invocations.add(cached.get());
+            } catch (MissingSignalUsageException e) {
+                invocations.add("missing signal usage");
+            }
+        });
+        assertEquals(List.of(1), invocations);
+
+        effect.passivate();
+        enabled.set(false);
+        source.set(2);
+        effect.activate();
+        assertEquals(List.of(1, "missing signal usage"), invocations);
+
+        enabled.set(true);
+        source.set(3);
+        assertEquals(List.of(1, "missing signal usage", 3), invocations);
+
+        source.set(4);
+        assertEquals(List.of(1, "missing signal usage", 3, 4), invocations);
+    }
+
+    @Test
+    void cachedReadsNoSignalAndThrowsNewException_effectNotReRunOnEveryRead() {
+        ValueSignal<Boolean> enabled = new ValueSignal<>(true);
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        AtomicInteger failures = new AtomicInteger();
+        Signal<Integer> cached = Signal.cached(() -> {
+            if (enabled.peek()) {
+                return source.get();
+            }
+            throw new IllegalStateException(
+                    "failure " + failures.incrementAndGet());
+        });
+        ArrayList<Object> invocations = new ArrayList<>();
+
+        new Effect(() -> {
+            try {
+                invocations.add(cached.get());
+            } catch (IllegalStateException e) {
+                invocations.add(String.valueOf(e.getMessage()));
+            }
+        });
+
+        enabled.set(false);
+        source.set(2);
+        // The listener stores "failure 1", the read in the effect gets the
+        // latest one
+        assertEquals(List.of(1, "failure 2"), invocations);
+
+        enabled.set(true);
+        source.set(4);
+        assertEquals(List.of(1, "failure 2", 4), invocations);
+    }
+
+    @Test
+    void cachedReadsNoSignalWhileListened_effectRecovers() {
+        ValueSignal<Boolean> enabled = new ValueSignal<>(true);
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> cached = Signal
+                .cached(() -> enabled.peek() ? source.get() : 0);
+        ArrayList<Object> invocations = new ArrayList<>();
+
+        new Effect(() -> {
+            try {
+                invocations.add(cached.get());
+            } catch (MissingSignalUsageException e) {
+                invocations.add("missing signal usage");
+            }
+        });
+
+        enabled.set(false);
+        source.set(2);
+        assertEquals(List.of(1, "missing signal usage"), invocations);
+
+        // Still reads no signal: the same exception, no new invocation
+        source.set(3);
+        assertEquals(List.of(1, "missing signal usage"), invocations);
+
+        enabled.set(true);
+        source.set(4);
+        assertEquals(List.of(1, "missing signal usage", 4), invocations);
+    }
+
+    @Test
+    void cachedReadsNoSignalThenSharedSourcesBackToOldValues_effectRecovers() {
+        ValueSignal<Boolean> enabled = new ValueSignal<>(true);
+        SharedValueSignal<Integer> a = new SharedValueSignal<>(1);
+        SharedValueSignal<Integer> b = new SharedValueSignal<>(10);
+        Signal<Integer> cached = Signal
+                .cached(() -> enabled.peek() ? a.get() + b.get() : 0);
+        ArrayList<Object> invocations = new ArrayList<>();
+
+        new Effect(() -> {
+            try {
+                invocations.add(cached.get());
+            } catch (MissingSignalUsageException e) {
+                invocations.add("missing signal usage");
+            }
+        });
+
+        enabled.set(false);
+        a.set(2);
+        assertEquals(List.of(11, "missing signal usage"), invocations);
+
+        // Both sources have again the values of the last successful run
+        enabled.set(true);
+        a.set(1);
+        assertEquals(List.of(11, "missing signal usage", 11), invocations);
+    }
+
+    @Test
+    void passivateActivate_noOpChangeThroughNestedCached_callbackNotReRun() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        Signal<Integer> inner = Signal.cached(source.map(value -> value % 10));
+        Signal<Integer> outer = Signal.cached(() -> inner.get() + 1);
+        ArrayList<Integer> invocations = new ArrayList<>();
+
+        Effect effect = new Effect(() -> {
+            invocations.add(outer.get());
+        });
+        assertEquals(List.of(2), invocations);
+
+        effect.passivate();
+        source.set(11);
+        effect.activate();
+        assertEquals(List.of(2), invocations,
+                "Callback should not re-run when the cached value is the same");
+    }
+
+    @Test
     void passivateActivate_noChanges_nextChangeIsNotInitialRun() {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
         List<Boolean> initialRuns = new ArrayList<>();
@@ -841,7 +1004,7 @@ class EffectTest extends SignalTestBase {
 
     @Test
     void ownerUI_sameUICurrent_notBackgroundChange() {
-        UI ui = Mockito.mock(UI.class);
+        UI ui = createLockedUI();
         UI.setCurrent(ui);
 
         ValueSignal<String> signal = new ValueSignal<>("hello");
@@ -865,7 +1028,7 @@ class EffectTest extends SignalTestBase {
 
     @Test
     void ownerUI_noUICurrent_isBackgroundChange() {
-        UI ui = Mockito.mock(UI.class);
+        UI ui = createLockedUI();
         UI.setCurrent(ui);
 
         ValueSignal<String> signal = new ValueSignal<>("hello");
@@ -889,8 +1052,8 @@ class EffectTest extends SignalTestBase {
 
     @Test
     void ownerUI_differentUICurrent_isBackgroundChange() {
-        UI uiA = Mockito.mock(UI.class);
-        UI uiB = Mockito.mock(UI.class);
+        UI uiA = createLockedUI();
+        UI uiB = createLockedUI();
 
         ValueSignal<String> signal = new ValueSignal<>("initial");
         List<Boolean> backgroundChangesA = new ArrayList<>();
@@ -928,7 +1091,7 @@ class EffectTest extends SignalTestBase {
 
     @Test
     void noOwnerUI_fallsBackToVaadinRequestCheck() {
-        VaadinRequest mockRequest = Mockito.mock(VaadinRequest.class);
+        VaadinRequest mockRequest = mock(VaadinRequest.class);
         CurrentInstance.set(VaadinRequest.class, mockRequest);
 
         ValueSignal<String> signal = new ValueSignal<>("hello");
@@ -1471,6 +1634,19 @@ class EffectTest extends SignalTestBase {
         runPending(dispatchQueue);
         assertTrue(runCount.get() > beforeB,
                 "effect did not react to signalB; it kept a stale dependency set");
+    }
+
+    /**
+     * Creates a UI whose session reports the lock as held by the current
+     * thread, without a VaadinService behind it so that no Vaadin signal
+     * environment gets registered.
+     */
+    private static UI createLockedUI() {
+        VaadinSession session = mock(VaadinSession.class);
+        when(session.hasLock()).thenReturn(true);
+        UI ui = new UI();
+        ui.getInternals().setSession(session);
+        return ui;
     }
 
     private static void await(CountDownLatch latch) {

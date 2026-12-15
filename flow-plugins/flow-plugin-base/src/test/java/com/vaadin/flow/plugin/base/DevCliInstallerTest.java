@@ -20,7 +20,6 @@ import javax.tools.ToolProvider;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -146,6 +145,26 @@ public class DevCliInstallerTest {
     }
 
     @Test
+    public void report_namesWhatWasWrittenAndCountsWhatWasLeftAlone()
+            throws IOException {
+        Path root = temporaryFolder.getRoot().toPath();
+        DevCliInstaller.report(DevCliInstaller.install(root), root, info::add);
+
+        // Paths relative to the install directory, as the developer would
+        // type them when committing.
+        Assert.assertTrue(info.contains("Installed .vaadin/vaadin-dev"));
+        Assert.assertTrue("a fresh install should say what to commit",
+                info.stream().anyMatch(line -> line.startsWith("Commit ")));
+
+        info.clear();
+        DevCliInstaller.report(DevCliInstaller.install(root), root, info::add);
+
+        Assert.assertEquals(
+                List.of(INSTALLED.size() + " file(s) already up to date"),
+                info);
+    }
+
+    @Test
     public void install_replacesAnEditedFile() throws IOException {
         Path root = temporaryFolder.getRoot().toPath();
         DevCliInstaller.install(root);
@@ -208,8 +227,9 @@ public class DevCliInstallerTest {
                 }
                 """);
 
-        Optional<Path> provisioned = DevCliInstaller
-                .provisionHotswapAgent(daemon, adapter());
+        Optional<Path> provisioned = DevCliInstaller.provisionHotswapAgent(
+                daemon, coordinates -> Optional.empty(), info::add,
+                warnings::add);
 
         // The version reported is the one pinned by the jar that was handed
         // over, not one this plugin knows: the CLI runs the daemon the project
@@ -221,6 +241,50 @@ public class DevCliInstallerTest {
         Assert.assertTrue("the outcome should name the version and the path",
                 info.stream().anyMatch(line -> line
                         .startsWith("HotswapAgent 9.9.9 is ready at")));
+        // This daemon has no overload that takes a resolver, so the build's
+        // repositories were bypassed; that must not go unnoticed.
+        Assert.assertEquals(1, warnings.size());
+        Assert.assertTrue(warnings.get(0), warnings.get(0)
+                .contains("cannot take HotswapAgent from the build's Maven"));
+        Assert.assertTrue(warnings.get(0),
+                warnings.get(0).contains(daemon.toString()));
+    }
+
+    @Test
+    public void provisionHotswapAgent_daemonTakesAResolver_offersItTheBuildRepositories()
+            throws Exception {
+        Path daemon = daemonJar("""
+                package com.vaadin.flow.devloop.daemon;
+
+                public final class HotswapAgentJar {
+                    public static final String VERSION = "9.9.9";
+
+                    public static java.nio.file.Path provision(
+                            java.util.function.Consumer<String> progress) {
+                        throw new IllegalStateException("downloaded");
+                    }
+
+                    public static java.nio.file.Path provision(
+                            java.util.function.Consumer<String> progress,
+                            java.util.function.Function<String,
+                                    java.nio.file.Path> resolver) {
+                        return resolver.apply("org.example:agent:jar:9.9.9");
+                    }
+                }
+                """);
+        List<String> asked = new ArrayList<>();
+
+        Optional<Path> provisioned = DevCliInstaller
+                .provisionHotswapAgent(daemon, coordinates -> {
+                    asked.add(coordinates);
+                    return Optional.of(Path.of("m2", "agent-9.9.9.jar"));
+                }, info::add, warnings::add);
+
+        // The coordinates come from the daemon, so the build resolves the
+        // version the daemon that will run has pinned.
+        Assert.assertEquals(List.of("org.example:agent:jar:9.9.9"), asked);
+        Assert.assertEquals(Optional.of(Path.of("m2", "agent-9.9.9.jar")),
+                provisioned);
         Assert.assertEquals(List.of(), warnings);
     }
 
@@ -231,8 +295,9 @@ public class DevCliInstallerTest {
         // installed and correct, and the first start downloads as it used to.
         Path daemon = daemonJar(null);
 
-        Optional<Path> provisioned = DevCliInstaller
-                .provisionHotswapAgent(daemon, adapter());
+        Optional<Path> provisioned = DevCliInstaller.provisionHotswapAgent(
+                daemon, coordinates -> Optional.empty(), info::add,
+                warnings::add);
 
         Assert.assertEquals(Optional.empty(), provisioned);
         Assert.assertEquals(1, warnings.size());
@@ -269,23 +334,5 @@ public class DevCliInstallerTest {
         Assert.assertEquals("the stub daemon should compile", 0, compiler.run(
                 null, null, null, "-d", classes.toString(), java.toString()));
         return classes;
-    }
-
-    /**
-     * A recording adapter. A proxy rather than a mock because only two of the
-     * interface methods are reached, and both only to collect a line.
-     */
-    private PluginAdapterBase adapter() {
-        return (PluginAdapterBase) Proxy.newProxyInstance(
-                PluginAdapterBase.class.getClassLoader(),
-                new Class<?>[] { PluginAdapterBase.class },
-                (proxy, method, args) -> {
-                    if ("logInfo".equals(method.getName())) {
-                        info.add(String.valueOf(args[0]));
-                    } else if ("logWarn".equals(method.getName())) {
-                        warnings.add(String.valueOf(args[0]));
-                    }
-                    return null;
-                });
     }
 }

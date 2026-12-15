@@ -18,12 +18,29 @@ package com.vaadin.flow;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.router.Route;
 
 @Route("com.vaadin.flow.ReactAdapterView")
 public class ReactAdapterView extends Div {
 
     public static final String TELEPORTED_VALUE = "teleported value";
+
+    public static final String OWN_ROOT_VALUE = "own root value";
+
+    public static final String OWN_ROOT_SERVER_VALUE = "own root server value";
+
+    @JsDefinition
+    public interface ReconnectJs extends JsInvokers {
+
+        @JsExpression("document.body.appendChild(this); this.remove(); document.body.appendChild(this);")
+        void moveToBody();
+
+        @JsExpression("this.remove(); document.body.appendChild(this);")
+        void reconnectInBody();
+    }
 
     public ReactAdapterView() {
         var input = new ReactInput("initialValue");
@@ -63,9 +80,41 @@ public class ReactAdapterView extends Div {
                 });
         openButton.setId("openTeleportingContainerButton");
 
+        // An adapter element outside a Flow React container, such as one in a
+        // dialog overlay in document.body, renders into its own React root.
+        var ownRootInput = new ReactInput(OWN_ROOT_VALUE);
+        ownRootInput.setId("ownRootInput");
+
+        var ownRootListenerOutput = new Span();
+        ownRootListenerOutput.setId("ownRootListenerOutput");
+        ownRootInput.addValueChangeListener(ownRootListenerOutput::setText);
+
+        var ownRootContainer = new Div();
+
+        // Attaches the element, then moves it into document.body and removes
+        // and re-adds it in the same task, before its root has been created.
+        var moveToBodyButton = new NativeButton("Move to body", event -> {
+            ownRootContainer.add(ownRootInput);
+            ownRootInput.getElement().executeJs(ReconnectJs.class).moveToBody();
+        });
+        moveToBodyButton.setId("moveOwnRootInputToBodyButton");
+
+        // Removes and re-adds the element after its root has rendered.
+        var reconnectButton = new NativeButton("Reconnect in body",
+                event -> ownRootInput.getElement().executeJs(ReconnectJs.class)
+                        .reconnectInBody());
+        reconnectButton.setId("reconnectOwnRootInputButton");
+
+        var setOwnRootValueButton = new NativeButton("Set own root value",
+                event -> ownRootInput.setValue(OWN_ROOT_SERVER_VALUE));
+        setOwnRootValueButton.setId("setOwnRootValueButton");
+
         add(new Div(input, listenerOutput), new Div(setValueButton),
                 new Div(setNullButton), new Div(getValueButton, getOutput),
-                new Div(openButton), teleportingContainer);
+                new Div(openButton), teleportingContainer,
+                new Div(moveToBodyButton, reconnectButton,
+                        setOwnRootValueButton),
+                ownRootContainer, ownRootListenerOutput);
     }
 
 }

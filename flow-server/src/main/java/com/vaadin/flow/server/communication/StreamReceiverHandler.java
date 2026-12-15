@@ -36,7 +36,9 @@ import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.internal.Pair;
+import com.vaadin.flow.internal.SessionLockScope;
 import com.vaadin.flow.internal.StateNode;
+import com.vaadin.flow.internal.StateTree;
 import com.vaadin.flow.server.ErrorEvent;
 import com.vaadin.flow.server.HttpStatusCode;
 import com.vaadin.flow.server.NoInputStreamException;
@@ -104,6 +106,11 @@ public class StreamReceiverHandler implements Serializable {
 
     /**
      * Handle reception of incoming stream from the client.
+     * <p>
+     * The UI that owns the node of the stream receiver is made current only
+     * while the session is locked, for the {@link StreamVariable} callbacks and
+     * the error handler. The transfer itself, including writes to the
+     * receiver's output stream, runs without the lock and without a current UI.
      *
      * @param session
      *            The session for the request
@@ -114,7 +121,8 @@ public class StreamReceiverHandler implements Serializable {
      * @param streamReceiver
      *            the receiver containing the destination stream variable
      * @param uiId
-     *            id of the targeted ui
+     *            id of the UI the client targeted; not used, the UI is resolved
+     *            from the node of the stream receiver
      * @param securityKey
      *            security from the request that should match registered stream
      *            receiver id
@@ -137,27 +145,36 @@ public class StreamReceiverHandler implements Serializable {
                 return;
             }
 
-            UI ui = session.getUIById(Integer.parseInt(uiId));
-            UI.setCurrent(ui);
-
             source = streamReceiver.getNode();
 
         } finally {
             session.unlock();
         }
 
-        try {
-            if (isMultipartUpload(request)) {
-                doHandleMultipartFileUpload(session, request, response,
-                        streamReceiver, source);
-            } else {
-                // if boundary string does not exist, the posted file is from
-                // XHR2.post(File)
-                doHandleXhrFilePost(session, request, response, streamReceiver,
-                        source, request.getContentLengthLong());
-            }
-        } finally {
-            UI.setCurrent(null);
+        if (isMultipartUpload(request)) {
+            doHandleMultipartFileUpload(session, request, response,
+                    streamReceiver, source);
+        } else {
+            // if boundary string does not exist, the posted file is from
+            // XHR2.post(File)
+            doHandleXhrFilePost(session, request, response, streamReceiver,
+                    source, request.getContentLengthLong());
+        }
+    }
+
+    private static UI getUI(StateNode node) {
+        if (node != null && node.getOwner() instanceof StateTree tree) {
+            return tree.getUI();
+        }
+        return null;
+    }
+
+    private static void callErrorHandler(VaadinSession session, StateNode node,
+            Exception exception) {
+        try (SessionLockScope lock = SessionLockScope.lock(session)) {
+            // The owner of the node is read with the lock held
+            UI.setCurrent(getUI(node));
+            session.getErrorHandler().error(new ErrorEvent(exception));
         }
     }
 
@@ -194,12 +211,7 @@ public class StreamReceiverHandler implements Serializable {
                     "IO Exception during file upload, fired as StreamingErrorEvent",
                     exception);
         } catch (Exception exception) {
-            session.lock();
-            try {
-                session.getErrorHandler().error(new ErrorEvent(exception));
-            } finally {
-                session.unlock();
-            }
+            callErrorHandler(session, owner, exception);
         }
         sendUploadResponse(response, success);
     }
@@ -228,23 +240,8 @@ public class StreamReceiverHandler implements Serializable {
         } catch (UploadSizeLimitExceededException
                 | UploadFileSizeLimitExceededException
                 | UploadFileCountLimitExceededException e) {
-            String limitInfoStr = "{} limit exceeded. To increase the limit "
-                    + "extend StreamRequestHandler, override {} method and "
-                    + "provide a higher limit. The extended class needs to be "
-                    + "added to request handlers with "
-                    + "ServiceInitEvent::addRequestHandler in an extension of "
-                    + "VaadinServiceInitListener.";
-            if (e instanceof UploadSizeLimitExceededException) {
-                getLogger().warn(limitInfoStr, "Request size",
-                        "getRequestSizeMax");
-            } else if (e instanceof UploadFileSizeLimitExceededException fileSizeException) {
-                getLogger().warn(limitInfoStr + " File: {}", "File size",
-                        "getFileSizeMax", fileSizeException.getFileName());
-            } else if (e instanceof UploadFileCountLimitExceededException) {
-                getLogger().warn(limitInfoStr, "File count", "getFileCountMax");
-            }
             success = false;
-            getLogger().warn("File upload failed.", e);
+            logUploadLimitExceeded(e);
         } catch (Exception e) {
             success = false;
             getLogger().warn("File upload failed.", e);
@@ -262,7 +259,7 @@ public class StreamReceiverHandler implements Serializable {
                     streamReceiver, name, part.getContentType(), part.getSize(),
                     owner);
         } catch (UploadException e) {
-            session.getErrorHandler().error(new ErrorEvent(e));
+            callErrorHandler(session, owner, e);
         }
         return false;
     }
@@ -299,6 +296,17 @@ public class StreamReceiverHandler implements Serializable {
         String mimeType = TransferUtil
                 .extractContentTypeFromXhrRequest(request);
 
+        try {
+            checkUploadSizeLimits(filename, contentLength);
+        } catch (UploadSizeLimitExceededException
+                | UploadFileSizeLimitExceededException e) {
+            // Rejected before streaming starts, so streamingFailed is not
+            // fired. Same as a multipart upload failing validateUploadLimits.
+            logUploadLimitExceeded(e);
+            sendUploadResponse(response, false);
+            return;
+        }
+
         final InputStream stream = request.getInputStream();
 
         boolean success = false;
@@ -306,7 +314,7 @@ public class StreamReceiverHandler implements Serializable {
             success = handleFileUploadValidationAndData(session, stream,
                     streamReceiver, filename, mimeType, contentLength, owner);
         } catch (UploadException e) {
-            session.getErrorHandler().error(new ErrorEvent(e));
+            callErrorHandler(session, owner, e);
         }
         sendUploadResponse(response, success);
     }
@@ -338,12 +346,14 @@ public class StreamReceiverHandler implements Serializable {
             InputStream inputStream, StreamReceiver streamReceiver,
             String filename, String mimeType, long contentLength,
             StateNode node) throws UploadException {
+        UI ui;
         session.lock();
         try {
             if (node == null) {
                 throw new UploadException(
                         "File upload ignored because the node for the stream variable was not found");
             }
+            ui = getUI(node);
             if (!node.isAttached()) {
                 throw new UploadException("Warning: file upload ignored for "
                         + node.getId() + " because the component was disabled");
@@ -356,9 +366,9 @@ public class StreamReceiverHandler implements Serializable {
             // detached in some event handler
             Pair<Boolean, UploadStatus> result = streamToReceiver(session,
                     handledStream, streamReceiver, filename, mimeType,
-                    contentLength);
+                    contentLength, ui);
             if (result.getFirst()) {
-                cleanStreamVariable(session, streamReceiver);
+                cleanStreamVariable(session, streamReceiver, ui);
             }
             return result.getSecond() == UploadStatus.OK;
         } catch (IOException ioe) {
@@ -366,11 +376,8 @@ public class StreamReceiverHandler implements Serializable {
             // close
             getLogger().debug("Exception closing inputStream", ioe);
         } catch (UploadException e) {
-            session.lock();
-            try {
+            try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
                 session.getErrorHandler().error(new ErrorEvent(e));
-            } finally {
-                session.unlock();
             }
         }
         return false;
@@ -432,19 +439,16 @@ public class StreamReceiverHandler implements Serializable {
     }
 
     private void cleanStreamVariable(VaadinSession session,
-            StreamReceiver streamReceiver) {
-        session.lock();
-        try {
+            StreamReceiver streamReceiver, UI ui) {
+        try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
             session.getResourceRegistry().unregisterResource(streamReceiver);
-        } finally {
-            session.unlock();
         }
     }
 
     private final Pair<Boolean, UploadStatus> streamToReceiver(
             VaadinSession session, final InputStream in,
             StreamReceiver streamReceiver, String filename, String type,
-            long contentLength) throws UploadException {
+            long contentLength, UI ui) throws UploadException {
         StreamVariable streamVariable = streamReceiver.getStreamVariable();
         if (streamVariable == null) {
             throw new IllegalStateException(
@@ -458,13 +462,10 @@ public class StreamReceiverHandler implements Serializable {
         boolean success = false;
         try {
             boolean listenProgress;
-            session.lock();
-            try {
+            try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
                 streamVariable.streamingStarted(startedEvent);
                 out = streamVariable.getOutputStream();
                 listenProgress = streamVariable.listenProgress();
-            } finally {
-                session.unlock();
             }
 
             // Gets the output target stream
@@ -483,6 +484,13 @@ public class StreamReceiverHandler implements Serializable {
             do {
                 bytesReadToBuffer = in.read(buffer);
                 if (bytesReadToBuffer > 0) {
+                    // The declared size of an upload can be missing or
+                    // understated, so the limits are enforced on what is read.
+                    // Multipart parts also pass through here; they are already
+                    // checked by validateUploadLimits, so this is a second
+                    // line of defense for them.
+                    checkUploadSizeLimits(filename,
+                            totalBytes + bytesReadToBuffer);
                     out.write(buffer, 0, bytesReadToBuffer);
                     totalBytes += bytesReadToBuffer;
                 }
@@ -490,8 +498,8 @@ public class StreamReceiverHandler implements Serializable {
                     StreamingProgressEventImpl progressEvent = new StreamingProgressEventImpl(
                             filename, type, contentLength, totalBytes);
 
-                    lastStreamingEvent = updateProgress(session, streamVariable,
-                            progressEvent, lastStreamingEvent,
+                    lastStreamingEvent = updateProgress(session, ui,
+                            streamVariable, progressEvent, lastStreamingEvent,
                             bytesReadToBuffer);
                 }
                 if (streamVariable.isInterrupted()) {
@@ -503,22 +511,24 @@ public class StreamReceiverHandler implements Serializable {
             out.close();
             StreamVariable.StreamingEndEvent event = new StreamingEndEventImpl(
                     filename, type, totalBytes);
-            session.lock();
-            try {
+            try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
                 streamVariable.streamingFinished(event);
-            } finally {
-                session.unlock();
             }
             success = true;
+        } catch (UploadSizeLimitExceededException
+                | UploadFileSizeLimitExceededException e) {
+            logUploadLimitExceeded(e);
+            onStreamingFailed(session, ui, filename, type, contentLength,
+                    streamVariable, out, totalBytes, e);
         } catch (UploadInterruptedException | IOException e) {
             // Download is either interrupted by application code or some
             // IOException happens
-            onStreamingFailed(session, filename, type, contentLength,
+            onStreamingFailed(session, ui, filename, type, contentLength,
                     streamVariable, out, totalBytes, e);
             // Interrupted exception and IOException are not thrown forward:
             // it's enough to fire them via streamVariable
         } catch (final Exception e) {
-            onStreamingFailed(session, filename, type, contentLength,
+            onStreamingFailed(session, ui, filename, type, contentLength,
                     streamVariable, out, totalBytes, e);
             // Throw not IOException and interrupted exception for terminal to
             // be handled (to be passed to terminalErrorHandler): such
@@ -530,20 +540,18 @@ public class StreamReceiverHandler implements Serializable {
                 success ? UploadStatus.OK : UploadStatus.ERROR);
     }
 
-    private void onStreamingFailed(VaadinSession session, String filename,
-            String type, long contentLength, StreamVariable streamVariable,
-            OutputStream out, long totalBytes, final Exception exception) {
+    private void onStreamingFailed(VaadinSession session, UI ui,
+            String filename, String type, long contentLength,
+            StreamVariable streamVariable, OutputStream out, long totalBytes,
+            final Exception exception) {
         tryToCloseStream(out);
-        session.lock();
-        try {
+        try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
             streamVariable.streamingFailed(new StreamingErrorEventImpl(filename,
                     type, contentLength, totalBytes, exception));
-        } finally {
-            session.unlock();
         }
     }
 
-    private long updateProgress(VaadinSession session,
+    private long updateProgress(VaadinSession session, UI ui,
             StreamVariable streamVariable,
             StreamingProgressEventImpl progressEvent, long lastStreamingEvent,
             int bytesReadToBuffer) {
@@ -552,11 +560,8 @@ public class StreamReceiverHandler implements Serializable {
         // events are sent in intervals, or at the end of the file.
         if (lastStreamingEvent + getProgressEventInterval() <= now
                 || bytesReadToBuffer <= 0) {
-            session.lock();
-            try {
+            try (SessionLockScope lock = SessionLockScope.lock(session, ui)) {
                 streamVariable.onProgress(progressEvent);
-            } finally {
-                session.unlock();
             }
             return now;
         }
@@ -629,10 +634,71 @@ public class StreamReceiverHandler implements Serializable {
         }
     }
 
+    /**
+     * Checks the size of a single uploaded file against the limits. The body of
+     * an XHR upload is the single uploaded file, so both the request size and
+     * the file size limit apply to it.
+     *
+     * @param fileName
+     *            the name of the uploaded file
+     * @param size
+     *            the size of the file, or -1 if unknown
+     * @throws UploadSizeLimitExceededException
+     *             if the size exceeds the request size limit
+     * @throws UploadFileSizeLimitExceededException
+     *             if the size exceeds the file size limit
+     */
+    private void checkUploadSizeLimits(String fileName, long size)
+            throws UploadSizeLimitExceededException,
+            UploadFileSizeLimitExceededException {
+        if (requestSizeMax > -1 && size > requestSizeMax) {
+            throw new UploadSizeLimitExceededException(size, requestSizeMax);
+        }
+        if (fileSizeMax > -1 && size > fileSizeMax) {
+            throw new UploadFileSizeLimitExceededException(fileName, size,
+                    fileSizeMax);
+        }
+    }
+
+    private void logUploadLimitExceeded(IOException e) {
+        String limitInfoStr = "{} limit exceeded. To increase the limit "
+                + "extend StreamRequestHandler, override {} method and "
+                + "provide a higher limit. The extended class needs to be "
+                + "added to request handlers with "
+                + "ServiceInitEvent::addRequestHandler in an extension of "
+                + "VaadinServiceInitListener.";
+        if (e instanceof UploadSizeLimitExceededException) {
+            getLogger().warn(limitInfoStr, "Request size", "getRequestSizeMax");
+        } else if (e instanceof UploadFileSizeLimitExceededException fileSizeException) {
+            getLogger().warn(limitInfoStr + " File: {}", "File size",
+                    "getFileSizeMax", fileSizeException.getFileName());
+        } else if (e instanceof UploadFileCountLimitExceededException) {
+            getLogger().warn(limitInfoStr, "File count", "getFileCountMax");
+        }
+        getLogger().warn("File upload failed.", e);
+    }
+
+    /**
+     * Sets the maximum size of an upload request in bytes. Applies to both
+     * multipart and XHR uploads; for an XHR upload the request body is the
+     * uploaded file.
+     *
+     * @param requestSizeMax
+     *            the maximum request size in bytes, or -1 for no limit
+     * @since 23.3.5
+     */
     public void setRequestSizeMax(long requestSizeMax) {
         this.requestSizeMax = requestSizeMax;
     }
 
+    /**
+     * Sets the maximum size of a single uploaded file in bytes. Applies to both
+     * multipart and XHR uploads.
+     *
+     * @param fileSizeMax
+     *            the maximum file size in bytes, or -1 for no limit
+     * @since 23.3.5
+     */
     public void setFileSizeMax(long fileSizeMax) {
         this.fileSizeMax = fileSizeMax;
     }

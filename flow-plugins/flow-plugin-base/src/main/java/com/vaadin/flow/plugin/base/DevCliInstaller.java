@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -215,20 +216,35 @@ public final class DevCliInstaller {
      * enforcer rule in its own module: the platform class loader is a
      * sufficient parent, and using that rather than this module loader also
      * means nothing already in the plugin realm can shadow what is loaded.
+     * <p>
+     * The build tool's own repositories are offered first, through
+     * {@code resolver}: what the build has already cached needs no download,
+     * and its mirrors, proxies and retries apply where it has not. The daemon
+     * names the coordinates, so the version stays the one it pins. A daemon
+     * that cannot take a resolver yet downloads directly, as it did before.
      *
      * @param daemonJar
      *            the {@code flow-devloop-daemon} jar the project resolves
-     * @param adapter
-     *            the plugin adapter to report through
+     * @param resolver
+     *            resolves the artifact with the given
+     *            {@code groupId:artifactId:extension:version} coordinates from
+     *            the build's repositories, empty when it cannot
+     * @param info
+     *            where progress and the outcome are reported
+     * @param warn
+     *            where a warning is reported when the daemon cannot provision,
+     *            or cannot take {@code resolver}
      * @return the provisioned jar, or empty when that daemon is too old to
      *         carry the provisioning code - in which case a warning has been
      *         reported and the first {@code start} downloads as before
      * @throws IOException
      *             if provisioning was attempted and the jar could neither be
-     *             found in the cache nor downloaded
+     *             found in the cache, resolved from the build's repositories,
+     *             nor downloaded
      */
     public static Optional<Path> provisionHotswapAgent(Path daemonJar,
-            PluginAdapterBase adapter) throws IOException {
+            Function<String, Optional<Path>> resolver, Consumer<String> info,
+            Consumer<String> warn) throws IOException {
         try (URLClassLoader loader = new URLClassLoader(
                 new URL[] { daemonJar.toUri().toURL() },
                 ClassLoader.getPlatformClassLoader())) {
@@ -237,19 +253,16 @@ public final class DevCliInstaller {
                 provisioner = loader.loadClass(PROVISIONER);
             } catch (ClassNotFoundException e) {
                 LOGGER.debug("No {} in {}", PROVISIONER, daemonJar, e);
-                adapter.logWarn("The dev-loop daemon in " + daemonJar
+                warn.accept("The dev-loop daemon in " + daemonJar
                         + " is older than this plugin and cannot provision "
                         + "HotswapAgent, so the first `vaadin-dev start` will "
                         + "download it and will need network access to do so");
                 return Optional.empty();
             }
-            // Parameter and return type both come from java.base, so the two
-            // class loaders agree on them with nothing to adapt between them.
-            Consumer<String> progress = adapter::logInfo;
             String version = (String) provisioner.getField("VERSION").get(null);
-            Path jar = (Path) provisioner.getMethod("provision", Consumer.class)
-                    .invoke(null, progress);
-            adapter.logInfo("HotswapAgent " + version + " is ready at " + jar
+            Path jar = invokeProvision(provisioner, daemonJar, resolver, info,
+                    warn);
+            info.accept("HotswapAgent " + version + " is ready at " + jar
                     + " - the dev loop needs no network for it");
             return Optional.of(jar);
         } catch (InvocationTargetException e) {
@@ -266,6 +279,34 @@ public final class DevCliInstaller {
             throw new IOException("the dev-loop daemon in " + daemonJar
                     + " does not expose the provisioning API this plugin "
                     + "expects", e);
+        }
+    }
+
+    /**
+     * Calls the provisioning overload that takes a resolver, or the one that
+     * only downloads when the daemon predates it. That fallback is reported as
+     * a warning, since it bypasses the build's repositories.
+     */
+    private static Path invokeProvision(Class<?> provisioner, Path daemonJar,
+            Function<String, Optional<Path>> resolver, Consumer<String> info,
+            Consumer<String> warn) throws ReflectiveOperationException {
+        // Parameter and return types all come from java.base, so the two
+        // class loaders agree on them with nothing to adapt between them.
+        Function<String, Path> nullableResolver = coordinates -> resolver
+                .apply(coordinates).orElse(null);
+        try {
+            return (Path) provisioner
+                    .getMethod("provision", Consumer.class, Function.class)
+                    .invoke(null, info, nullableResolver);
+        } catch (NoSuchMethodException e) {
+            LOGGER.debug("{} in {} cannot take a resolver", PROVISIONER,
+                    daemonJar, e);
+            warn.accept("The dev-loop daemon in " + daemonJar
+                    + " is older than this plugin and cannot take HotswapAgent "
+                    + "from the build's Maven repositories, so it is "
+                    + "downloaded directly if it is not cached yet");
+            return (Path) provisioner.getMethod("provision", Consumer.class)
+                    .invoke(null, info);
         }
     }
 
@@ -375,27 +416,26 @@ public final class DevCliInstaller {
      * Reports what an installation did, in the order a reader wants it: what
      * changed, then what was left alone and why.
      * <p>
-     * Through the plugin adapter rather than a logger of its own, so the output
-     * lands in the build log the developer is already reading - the same route
-     * {@code BuildFrontendUtil} uses.
+     * Through the caller's build log rather than a logger of its own, so the
+     * output lands where the developer is already reading.
      *
      * @param result
      *            the installation result
      * @param targetDirectory
      *            the directory installed into, for relative reporting
-     * @param adapter
-     *            the plugin adapter to report through
+     * @param info
+     *            where the report is written
      */
     public static void report(Result result, Path targetDirectory,
-            PluginAdapterBase adapter) {
-        result.written().forEach(path -> adapter
-                .logInfo("Installed " + relative(targetDirectory, path)));
+            Consumer<String> info) {
+        result.written().forEach(path -> info
+                .accept("Installed " + relative(targetDirectory, path)));
         if (!result.unchanged().isEmpty()) {
-            adapter.logInfo(
+            info.accept(
                     result.unchanged().size() + " file(s) already up to date");
         }
         if (!result.written().isEmpty()) {
-            adapter.logInfo(
+            info.accept(
                     "Commit .vaadin/, .agents/skills/ and .claude/skills/ - they are project tooling, like mvnw");
         }
     }

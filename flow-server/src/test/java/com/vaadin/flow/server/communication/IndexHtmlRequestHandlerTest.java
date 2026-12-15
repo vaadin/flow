@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.server.communication;
 
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.io.ByteArrayOutputStream;
@@ -25,9 +26,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,9 +48,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatcher;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.experimental.Feature;
@@ -57,6 +67,7 @@ import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.component.page.ColorScheme;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.di.ResourceProvider;
+import com.vaadin.flow.internal.ContentSecurityPolicyNonceProvider;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.UsageStatistics;
 import com.vaadin.flow.internal.menu.MenuRegistry;
@@ -64,7 +75,9 @@ import com.vaadin.flow.router.QueryParameters;
 import com.vaadin.flow.server.AppShellRegistry;
 import com.vaadin.flow.server.BootstrapHandler;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.HandlerHelper;
+import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.MockServletServiceSessionSetup;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.VaadinRequest;
@@ -84,6 +97,7 @@ import static com.vaadin.flow.server.Constants.VAADIN_WEBAPP_RESOURCES;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_DEVMODE_HOSTS_ALLOWED;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_DEVMODE_REMOTE_ADDRESS_HEADER;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_FRAME_OPTIONS;
+import static com.vaadin.flow.server.InitParameters.THEMED_HTML;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -92,7 +106,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -122,18 +146,18 @@ public class IndexHtmlRequestHandlerTest {
         mocks = new MockServletServiceSessionSetup();
         service = mocks.getService();
         session = mocks.getSession();
-        response = Mockito.mock(VaadinResponse.class);
+        response = mock(VaadinResponse.class);
         responseOutput = new ByteArrayOutputStream();
-        Mockito.when(response.getOutputStream()).thenReturn(responseOutput);
+        when(response.getOutputStream()).thenReturn(responseOutput);
         deploymentConfiguration = mocks.getDeploymentConfiguration();
         deploymentConfiguration.setProductionMode(true);
         indexHtmlRequestHandler = new IndexHtmlRequestHandler();
         context = service.getContext();
         springTokenString = UUID.randomUUID().toString();
 
-        ApplicationConfiguration applicationConfiguration = Mockito
-                .mock(ApplicationConfiguration.class);
-        Mockito.when(context.getAttribute(ApplicationConfiguration.class))
+        ApplicationConfiguration applicationConfiguration = mock(
+                ApplicationConfiguration.class);
+        when(context.getAttribute(ApplicationConfiguration.class))
                 .thenReturn(applicationConfiguration);
 
         MenuRegistry.clearFileRoutesCache();
@@ -154,27 +178,24 @@ public class IndexHtmlRequestHandlerTest {
     @Test
     public void serveNotFoundIndexHtml_requestWithRootPath_failsWithIOException()
             throws IOException {
-        VaadinServletService vaadinService = Mockito
-                .mock(VaadinServletService.class);
-        Mockito.when(vaadinService.getDeploymentConfiguration())
+        VaadinServletService vaadinService = mock(VaadinServletService.class);
+        when(vaadinService.getDeploymentConfiguration())
                 .thenReturn(deploymentConfiguration);
 
-        Mockito.when(vaadinService.getContext()).thenReturn(context);
-        final Lookup lookup = Mockito.mock(Lookup.class);
-        ResourceProvider resourceProvider = Mockito
-                .mock(ResourceProvider.class);
-        Mockito.when(context.getAttribute(Lookup.class)).thenReturn(lookup);
-        Mockito.when(lookup.lookup(ResourceProvider.class))
+        when(vaadinService.getContext()).thenReturn(context);
+        final Lookup lookup = mock(Lookup.class);
+        ResourceProvider resourceProvider = mock(ResourceProvider.class);
+        when(context.getAttribute(Lookup.class)).thenReturn(lookup);
+        when(lookup.lookup(ResourceProvider.class))
                 .thenReturn(resourceProvider);
-        URL resource = Mockito.mock(URL.class);
-        Mockito.when(resourceProvider
+        URL resource = mock(URL.class);
+        when(resourceProvider
                 .getApplicationResource(VAADIN_WEBAPP_RESOURCES + INDEX_HTML))
                 .thenReturn(resource);
         when(resource.openStream()).thenReturn(null);
 
-        VaadinServletRequest vaadinRequest = Mockito
-                .mock(VaadinServletRequest.class);
-        Mockito.when(vaadinRequest.getService()).thenReturn(vaadinService);
+        VaadinServletRequest vaadinRequest = mock(VaadinServletRequest.class);
+        when(vaadinRequest.getService()).thenReturn(vaadinService);
 
         String expectedError = "java.io.IOException: Unable to find index.html. "
                 + "It should be available on the classpath when running in production mode";
@@ -201,7 +222,7 @@ public class IndexHtmlRequestHandlerTest {
             throws IOException {
         indexHtmlRequestHandler.synchronizedHandleRequest(session,
                 createVaadinRequest("/"), response);
-        Mockito.verify(response).setHeader("X-Frame-Options", "SAMEORIGIN");
+        verify(response).setHeader("X-Frame-Options", "SAMEORIGIN");
     }
 
     @Test
@@ -211,7 +232,7 @@ public class IndexHtmlRequestHandlerTest {
                 SERVLET_PARAMETER_FRAME_OPTIONS, "DENY");
         indexHtmlRequestHandler.synchronizedHandleRequest(session,
                 createVaadinRequest("/"), response);
-        Mockito.verify(response).setHeader("X-Frame-Options", "DENY");
+        verify(response).setHeader("X-Frame-Options", "DENY");
     }
 
     @Test
@@ -221,19 +242,395 @@ public class IndexHtmlRequestHandlerTest {
                 SERVLET_PARAMETER_FRAME_OPTIONS, "");
         indexHtmlRequestHandler.synchronizedHandleRequest(session,
                 createVaadinRequest("/"), response);
-        Mockito.verify(response, Mockito.never())
-                .setHeader(Mockito.eq("X-Frame-Options"), Mockito.any());
+        verify(response, never()).setHeader(eq("X-Frame-Options"), any());
     }
 
     @Test
     public void serveIndexHtml_frameOptionsAlreadyPresent_doesNotOverride()
             throws IOException {
-        Mockito.when(response.containsHeader("X-Frame-Options"))
-                .thenReturn(true);
+        when(response.containsHeader("X-Frame-Options")).thenReturn(true);
         indexHtmlRequestHandler.synchronizedHandleRequest(session,
                 createVaadinRequest("/"), response);
-        Mockito.verify(response, Mockito.never())
-                .setHeader(Mockito.eq("X-Frame-Options"), Mockito.any());
+        verify(response, never()).setHeader(eq("X-Frame-Options"), any());
+    }
+
+    @Test
+    public void serveIndexHtml_setsNoCacheHeaders() throws IOException {
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+        verify(response).setHeader("Cache-Control", "no-cache, no-store");
+        verify(response).setHeader("Pragma", "no-cache");
+        verify(response).setDateHeader("Expires", 0L);
+    }
+
+    @Test
+    public void serveIndexHtml_listenerSetsCacheControl_overridesDefault()
+            throws IOException {
+        service.addIndexHtmlRequestListener(evt -> evt.getVaadinResponse()
+                .setHeader("Cache-Control", "max-age=60"));
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+        InOrder inOrder = inOrder(response);
+        inOrder.verify(response).setHeader("Cache-Control",
+                "no-cache, no-store");
+        inOrder.verify(response).setHeader("Cache-Control", "max-age=60");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "STRICT, true, true, Content-Security-Policy, "
+                    + "Content-Security-Policy-Report-Only",
+            "WARN, true, true, Content-Security-Policy-Report-Only, "
+                    + "Content-Security-Policy",
+            "WARN, false, true, Content-Security-Policy-Report-Only, "
+                    + "Content-Security-Policy",
+            "STRICT, false, true, Content-Security-Policy-Report-Only, "
+                    + "Content-Security-Policy",
+            "STRICT, false, false, Content-Security-Policy-Report-Only, "
+                    + "Content-Security-Policy" })
+    public void serveIndexHtml_policySent_sendsPolicyWithNonceOnEveryScript(
+            ContentSecurityPolicyMode contentSecurityPolicyMode,
+            boolean productionMode, boolean usageStatisticsEnabled,
+            String headerName, String otherHeaderName) throws IOException {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+        if (!productionMode) {
+            useDevelopmentMode();
+        }
+        deploymentConfiguration.setApplicationOrSystemProperty(
+                InitParameters.SERVLET_PARAMETER_DEVMODE_STATISTICS,
+                String.valueOf(usageStatisticsEnabled));
+        // A policy of the other kind is evaluated on its own by the browser
+        when(response.containsHeader(otherHeaderName)).thenReturn(true);
+        service.addIndexHtmlRequestListener(evt -> {
+            evt.getDocument().body().appendElement("script").attr("src",
+                    "listener.js");
+            Element head = evt.getDocument().head();
+            head.appendElement("link").attr("rel", "modulepreload").attr("href",
+                    "chunk.js");
+            head.appendElement("link").attr("rel", "preload")
+                    .attr("as", "script").attr("href", "preload.js");
+            head.appendElement("link").attr("rel", "preload")
+                    .attr("as", "style").attr("href", "preload.css");
+            evt.getContentSecurityPolicy().addSources("connect-src",
+                    "https://api.example.com");
+        });
+
+        String header = serveIndexHtmlAndCaptureCspHeader(headerName);
+        verify(response, never()).setHeader(eq(otherHeaderName), any());
+        Matcher matcher = Pattern.compile(
+                "script-src 'nonce-([A-Za-z0-9+/]{22})' 'strict-dynamic'")
+                .matcher(header);
+        assertTrue(matcher.find(), header);
+        String nonce = matcher.group(1);
+        assertEquals("default-src 'self'; script-src 'nonce-" + nonce
+                + "' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; "
+                + "img-src 'self' data:; font-src 'self' data:; "
+                + "connect-src 'self' data: "
+                + (productionMode || !usageStatisticsEnabled ? ""
+                        : "https://tools.vaadin.com ")
+                + "https://api.example.com; "
+                + "worker-src 'self'; object-src 'none'; base-uri 'self'",
+                header);
+
+        Document document = Jsoup
+                .parse(responseOutput.toString(StandardCharsets.UTF_8));
+        Elements scripts = document.getElementsByTag("script");
+        assertTrue(scripts.stream()
+                .anyMatch(script -> script.attr("src").equals("listener.js")));
+        scripts.addAll(
+                document.select("link[href=chunk.js], link[href=preload.js]"));
+        for (Element script : scripts) {
+            assertEquals(nonce, script.attr("nonce"), script.outerHtml());
+        }
+        assertFalse(document.selectFirst("link[href=preload.css]")
+                .hasAttr("nonce"));
+
+        responseOutput.reset();
+        assertFalse(
+                serveIndexHtmlAndCaptureCspHeader(headerName).contains(nonce),
+                "Every response should get a new nonce");
+    }
+
+    @Test
+    public void serveIndexHtml_strictCspAndNonceProvided_scriptsGetItAndNoPolicyIsSent()
+            throws IOException {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+        // The provider of the nonce may have written its policy already
+        when(response.containsHeader("Content-Security-Policy"))
+                .thenReturn(true);
+        ContentSecurityPolicyNonceProvider provider = request -> "provided-nonce";
+        when(context.getAttribute(Lookup.class)
+                .lookup(ContentSecurityPolicyNonceProvider.class))
+                .thenReturn(provider);
+        List<IndexHtmlResponse> responses = new ArrayList<>();
+        service.addIndexHtmlRequestListener(evt -> {
+            responses.add(evt);
+            evt.getDocument().body().appendElement("script").attr("src",
+                    "listener.js");
+        });
+
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        verify(response, never()).setHeader(eq("Content-Security-Policy"),
+                any());
+        assertEquals("provided-nonce",
+                responses.get(0).getContentSecurityPolicyNonce());
+        assertNull(responses.get(0).getContentSecurityPolicy());
+        Elements scripts = Jsoup
+                .parse(responseOutput.toString(StandardCharsets.UTF_8))
+                .getElementsByTag("script");
+        assertTrue(scripts.size() > 1);
+        for (Element script : scripts) {
+            assertEquals("provided-nonce", script.attr("nonce"),
+                    script.outerHtml());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "OFF, true", "WARN, true", "STRICT, false", "OFF, false",
+            "WARN, false" })
+    public void serveIndexHtml_nonceProvided_scriptsGetItInEveryMode(
+            ContentSecurityPolicyMode contentSecurityPolicyMode,
+            boolean productionMode) throws Exception {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+        if (!productionMode) {
+            File projectRootFolder = Files
+                    .createTempDirectory(temporaryFolder, "temp").toFile();
+            TestUtil.createIndexHtmlStub(projectRootFolder);
+            TestUtil.createStatsJsonStub(projectRootFolder);
+            deploymentConfiguration.setProductionMode(false);
+            deploymentConfiguration.setProjectFolder(projectRootFolder);
+        }
+        ContentSecurityPolicyNonceProvider provider = request -> "provided-nonce";
+        when(context.getAttribute(Lookup.class)
+                .lookup(ContentSecurityPolicyNonceProvider.class))
+                .thenReturn(provider);
+        List<IndexHtmlResponse> responses = new ArrayList<>();
+        service.addIndexHtmlRequestListener(responses::add);
+
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        // The policy that uses the nonce is sent by its provider, which does
+        // not know the mode of Vaadin
+        verify(response, never()).setHeader(eq("Content-Security-Policy"),
+                any());
+        verify(response, never())
+                .setHeader(eq("Content-Security-Policy-Report-Only"), any());
+        assertEquals("provided-nonce",
+                responses.get(0).getContentSecurityPolicyNonce());
+        assertNull(responses.get(0).getContentSecurityPolicy());
+        Elements scripts = Jsoup
+                .parse(responseOutput.toString(StandardCharsets.UTF_8))
+                .getElementsByTag("script");
+        assertFalse(scripts.isEmpty());
+        for (Element script : scripts) {
+            assertEquals("provided-nonce", script.attr("nonce"),
+                    script.outerHtml());
+        }
+    }
+
+    @Test
+    public void serveIndexHtml_strictCspAndProviderWithoutNonce_policyOfVaadinIsSent()
+            throws IOException {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+        ContentSecurityPolicyNonceProvider provider = request -> null;
+        when(context.getAttribute(Lookup.class)
+                .lookup(ContentSecurityPolicyNonceProvider.class))
+                .thenReturn(provider);
+
+        String header = serveIndexHtmlAndCaptureCspHeader(
+                "Content-Security-Policy");
+
+        Matcher matcher = Pattern.compile(
+                "script-src 'nonce-([A-Za-z0-9+/]{22})' 'strict-dynamic'")
+                .matcher(header);
+        assertTrue(matcher.find(), header);
+        for (Element script : Jsoup
+                .parse(responseOutput.toString(StandardCharsets.UTF_8))
+                .getElementsByTag("script")) {
+            assertEquals(matcher.group(1), script.attr("nonce"),
+                    script.outerHtml());
+        }
+    }
+
+    @Test
+    public void serveIndexHtml_noNonceProvider_lookedUpOnlyOnce()
+            throws IOException {
+        // The mocked servlet context does not keep its attributes
+        ServletContext servletContext = mocks.getServletContext();
+        Map<String, Object> attributes = new HashMap<>();
+        ArgumentMatcher<String> holderName = name -> name != null
+                && name.endsWith("NonceProviderHolder");
+        doAnswer(call -> attributes.put(call.getArgument(0),
+                call.getArgument(1))).when(servletContext)
+                .setAttribute(argThat(holderName), any());
+        when(servletContext.getAttribute(argThat(holderName)))
+                .thenAnswer(call -> attributes.get(call.getArgument(0)));
+        Lookup lookup = context.getAttribute(Lookup.class);
+        clearInvocations(lookup);
+
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        // A missing provider is remembered too, for the next pages
+        verify(lookup).lookup(ContentSecurityPolicyNonceProvider.class);
+    }
+
+    @Test
+    public void serveIndexHtml_strictCspAndHeaderAlreadyPresent_throws() {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
+        when(response.containsHeader("Content-Security-Policy"))
+                .thenReturn(true);
+        VaadinServletRequest request = createVaadinRequest("/");
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class, () -> indexHtmlRequestHandler
+                        .synchronizedHandleRequest(session, request, response));
+        assertTrue(
+                exception.getMessage().contains("contentSecurityPolicy=strict"),
+                exception.getMessage());
+        verify(response, never()).setHeader(eq("Content-Security-Policy"),
+                any());
+        assertEquals(0, responseOutput.size());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "WARN | true | contentSecurityPolicy=warn",
+            "WARN | false | contentSecurityPolicy=warn",
+            "STRICT | false | development mode" })
+    public void serveIndexHtml_reportOnlyPolicyAndEnforcedHeaderAlreadyPresent_keepsItAndWarnsOnce(
+            ContentSecurityPolicyMode contentSecurityPolicyMode,
+            boolean productionMode, String keptIn) throws IOException {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+        if (!productionMode) {
+            useDevelopmentMode();
+        }
+        when(response.containsHeader("Content-Security-Policy"))
+                .thenReturn(true);
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        // Other classes log through the real loggers
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(IndexHtmlRequestHandler.class))
+                    .thenReturn(logger);
+
+            indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                    createVaadinRequest("/"), response);
+            responseOutput.reset();
+            indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                    createVaadinRequest("/"), response);
+        }
+
+        // The strict mode in production refuses this page, so the developer
+        // is told before getting there
+        verify(logger).warn(anyString(), eq("Content-Security-Policy"),
+                contains(keptIn), eq("contentSecurityPolicy"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "WARN, true", "WARN, false", "STRICT, false" })
+    public void serveIndexHtml_reportOnlyPolicyAndHeaderAlreadyPresent_keepsItAndWarnsOnce(
+            ContentSecurityPolicyMode contentSecurityPolicyMode,
+            boolean productionMode) throws IOException {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+        if (!productionMode) {
+            useDevelopmentMode();
+        }
+        when(response.containsHeader("Content-Security-Policy-Report-Only"))
+                .thenReturn(true);
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        // Other classes log through the real loggers
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(IndexHtmlRequestHandler.class))
+                    .thenReturn(logger);
+
+            indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                    createVaadinRequest("/"), response);
+            responseOutput.reset();
+            indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                    createVaadinRequest("/"), response);
+        }
+
+        verify(logger).warn(anyString(),
+                eq("Content-Security-Policy-Report-Only"),
+                eq("contentSecurityPolicy"),
+                eq(contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT)));
+        // No enforced header, so nothing to warn about for the strict mode
+        verify(logger, never()).warn(anyString(), eq("Content-Security-Policy"),
+                any(), any());
+
+        verify(response, never())
+                .setHeader(eq("Content-Security-Policy-Report-Only"), any());
+        verify(response, never()).setHeader(eq("Content-Security-Policy"),
+                any());
+        String html = responseOutput.toString(StandardCharsets.UTF_8);
+        assertTrue(html.contains("<script"), html);
+        assertFalse(html.contains("nonce="));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    public void serveIndexHtml_offMode_noHeaderOrNonce(boolean productionMode)
+            throws Exception {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.OFF);
+        // A header set elsewhere is fine when Vaadin sends no policy
+        when(response.containsHeader("Content-Security-Policy"))
+                .thenReturn(true);
+        if (!productionMode) {
+            useDevelopmentMode();
+        }
+        List<IndexHtmlResponse> responses = new ArrayList<>();
+        service.addIndexHtmlRequestListener(responses::add);
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        assertEquals(1, responses.size());
+        assertNull(responses.get(0).getContentSecurityPolicyNonce());
+        assertNull(responses.get(0).getContentSecurityPolicy());
+        verify(response, never()).setHeader(eq("Content-Security-Policy"),
+                any());
+        verify(response, never())
+                .setHeader(eq("Content-Security-Policy-Report-Only"), any());
+        assertFalse(responseOutput.toString(StandardCharsets.UTF_8)
+                .contains("nonce="));
+    }
+
+    private void useDevelopmentMode() throws IOException {
+        File projectRootFolder = Files
+                .createTempDirectory(temporaryFolder, "temp").toFile();
+        TestUtil.createIndexHtmlStub(projectRootFolder);
+        TestUtil.createStatsJsonStub(projectRootFolder);
+        deploymentConfiguration.setProductionMode(false);
+        deploymentConfiguration.setProjectFolder(projectRootFolder);
+    }
+
+    private String serveIndexHtmlAndCaptureCspHeader(String headerName)
+            throws IOException {
+        clearInvocations(response);
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+        ArgumentCaptor<String> header = ArgumentCaptor.forClass(String.class);
+        verify(response).setHeader(eq(headerName), header.capture());
+        return header.getValue();
     }
 
     @Test
@@ -273,12 +670,11 @@ public class IndexHtmlRequestHandlerTest {
         Feature enabledFeature = new Feature("Example feature",
                 "exampleFeature", "", false, null);
         enabledFeature.setEnabled(true);
-        FeatureFlags featureFlags = Mockito.mock(FeatureFlags.class);
-        Mockito.when(featureFlags.getFeatures())
-                .thenReturn(List.of(enabledFeature));
-        try (MockedStatic<FeatureFlags> featureFlagsMock = Mockito
-                .mockStatic(FeatureFlags.class)) {
-            featureFlagsMock.when(() -> FeatureFlags.get(Mockito.any()))
+        FeatureFlags featureFlags = mock(FeatureFlags.class);
+        when(featureFlags.getFeatures()).thenReturn(List.of(enabledFeature));
+        try (MockedStatic<FeatureFlags> featureFlagsMock = mockStatic(
+                FeatureFlags.class)) {
+            featureFlagsMock.when(() -> FeatureFlags.get(any()))
                     .thenReturn(featureFlags);
             indexHtmlRequestHandler.synchronizedHandleRequest(session,
                     createVaadinRequest("/"), response);
@@ -445,6 +841,25 @@ public class IndexHtmlRequestHandlerTest {
         assertEquals("", initialUidlScript.attr("initial"));
     }
 
+    @Test
+    public void oldBrowserCheck_usesOnlySyntaxThatOldBrowsersParse()
+            throws IOException {
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+        Document document = Jsoup
+                .parse(responseOutput.toString(StandardCharsets.UTF_8));
+
+        Element oldBrowserCheck = findScript(
+                document.head().getElementsByTag("script"), "v-r=oldbrowser");
+        assertNotNull(oldBrowserCheck);
+        // The check is not transpiled, and a syntax error would keep the
+        // browsers it is meant for from being redirected
+        String script = oldBrowserCheck.data();
+        for (String newerSyntax : List.of("?.", "??", "=>", "`")) {
+            assertFalse(script.contains(newerSyntax), script);
+        }
+    }
+
     private static Element findScript(Elements scripts, String needle) {
         for (Element script : scripts) {
             if (script.toString().contains(needle)) {
@@ -501,6 +916,29 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @Test
+    public void initialUidl_containsScriptEndTag_lessThanIsEscaped()
+            throws IOException {
+        deploymentConfiguration.setEagerServerLoad(true);
+        service.setBootstrapInitialPredicate(request -> true);
+
+        String payload = "</script><b>text</b>";
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/" + payload), response);
+        String indexHtml = responseOutput.toString(StandardCharsets.UTF_8);
+
+        assertFalse(indexHtml.contains(payload),
+                "Initial UIDL must not be able to close the script element");
+
+        Document document = Jsoup.parse(indexHtml);
+        Elements scripts = document.head().getElementsByTag("script");
+        Element initialUidlScript = findScript(scripts,
+                INITIAL_UIDL_SEARCH_STRING);
+        String scriptContent = initialUidlScript.data();
+        assertTrue(scriptContent.contains("\\x3C/script>\\x3Cb>text\\x3C/b>"));
+        assertFalse(scriptContent.contains("<"));
+    }
+
+    @Test
     public void should_not_initialize_UI_and_add_initialUidl_when_invalid_route()
             throws IOException {
         deploymentConfiguration.setEagerServerLoad(true);
@@ -552,7 +990,7 @@ public class IndexHtmlRequestHandlerTest {
         requestParams.put("param1", new String[] { "a", "b" });
         requestParams.put("param2", new String[] { "2" });
         VaadinServletRequest request = createVaadinRequest("/view");
-        Mockito.when(request.getHttpServletRequest().getParameterMap())
+        when(request.getHttpServletRequest().getParameterMap())
                 .thenReturn(requestParams);
 
         indexHtmlRequestHandler.synchronizedHandleRequest(session, request,
@@ -633,7 +1071,7 @@ public class IndexHtmlRequestHandlerTest {
     public void should_include_spring_token_in_dom_when_referer_is_service_worker()
             throws IOException {
         VaadinRequest request = createVaadinRequestWithSpringCsrfToken();
-        Mockito.when(request.getHeader("referer"))
+        when(request.getHeader("referer"))
                 .thenReturn("http://somewhere.test/sw.js");
         indexHtmlRequestHandler.synchronizedHandleRequest(session, request,
                 response);
@@ -799,7 +1237,7 @@ public class IndexHtmlRequestHandlerTest {
         deploymentConfiguration.setProductionMode(false);
         deploymentConfiguration.setProjectFolder(projectRootFolder);
         VaadinServletRequest request = createVaadinRequest("/");
-        Mockito.when(request.getHttpServletRequest().getRemoteAddr())
+        when(request.getHttpServletRequest().getRemoteAddr())
                 .thenReturn("127.0.0.1");
         indexHtmlRequestHandler.synchronizedHandleRequest(session, request,
                 response);
@@ -994,6 +1432,23 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @Test
+    public void should_theme_html_elements_only_when_enabled()
+            throws IOException {
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+        assertFalse(Jsoup.parse(responseOutput.toString(StandardCharsets.UTF_8))
+                .body().hasClass(Constants.THEMED_HTML_CLASS_NAME));
+
+        responseOutput.reset();
+        deploymentConfiguration.setApplicationOrSystemProperty(THEMED_HTML,
+                "true");
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+        assertTrue(Jsoup.parse(responseOutput.toString(StandardCharsets.UTF_8))
+                .body().hasClass(Constants.THEMED_HTML_CLASS_NAME));
+    }
+
+    @Test
     public void should_append_colorScheme_to_existing_style()
             throws IOException {
         File projectRootFolder = Files
@@ -1066,7 +1521,7 @@ public class IndexHtmlRequestHandlerTest {
     private VaadinServletRequest createRequestWithDestination(String pathInfo,
             String fetchDest, String fetchMode) {
         VaadinServletRequest req = createVaadinRequest(pathInfo);
-        Mockito.when(req.getHeader(Mockito.anyString())).thenAnswer(arg -> {
+        when(req.getHeader(anyString())).thenAnswer(arg -> {
             if ("Sec-Fetch-Dest".equals(arg.getArgument(0))) {
                 return fetchDest;
             } else if ("Sec-Fetch-Mode".equals(arg.getArgument(0))) {
@@ -1080,27 +1535,27 @@ public class IndexHtmlRequestHandlerTest {
 
     private VaadinServletRequest createVaadinRequest(String pathInfo) {
         HttpServletRequest request = createRequest(pathInfo);
-        return new VaadinServletRequest(request, Mockito.spy(service));
+        return new VaadinServletRequest(request, spy(service));
     }
 
     private HttpServletRequest createRequest(String pathInfo) {
-        HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
-        Mockito.doAnswer(invocation -> "").when(request).getServletPath();
-        Mockito.doAnswer(invocation -> pathInfo).when(request).getPathInfo();
-        Mockito.doAnswer(invocation -> new StringBuffer(pathInfo)).when(request)
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        doAnswer(invocation -> "").when(request).getServletPath();
+        doAnswer(invocation -> pathInfo).when(request).getPathInfo();
+        doAnswer(invocation -> new StringBuffer(pathInfo)).when(request)
                 .getRequestURL();
         return request;
     }
 
     @Test
     public void internal_request_no_bootstrap_page() {
-        VaadinServletRequest request = Mockito.mock(VaadinServletRequest.class);
-        Mockito.when(request.getPathInfo()).thenReturn(null);
-        Mockito.when(request.getParameter("v-r")).thenReturn("hello-foo-bar");
+        VaadinServletRequest request = mock(VaadinServletRequest.class);
+        when(request.getPathInfo()).thenReturn(null);
+        when(request.getParameter("v-r")).thenReturn("hello-foo-bar");
         assertTrue(BootstrapHandler.isFrameworkInternalRequest(request));
         assertFalse(indexHtmlRequestHandler.canHandleRequest(request));
 
-        Mockito.when(request.getParameter("v-r")).thenReturn("init");
+        when(request.getParameter("v-r")).thenReturn("init");
         assertTrue(BootstrapHandler.isFrameworkInternalRequest(request));
         assertFalse(indexHtmlRequestHandler.canHandleRequest(request));
     }
@@ -1110,9 +1565,8 @@ public class IndexHtmlRequestHandlerTest {
             throws IOException {
         final IndexHtmlRequestHandler bootstrapHandler = new IndexHtmlRequestHandler();
 
-        final VaadinServletRequest request = Mockito
-                .mock(VaadinServletRequest.class);
-        Mockito.doAnswer(invocation -> "..**").when(request).getPathInfo();
+        final VaadinServletRequest request = mock(VaadinServletRequest.class);
+        doAnswer(invocation -> "..**").when(request).getPathInfo();
 
         final MockServletServiceSessionSetup.TestVaadinServletResponse response = mocks
                 .createResponse();
@@ -1132,9 +1586,9 @@ public class IndexHtmlRequestHandlerTest {
     public void serviceWorkerRequest_canNotHandleRequest() {
         IndexHtmlRequestHandler bootstrapHandler = new IndexHtmlRequestHandler();
 
-        VaadinServletRequest request = Mockito.mock(VaadinServletRequest.class);
+        VaadinServletRequest request = mock(VaadinServletRequest.class);
 
-        Mockito.when(request.getHeader(BootstrapHandler.SERVICE_WORKER_HEADER))
+        when(request.getHeader(BootstrapHandler.SERVICE_WORKER_HEADER))
                 .thenReturn("script");
 
         assertFalse(bootstrapHandler.canHandleRequest(request));
@@ -1159,12 +1613,12 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     private VaadinRequest createVaadinRequestWithSpringCsrfToken() {
-        VaadinRequest request = Mockito.spy(createVaadinRequest("/"));
+        VaadinRequest request = spy(createVaadinRequest("/"));
         Map<String, String> csrfJsonMap = new HashMap<>();
         csrfJsonMap.put("token", springTokenString);
         csrfJsonMap.put("headerName", springTokenHeaderName);
         csrfJsonMap.put("parameterName", springTokenParamName);
-        Mockito.when(request.getAttribute(SPRING_CSRF_ATTRIBUTE_IN_SESSION))
+        when(request.getAttribute(SPRING_CSRF_ATTRIBUTE_IN_SESSION))
                 .thenReturn(csrfJsonMap);
         return request;
     }
@@ -1210,21 +1664,21 @@ public class IndexHtmlRequestHandlerTest {
 
     private boolean isAllowedDevToolsHost(String hostsAllowedProperty,
             String remoteAddr, List<String> forwardedForHeader) {
-        VaadinRequest request = Mockito.mock(VaadinRequest.class);
-        Mockito.when(request.getRemoteAddr()).thenReturn(remoteAddr);
-        ApplicationConfiguration configuration = Mockito
-                .mock(ApplicationConfiguration.class);
-        Mockito.doAnswer(q -> hostsAllowedProperty).when(configuration)
+        VaadinRequest request = mock(VaadinRequest.class);
+        when(request.getRemoteAddr()).thenReturn(remoteAddr);
+        ApplicationConfiguration configuration = mock(
+                ApplicationConfiguration.class);
+        doAnswer(q -> hostsAllowedProperty).when(configuration)
                 .getStringProperty(SERVLET_PARAMETER_DEVMODE_HOSTS_ALLOWED,
                         null);
         if (forwardedForHeader == null) {
-            Mockito.when(request.getHeader("X-Forwarded-For")).thenReturn(null);
-            Mockito.when(request.getHeaders("X-Forwarded-For"))
+            when(request.getHeader("X-Forwarded-For")).thenReturn(null);
+            when(request.getHeaders("X-Forwarded-For"))
                     .thenReturn(Collections.emptyEnumeration());
         } else {
-            Mockito.when(request.getHeader("X-Forwarded-For"))
+            when(request.getHeader("X-Forwarded-For"))
                     .thenReturn(forwardedForHeader.get(0));
-            Mockito.when(request.getHeaders("X-Forwarded-For"))
+            when(request.getHeaders("X-Forwarded-For"))
                     .thenReturn(Collections.enumeration(forwardedForHeader));
         }
         return IndexHtmlRequestHandler.isAllowedDevToolsHost(configuration,
@@ -1406,19 +1860,19 @@ public class IndexHtmlRequestHandlerTest {
                 spoofedForwarderFor) -> {
             String customClientIpHeaderName = "Some-Proxy-Client-IP";
 
-            VaadinRequest request = Mockito.mock(VaadinRequest.class);
-            Mockito.when(request.getRemoteAddr()).thenReturn("127.0.0.1");
-            ApplicationConfiguration configuration = Mockito
-                    .mock(ApplicationConfiguration.class);
-            Mockito.when(configuration.getStringProperty(
+            VaadinRequest request = mock(VaadinRequest.class);
+            when(request.getRemoteAddr()).thenReturn("127.0.0.1");
+            ApplicationConfiguration configuration = mock(
+                    ApplicationConfiguration.class);
+            when(configuration.getStringProperty(
                     SERVLET_PARAMETER_DEVMODE_HOSTS_ALLOWED, null))
                     .thenAnswer(q -> "1.2.3.4,5.6.7.8");
-            Mockito.when(configuration.getStringProperty(
+            when(configuration.getStringProperty(
                     eq(SERVLET_PARAMETER_DEVMODE_REMOTE_ADDRESS_HEADER), any()))
                     .thenAnswer(q -> customClientIpHeaderName);
-            Mockito.when(request.getHeader(customClientIpHeaderName))
+            when(request.getHeader(customClientIpHeaderName))
                     .thenReturn(remoteIp);
-            Mockito.when(request.getHeader("X-Forwarded-For"))
+            when(request.getHeader("X-Forwarded-For"))
                     .thenReturn(spoofedForwarderFor);
             return IndexHtmlRequestHandler.isAllowedDevToolsHost(configuration,
                     request);

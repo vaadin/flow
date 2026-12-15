@@ -16,8 +16,29 @@ declare var self: ServiceWorkerGlobalScope & {
   additionalNetworkFirstUrls?: Array<string>;
 };
 
-self.skipWaiting();
+// No skipWaiting(): a worker of a new build waits until the pages of the
+// previous build are closed. Activating right away would remove the previous
+// build's files from the precache while those pages still load from it.
 clientsClaim();
+
+// The worker only serves GET requests, but every request of a controlled page
+// is dispatched to its fetch handler. Chromium can drop the beacon a page sends
+// while it is reloaded, the one that closes its UI on the server, when that
+// beacon has to pass through the worker. A static route sends POST requests,
+// the UIDL and push requests among them, to the network without starting the
+// worker, in the browsers that support static routing.
+self.addEventListener('install', (event) => {
+  const routerEvent = event as ExtendableEvent & {
+    addRoutes?: (rules: Array<{ condition: { requestMethod: string }; source: 'network' }>) => Promise<void>;
+  };
+  if (routerEvent.addRoutes) {
+    // A rule the browser rejects only leaves POST requests going through the
+    // fetch handler as before, so it must not fail the installation.
+    event.waitUntil(
+      routerEvent.addRoutes([{ condition: { requestMethod: 'POST' }, source: 'network' }]).catch(() => undefined)
+    );
+  }
+});
 
 declare var OFFLINE_PATH: string; // defined by Webpack/Vite
 
@@ -193,8 +214,12 @@ if (import.meta.env.DEV) {
   });
 
   // Cache /VAADIN/* resources in dev mode. Ensure the Vite specific URLs on another port are not handled to avoid excessive logging.
+  // Precached files of a dev bundle are left to the precache route: after a
+  // rebuild the server no longer has them, but the app shell served from the
+  // precache still references them.
   registerRoute(
-    ({ url }) => url.port === scope.port && url.pathname.startsWith(`${scope.pathname}VAADIN/`),
+    ({ url }) =>
+      url.port === scope.port && url.pathname.startsWith(`${scope.pathname}VAADIN/`) && !isManifestEntryURL(url),
     networkFirst
   );
 }
@@ -269,6 +294,13 @@ self.addEventListener('message', (event) => {
   // JSON-RPC request handler for ConnectionStateStore
   if (event.data.method === 'Vaadin.ServiceWorker.isConnectionLost' && 'id' in event.data) {
     event.source?.postMessage({ id: event.data.id, result: connectionLost }, []);
+  }
+
+  // Sent by the dev server when sw.ts has been edited, to apply the rebuilt
+  // worker without closing the open pages. Not handled in production, where a
+  // new worker must wait until the pages of the previous build are closed.
+  if (import.meta.env.DEV && event.data.method === 'Vaadin.ServiceWorker.skipWaiting') {
+    self.skipWaiting();
   }
 });
 

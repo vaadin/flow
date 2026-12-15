@@ -45,24 +45,14 @@ class DevLoopJettyStartIT extends AbstractDevLoopIT {
     }
 
     @Test
-    void hotswapAgentIsToldWhichPluginsToLeaveAlone() throws IOException {
-        // -DdisabledPlugins never reaches a webapp class loader: HotswapAgent
-        // asks the PluginConfiguration of the class's own loader, and builds
-        // one per loader from a hotswap-agent.properties found on it. Left at
-        // the system property, its Vaadin plugin went on transforming Flow's
-        // own classes - a second driver of page reloads, competing with every
-        // apply - and the transforms failed because that loader cannot see
-        // HotswapAgent either, which apply then read as the app throwing.
+    void hotswapAgentFindsItsJarFromTheWebappClassLoader() throws IOException {
+        // So that the plugins left enabled can find the rest of HotswapAgent
+        // from the webapp class loader, which here reads target/classes.
         Path properties = APP.resolve("target").resolve("classes")
                 .resolve("hotswap-agent.properties");
-
         assertTrue(Files.isRegularFile(properties),
                 () -> "expected " + properties);
         String content = Files.readString(properties);
-        assertTrue(content.contains("disabledPlugins="), content);
-        assertTrue(content.contains("Vaadin"), content);
-        // And the jar itself, so that the plugins left enabled can find the
-        // rest of HotswapAgent from the webapp class loader.
         assertTrue(content.contains("extraClasspath="), content);
     }
 

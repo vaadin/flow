@@ -52,6 +52,7 @@ export function publishClient(
 
   const client: Record<string, unknown> = {
     isActive: () => ac.isActive(),
+    isTerminated: () => ac.isTerminated(),
     getByNodeId: (nodeId: number) => ac.getDomElementByNodeId(nodeId),
     getNodeId: (element: Element) => ac.getNodeId(element),
     getUIId: () => ac.getUIId(),
@@ -63,7 +64,8 @@ export function publishClient(
     sendEventMessage: (nodeId: number, eventType: string, eventData: object | null) =>
       ac.sendEventMessage(nodeId, eventType, eventData),
     initializing: false,
-    exportedWebComponents: configuration.getExportedWebComponents()
+    exportedWebComponents: configuration.getExportedWebComponents(),
+    events: ac.getClientEvents()
   };
 
   if (configuration.isRequestTiming()) {

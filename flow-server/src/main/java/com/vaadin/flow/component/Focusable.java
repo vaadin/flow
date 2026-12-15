@@ -15,14 +15,13 @@
  */
 package com.vaadin.flow.component;
 
-import java.io.Serializable;
-
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 
 /**
  * Represents a component that can gain and lose focus.
@@ -208,7 +207,7 @@ public interface Focusable<T extends Component>
         final Component thisComponent = (Component) this;
 
         return new ShortcutRegistration((Component) this,
-                () -> new Component[] { thisComponent.getUI().get() },
+                () -> new Component[] { thisComponent.getUIOrThrow() },
                 event -> this.focus(), key).withModifiers(keyModifiers);
     }
 
@@ -220,9 +219,11 @@ public interface Focusable<T extends Component>
      * resulting event reports {@code isFromClient() == false}. A driver of the
      * client side that implements this interface instead of running the scripts
      * is responsible for the same.
+     * 
+     * @since 25.4
      */
     @JsDefinition
-    interface FocusJs extends Serializable {
+    interface FocusJs extends JsInvokers {
 
         /**
          * Focuses the element.

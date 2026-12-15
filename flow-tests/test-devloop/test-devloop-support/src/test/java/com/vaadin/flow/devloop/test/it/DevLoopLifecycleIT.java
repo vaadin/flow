@@ -15,11 +15,15 @@
  */
 package com.vaadin.flow.devloop.test.it;
 
+import java.io.IOException;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -79,6 +83,35 @@ class DevLoopLifecycleIT extends AbstractDevLoopIT {
     }
 
     @Test
+    void hotswapAgentIsToldWhichPluginsToLeaveAlone() throws IOException {
+        // -DdisabledPlugins never reaches a container's own class loaders:
+        // HotswapAgent asks the PluginConfiguration of the class's own loader,
+        // and every loader but the system one re-reads the empty
+        // disabledPlugins= in HotswapAgent's own jar. Left at that, its Vaadin
+        // plugin went on transforming Flow's own classes - a second driver of
+        // page reloads, competing with every apply.
+        // -Dhotswapagent.disablePlugin is read once, for every loader, and a
+        // plugin it names is never even discovered - which is what
+        // HotswapAgent's own log shows, whichever runtime started it.
+        String log = Files.readString(
+                APP.resolve("target").resolve("devloop").resolve("app.log"));
+        String discovered = log.lines()
+                .filter(line -> line.contains("Discovered plugins:"))
+                .findFirst().orElseThrow(() -> new AssertionError(
+                        "HotswapAgent logged no plugin discovery: " + log));
+
+        List<String> plugins = List
+                .of(discovered.substring(discovered.indexOf('[') + 1,
+                        discovered.lastIndexOf(']')).split(",\\s*"));
+
+        assertFalse(plugins.contains("Vaadin"), discovered);
+        // A list that parsed to nothing would pass the one above vacuously.
+        assertTrue(plugins.contains("Hotswapper"), discovered);
+        // Left on: it clears Jackson's caches after a redefine.
+        assertTrue(plugins.contains("JacksonPlugin"), discovered);
+    }
+
+    @Test
     void statusJson_isASingleParseableObject() {
         VaadinDevCli.Outcome outcome = cli.run("status", "--json")
                 .assertExitCode(0);
@@ -90,9 +123,19 @@ class DevLoopLifecycleIT extends AbstractDevLoopIT {
         outcome.assertOutputContains("\"state\":\"running\"");
     }
 
+    /**
+     * The restart also carries {@code --jvm-args}, which the CLI splits on
+     * whitespace and the daemon puts on the app JVM through whichever channel
+     * this runtime takes its flags in - so both flags have to show up in the
+     * launch the restart prints. They stay for later launches, which a property
+     * nothing reads does not mind.
+     */
     @Test
     void restart_bringsTheApplicationBackUpOnTheSamePort() {
-        cli.run("restart").assertExitCode(0);
+        cli.run("restart", "--jvm-args",
+                "-Ddevloop.it.first=1 -Ddevloop.it.second=2").assertExitCode(0)
+                .assertOutputContains("-Ddevloop.it.first=1")
+                .assertOutputContains("-Ddevloop.it.second=2");
 
         cli.run("status").assertExitCode(0).assertOutputContains("running")
                 .assertOutputContains("registered=true");

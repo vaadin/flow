@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.component;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -35,7 +36,6 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 import com.vaadin.flow.component.ScrollOptions.Alignment;
 import com.vaadin.flow.component.ScrollOptions.Behavior;
@@ -52,6 +52,8 @@ import com.vaadin.flow.dom.DisabledUpdateMode;
 import com.vaadin.flow.dom.DomEvent;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.ElementFactory;
+import com.vaadin.flow.function.SerializableFunction;
+import com.vaadin.flow.function.SerializablePredicate;
 import com.vaadin.flow.i18n.I18NProvider;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
@@ -76,6 +78,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class ComponentTest {
 
@@ -341,7 +345,7 @@ public class ComponentTest {
     public void getComponentLocale_noCurrentUI_returnsDefaultLocale() {
         UI.setCurrent(null);
         Instantiator instantiator = mocks.getService().getInstantiator();
-        Mockito.when(instantiator.getI18NProvider()).thenReturn(null);
+        when(instantiator.getI18NProvider()).thenReturn(null);
         Component test = new TestButton();
         final Locale locale = test.getLocale();
         assertEquals(Locale.getDefault(), locale,
@@ -367,19 +371,18 @@ public class ComponentTest {
                 List.of(Locale.US, Locale.CANADA_FRENCH, Locale.FRANCE));
         providedLocales.remove(Locale.getDefault());
 
-        Mockito.when(instantiator.getI18NProvider())
-                .thenReturn(new I18NProvider() {
-                    @Override
-                    public List<Locale> getProvidedLocales() {
-                        return providedLocales;
-                    }
+        when(instantiator.getI18NProvider()).thenReturn(new I18NProvider() {
+            @Override
+            public List<Locale> getProvidedLocales() {
+                return providedLocales;
+            }
 
-                    @Override
-                    public String getTranslation(String key, Locale locale,
-                            Object... params) {
-                        return null;
-                    }
-                });
+            @Override
+            public String getTranslation(String key, Locale locale,
+                    Object... params) {
+                return null;
+            }
+        });
         Component test = new TestButton();
         final Locale locale = test.getLocale();
         assertEquals(providedLocales.get(0), locale,
@@ -390,19 +393,18 @@ public class ComponentTest {
     public void getComponentLocale_noCurrentUI_returnsDefaultLocale_ifNoProvidedLocale() {
         UI.setCurrent(null);
         Instantiator instantiator = mocks.getService().getInstantiator();
-        Mockito.when(instantiator.getI18NProvider())
-                .thenReturn(new I18NProvider() {
-                    @Override
-                    public List<Locale> getProvidedLocales() {
-                        return List.of();
-                    }
+        when(instantiator.getI18NProvider()).thenReturn(new I18NProvider() {
+            @Override
+            public List<Locale> getProvidedLocales() {
+                return List.of();
+            }
 
-                    @Override
-                    public String getTranslation(String key, Locale locale,
-                            Object... params) {
-                        return null;
-                    }
-                });
+            @Override
+            public String getTranslation(String key, Locale locale,
+                    Object... params) {
+                return null;
+            }
+        });
         Component test = new TestButton();
         final Locale locale = test.getLocale();
         assertEquals(Locale.getDefault(), locale,
@@ -611,6 +613,31 @@ public class ComponentTest {
     }
 
     @Test
+    public void whenAttached_overrideWithOriginalParameterType_isCalled() {
+        // Declared with the parameter type whenAttached had before it was
+        // null-marked, so this stops compiling if the change breaks overrides
+        AtomicInteger overrideCalls = new AtomicInteger();
+        TestComponent component = new TestComponent() {
+            @Override
+            public Registration whenAttached(
+                    SerializableFunction<UI, Registration> attachHandler) {
+                overrideCalls.incrementAndGet();
+                return super.whenAttached(attachHandler);
+            }
+        };
+        AtomicBoolean attached = new AtomicBoolean();
+
+        component.whenAttached(ui -> {
+            attached.set(true);
+            return null;
+        });
+        new UI().add(component);
+
+        assertEquals(1, overrideCalls.get());
+        assertTrue(attached.get());
+    }
+
+    @Test
     public void getUI_attachedToUI() {
         TestComponent child = new TestComponent();
         UI ui = new UI();
@@ -626,6 +653,19 @@ public class ComponentTest {
         UI ui = new UI();
         ui.add(parent);
         assertEquals(ui, child.getUI().get());
+    }
+
+    @Test
+    public void getUIOrThrow_attached_returnsUI_detached_throws() {
+        TestComponent child = new TestComponent();
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class, child::getUIOrThrow);
+        assertThat(exception.getMessage(), containsString(
+                TestComponent.class.getName() + " is not attached to a UI"));
+
+        UI ui = new UI();
+        ui.add(child);
+        assertSame(ui, child.getUIOrThrow());
     }
 
     private void assertEmpty(Optional<?> optional) {
@@ -791,10 +831,11 @@ public class ComponentTest {
                 @Override
                 protected void onDetach(DetachEvent detachEvent) {
                     getDetachEvents().incrementAndGet();
-                    UnsupportedOperationException exception = new UnsupportedOperationException(
-                            "ON-DETACH-2");
+                    // Application code can throw a checked exception it does
+                    // not declare
+                    IOException exception = new IOException("ON-DETACH-2");
                     expectedExceptions.add(exception);
-                    throw exception;
+                    throw TestUtil.sneakyThrow(exception);
                 }
             };
             child.track();
@@ -804,10 +845,9 @@ public class ComponentTest {
                 if (event.getSource() instanceof TracksAttachDetach track) {
                     track.getDetachEvents().incrementAndGet();
                 }
-                UnsupportedOperationException exception = new UnsupportedOperationException(
-                        "DETACH-LISTENER-1");
+                IOException exception = new IOException("DETACH-LISTENER-1");
                 expectedExceptions.add(exception);
-                throw exception;
+                throw TestUtil.sneakyThrow(exception);
             });
             parent.addDetachListener(event -> {
                 if (event.getSource() instanceof TracksAttachDetach track) {
@@ -1009,7 +1049,7 @@ public class ComponentTest {
         assertTrue(grandChild.isAttached());
 
         // Mock closing of UI after request handled
-        ui.getInternals().setSession(Mockito.mock(VaadinSession.class));
+        ui.getInternals().setSession(mock(VaadinSession.class));
         ui.close();
         ui.getInternals().setSession(null);
 
@@ -1327,8 +1367,29 @@ public class ComponentTest {
 
     }
 
-    @Tag("span")
+    // Not a component, but what it declares and uses is loaded with the
+    // component that uses it
+    @StyleSheet("non-component.css")
+    @JavaScript("context://non-component.js")
     @Uses(ComponentWithDependencies.class)
+    public interface NonComponentWithDependencies {
+    }
+
+    @Tag("div")
+    @StyleSheet("used-by-plain-class.css")
+    public static class ComponentUsedByPlainClass extends Component {
+    }
+
+    // Neither a component nor an interface, so the build bundles what it
+    // declares and nothing of it is loaded at runtime, but what it uses is
+    @StyleSheet("plain-class.css")
+    @Uses(ComponentUsedByPlainClass.class)
+    public static class PlainClassWithDependencies {
+    }
+
+    @Tag("span")
+    @Uses(NonComponentWithDependencies.class)
+    @Uses(PlainClassWithDependencies.class)
     @JavaScript("uses.js")
     public static class UsesComponentWithDependencies extends Component {
 
@@ -1363,10 +1424,18 @@ public class ComponentTest {
 
         Map<String, Dependency> pendingDependencies = getDependenciesMap(
                 ui.getInternals().getDependencyList().getPendingSendToClient());
-        assertEquals(1, pendingDependencies.size());
+        assertEquals(4, pendingDependencies.size());
 
         assertDependency(Dependency.Type.STYLESHEET, "context://css.css",
                 pendingDependencies);
+        assertDependency(Dependency.Type.STYLESHEET,
+                "context://non-component.css", pendingDependencies);
+        assertDependency(Dependency.Type.JAVASCRIPT,
+                "context://non-component.js", pendingDependencies);
+        assertDependency(Dependency.Type.STYLESHEET,
+                "context://used-by-plain-class.css", pendingDependencies);
+        assertFalse(
+                pendingDependencies.containsKey("context://plain-class.css"));
     }
 
     @Test
@@ -1378,10 +1447,18 @@ public class ComponentTest {
 
         Map<String, Dependency> pendingDependencies = getDependenciesMap(
                 internals.getDependencyList().getPendingSendToClient());
-        assertEquals(1, pendingDependencies.size());
+        assertEquals(4, pendingDependencies.size());
 
         assertDependency(Dependency.Type.STYLESHEET, "context://css.css",
                 pendingDependencies);
+        assertDependency(Dependency.Type.STYLESHEET,
+                "context://non-component.css", pendingDependencies);
+        assertDependency(Dependency.Type.JAVASCRIPT,
+                "context://non-component.js", pendingDependencies);
+        assertDependency(Dependency.Type.STYLESHEET,
+                "context://used-by-plain-class.css", pendingDependencies);
+        assertFalse(
+                pendingDependencies.containsKey("context://plain-class.css"));
     }
 
     @Test
@@ -1410,13 +1487,6 @@ public class ComponentTest {
         assertDependency(Dependency.Type.STYLESHEET, "context://css2.css",
                 pendingDependencies);
 
-    }
-
-    public static <T> Map<String, T> filterLazyLoading(
-            Map<String, T> dependenciesMap) {
-        dependenciesMap.entrySet().removeIf(
-                entry -> entry.getKey().contains("Flow.loadOnDemand"));
-        return dependenciesMap;
     }
 
     @Test
@@ -1537,8 +1607,12 @@ public class ComponentTest {
 
     private Map<String, Dependency> getDependenciesMap(
             Collection<Dependency> dependencies) {
-        return filterLazyLoading(dependencies.stream().collect(
-                Collectors.toMap(Dependency::getUrl, Function.identity())));
+        // Leave out the chunks the components are loaded with
+        return dependencies.stream()
+                .filter(dependency -> dependency
+                        .getType() != Dependency.Type.DYNAMIC_IMPORT)
+                .collect(Collectors.toMap(Dependency::getUrl,
+                        Function.identity()));
     }
 
     @Test // 3818
@@ -1912,6 +1986,26 @@ public class ComponentTest {
         assertEquals(ui, component.findAncestor(UI.class));
         assertEquals(ui, component.findAncestor(PollNotifier.class));
         assertNull(component.findAncestor(TestButton.class));
+    }
+
+    @Test
+    public void findAncestor_predicate_returnsNearestMatchingAncestor() {
+        UI ui = new UI();
+        TestComponentContainer outer = new TestComponentContainer();
+        TestComponentContainer inner = new TestComponentContainer();
+        TestComponent component = new TestComponent();
+        component.setId("card");
+        outer.setId("card");
+        inner.add(component);
+        outer.add(inner);
+        ui.add(outer);
+
+        assertEquals(Optional.of(outer), component.findAncestor(
+                c -> c.getId().filter("card"::equals).isPresent()));
+        assertEquals(Optional.of(inner), component.findAncestor(c -> true));
+        assertEquals(Optional.empty(), component.findAncestor(c -> false));
+        assertThrows(NullPointerException.class, () -> component
+                .findAncestor((SerializablePredicate<Component>) null));
     }
 
     @Test

@@ -19,7 +19,6 @@ import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
-import java.io.Serializable;
 import java.io.Writer;
 import java.lang.annotation.Annotation;
 import java.net.URI;
@@ -52,6 +51,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.UsageStatistics;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.server.BootstrapException;
 import com.vaadin.flow.server.BootstrapHandler;
 import com.vaadin.flow.server.Constants;
@@ -645,7 +645,7 @@ public class WebComponentBootstrapHandler extends BootstrapHandler {
         json.put(ApplicationConstants.UIDL_SECURITY_TOKEN_ID,
                 context.getUI().getCsrfToken());
         json.put(ApplicationConstants.UIDL_PUSH_ID,
-                context.getUI().getSession().getPushId());
+                context.getUI().getSessionOrThrow().getPushId());
         String responseString = json.toString();
 
         try {
@@ -674,7 +674,7 @@ public class WebComponentBootstrapHandler extends BootstrapHandler {
      * @since 25.4
      */
     @JsDefinition
-    public interface StylesheetJs extends Serializable {
+    public interface StylesheetJs extends JsInvokers {
 
         /**
          * Adds a stylesheet link to the head of the document.

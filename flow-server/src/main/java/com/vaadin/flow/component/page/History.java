@@ -24,6 +24,7 @@ import tools.jackson.databind.node.BaseJsonNode;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.router.Location;
 import com.vaadin.flow.router.NavigationTrigger;
 import com.vaadin.flow.shared.ApplicationConstants;
@@ -235,7 +236,7 @@ public class History implements Serializable {
                 location);
         // Second parameter is title which is currently ignored according to
         // https://developer.mozilla.org/en-US/docs/Web/API/History_API
-        if (ui.getSession().getService().getDeploymentConfiguration()
+        if (ui.getSessionOrThrow().getService().getDeploymentConfiguration()
                 .isReactEnabled()) {
             ui.getPage().executeJs(HistoryJs.class).navigatePushing(state,
                     pathWithQueryParameters, callback);
@@ -325,7 +326,7 @@ public class History implements Serializable {
                 location);
         // Second parameter is title which is currently ignored according to
         // https://developer.mozilla.org/en-US/docs/Web/API/History_API
-        if (ui.getSession().getService().getDeploymentConfiguration()
+        if (ui.getSessionOrThrow().getService().getDeploymentConfiguration()
                 .isReactEnabled()) {
             ui.getPage().executeJs(HistoryJs.class).navigateReplacing(state,
                     pathWithQueryParameters, callback);
@@ -419,7 +420,7 @@ public class History implements Serializable {
      * @since 25.4
      */
     @JsDefinition
-    public interface HistoryJs extends Serializable {
+    public interface HistoryJs extends JsInvokers {
 
         /**
          * Hands the address to the client side router, which pushes the history

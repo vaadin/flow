@@ -25,9 +25,8 @@ import jakarta.inject.Singleton;
 import java.util.List;
 import java.util.Set;
 
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 import org.jboss.shrinkwrap.api.asset.EmptyAsset;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -35,11 +34,15 @@ import com.vaadin.flow.i18n.DefaultI18NProvider;
 import com.vaadin.flow.i18n.I18NProvider;
 import com.vaadin.quarkus.annotation.VaadinServiceEnabled;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+
 public class VaadinServiceEnabledBeanUnremovableTest {
 
     @RegisterExtension
-    static QuarkusUnitTest unitTest = new QuarkusUnitTest().withApplicationRoot(
-            (jar) -> jar.addClasses(TestConfig.class, CustomI18NProvider.class)
+    static QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
+            .withApplicationRoot((jar) -> jar
+                    .addClasses(TestConfig.class, CustomI18NProvider.class)
                     .add(EmptyAsset.INSTANCE, "META-INF/beans.xml"));
 
     @Inject
@@ -56,14 +59,14 @@ public class VaadinServiceEnabledBeanUnremovableTest {
     void vaadinServiceEnabledBean_markedUnremovableByExtension() {
         Set<Bean<?>> candidates = beanManager.getBeans(I18NProvider.class,
                 VaadinServiceEnabled.Literal.INSTANCE);
-        Assertions.assertEquals(1, candidates.size());
+        assertEquals(1, candidates.size());
 
         Bean<?> bean = candidates.iterator().next();
         CreationalContext<?> context = beanManager
                 .createCreationalContext(bean);
         I18NProvider injected = (I18NProvider) beanManager.getReference(bean,
                 I18NProvider.class, context);
-        Assertions.assertInstanceOf(CustomI18NProvider.class, injected);
+        assertInstanceOf(CustomI18NProvider.class, injected);
     }
 
     private static class TestConfig {

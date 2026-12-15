@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.component.geolocation;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -23,7 +24,6 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.component.Component;
@@ -36,6 +36,7 @@ import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
 import com.vaadin.flow.server.ErrorHandler;
 import com.vaadin.flow.shared.Registration;
 import com.vaadin.tests.util.MockUI;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 class GeolocationTest {
 
@@ -181,10 +183,11 @@ class GeolocationTest {
     void getPosition_callbackException_routesToErrorHandler() {
         List<Throwable> caught = new ArrayList<>();
         ErrorHandler handler = event -> caught.add(event.getThrowable());
-        Mockito.when(ui.getSession().getErrorHandler()).thenReturn(handler);
+        when(ui.getSession().getErrorHandler()).thenReturn(handler);
 
+        // Application code can throw a checked exception it does not declare
         Geolocation.getPosition(pos -> {
-            throw new RuntimeException("boom");
+            throw TestUtil.sneakyThrow(new IOException("boom"));
         }, err -> {
         }, ui);
 
@@ -429,7 +432,7 @@ class GeolocationTest {
         ui.add(component);
         List<Throwable> caught = new ArrayList<>();
         ErrorHandler handler = event -> caught.add(event.getThrowable());
-        Mockito.when(ui.getSession().getErrorHandler()).thenReturn(handler);
+        when(ui.getSession().getErrorHandler()).thenReturn(handler);
 
         GeolocationWatcher watcher = Geolocation.watchPosition(component);
         List<GeolocationPosition> later = new ArrayList<>();

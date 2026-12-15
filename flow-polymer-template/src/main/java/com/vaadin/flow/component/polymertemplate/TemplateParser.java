@@ -1,5 +1,5 @@
 /**
- * Copyright (C) 2022 Vaadin Ltd
+ * Copyright (C) 2022-2026 Vaadin Ltd
  *
  * This program is available under Vaadin Commercial License and Service Terms.
  *
@@ -42,7 +42,6 @@ public interface TemplateParser {
      * as an {@link Element} instance.
      *
      * @author Vaadin Ltd
-     * @since 1.0
      * @deprecated Use {@code LitTemplateParser.TemplateData} instead
      */
     @Deprecated
@@ -60,6 +59,7 @@ public interface TemplateParser {
          * Gets the uri where the template is declared.
          *
          * @return template uri
+         * @since 2.11
          */
         public String getModulePath() {
             return modulePath;
@@ -91,6 +91,7 @@ public interface TemplateParser {
      *
      * @author Vaadin Ltd
      *
+     * @since 5.0
      */
     class TemplateParserFactory {
 

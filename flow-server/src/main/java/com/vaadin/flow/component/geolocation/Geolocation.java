@@ -330,15 +330,15 @@ public final class Geolocation implements Serializable {
     }
 
     /**
-     * Runs {@code callback} and routes any {@link RuntimeException} it throws
-     * to the session's {@link ErrorHandler}, matching the behavior of other
-     * Flow listener APIs. Rethrows when no error handler is reachable (e.g.
-     * during session teardown) so the exception is not silently lost.
+     * Runs {@code callback} and routes any exception it throws to the session's
+     * {@link ErrorHandler}, matching the behavior of other Flow listener APIs.
+     * Rethrows when no error handler is reachable (e.g. during session
+     * teardown) so the exception is not silently lost.
      */
     static void deliverSafely(UI ui, Runnable callback) {
         try {
             callback.run();
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             VaadinSession session = ui.getSession();
             ErrorHandler handler = session == null ? null
                     : session.getErrorHandler();

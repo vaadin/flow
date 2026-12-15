@@ -27,7 +27,11 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import org.jsoup.nodes.DataNode;
 import org.jsoup.nodes.Document;
+import org.jsoup.nodes.TextNode;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -44,6 +48,7 @@ import com.vaadin.flow.component.Size;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
+import com.vaadin.flow.component.page.JavaScriptResult;
 import com.vaadin.flow.component.page.Page;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.component.trigger.internal.SetSignalAction;
@@ -55,19 +60,26 @@ import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration;
 import com.vaadin.flow.dom.impl.ThemeListImpl;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
-import com.vaadin.flow.internal.DiscardAwareExecution;
-import com.vaadin.flow.internal.ExecutionContext;
+import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JavaScriptSemantics;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.StateNode;
+import com.vaadin.flow.internal.SuppressForbidden;
+import com.vaadin.flow.internal.nodefeature.ElementAttributeMap;
 import com.vaadin.flow.internal.nodefeature.SignalBindingFeature;
 import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractStreamResource;
 import com.vaadin.flow.server.Command;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.ContentSecurityPolicyViolationException;
 import com.vaadin.flow.server.StreamResource;
 import com.vaadin.flow.server.StreamResourceRegistry;
 import com.vaadin.flow.server.streams.ElementRequestHandler;
@@ -85,6 +97,7 @@ import com.vaadin.flow.signals.local.ValueSignal;
  * @author Vaadin Ltd
  * @since 1.0
  */
+@NullMarked
 public class Element extends Node<Element> {
     private static final String EVENT_TYPE_MUST_NOT_BE_NULL = "Event type must not be null";
 
@@ -228,7 +241,7 @@ public class Element extends Node<Element> {
      *            empty string
      * @return an element representing the text node, never <code>null</code>
      */
-    public static Element createText(String text) {
+    public static Element createText(@Nullable String text) {
         if (text == null) {
             text = "";
         }
@@ -265,8 +278,7 @@ public class Element extends Node<Element> {
      * immediately with the current signal value when the binding is created,
      * and is kept synchronized with any subsequent signal value changes while
      * the element is in attached state. When the element is in detached state,
-     * signal value changes have no effect. <code>null</code> signal unbinds
-     * existing binding.
+     * signal value changes have no effect.
      * <p>
      * Same rules applies for the attribute name and value from the bound Signal
      * as in {@link #setAttribute(String, String)}.
@@ -292,11 +304,16 @@ public class Element extends Node<Element> {
      *            the name of the attribute
      * @param signal
      *            the signal to bind, not <code>null</code>
+     * @return the binding, which can be used to react to updates
      * @throws com.vaadin.flow.signals.BindingActiveException
      *             thrown when there is already an existing binding
      * @see #setAttribute(String, String)
      * @since 25.0
      */
+    // The signal value may be null. Signal<? extends @Nullable String> would
+    // say so, but it would break overrides of this method and change the
+    // returned binding type, so the method is left unmarked instead
+    @NullUnmarked
     public SignalBinding<String> bindAttribute(String attribute,
             Signal<String> signal) {
         String validAttribute = validateAttribute(attribute);
@@ -310,6 +327,70 @@ public class Element extends Node<Element> {
             return getStateProvider().bindAttributeSignal(this, validAttribute,
                     signal);
         }
+    }
+
+    /**
+     * Binds a {@link Signal}'s value to the presence of a given attribute. A
+     * {@code true} signal value sets the attribute to <code>""</code>, which is
+     * rendered as {@literal <div name>}, and a {@code false} value removes the
+     * attribute. This is the signal counterpart of
+     * {@link #setAttribute(String, boolean)}, meant for the boolean attributes
+     * that web components and CSS attribute selectors interpret by presence
+     * alone. A {@code null} signal value is treated the same as {@code false}.
+     * <p>
+     * The attribute is updated immediately with the current signal value when
+     * the binding is created, and is kept synchronized with any subsequent
+     * signal value changes while the element is in attached state. When the
+     * element is in detached state, signal value changes have no effect.
+     * <p>
+     * Same rules apply for the attribute name as in
+     * {@link #setAttribute(String, String)}.
+     * <p>
+     * While a Signal is bound to an attribute, any attempt to set or remove the
+     * attribute value manually throws
+     * {@link com.vaadin.flow.signals.BindingActiveException}. Same happens when
+     * trying to bind a new Signal while one is already bound.
+     * <p>
+     * Binding style or class attribute to a Signal is not supported. Use
+     * {@link ClassList#bind(String, Signal)} and
+     * {@link ThemeList#bind(String, Signal)} to bind the presence of an
+     * individual class or theme name.
+     * <p>
+     * Example of usage:
+     *
+     * <pre>
+     * ValueSignal&lt;Boolean&gt; signal = new ValueSignal&lt;&gt;(false);
+     * Element element = new Element("span");
+     * getElement().appendChild(element);
+     * element.bindAttributeBoolean("noborder", signal);
+     * signal.set(true); // The element now has attribute noborder
+     * </pre>
+     *
+     * @param attribute
+     *            the name of the attribute
+     * @param signal
+     *            the signal to bind, not <code>null</code>
+     * @return a {@link SignalBinding} that can be used to register change
+     *         callbacks
+     * @throws com.vaadin.flow.signals.BindingActiveException
+     *             thrown when there is already an existing binding
+     * @see #setAttribute(String, boolean)
+     * @see #bindAttribute(String, Signal)
+     * @since 25.4
+     */
+    // The signal value may be null, as in bindVisible and bindEnabled. Left
+    // unmarked like them, so all Element signal bindings read the same way
+    @NullUnmarked
+    public SignalBinding<Boolean> bindAttributeBoolean(String attribute,
+            Signal<Boolean> signal) {
+        String validAttribute = validateAttribute(attribute);
+
+        if (CustomAttribute.get(validAttribute).isPresent()) {
+            throw new UnsupportedOperationException(
+                    "Binding style or class attribute to a Signal is not supported.");
+        }
+        return getStateProvider().bindAttributeBooleanSignal(this,
+                validAttribute, signal);
     }
 
     /**
@@ -332,18 +413,26 @@ public class Element extends Node<Element> {
      * Note that attribute changes made on the server are sent to the client but
      * attribute changes made on the client side are not reflected back to the
      * server.
+     * <p>
+     * Passing a <code>null</code> value removes the attribute. A bare
+     * <code>null</code> literal is ambiguous between the
+     * <code>setAttribute</code> overloads and needs a cast, e.g.
+     * <code>setAttribute(name, (String) null)</code>; prefer
+     * {@link #removeAttribute(String)} in that case.
      *
      * @param attribute
      *            the name of the attribute
      * @param value
-     *            the value of the attribute, not null
+     *            the value of the attribute, or <code>null</code> to remove the
+     *            attribute
      * @return this element
+     * @see #removeAttribute(String)
      */
-    public Element setAttribute(String attribute, String value) {
-        if (value == null) {
-            throw new IllegalArgumentException("Value cannot be null");
-        }
+    public Element setAttribute(String attribute, @Nullable String value) {
         String lowerCaseAttribute = validateAttribute(attribute);
+        if (value == null) {
+            return removeAttribute(lowerCaseAttribute);
+        }
 
         Optional<CustomAttribute> customAttribute = CustomAttribute
                 .get(lowerCaseAttribute);
@@ -400,14 +489,16 @@ public class Element extends Node<Element> {
      * @param attribute
      *            the name of the attribute
      * @param resource
-     *            the resource value, not null
+     *            the resource value, or <code>null</code> to remove the
+     *            attribute
      * @return this element
+     * @see #removeAttribute(String)
      */
     public Element setAttribute(String attribute,
-            AbstractStreamResource resource) {
+            @Nullable AbstractStreamResource resource) {
         String lowerCaseAttribute = validateAttribute(attribute);
         if (resource == null) {
-            throw new IllegalArgumentException("Value cannot be null");
+            return removeAttribute(lowerCaseAttribute);
         }
 
         Optional<CustomAttribute> customAttribute = CustomAttribute
@@ -474,7 +565,7 @@ public class Element extends Node<Element> {
      * @return the value of the attribute or null if the attribute has not been
      *         set
      */
-    public String getAttribute(String attribute) {
+    public @Nullable String getAttribute(String attribute) {
         if (attribute == null) {
             throw new IllegalArgumentException(ATTRIBUTE_NAME_CANNOT_BE_NULL);
         }
@@ -575,6 +666,12 @@ public class Element extends Node<Element> {
                 getStateProvider().removeAttribute(getNode(),
                         lowerCaseAttribute);
             }
+        } else if (getNode().hasFeature(ElementAttributeMap.class) && getNode()
+                .getFeatureIfInitialized(ElementAttributeMap.class)
+                .filter(map -> map.hasSignal(lowerCaseAttribute)).isPresent()) {
+            // A bound attribute whose signal value is null is not present,
+            // but removing it must still fail while the binding is active
+            getStateProvider().removeAttribute(getNode(), lowerCaseAttribute);
         }
         return this;
     }
@@ -672,7 +769,7 @@ public class Element extends Node<Element> {
      * @return the parent element or null if this element does not have a parent
      *         or the parent is not an element
      */
-    public Element getParent() {
+    public @Nullable Element getParent() {
         Node<?> parent = getParentNode();
         if (parent instanceof Element) {
             return (Element) parent;
@@ -727,12 +824,14 @@ public class Element extends Node<Element> {
      * @param name
      *            the property name, not <code>null</code>
      * @param value
-     *            the property value
+     *            the property value, or <code>null</code> to set the property
+     *            to <code>null</code>; unlike {@link #removeProperty(String)},
+     *            the property is kept
      * @return this element
      * @throws com.vaadin.flow.signals.BindingActiveException
      *             if the property has an active read-only signal binding
      */
-    public Element setProperty(String name, String value) {
+    public Element setProperty(String name, @Nullable String value) {
         return setRawProperty(name, value);
     }
 
@@ -810,6 +909,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 24.8
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyJson(String name, BaseJsonNode value) {
@@ -836,6 +936,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 4.0
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyBean(String name, Object value) {
@@ -931,7 +1032,10 @@ public class Element extends Node<Element> {
      * propagate the change back to the signal. After the callback, the signal
      * is re-consulted: if its value differs from what was being set (e.g., the
      * callback applied a transformation), the signal's updated value wins and
-     * the property is reverted to it.
+     * the property is reverted to it. This also applies when the callback
+     * leaves the signal unchanged, so the write callback must update the signal
+     * synchronously: otherwise, a client-side value is reverted to the current
+     * signal value until the signal changes.
      * <p>
      * Example of a read-only binding:
      *
@@ -965,6 +1069,9 @@ public class Element extends Node<Element> {
      *            calling {@link #setProperty(String, String)} (or any overload)
      *            on the bound property will invoke this callback instead of
      *            throwing.
+     * @param <T>
+     *            the type of the signal value
+     * @return the binding, which can be used to react to updates
      * @throws com.vaadin.flow.signals.BindingActiveException
      *             thrown when there is already an existing binding
      * @see #setProperty(String, String)
@@ -973,7 +1080,7 @@ public class Element extends Node<Element> {
     @SuppressWarnings("unchecked")
     public <T extends @Nullable Object> SignalBinding<T> bindProperty(
             String name, Signal<T> signal,
-            SerializableConsumer<T> writeCallback) {
+            @Nullable SerializableConsumer<T> writeCallback) {
         verifySetPropertyName(name);
 
         return (SignalBinding<T>) getStateProvider().bindPropertySignal(this,
@@ -1038,7 +1145,7 @@ public class Element extends Node<Element> {
                 .onUnregister(propertyListenerRegistration::remove);
     }
 
-    private Element setRawProperty(String name, Serializable value) {
+    private Element setRawProperty(String name, @Nullable Serializable value) {
         verifySetPropertyName(name);
 
         if ("innerHTML".equals(name)) {
@@ -1075,7 +1182,8 @@ public class Element extends Node<Element> {
      *            value is <code>null</code>
      * @return the property value
      */
-    public String getProperty(String name, String defaultValue) {
+    public @Nullable String getProperty(String name,
+            @Nullable String defaultValue) {
         Object value = getPropertyRaw(name);
         if (value == null || value instanceof NullNode) {
             return defaultValue;
@@ -1102,7 +1210,7 @@ public class Element extends Node<Element> {
      *            the property name, not <code>null</code>
      * @return the property value, or <code>null</code> if no value is set
      */
-    public String getProperty(String name) {
+    public @Nullable String getProperty(String name) {
         return getProperty(name, null);
     }
 
@@ -1214,7 +1322,7 @@ public class Element extends Node<Element> {
      *            the property name, not null
      * @return the raw property value, or <code>null</code>
      */
-    public Serializable getPropertyRaw(String name) {
+    public @Nullable Serializable getPropertyRaw(String name) {
         return getStateProvider().getProperty(getNode(), name);
     }
 
@@ -1246,7 +1354,7 @@ public class Element extends Node<Element> {
      *         <code>null</code> if not set
      * @since 25.0
      */
-    public <T> T getPropertyBean(String name, Class<T> type) {
+    public <T> @Nullable T getPropertyBean(String name, Class<T> type) {
         Serializable raw = getPropertyRaw(name);
         if (raw == null || raw instanceof NullNode) {
             return null;
@@ -1286,7 +1394,8 @@ public class Element extends Node<Element> {
      *         <code>null</code> if not set
      * @since 25.0
      */
-    public <T> T getPropertyBean(String name, TypeReference<T> typeReference) {
+    public <T> @Nullable T getPropertyBean(String name,
+            TypeReference<T> typeReference) {
         Serializable raw = getPropertyRaw(name);
         if (raw == null || raw instanceof NullNode) {
             return null;
@@ -1366,7 +1475,7 @@ public class Element extends Node<Element> {
      * @throws BindingActiveException
      *             if a binding has been set on the text content of this element
      */
-    public Element setText(String textContent) {
+    public Element setText(@Nullable String textContent) {
         getNode().getFeatureIfInitialized(SignalBindingFeature.class)
                 .ifPresent(feature -> {
                     if (feature.hasBinding(SignalBindingFeature.TEXT)) {
@@ -1379,7 +1488,7 @@ public class Element extends Node<Element> {
         return this;
     }
 
-    private void setTextContent(String textContent) {
+    private void setTextContent(@Nullable String textContent) {
         if (textContent == null) {
             // Browsers work this way
             textContent = "";
@@ -1426,11 +1535,16 @@ public class Element extends Node<Element> {
      *
      * @param signal
      *            the signal to bind, not <code>null</code>
+     * @return the binding, which can be used to react to updates
      * @throws BindingActiveException
      *             thrown when there is already an existing binding
      * @see #setText(String)
      * @since 25.0
      */
+    // The signal value may be null. Signal<? extends @Nullable String> would
+    // say so, but it would break overrides of this method and change the
+    // returned binding type, so the method is left unmarked instead
+    @NullUnmarked
     public SignalBinding<String> bindText(Signal<String> signal) {
         Objects.requireNonNull(signal, "Signal cannot be null");
         SignalBindingFeature feature = getNode()
@@ -1452,6 +1566,14 @@ public class Element extends Node<Element> {
      * any immediate child text nodes, but ignores text inside child elements.
      * Use {@link #getTextRecursively()} to get the full text that recursively
      * includes the text content of the entire element tree.
+     * <p>
+     * HTML set through the "innerHTML" property counts as children, so only its
+     * top-level text is included:
+     *
+     * <pre>{@code
+     * new Html("<span>Hi <b>there</b></span>").getElement().getText(); // =>
+     *                                                                  // "Hi "
+     * }</pre>
      *
      * @see #getTextRecursively()
      * @see #setText(String)
@@ -1459,49 +1581,59 @@ public class Element extends Node<Element> {
      * @return the text content of this element
      */
     public String getText() {
-        return getTextContent(Element::isTextNode);
+        if (isTextNode()) {
+            return getStateProvider().getTextContent(getNode());
+        }
+        StringBuilder builder = new StringBuilder();
+        parseInnerHtml().ifPresent(html -> html.textNodes()
+                .forEach(text -> builder.append(text.getWholeText())));
+        getChildren().filter(Element::isTextNode)
+                .forEach(child -> builder.append(child.getText()));
+        return builder.toString();
     }
 
     /**
      * Gets the text content of this element tree. This includes the text
-     * content of all child nodes recursively. Use {@link #getText()} to only
-     * get the text from text nodes that are immediate children of this element.
+     * content of all child nodes recursively, and the text of any HTML set
+     * through the "innerHTML" property. Use {@link #getText()} to only get the
+     * text from text nodes that are immediate children of this element.
+     *
+     * <pre>{@code
+     * new Html("<span>Hi <b>there</b></span>").getElement()
+     *         .getTextRecursively(); // => "Hi there"
+     * }</pre>
      *
      * @see #getText()
      *
      * @return the text content of this element and all child elements
      */
     public String getTextRecursively() {
-        return getTextContent(e -> true);
+        StringBuilder builder = new StringBuilder();
+        appendTextRecursively(builder);
+        return builder.toString();
     }
 
-    /**
-     * Returns the text content for this element by including children matching
-     * the given filter.
-     *
-     * @param childFilter
-     *            the filter used to decide whether to include a child or not
-     * @return the text content for this element and any matching child nodes
-     *         recursively, never {@code null}
-     */
-    private String getTextContent(Predicate<? super Element> childFilter) {
-        if (isTextNode()) {
-            return getStateProvider().getTextContent(getNode());
-        } else {
-            StringBuilder builder = new StringBuilder();
-            appendTextContent(builder, childFilter);
-            return builder.toString();
-        }
-    }
-
-    private void appendTextContent(StringBuilder builder,
-            Predicate<? super Element> childFilter) {
+    private void appendTextRecursively(StringBuilder builder) {
         if (isTextNode()) {
             builder.append(getText());
-        } else {
-            getChildren().filter(childFilter)
-                    .forEach(e -> e.appendTextContent(builder, childFilter));
+            return;
         }
+        // Match the browser's textContent: <br> adds nothing, while the
+        // contents of <script> and <style> are included
+        parseInnerHtml().ifPresent(html -> html.nodeStream().forEach(node -> {
+            if (node instanceof TextNode text) {
+                builder.append(text.getWholeText());
+            } else if (node instanceof DataNode data) {
+                builder.append(data.getWholeData());
+            }
+        }));
+        getChildren().forEach(child -> child.appendTextRecursively(builder));
+    }
+
+    private Optional<org.jsoup.nodes.Element> parseInnerHtml() {
+        // Parsed in the context of this tag, as the browser does
+        return Optional.ofNullable(getProperty("innerHTML"))
+                .map(html -> new org.jsoup.nodes.Element(getTag()).html(html));
     }
 
     /**
@@ -1549,7 +1681,7 @@ public class Element extends Node<Element> {
      */
     public void flashClass(String className) {
         Objects.requireNonNull(className, "className cannot be null");
-        executeJs("window.Vaadin.Flow.flashClass(this, $0)", className);
+        executeJs(ElementJs.class).flashClass(className);
     }
 
     /**
@@ -1719,7 +1851,7 @@ public class Element extends Node<Element> {
      * @since 25.3
      */
     public Registration whenAttached(
-            SerializableFunction<UI, Registration> attachHandler) {
+            SerializableFunction<UI, @Nullable Registration> attachHandler) {
         return new AttachScope(this, attachHandler);
     }
 
@@ -1839,20 +1971,21 @@ public class Element extends Node<Element> {
      *            Jackson for JSON serialization are supported. Special cases:
      *            {@link Element} instances (will be sent as DOM element
      *            references to the browser if attached when invoked, or as
-     *            <code>null</code> if not attached).
+     *            <code>null</code> if not attached). A <code>null</code> array
+     *            is treated as no arguments.
      * @return a pending result that can be used to get a return value from the
      *         execution
      * @see #executeJs(Class)
      * @since 25.0
      */
     public PendingJavaScriptResult callJsFunction(String functionName,
-            Object... arguments) {
+            @Nullable Object @Nullable... arguments) {
         assert functionName != null;
         assert !functionName.startsWith(".")
                 : "Function name should not start with a dot";
 
         return executeJs(CallFunctionJs.class).callFunction(functionName,
-                arguments);
+                arguments == null ? new @Nullable Object[0] : arguments);
     }
 
     /**
@@ -1864,14 +1997,15 @@ public class Element extends Node<Element> {
      * @param functionName
      *            the name of the function to call
      * @param arguments
-     *            the arguments to pass to the function
+     *            the arguments to pass to the function, or <code>null</code>
+     *            for no arguments
      * @return a pending result that can be used to get a return value from the
      *         execution
-     * @since 2.0
+     * @since 25.4
      */
     @Deprecated
     public PendingJavaScriptResult callJsFunction(String functionName,
-            Serializable[] arguments) {
+            @Nullable Serializable @Nullable [] arguments) {
         return callJsFunction(functionName, (Object[]) arguments);
     }
 
@@ -1916,22 +2050,39 @@ public class Element extends Node<Element> {
      * deferred until the element is attached and visible.
      * <p>
      * The expression is sent to the browser and compiled there, which a content
-     * security policy without <code>unsafe-eval</code> does not allow.
-     * {@link #executeJs(Class)} runs JavaScript that is declared in Java and
-     * collected into the bundle instead, and sends no expression.
+     * security policy without <code>unsafe-eval</code> does not allow, so the
+     * {@link ContentSecurityPolicyMode} of the application reports or refuses
+     * the call. {@link #executeJs(Class)} runs JavaScript that is declared in
+     * Java and collected into the bundle instead, and sends no expression.
      *
      * @param expression
      *            the JavaScript expression to invoke
      * @param parameters
-     *            parameters to pass to the expression
+     *            parameters to pass to the expression, or <code>null</code> for
+     *            no parameters
      * @return a pending result that can be used to get a value returned from
      *         the expression
      * @see #executeJs(Class)
      * @since 25.0
+     * @throws ContentSecurityPolicyViolationException
+     *             in the {@link ContentSecurityPolicyMode#STRICT} Content
+     *             Security Policy mode, unless the string is declared in an
+     *             interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}
      */
     public PendingJavaScriptResult executeJs(String expression,
-            Object... parameters) {
-        return scheduleExecuteJs(expression, parameters);
+            @Nullable Object @Nullable... parameters) {
+        @Nullable
+        Object[] arguments = parameters == null ? new @Nullable Object[0]
+                : parameters;
+        JsCall fallback = JsStringFallbacks.findDeclaredCall(expression,
+                arguments);
+        if (fallback != null) {
+            return scheduleJsCall(fallback);
+        }
+        ContentSecurityPolicyViolationReporter.reportStringExecuteJs(expression,
+                arguments.length);
+        return scheduleExecuteJs(expression, arguments);
     }
 
     /**
@@ -1941,42 +2092,67 @@ public class Element extends Node<Element> {
      * implementation runs the JavaScript that the method declares, with the
      * arguments of the call as its parameters.
      * <p>
-     * The interface is annotated with {@link JsDefinition}, and each of its
-     * methods declares the JavaScript it runs with {@link JsExpression}:
+     * The interface is annotated with {@link JsDefinition}, which is what the
+     * build finds it by, and extends {@link JsInvokers}. Each of its methods
+     * declares the JavaScript it runs with {@link JsExpression}, or leaves the
+     * annotation out to call the method of the same name on this element, with
+     * the arguments of the call:
      *
      * <pre>
      * &#64;JsDefinition
-     * public interface GreeterJs extends Serializable {
+     * public interface GreeterJs extends JsInvokers {
      *     &#64;JsExpression("window.alert($0)")
      *     void showGreeting(String greeting);
+     *
+     *     // Runs return this.showPopover();
+     *     void showPopover();
      * }
      *
      * element.executeJs(GreeterJs.class).showGreeting("Hello");
      * </pre>
      *
+     * See {@link JsCall#declaredExpression(java.lang.reflect.Method)} for which
+     * methods call the element method and the JavaScript they run.
+     * <p>
      * The declared JavaScript runs the way an expression given to
      * {@link #executeJs(String, Object...)} does: in an <code>async</code>
      * JavaScript method, with this element available as <code>this</code> and
      * the arguments of the call as <code>$0</code>, <code>$1</code>, and so on,
      * after pending DOM updates, and deferred while the element is not attached
      * or not visible. A method that returns {@link PendingJavaScriptResult} can
-     * be used to retrieve the <code>return</code> value the same way.
+     * be used to retrieve the <code>return</code> value the same way. A method
+     * that returns {@link JavaScriptResult} with a type argument, such as
+     * <code>JavaScriptResult&lt;Integer&gt;</code>, hands the value to its
+     * handlers already converted to that type.
      * <p>
      * What differs is that nothing about the JavaScript is decided at the call
-     * site: the build collects the declarations of every JavaScript definition
+     * site: the build collects the declarations of the JavaScript definitions
      * into the bundle, and the client runs the collected function after looking
-     * it up by an identifier of the JavaScript itself. No expression is sent
-     * and none is compiled in the browser, so the call works under a content
-     * security policy without <code>unsafe-eval</code>, and what declared the
-     * JavaScript in Java is not sent to a production browser either.
+     * it up by an identifier of the JavaScript itself. An optimized production
+     * build collects only the definitions it can reach from the entry points of
+     * the application; see {@link JsDefinition} for how to keep one that it
+     * does not reach. No expression is sent and none is compiled in the
+     * browser, so the call works under a content security policy without
+     * <code>unsafe-eval</code>, and what declared the JavaScript in Java is not
+     * sent to a production browser either. A method without
+     * {@link JsExpression} is the exception: the JavaScript it runs is a call
+     * of the method of the same name, so that name is in the bundle.
      * <p>
      * The scheduled invocation carries the call as a {@link JsCall}, so a
      * driver of the client side that can not run JavaScript can recognize it,
      * or run it on its own implementation of the same interface.
      * <p>
-     * Every method of the interface declares JavaScript and returns either
-     * <code>void</code> or {@link PendingJavaScriptResult}. One that is
-     * implemented in Java instead - a <code>default</code> or a
+     * Every method of the interface declares JavaScript and returns
+     * <code>void</code>, {@link JavaScriptResult} with a type argument that is
+     * known from the interface, or {@link PendingJavaScriptResult}. The type
+     * argument is known when it is a concrete type, such as
+     * <code>JavaScriptResult&lt;Integer&gt;</code>, or a type variable of an
+     * interface that the definition extends and binds to a concrete type, such
+     * as <code>T</code> in <code>JavaScriptResult&lt;T&gt;</code> when the
+     * definition extends <code>ValueJs&lt;Integer&gt;</code>. A type variable
+     * of the method itself, a wildcard or a raw {@link JavaScriptResult} does
+     * not say what to convert the value to, so such a method is refused. One
+     * that is implemented in Java instead - a <code>default</code> or a
      * <code>static</code> method - is not what such an interface is for, so the
      * interface is refused rather than partly run in the browser.
      * <p>
@@ -1991,23 +2167,29 @@ public class Element extends Node<Element> {
      *         JavaScript through, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, or has a method that can not be
-     *             answered
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             has a method that returns something other than
+     *             <code>void</code>, <code>JavaScriptResult</code> or
+     *             <code>PendingJavaScriptResult</code>, has a method that
+     *             declares no JavaScript, or has a method annotated with
+     *             {@link OptionalElement}
      * @since 25.4
      */
-    public <T> T executeJs(Class<T> definitionType) {
-        return JsDefinitionProxy.create(definitionType, this::scheduleJsCall);
+    public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
+        return JsDefinitionProxy.create(definitionType,
+                JsDefinitionProxy.Role.ELEMENT, this::scheduleJsCall);
     }
 
+    @SuppressForbidden
     private PendingJavaScriptResult scheduleExecuteJs(String expression,
-            Object[] parameters) {
+            @Nullable Object[] parameters) {
 
         // Wrap in a function that is applied with last parameter as "this"
         String wrappedExpression = "return (async function() { " + expression
                 + "}).apply($" + parameters.length + ")";
 
-        return scheduleJavaScriptInvocation(null, wrappedExpression,
-                withElementAsLastParameter(parameters));
+        return scheduleJavaScriptInvocation(new JavaScriptInvocation(
+                wrappedExpression, withElementAsLastParameter(parameters)));
     }
 
     /**
@@ -2019,15 +2201,17 @@ public class Element extends Node<Element> {
      * expression.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
-        return scheduleJavaScriptInvocation(call, call.getExpression(),
-                call.parametersFor(this));
+        return PendingJavaScriptInvocation.schedule(getNode(),
+                new JavaScriptInvocation(call, call.getExpression(),
+                        call.parametersFor(this)));
     }
 
-    private Object[] withElementAsLastParameter(Object[] parameters) {
+    private @Nullable Object[] withElementAsLastParameter(
+            @Nullable Object[] parameters) {
         if (parameters.length == 0) {
             return new Object[] { this };
         }
-        Object[] withElement = Arrays.copyOf(parameters, parameters.length + 1);
+        var withElement = Arrays.copyOf(parameters, parameters.length + 1);
         withElement[parameters.length] = this;
         return withElement;
     }
@@ -2041,14 +2225,16 @@ public class Element extends Node<Element> {
      * @param expression
      *            the JavaScript expression to invoke
      * @param parameters
-     *            parameters to pass to the expression
+     *            parameters to pass to the expression, or <code>null</code> for
+     *            no parameters
      * @return a pending result that can be used to get a value returned from
      *         the expression
-     * @since 2.0
+     * @since 25.4
      */
     @Deprecated
+    @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
-            Serializable[] parameters) {
+            @Nullable Serializable @Nullable [] parameters) {
         return executeJs(expression, (Object[]) parameters);
     }
 
@@ -2077,74 +2263,103 @@ public class Element extends Node<Element> {
      * function, {@code null}, or {@code undefined} (the latter being the
      * implicit value when there is no {@code return}). Returning any other
      * value, including a promise, is logged as an error on the client.
+     * <p>
+     * The browser compiles the expression from a string, which a Content
+     * Security Policy without <code>unsafe-eval</code> blocks. Use
+     * {@link #addJsInitializer(JsFunction)} with an initializer declared as a
+     * snippet to run nothing compiled from a string.
      *
      * @param expression
      *            the JavaScript expression to invoke, not <code>null</code>
      * @param parameters
-     *            parameters to pass to the expression
+     *            parameters to pass to the expression, or <code>null</code> for
+     *            no parameters
      * @return a registration that, when removed, invokes the cleanup callback
      *         on the client
+     * @see #addJsInitializer(JsFunction)
      * @since 25.2
+     * @throws ContentSecurityPolicyViolationException
+     *             in the {@link ContentSecurityPolicyMode#STRICT} Content
+     *             Security Policy mode, unless the string is declared in an
+     *             interface marked with
+     *             {@link com.vaadin.flow.js.JsStringFallback}
      */
+    @SuppressForbidden
     public Registration addJsInitializer(String expression,
-            Object... parameters) {
+            @Nullable Object @Nullable... parameters) {
         Objects.requireNonNull(expression, "Expression cannot be null");
         return new ElementJsInitializerRegistration(getNode(), expression,
-                parameters == null ? new Object[0] : parameters);
-    }
-
-    private PendingJavaScriptResult scheduleJavaScriptInvocation(
-            @Nullable JsCall jsCall, String expression, Object[] parameters) {
-        StateNode node = getNode();
-
-        JavaScriptInvocation invocation = new JavaScriptInvocation(jsCall,
-                expression, parameters);
-
-        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
-                node, invocation);
-
-        node.runWhenAttached(ui -> {
-            // Counts the invocation if the node was not attached to any UI
-            // when it was scheduled, and there was no count to add it to
-            pending.countWhenAttached();
-            ui.getInternals().getStateTree().beforeClientResponse(node,
-                    new QueueJavaScriptInvocation(pending));
-        });
-
-        return pending;
+                parameters == null ? new @Nullable Object[0] : parameters);
     }
 
     /**
-     * Queues a scheduled invocation for the client when a response is written
-     * for the tree of its owner, and keeps the invocation out of the count of
-     * undelivered invocations while no response is coming for it.
+     * Registers a JavaScript initializer that runs in the browser each time a
+     * client-side DOM node is created for this element, and whose returned
+     * cleanup callback is invoked when that DOM node is discarded or the
+     * returned registration is removed.
+     * <p>
+     * This works like {@link #addJsInitializer(String, Object...)}, but takes
+     * the initializer as a function rather than as an expression. Declared as a
+     * snippet by a {@link JsSnippets} interface, the function is in the
+     * frontend bundle, so nothing is compiled from a string in the browser and
+     * the initializer works under a Content Security Policy that does not allow
+     * <code>unsafe-eval</code>:
+     *
+     * <pre>
+     * &#64;JsDefinition
+     * public interface ListenJs extends JsSnippets {
+     *
+     *     &#64;JsExpression("""
+     *             const listener = () =&gt; this.classList.toggle($0);
+     *             this.addEventListener('click', listener);
+     *             return () =&gt; this.removeEventListener('click', listener);""")
+     *     JsFunction toggleOnClick(String className);
+     * }
+     *
+     * element.addJsInitializer(
+     *         JsSnippets.of(ListenJs.class).toggleOnClick("active"));
+     * </pre>
+     * <p>
+     * The function is called with this element as <code>this</code> and no
+     * arguments, so a function that declares runtime arguments, with
+     * {@link com.vaadin.flow.js.JsFunctionParameterNames} or
+     * {@link JsFunction#withArguments(String...)}, is refused. The arguments of
+     * the Java call that created the snippet are available as <code>$0</code>,
+     * <code>$1</code>, &hellip; in its expression. The function must return a
+     * cleanup function, <code>null</code> or <code>undefined</code>, and the
+     * initializer is run and cleaned up at the same moments as one added with
+     * {@link #addJsInitializer(String, Object...)}.
+     *
+     * @param initializer
+     *            the function to run on the element, not <code>null</code>
+     * @return a registration that, when removed, invokes the cleanup callback
+     *         on the client
+     * @throws IllegalArgumentException
+     *             if the initializer declares runtime arguments
+     * @since 25.4
      */
-    private static class QueueJavaScriptInvocation
-            implements DiscardAwareExecution {
-        private final PendingJavaScriptInvocation invocation;
-
-        private QueueJavaScriptInvocation(
-                PendingJavaScriptInvocation invocation) {
-            this.invocation = invocation;
+    public Registration addJsInitializer(JsFunction initializer) {
+        Objects.requireNonNull(initializer, "Initializer cannot be null");
+        // No separate check of the JsCall is needed: JsFunction.ofDeclaredCall
+        // stores the names in @JsFunctionParameterNames as the argument
+        // names, so this covers a snippet as well as JsFunction.of with
+        // withArguments
+        List<String> argumentNames = initializer.getArgumentNames();
+        if (!argumentNames.isEmpty()) {
+            throw new IllegalArgumentException("An initializer is called with"
+                    + " no arguments, but the function declares "
+                    + argumentNames
+                    + " with @JsFunctionParameterNames or withArguments."
+                    + " Declare the initializer without runtime arguments,"
+                    + " and pass the values it needs as arguments of the"
+                    + " snippet method or as captures.");
         }
+        return new ElementJsInitializerRegistration(getNode(), initializer);
+    }
 
-        @Override
-        public void accept(ExecutionContext context) {
-            if (invocation.isCanceled()) {
-                return;
-            }
-            context.getUI().getInternals().addJavaScriptInvocation(invocation);
-        }
-
-        @Override
-        public void executionDiscarded() {
-            invocation.stopCounting();
-        }
-
-        @Override
-        public void executionRestored() {
-            invocation.countWhenAttached();
-        }
+    private PendingJavaScriptResult scheduleJavaScriptInvocation(
+            JavaScriptInvocation invocation) {
+        return PendingJavaScriptInvocation.schedule(getNode(), invocation);
     }
 
     /**
@@ -2199,11 +2414,16 @@ public class Element extends Node<Element> {
      *
      * @param visibleSignal
      *            the signal to bind, not <code>null</code>
+     * @return the binding, which can be used to react to updates
      * @throws BindingActiveException
      *             thrown when there is already an existing binding
      * @see #setVisible(boolean)
      * @since 25.1
      */
+    // The signal value may be null. Signal<? extends @Nullable Boolean> would
+    // say so, but it would break overrides of this method and change the
+    // returned binding type, so the method is left unmarked instead
+    @NullUnmarked
     public SignalBinding<Boolean> bindVisible(Signal<Boolean> visibleSignal) {
         Objects.requireNonNull(visibleSignal, "Signal cannot be null");
         return getStateProvider().bindVisibleSignal(this, visibleSignal);
@@ -2258,11 +2478,16 @@ public class Element extends Node<Element> {
      *
      * @param enabledSignal
      *            the signal to bind, not <code>null</code>
+     * @return the binding, which can be used to react to updates
      * @throws BindingActiveException
      *             thrown when there is already an existing binding
      * @see #setEnabled(boolean)
      * @since 25.1
      */
+    // The signal value may be null. Signal<? extends @Nullable Boolean> would
+    // say so, but it would break overrides of this method and change the
+    // returned binding type, so the method is left unmarked instead
+    @NullUnmarked
     public SignalBinding<Boolean> bindEnabled(Signal<Boolean> enabledSignal) {
         Objects.requireNonNull(enabledSignal, "Signal cannot be null");
         SignalBindingFeature feature = getNode()
@@ -2278,7 +2503,7 @@ public class Element extends Node<Element> {
         return binding;
     }
 
-    private void setEnabledInternal(final Boolean enabled) {
+    private void setEnabledInternal(final @Nullable Boolean enabled) {
         boolean booleanEnabled = enabled != null ? enabled : false;
         getNode().setEnabled(booleanEnabled);
 
@@ -2406,7 +2631,7 @@ public class Element extends Node<Element> {
      * @since 24.0
      */
     @Deprecated(since = "25.0", forRemoval = true)
-    public Element scrollIntoView(ScrollOptions scrollOptions) {
+    public Element scrollIntoView(@Nullable ScrollOptions scrollOptions) {
         ScrollIntoViewJs scroll = executeJs(ScrollIntoViewJs.class);
         if (scrollOptions == null) {
             scroll.scrollIntoView();
@@ -2433,7 +2658,7 @@ public class Element extends Node<Element> {
      * @since 25.4
      */
     @JsDefinition
-    public interface CallFunctionJs extends Serializable {
+    public interface CallFunctionJs extends JsInvokers {
 
         /**
          * Calls the named function on the element, with the element as
@@ -2459,7 +2684,7 @@ public class Element extends Node<Element> {
                 return target[name](...$1);
                 """)
         PendingJavaScriptResult callFunction(String functionName,
-                Object... arguments);
+                @Nullable Object... arguments);
     }
 
     /**
@@ -2469,7 +2694,7 @@ public class Element extends Node<Element> {
      * @since 25.4
      */
     @JsDefinition
-    public interface ScrollIntoViewJs extends Serializable {
+    public interface ScrollIntoViewJs extends JsInvokers {
 
         /**
          * Scrolls the element into view the way the browser does by default,
@@ -2490,5 +2715,44 @@ public class Element extends Node<Element> {
          */
         @JsExpression("setTimeout(() => this.scrollIntoView($0), 0)")
         void scrollIntoView(ObjectNode options);
+    }
+
+    /**
+     * JavaScript that Flow runs on an element, as a JavaScript definition for
+     * {@link #executeJs(Class)}.
+     * 
+     * @since 25.4
+     */
+    @JsDefinition
+    public interface ElementJs extends JsInvokers {
+
+        /**
+         * Adds the CSS class to the element and removes it again when the
+         * animation it starts has ended.
+         *
+         * @param className
+         *            the CSS class name to flash
+         * @see Element#flashClass(String)
+         */
+        @JsExpression("window.Vaadin.Flow.flashClass(this, $0)")
+        void flashClass(String className);
+
+        /**
+         * Dispatches a <code>window-resize</code> event on the element whenever
+         * the browser window is resized, with the new browser window width and
+         * height (the viewport size, excluding scrollbars) as its
+         * <code>w</code> and <code>h</code> properties, so that a resize can be
+         * listened to on the element.
+         */
+        @JsExpression("""
+                const el = this;
+                window.addEventListener('resize', evt => {
+                    const event = new Event("window-resize");
+                    event.w = document.documentElement.clientWidth;
+                    event.h = document.documentElement.clientHeight;
+                    el.dispatchEvent(event);
+                });
+                """)
+        void forwardWindowResize();
     }
 }

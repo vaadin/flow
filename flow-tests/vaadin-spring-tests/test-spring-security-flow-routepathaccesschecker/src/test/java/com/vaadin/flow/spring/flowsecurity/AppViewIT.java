@@ -20,7 +20,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import org.apache.commons.io.IOUtils;
 import org.hamcrest.CoreMatchers;
@@ -382,6 +381,12 @@ public class AppViewIT extends AbstractIT {
         Assert.assertTrue(
                 "Expected " + expected + " but actual is " + menuListText,
                 menuListText.contains(expected));
+
+        TestBenchElement uiAccessMenuList = waitUntil(
+                driver -> $("*").id("menu-list-ui-access"));
+        Assert.assertEquals(
+                "Menu routes listed in UI.access without a request should match the ones listed during the request",
+                menuListText, uiAccessMenuList.getText());
     }
 
     private void navigateToClientMenuList() {
@@ -435,7 +440,7 @@ public class AppViewIT extends AbstractIT {
                 available = false;
             }
             return new MenuItem(href, text, available);
-        }).collect(Collectors.toList());
+        }).toList();
     }
 
 }

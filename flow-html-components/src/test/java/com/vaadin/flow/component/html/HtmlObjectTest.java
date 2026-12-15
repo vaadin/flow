@@ -20,22 +20,30 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
+import org.mockito.ArgumentCaptor;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.StateNode;
+import com.vaadin.flow.server.AbstractStreamResource;
 import com.vaadin.flow.server.StreamResource;
 import com.vaadin.flow.server.StreamResourceRegistry;
+import com.vaadin.flow.server.StreamResourceRegistry.ElementStreamResource;
 import com.vaadin.flow.server.StreamResourceWriter;
+import com.vaadin.flow.server.streams.DownloadDisposition;
 import com.vaadin.flow.server.streams.DownloadHandler;
 import com.vaadin.flow.server.streams.DownloadResponse;
 import com.vaadin.flow.server.streams.InputStreamDownloadHandler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class HtmlObjectTest extends ComponentTest {
 
@@ -62,7 +70,7 @@ class HtmlObjectTest extends ComponentTest {
         UI.setCurrent(ui);
         HtmlObject object = new HtmlObject();
         StreamResource resource = new StreamResource("foo",
-                Mockito.mock(StreamResourceWriter.class));
+                mock(StreamResourceWriter.class));
         object.setData(resource);
 
         URI uri = StreamResourceRegistry.getURI(resource);
@@ -76,7 +84,7 @@ class HtmlObjectTest extends ComponentTest {
         UI ui = new UI();
         UI.setCurrent(ui);
         StreamResource resource = new StreamResource("foo",
-                Mockito.mock(StreamResourceWriter.class));
+                mock(StreamResourceWriter.class));
 
         HtmlObject object = new HtmlObject(resource);
 
@@ -114,12 +122,11 @@ class HtmlObjectTest extends ComponentTest {
     }
 
     @Test
-    void downloadHandler_isSetToInline() {
-        Element element = Mockito.mock(Element.class);
-        StateNode node = Mockito.mock(StateNode.class);
-        Mockito.when(element.getNode()).thenReturn(node);
-        Mockito.when(node.getFeatureIfInitialized(Mockito.any()))
-                .thenReturn(Optional.empty());
+    void downloadHandler_servedInline() throws Exception {
+        Element element = mock(Element.class);
+        StateNode node = mock(StateNode.class);
+        when(element.getNode()).thenReturn(node);
+        when(node.getFeatureIfInitialized(any())).thenReturn(Optional.empty());
 
         class TestHtmlObject extends HtmlObject {
             public TestHtmlObject(DownloadHandler downloadHandler) {
@@ -145,26 +152,23 @@ class HtmlObjectTest extends ComponentTest {
                 return element;
             }
         }
-        InputStreamDownloadHandler handler = createDummyDownloadHandler();
-        assertFalse(handler.isInline());
+        InputStreamDownloadHandler handler = DownloadHandler.fromInputStream(
+                event -> DownloadResponse.error(500), "doc.pdf");
         new TestHtmlObject(handler);
-        assertTrue(handler.isInline());
-
-        handler = createDummyDownloadHandler();
         new TestHtmlObject(handler, "type");
-        assertTrue(handler.isInline());
-
-        handler = createDummyDownloadHandler();
         new TestHtmlObject(handler, "type", new Param("param", "paramValue"));
-        assertTrue(handler.isInline());
-
-        handler = createDummyDownloadHandler();
         new TestHtmlObject(handler, new Param("param", "paramValue"));
-        assertTrue(handler.isInline());
+
+        ArgumentCaptor<AbstractStreamResource> captor = ArgumentCaptor
+                .forClass(AbstractStreamResource.class);
+        verify(element, times(4)).setAttribute(eq("data"), captor.capture());
+        for (AbstractStreamResource registered : captor.getAllValues()) {
+            assertEquals(DownloadDisposition.INLINE,
+                    ((ElementStreamResource) registered).getDisposition());
+        }
+        assertEquals("attachment; filename=\"doc.pdf\"",
+                AssertUtils.servedContentDisposition(handler),
+                "The given handler must not be changed");
     }
 
-    private InputStreamDownloadHandler createDummyDownloadHandler() {
-        return DownloadHandler
-                .fromInputStream(event -> DownloadResponse.error(500));
-    }
 }
