@@ -446,8 +446,8 @@ public class UidlWriter implements Serializable {
      * the function that the build would generate for it, applied to the
      * parameters the call is sent with: the arguments of the call, the last
      * ones collected into an array for a variadic method, and then the element
-     * that is <code>this</code>. The script is strict code, as the module the
-     * build generates the function in is. The JavaScript of a
+     * that is <code>this</code>. The script runs as strict code, like the
+     * module the build generates the function in. The JavaScript of a
      * {@link JsStringFallback} interface also sees the element as the parameter
      * after the arguments of its method, as the string it stands in for does.
      */
