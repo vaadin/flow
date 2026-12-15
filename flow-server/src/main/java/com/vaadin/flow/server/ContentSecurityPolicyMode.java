@@ -67,18 +67,21 @@ public enum ContentSecurityPolicyMode {
      * {@code report-to} directive only names an endpoint group, which the
      * application also declares in a {@code Reporting-Endpoints} response
      * header. Switching to the {@link #STRICT} mode then enforces the same
-     * policy. The header is sent in development mode too, since a report-only
-     * policy blocks nothing that the development server and the development
-     * tools need, so the reports show up during development. No header is sent
-     * if the response already has a {@code Content-Security-Policy-Report-Only}
-     * header, which is logged as a warning once. An enforced
-     * {@code Content-Security-Policy} header that the application sends is left
-     * as it is.
+     * policy in production mode. The header is sent in development mode too,
+     * since a report-only policy blocks nothing, so the reports show up during
+     * development. No header is sent if the response already has a
+     * {@code Content-Security-Policy-Report-Only} header, which is logged as a
+     * warning once. An enforced {@code Content-Security-Policy} header that the
+     * application sends is left as it is. This is logged as a warning once,
+     * since the {@link #STRICT} mode refuses such a page in production mode.
      * <p>
      * When an integration with a security framework provides the nonce, as
      * described for the {@link #STRICT} mode, Vaadin puts that nonce on the
-     * scripts and sends no policy of its own in this mode either. To get the
-     * reports, configure the policy of the security framework as report-only.
+     * scripts and sends no policy of its own in this mode either. The policy of
+     * the security framework is then the one the browser gets, so it has to be
+     * report-only in this mode. The policy configured with
+     * {@code VaadinSecurityConfigurer} in vaadin-spring is report-only in this
+     * mode.
      */
     WARN,
     /**
@@ -96,13 +99,16 @@ public enum ContentSecurityPolicyMode {
      * <p>
      * In development mode, the same policy is sent as a
      * {@code Content-Security-Policy-Report-Only} header, with the nonce on the
-     * scripts, because the development server and the development tools need
-     * {@code eval}. The browser then reports in its console what the policy
+     * scripts, so that a source the policy does not allow yet never breaks
+     * development. The browser then reports in its console what the policy
      * would block in production mode, such as inline scripts, {@code eval} in
-     * client-side code or resources from other origins, without blocking it. As
-     * in the {@link #WARN} mode, no header is sent if the response already has
-     * a {@code Content-Security-Policy-Report-Only} header, which is logged as
-     * a warning once.
+     * client-side code or resources from other origins, without blocking it.
+     * When usage statistics are enabled, its {@code connect-src} also allows
+     * {@code https://tools.vaadin.com}, where the browser sends them. As in the
+     * {@link #WARN} mode, no header is sent if the response already has a
+     * {@code Content-Security-Policy-Report-Only} header. An enforced
+     * {@code Content-Security-Policy} header is left as it is. Both cases are
+     * logged as a warning once.
      * <p>
      * An integration with a security framework, such as the one for Spring
      * Security in vaadin-spring, can provide the nonce instead. This is the

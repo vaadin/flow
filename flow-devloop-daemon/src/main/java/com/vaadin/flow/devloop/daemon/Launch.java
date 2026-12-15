@@ -59,9 +59,9 @@ final class Launch {
      * HotswapAgent plugins the loop will not have running; see
      * {@link #jvmFlags} for what each of them would do. Each entry is the
      * {@code name} of the plugin's {@code @Plugin} annotation, which is not
-     * always the short one: Jackson's is {@code JacksonPlugin}.
+     * always the short one: Jackson's, for one, is {@code JacksonPlugin}.
      */
-    static final String DISABLED_HOTSWAP_PLUGINS = "Vaadin,Spring,SpringBoot,Jetty,JacksonPlugin";
+    static final String DISABLED_HOTSWAP_PLUGINS = "Vaadin,Spring,SpringBoot,Jetty";
 
     /** Maven's epilogue, which says nothing about why a build failed. */
     static final Pattern BOILERPLATE = Pattern
@@ -1699,24 +1699,6 @@ final class Launch {
         // of its own, which is a second driver of what the transaction model
         // owns - so if HotswapAgent ever grows ee10 hooks, the loop should not
         // acquire a competitor by surprise.
-        // JacksonPlugin: deadlocks a container's boot. It patches Jackson's
-        // caches as they are defined - including the container's own copy of
-        // Jackson, in the container's own loader - and compiles the patch while
-        // the JVM holds that loader's lock, resolving types through the thread
-        // context class loader first: HotswapAgent's PluginClassFileTransformer
-        // builds the pool with ClassPool.appendSystemPath(), which on Java 9+
-        // is the context loader. Measured on Payara Micro: Jackson defined in
-        // its boot loader while the patch waited on the API class loader - the
-        // context loader during boot - and Hazelcast's bootstrap holding the
-        // API loader while it waited on the boot loader. The odd start never
-        // got past "Registered ...HazelcastBackingStoreFactoryProxy", with no
-        // error and no exit, until the start timeout. A stopgap: the cause is
-        // HotswapAgent's, not the plugin's. The fix -
-        // https://github.com/HotswapProjects/HotswapAgent/pull/681 - ships in
-        // 2.0.4, which HotswapAgentJar now pins, so this entry should go once
-        // the Payara Micro boot is measured again without it. Until then, what
-        // the plugin buys - clearing Jackson's caches after a redefine - is not
-        // worth a start that may never end.
         // The key is "hotswapagent.disablePlugin", read in premain into a set
         // every class loader's configuration consults. "disabledPlugins", the
         // key hotswap-agent.properties uses, reaches the system class loader

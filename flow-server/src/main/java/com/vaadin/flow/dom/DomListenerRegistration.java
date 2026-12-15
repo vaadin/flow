@@ -82,14 +82,9 @@ public interface DomListenerRegistration extends Registration {
      * @see #addEventDataElementPath(String) for mapping an element
      * @see #mapEventTargetElement() to map the {@code event.target} to an
      *      element
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Use {@link #addEventDataPath(String)} for a property
-     *             path, a {@link DomEventData} with
-     *             {@link #addEventData(DomEventData)} for any other expression,
-     *             and {@link #preventDefault()} or {@link #stopPropagation()}
-     *             instead of calling them in an expression.
+     * @see #addEventDataPath(String)
+     * @see #addEventData(DomEventData)
      */
-    @Deprecated(since = "25.4")
     DomListenerRegistration addEventData(String eventData);
 
     /**
@@ -129,7 +124,8 @@ public interface DomListenerRegistration extends Registration {
      * {@link DomEvent#getEventData(DomEventData)}:
      *
      * <pre>
-     * DomEventData&lt;String&gt; label = JS.attribute("data-label");
+     * DomEventData&lt;String&gt; label = DomEventData
+     *         .closestAttribute("[data-label]", "data-label");
      * button.getElement()
      *         .addEventListener("click",
      *                 event -&gt; show(event.getEventData(label)))
@@ -197,13 +193,9 @@ public interface DomListenerRegistration extends Registration {
      *             Security Policy mode, unless the filter is a property path or
      *             is listed in
      *             {@link com.vaadin.flow.js.JsStringFallback#filters()}
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Use {@link #setFilterByProperty(String)} for a
-     *             property path, and a {@link DomEventFilter} with
-     *             {@link #setFilterExpression(DomEventFilter)} for any other
-     *             filter.
+     * @see #setFilterByProperty(String)
+     * @see #setFilterExpression(DomEventFilter)
      */
-    @Deprecated(since = "25.4")
     DomListenerRegistration setFilter(String filter);
 
     /**
@@ -230,9 +222,9 @@ public interface DomListenerRegistration extends Registration {
      * @return this registration, for chaining
      * @throws IllegalArgumentException
      *             if the string is not a property path
+     * @since 25.4
      */
     // A property path is never compiled or reported by setFilter(String)
-    @SuppressWarnings("deprecation")
     @SuppressForbidden
     default DomListenerRegistration setFilterByProperty(String propertyPath) {
         if (propertyPath != null
@@ -251,12 +243,12 @@ public interface DomListenerRegistration extends Registration {
      *
      * <pre>
      * field.getElement().addEventListener("keydown", event -&gt; submit())
-     *         .setFilterExpression(JS.isKey("Enter"));
+     *         .setFilterExpression(DomEventFilter.isKey("Enter"));
      * </pre>
      * <p>
      * The browser does not compile any JavaScript from a string, unlike with
-     * the deprecated {@link #setFilter(String)}. So this also works with a
-     * Content Security Policy that does not allow <code>unsafe-eval</code>.
+     * {@link #setFilter(String)}. So this also works with a Content Security
+     * Policy that does not allow <code>unsafe-eval</code>.
      * <p>
      * Any previous filter for this registration is discarded, also one set with
      * {@link #setFilterByProperty(String)}.
@@ -558,17 +550,9 @@ public interface DomListenerRegistration extends Registration {
      * @since 9.0
      * @see #mapEventTargetElement() to map the {@code event.target} to an
      *      element
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Use {@link #addEventDataElementPath(String)} for a
-     *             property path, such as
-     *             <code>event.target.parentElement</code>. For any other
-     *             expression, such as <code>event.composedPath()[0]</code>,
-     *             declare <code>DomEventData&lt;Element&gt;</code> in a
-     *             {@link com.vaadin.flow.js.JsSnippets} interface, add it with
-     *             {@link #addEventData(DomEventData)} and read it with
-     *             {@link DomEvent#getEventDataElement(DomEventData)}.
+     * @see #addEventDataElementPath(String)
+     * @see #addEventData(DomEventData)
      */
-    @Deprecated(since = "25.4")
     default DomListenerRegistration addEventDataElement(String eventData) {
         Objects.requireNonNull(eventData);
         return addEventDataElementEntry(eventData);
@@ -628,15 +612,16 @@ public interface DomListenerRegistration extends Registration {
     }
 
     /**
-     * Adds an internal token or a property path as event data. Not through
-     * {@link #addEventData(String)}, which is deprecated for JavaScript
-     * expressions, since the browser reads these without compiling anything.
+     * Adds an internal token or a property path as event data. The browser
+     * reads these without compiling anything, so they skip
+     * {@link #addEventData(String)}, which reports JavaScript expressions as
+     * Content Security Policy violations.
      *
      * @param eventData
      *            the token or property path, not <code>null</code>
      * @return this registration, for chaining
      */
-    // Also gets the expressions of the deprecated addEventDataElement(String)
+    // Also gets the expressions of addEventDataElement(String)
     @SuppressForbidden
     private DomListenerRegistration addEventDataEntry(String eventData) {
         ElementListenerMap.addEventData(this, List.of(eventData));
@@ -687,10 +672,10 @@ public interface DomListenerRegistration extends Registration {
      * filter for specific keys, stopPropagation will only apply to those keys.
      * <p>
      * Nothing is compiled from a string in the browser, unless the filter is an
-     * expression set with the deprecated {@link #setFilter(String)}. So without
-     * a filter, with {@link #setFilterByProperty(String)} or with a
-     * {@link DomEventFilter}, this works under a Content Security Policy
-     * without <code>unsafe-eval</code>.
+     * expression set with {@link #setFilter(String)}. So without a filter, with
+     * {@link #setFilterByProperty(String)} or with a {@link DomEventFilter},
+     * this works under a Content Security Policy without
+     * <code>unsafe-eval</code>.
      *
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/API/Event/stopPropagation">MDN
@@ -715,10 +700,10 @@ public interface DomListenerRegistration extends Registration {
      * for specific keys, preventDefault will only apply to those keys.
      * <p>
      * Nothing is compiled from a string in the browser, unless the filter is an
-     * expression set with the deprecated {@link #setFilter(String)}. So without
-     * a filter, with {@link #setFilterByProperty(String)} or with a
-     * {@link DomEventFilter}, this works under a Content Security Policy
-     * without <code>unsafe-eval</code>.
+     * expression set with {@link #setFilter(String)}. So without a filter, with
+     * {@link #setFilterByProperty(String)} or with a {@link DomEventFilter},
+     * this works under a Content Security Policy without
+     * <code>unsafe-eval</code>.
      *
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/API/Event/preventDefault">MDN

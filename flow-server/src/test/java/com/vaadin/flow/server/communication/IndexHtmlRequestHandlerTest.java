@@ -77,6 +77,7 @@ import com.vaadin.flow.server.BootstrapHandler;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.HandlerHelper;
+import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.MockServletServiceSessionSetup;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.VaadinRequest;
@@ -106,6 +107,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.clearInvocations;
@@ -276,23 +278,28 @@ public class IndexHtmlRequestHandlerTest {
 
     @ParameterizedTest
     @CsvSource({
-            "STRICT, true, Content-Security-Policy, "
+            "STRICT, true, true, Content-Security-Policy, "
                     + "Content-Security-Policy-Report-Only",
-            "WARN, true, Content-Security-Policy-Report-Only, "
+            "WARN, true, true, Content-Security-Policy-Report-Only, "
                     + "Content-Security-Policy",
-            "WARN, false, Content-Security-Policy-Report-Only, "
+            "WARN, false, true, Content-Security-Policy-Report-Only, "
                     + "Content-Security-Policy",
-            "STRICT, false, Content-Security-Policy-Report-Only, "
+            "STRICT, false, true, Content-Security-Policy-Report-Only, "
+                    + "Content-Security-Policy",
+            "STRICT, false, false, Content-Security-Policy-Report-Only, "
                     + "Content-Security-Policy" })
     public void serveIndexHtml_policySent_sendsPolicyWithNonceOnEveryScript(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
-            boolean productionMode, String headerName, String otherHeaderName)
-            throws IOException {
+            boolean productionMode, boolean usageStatisticsEnabled,
+            String headerName, String otherHeaderName) throws IOException {
         deploymentConfiguration
                 .setContentSecurityPolicyMode(contentSecurityPolicyMode);
         if (!productionMode) {
             useDevelopmentMode();
         }
+        deploymentConfiguration.setApplicationOrSystemProperty(
+                InitParameters.SERVLET_PARAMETER_DEVMODE_STATISTICS,
+                String.valueOf(usageStatisticsEnabled));
         // A policy of the other kind is evaluated on its own by the browser
         when(response.containsHeader(otherHeaderName)).thenReturn(true);
         service.addIndexHtmlRequestListener(evt -> {
@@ -319,7 +326,10 @@ public class IndexHtmlRequestHandlerTest {
         assertEquals("default-src 'self'; script-src 'nonce-" + nonce
                 + "' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; "
                 + "img-src 'self' data:; font-src 'self' data:; "
-                + "connect-src 'self' data: https://api.example.com; "
+                + "connect-src 'self' data: "
+                + (productionMode || !usageStatisticsEnabled ? ""
+                        : "https://tools.vaadin.com ")
+                + "https://api.example.com; "
                 + "worker-src 'self'; object-src 'none'; base-uri 'self'",
                 header);
 
@@ -493,6 +503,44 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "WARN | true | contentSecurityPolicy=warn",
+            "WARN | false | contentSecurityPolicy=warn",
+            "STRICT | false | development mode" })
+    public void serveIndexHtml_reportOnlyPolicyAndEnforcedHeaderAlreadyPresent_keepsItAndWarnsOnce(
+            ContentSecurityPolicyMode contentSecurityPolicyMode,
+            boolean productionMode, String keptIn) throws IOException {
+        deploymentConfiguration
+                .setContentSecurityPolicyMode(contentSecurityPolicyMode);
+        if (!productionMode) {
+            useDevelopmentMode();
+        }
+        when(response.containsHeader("Content-Security-Policy"))
+                .thenReturn(true);
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        // Other classes log through the real loggers
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(IndexHtmlRequestHandler.class))
+                    .thenReturn(logger);
+
+            indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                    createVaadinRequest("/"), response);
+            responseOutput.reset();
+            indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                    createVaadinRequest("/"), response);
+        }
+
+        // The strict mode in production refuses this page, so the developer
+        // is told before getting there
+        verify(logger).warn(anyString(), eq("Content-Security-Policy"),
+                contains(keptIn), eq("contentSecurityPolicy"));
+    }
+
+    @ParameterizedTest
     @CsvSource({ "WARN, true", "WARN, false", "STRICT, false" })
     public void serveIndexHtml_reportOnlyPolicyAndHeaderAlreadyPresent_keepsItAndWarnsOnce(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
@@ -525,6 +573,9 @@ public class IndexHtmlRequestHandlerTest {
                 eq("Content-Security-Policy-Report-Only"),
                 eq("contentSecurityPolicy"),
                 eq(contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT)));
+        // No enforced header, so nothing to warn about for the strict mode
+        verify(logger, never()).warn(anyString(), eq("Content-Security-Policy"),
+                any(), any());
 
         verify(response, never())
                 .setHeader(eq("Content-Security-Policy-Report-Only"), any());

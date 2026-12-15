@@ -104,6 +104,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
     public static final String LIVE_RELOAD_PORT_ATTR = "livereload.port";
     private static final String CONTENT_SECURITY_POLICY_HEADER = "Content-Security-Policy";
     private static final String CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER = "Content-Security-Policy-Report-Only";
+    private static final String USAGE_STATISTICS_ORIGIN = "https://tools.vaadin.com";
 
     // Not static: a SecureRandom in a static field would be created at build
     // time in native images that initialize classes at build time (Quarkus)
@@ -111,6 +112,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
 
     // The header is usually set for every page, so it is reported only once
     private final AtomicBoolean reportOnlyHeaderPresenceLogged = new AtomicBoolean();
+    private final AtomicBoolean enforcedHeaderPresenceLogged = new AtomicBoolean();
 
     @Override
     public boolean synchronizedHandleRequest(VaadinSession session,
@@ -169,8 +171,14 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             // The warn mode creates the same policy as the strict mode, so
             // that the policy it reports on is the one that will be enforced
             String nonce = createContentSecurityPolicyNonce();
-            indexHtmlResponse.setContentSecurityPolicy(nonce,
-                    StrictContentSecurityPolicy.create(nonce));
+            ContentSecurityPolicy policy = StrictContentSecurityPolicy
+                    .create(nonce);
+            if (config.isUsageStatisticsEnabled()) {
+                // The browser sends the development mode usage statistics
+                // to tools.vaadin.com
+                policy.addSources("connect-src", USAGE_STATISTICS_ORIGIN);
+            }
+            indexHtmlResponse.setContentSecurityPolicy(nonce, policy);
         }
 
         addInitialFlow(initialJson, indexDocument, request);
@@ -273,10 +281,10 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                 indexDocument);
 
         if (indexHtmlResponse.getContentSecurityPolicy() != null) {
-            // The dev server and dev tools need eval, so the policy is only
-            // enforced in production mode. A report-only policy blocks
-            // nothing, so it is sent in development mode too, where the
-            // developer sees its reports.
+            // The policy is only enforced in production mode, so that a
+            // source it does not allow yet never breaks development. A
+            // report-only policy blocks nothing, so it is sent in development
+            // mode too, where the developer sees its reports.
             boolean enforced = config.isProductionMode() && config
                     .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT;
             applyContentSecurityPolicy(indexHtmlResponse,
@@ -308,6 +316,29 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             ContentSecurityPolicyMode mode, boolean enforced) {
         VaadinResponse response = indexHtmlResponse.getVaadinResponse();
         if (!enforced) {
+            if (response.containsHeader(CONTENT_SECURITY_POLICY_HEADER)
+                    && getLogger().isWarnEnabled()
+                    && enforcedHeaderPresenceLogged.compareAndSet(false,
+                            true)) {
+                // Both headers can be sent, but the strict mode in production
+                // refuses the page, which would otherwise surface only there
+                String keptIn = (mode == ContentSecurityPolicyMode.STRICT)
+                        ? "in development mode"
+                        : ("with the '" + InitParameters.CONTENT_SECURITY_POLICY
+                                + "=" + mode.name().toLowerCase(Locale.ROOT)
+                                + "' setting");
+                getLogger().warn(
+                        "The response already has a {} header. Vaadin keeps it "
+                                + "{}, but the '{}=strict' setting in "
+                                + "production mode "
+                                + "refuses to serve the page because of it. "
+                                + "Remove the code that sets the header, and "
+                                + "adjust the policy through "
+                                + "IndexHtmlResponse.getContentSecurityPolicy() "
+                                + "in an IndexHtmlRequestListener instead.",
+                        CONTENT_SECURITY_POLICY_HEADER, keptIn,
+                        InitParameters.CONTENT_SECURITY_POLICY);
+            }
             if (response.containsHeader(
                     CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER)) {
                 // A report-only policy must not break the page, and replacing

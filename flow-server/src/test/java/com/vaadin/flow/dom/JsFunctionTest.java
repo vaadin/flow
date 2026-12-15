@@ -86,7 +86,6 @@ class JsFunctionTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void declaredFunction_hasNoBodyAndTakesNoFurtherArguments() {
         JsFunction fn = JsSnippets.of(LoggerJs.class).createLogger("Greeting:");
 
