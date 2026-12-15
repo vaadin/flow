@@ -195,21 +195,22 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
         T value;
         try {
             value = extractValue(data);
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             /*
              * The caller still depends on the value, e.g. for a value that
              * cannot be converted or a cached signal holding an exception, so
-             * register the usage also in this case. A failing registration,
-             * e.g. a tracker that denies reading signals, must not hide the
-             * original exception. It is not attached to it either: a cached
-             * signal throws the same stored instance on every read, so the
-             * attached failures would pile up there and show up in unrelated
-             * reads. It is only logged at debug level.
+             * register the usage also in this case. This includes a checked
+             * exception that application code throws without declaring it. A
+             * failing registration, e.g. a tracker that denies reading signals,
+             * must not hide the original exception. It is not attached to it
+             * either: a cached signal throws the same stored instance on every
+             * read, so the attached failures would pile up there and show up in
+             * unrelated reads. It is only logged at debug level.
              */
             if (UsageTracker.isActive() && dependsOnFailedRead(transaction)) {
                 try {
                     UsageTracker.registerUsage(createUsage(transaction));
-                } catch (RuntimeException registrationFailure) {
+                } catch (Exception registrationFailure) {
                     // Not rethrown, the original exception is thrown below
                     getLogger().debug(
                             "Could not register the usage of a failed signal read",

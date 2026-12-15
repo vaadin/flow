@@ -286,7 +286,8 @@ public class CachedSignal<T extends @Nullable Object>
         if (startListening) {
             try {
                 revalidateAndListen();
-            } catch (RuntimeException e) {
+            } catch (Exception e) {
+                // Also an undeclared checked exception from the computation
                 // Count down again so that the next listener starts listening
                 uncount.remove();
                 throw e;
@@ -351,11 +352,11 @@ public class CachedSignal<T extends @Nullable Object>
                  * its exception. Otherwise the exception is stored together
                  * with the previous dependencies: they are the only signals
                  * whose change can make the computation read signals again.
-                 * Their usages compare with old values, which can come back,
-                 * so every read computes again until it succeeds, and a
-                 * listener waits for the next write to them. While the
-                 * computation keeps reading no signal, the stored state is
-                 * kept, so that readers are not invalidated on every read.
+                 * Their usages compare with old values, which can come back, so
+                 * every read computes again until it succeeds, and a listener
+                 * waits for the next write to them. While the computation keeps
+                 * reading no signal, the stored state is kept, so that readers
+                 * are not invalidated on every read.
                  */
                 if (state == null) {
                     if (holder[1] != null) {
@@ -368,8 +369,7 @@ public class CachedSignal<T extends @Nullable Object>
                 if (state.withoutUsage) {
                     return state;
                 }
-                Exception exception = holder[1] != null
-                        ? (Exception) holder[1]
+                Exception exception = holder[1] != null ? (Exception) holder[1]
                         : new MissingSignalUsageException(
                                 "A computing inner signal must read at least one other signal value.");
                 state = new CacheState(null, exception, state.dependencies,

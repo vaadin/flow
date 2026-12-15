@@ -469,6 +469,38 @@ class ComputedSignalTest extends SignalTestBase {
     }
 
     @Test
+    void cached_dependsOnCachedThatThrowsCheckedException_exceptionRethrownAndRecovered() {
+        ValueSignal<Integer> source = new ValueSignal<>(-1);
+        Signal<Integer> inner = Signal.cached(() -> {
+            int value = source.get();
+            if (value < 0) {
+                // Application code can throw a checked exception it does not
+                // declare
+                throw TestUtil
+                        .sneakyThrow(new IOException("negative " + value));
+            }
+            return value;
+        });
+        ValueSignal<Integer> offset = new ValueSignal<>(10);
+        // Reads another signal first, so that a missing usage of the inner
+        // signal is not covered by the fallback to the old dependencies
+        Signal<Integer> outer = Signal.cached(() -> offset.get() + inner.get());
+
+        assertEquals("negative -1",
+                assertThrows(IOException.class, outer::peek).getMessage());
+
+        source.set(1);
+        assertEquals(11, outer.peek());
+
+        source.set(-2);
+        assertEquals("negative -2",
+                assertThrows(IOException.class, outer::peek).getMessage());
+
+        source.set(2);
+        assertEquals(12, outer.peek());
+    }
+
+    @Test
     void cached_dependsOnCachedWithoutSignalUsage_exceptionHandledInComputation() {
         ValueSignal<Integer> source = new ValueSignal<>(1);
         Signal<Integer> inner = Signal
