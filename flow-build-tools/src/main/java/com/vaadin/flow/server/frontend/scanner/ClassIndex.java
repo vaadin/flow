@@ -20,6 +20,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -125,7 +126,8 @@ public record ClassIndex(Set<String> classNames,
         Path path;
         try {
             path = Path.of(url.toURI());
-        } catch (URISyntaxException | IllegalArgumentException e) {
+        } catch (URISyntaxException | IllegalArgumentException
+                | FileSystemNotFoundException e) {
             getLogger().debug("Not scanning {}, it is not a local file", url,
                     e);
             return List.of();
@@ -164,7 +166,7 @@ public record ClassIndex(Set<String> classNames,
     private static List<ClassData> readJar(Path jar,
             Predicate<String> acceptClass) throws IOException {
         List<ClassData> classes = new ArrayList<>();
-        try (JarFile jarFile = new JarFile(jar.toFile(), true,
+        try (JarFile jarFile = new JarFile(jar.toFile(), false,
                 ZipFile.OPEN_READ, Runtime.version())) {
             for (JarEntry entry : (Iterable<JarEntry>) jarFile
                     .versionedStream()::iterator) {
