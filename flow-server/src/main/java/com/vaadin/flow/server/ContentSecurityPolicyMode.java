@@ -56,13 +56,12 @@ public enum ContentSecurityPolicyMode {
      * the JavaScript belongs to, once per call site and reported part, such as
      * a chart option.
      * <p>
-     * One kind of call needs the bundle in this mode, as in the {@link #STRICT}
-     * mode: a call of a {@link com.vaadin.flow.js.JsDefinition} interface whose
-     * JavaScript the production bundle lacks. In the {@link #OFF} mode, some
+     * A call of a {@link com.vaadin.flow.js.JsDefinition} interface whose
+     * JavaScript the production bundle lacks fails in the browser, as in the
+     * {@link #STRICT} mode. The server logs an error that names the interface
+     * and says how to get it into the bundle. In the {@link #OFF} mode, some
      * such calls are sent as strings instead, as described for
-     * {@link com.vaadin.flow.js.JsDefinition}. In this mode they fail in the
-     * browser, and the server logs an error that names the interface and how to
-     * get it into the bundle.
+     * {@link com.vaadin.flow.js.JsDefinition}.
      * <p>
      * Vaadin also sends the policy of the {@link #STRICT} mode, with a new
      * nonce on the scripts of every index HTML response, but as a
