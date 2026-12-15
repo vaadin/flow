@@ -488,6 +488,33 @@ class DefaultApplicationConfigurationFactoryTest {
     }
 
     @Test
+    void create_packagedApplicationWithoutTokenFile_tokenFileOfDependencyIsUsed()
+            throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        when(resourceProvider
+                .getApplicationResource(FrontendUtils.VITE_GENERATED_CONFIG))
+                .thenReturn(new URL("file", "", -1,
+                        "/opt/app.jar!/BOOT-INF/lib/flow-server.jar!/"
+                                + FrontendUtils.VITE_GENERATED_CONFIG));
+
+        // Only a nested jar has a token file, so it is the best there is
+        mockClassPathTokenFiles(resourceProvider, mockTokenFileUrl(
+                "/opt/app.jar!/BOOT-INF/lib/addon.jar!/",
+                "{ \"productionMode\": true, \"externalStatsUrl\": \"http://addon/stats.json\" }"));
+
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+        ApplicationConfiguration configuration = factory.create(context);
+
+        assertEquals("http://addon/stats.json", configuration
+                .getStringProperty(Constants.EXTERNAL_STATS_URL, null));
+        assertTrue(configuration.isProductionMode());
+    }
+
+    @Test
     void create_nestedJarsOfSpringBoot_tokenFileOfTheApplicationIsUsed()
             throws IOException {
         VaadinContext context = mock(VaadinContext.class);

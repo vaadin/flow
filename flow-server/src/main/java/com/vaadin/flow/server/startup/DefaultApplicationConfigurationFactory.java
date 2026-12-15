@@ -188,6 +188,8 @@ public class DefaultApplicationConfigurationFactory
      * Check if the vite.generated.ts resources is inside 2 jars
      * (flow-server.jar and application.jar) if this is the case then we can
      * accept a build info file from inside jar with a single jar in the path.
+     * When there is one, files in nested jars are never used, even if the file
+     * of the application is ignored.
      * <p>
      * Else we will accept any flow-build-info and log a warning that it may not
      * be the correct file, but it's the best we could find.
@@ -227,8 +229,9 @@ public class DefaultApplicationConfigurationFactory
                                 url -> countArchiveLevels(url.getPath())))
                         .toList()
                 : resources;
-        if (runningFromJar
-                && countArchiveLevels(candidates.get(0).getPath()) == 1) {
+        boolean applicationHasOwnFile = runningFromJar
+                && countArchiveLevels(candidates.get(0).getPath()) == 1;
+        if (applicationHasOwnFile) {
             // The application has a file of its own, so a file of a
             // dependency must not take its place even if it is ignored
             candidates = candidates.stream()
@@ -246,11 +249,9 @@ public class DefaultApplicationConfigurationFactory
                         candidate.getPath(), reasonToIgnore);
                 continue;
             }
-            // The file is only known to be the right one when it was
-            // picked by the rule for a packaged application
-            boolean confidentPick = runningFromJar
-                    && countArchiveLevels(candidate.getPath()) == 1;
-            if (candidates.size() > 1 && !confidentPick) {
+            // The file is only known to be the right one when it is the
+            // file of a packaged application
+            if (candidates.size() > 1 && !applicationHasOwnFile) {
                 String warningMessage = String.format(
                         "Unable to fully determine correct flow-build-info.%n"
                                 + "Accepting file '%s' first match of '%s' possible (%s).%n"
