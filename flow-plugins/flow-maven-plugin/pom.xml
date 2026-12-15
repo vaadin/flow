@@ -71,9 +71,9 @@
         </exclusion>
       </exclusions>
     </dependency>
-    <!-- maven-core is provided, so this is the only copy a consumer of this plugin resolves.
-         The 4.x line moved the xml classes maven-core 3.x still calls into plexus-xml; its 3.x
-         line is the one for Maven 3 (4.x is for Maven 4). -->
+    <!-- maven-core is provided, so these are the only copies a consumer of this plugin resolves.
+         plexus-utils 4.x moved the xml classes that maven-core 3.x still calls into plexus-xml.
+         plexus-xml 3.x is the line for Maven 3; 4.x is for Maven 4. -->
     <dependency>
       <groupId>org.codehaus.plexus</groupId>
       <artifactId>plexus-utils</artifactId>
