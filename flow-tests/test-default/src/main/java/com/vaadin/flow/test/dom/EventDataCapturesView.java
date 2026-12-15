@@ -157,6 +157,10 @@ public class EventDataCapturesView extends Div {
         Span other = new Span("Other");
         other.setId("other");
         matching.add(remove, other);
+        // A .remove ancestor above the listener's element must not make every
+        // click inside it pass
+        Div matchingOuter = new Div(matching);
+        matchingOuter.addClassName("remove");
         // The results name the target that passed, so a filter that passes a
         // wrong event never shows the expected text, not even for a moment
         matching.getElement()
@@ -211,8 +215,8 @@ public class EventDataCapturesView extends Div {
                                 + "|" + event.getEventData(html)))
                 .addEventData(plain).addEventData(html);
 
-        add(keyField, keyResult, outer, rowResult, matching, self, targetResult,
-                fields, fieldResult, pasteTarget, pasteResult);
+        add(keyField, keyResult, outer, rowResult, matchingOuter, self,
+                targetResult, fields, fieldResult, pasteTarget, pasteResult);
     }
 
     private void appendTarget(Div result, String listener, DomEvent event) {

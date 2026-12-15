@@ -87,8 +87,9 @@ public class EventDataCapturesIT extends AbstractDefaultIT {
     public void builtInTargetFiltersPassOnlyMatchingTargets() {
         open();
 
-        // Neither passes: not inside .remove, and a child in the shadow root
-        // is not the element itself even though the event is retargeted to it
+        // Neither passes: the only .remove around it is outside the listener's
+        // element, and a child in the shadow root is not the element itself
+        // even though the event is retargeted to it
         findElement(By.id("other")).click();
         $(DivElement.class).id("self").$(SpanElement.class)
                 .id("selfShadowChild").click();
