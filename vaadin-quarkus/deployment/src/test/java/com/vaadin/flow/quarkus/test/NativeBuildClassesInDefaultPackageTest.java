@@ -30,7 +30,7 @@ public class NativeBuildClassesInDefaultPackageTest {
     static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
             .setArchiveProducer(() -> ShrinkWrap.create(JavaArchive.class)
                     .addClass(loadClassFromDefaultPackage()))
-            .overrideConfigKey("quarkus.package.type", "native");
+            .overrideConfigKey("quarkus.native.enabled", "true");
 
     @Test
     public void classesInDefaultPackage_vaadinNativeSupport_scanShouldNotFail() {
