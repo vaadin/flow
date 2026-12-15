@@ -126,16 +126,19 @@ class DefaultApplicationConfigurationFactoryTest {
         assertFalse(configuration.isProductionMode());
     }
 
-    @Test
-    void create_tokenFileIsReadFromClassloader_externalStatsUrlIsReadFromTokenFile_predefinedContext()
-            throws IOException {
+    // A file that names no project folder is not from a development build,
+    // so it is read from a jar too
+    @ParameterizedTest
+    @ValueSource(strings = { "classes/", "application.jar!/" })
+    void create_tokenFileIsReadFromClassloader_externalStatsUrlIsReadFromTokenFile_predefinedContext(
+            String pathPrefix) throws IOException {
         VaadinContext context = mock(VaadinContext.class);
         VaadinConfig config = mock(VaadinConfig.class);
 
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
-        mockClassPathTokenFile(resourceProvider,
+        mockClassPathTokenFile(resourceProvider, pathPrefix,
                 "{ \"externalStatsUrl\": \"http://my.server/static/stats.json\"}");
 
         DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
@@ -236,13 +239,20 @@ class DefaultApplicationConfigurationFactoryTest {
                 context);
 
         // An application packaged into a jar in development mode and run on
-        // the machine it was built on, from the jar its build wrote
-        File projectFolder = temporaryFolder.toFile();
+        // the machine it was built on, from the jar its build wrote, while
+        // the working directory is another project
+        File projectFolder = Files
+                .createDirectory(temporaryFolder.resolve("application"))
+                .toFile();
+        File otherProject = Files
+                .createDirectory(temporaryFolder.resolve("other-project"))
+                .toFile();
         mockJarTokenFile(resourceProvider, jarInOutputFolder(projectFolder),
                 developmentModeTokenFile(projectFolder, USABLE_NODE_VERSION));
 
         ApplicationConfiguration configuration = factoryRunningFrom(
-                projectFolderKnown ? projectFolder : null).create(context);
+                projectFolderKnown ? projectFolder : null, otherProject)
+                .create(context);
 
         assertEquals(USABLE_NODE_VERSION,
                 configuration.getStringProperty(InitParameters.NODE_VERSION,
@@ -296,10 +306,15 @@ class DefaultApplicationConfigurationFactoryTest {
         if (workingDirectoryIsProject) {
             Files.createFile(workingDirectory.toPath().resolve("pom.xml"));
         }
-        File addonFolder = Files
-                .createDirectory(temporaryFolder.resolve("addon")).toFile();
-        mockJarTokenFile(resourceProvider, jarInOutputFolder(addonFolder),
-                developmentModeTokenFile(addonFolder, USABLE_NODE_VERSION));
+        // A module of the build started from the working directory, read
+        // from the local repository rather than from its output folder
+        File moduleFolder = Files
+                .createDirectory(workingDirectory.toPath().resolve("module"))
+                .toFile();
+        mockJarTokenFile(resourceProvider,
+                temporaryFolder.resolve("repository/module.jar").toUri()
+                        .toString(),
+                developmentModeTokenFile(moduleFolder, USABLE_NODE_VERSION));
 
         // The real lookups: nothing on the test class path is the output
         // folder of a project, so the working directory decides
@@ -313,10 +328,10 @@ class DefaultApplicationConfigurationFactoryTest {
             System.setProperty("user.dir", userDir);
         }
 
-        assertEquals(workingDirectoryIsProject ? null : USABLE_NODE_VERSION,
+        assertEquals(workingDirectoryIsProject ? USABLE_NODE_VERSION : null,
                 configuration.getStringProperty(InitParameters.NODE_VERSION,
                         null),
-                "The file of another project should be ignored only when the working directory is a project");
+                "The working directory should tell the project only when it is a project");
     }
 
     @ParameterizedTest
@@ -385,9 +400,12 @@ class DefaultApplicationConfigurationFactoryTest {
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
+        String addonFolder = temporaryFolder.resolve("addon").toAbsolutePath()
+                .toString().replace("\\", "\\\\");
         mockClassPathTokenFiles(resourceProvider, mockTokenFileUrl(
                 "addon.jar!/",
-                "{ \"productionMode\": false, \"externalStatsUrl\": \"http://addon/stats.json\" }"),
+                "{ \"productionMode\": false, \"npmFolder\": \"" + addonFolder
+                        + "\", \"externalStatsUrl\": \"http://addon/stats.json\" }"),
                 mockTokenFileUrl("application.jar!/",
                         "{ \"productionMode\": true, \"externalStatsUrl\": \"http://application/stats.json\" }"));
 

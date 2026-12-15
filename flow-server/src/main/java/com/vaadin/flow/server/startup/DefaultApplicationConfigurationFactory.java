@@ -267,18 +267,19 @@ public class DefaultApplicationConfigurationFactory
      * <p>
      * A file from a production build carries no folders of the machine it was
      * built on and is always used, as it is the file of a packaged application.
-     * A file from a development build is used only when it was written for the
-     * application that is being run, and the project it names has to be on this
-     * machine. When the project folder of the application can be told from the
-     * class path, the file has to name exactly that folder. Otherwise, when the
-     * working directory is a project, the file has to name that folder or a
-     * folder inside it. When neither tells the project, the jar holding the
-     * file has to be inside the project the file names.
+     * A file that names no project folder is not from a development build and
+     * is used too. A file from a development build is used only when it was
+     * written for the application that is being run, and the project it names
+     * has to be on this machine. When the project folder of the application can
+     * be told from the class path, the file has to name exactly that folder.
+     * Otherwise, the file is used when the project it names is the working
+     * directory or inside it, or when the jar holding the file is inside that
+     * project.
      * <p>
      * So an application packaged in development mode keeps working when it is
-     * run from the jar its build wrote, but not from a copy of that jar
-     * elsewhere. A file packaged into a dependency is left out, whether the
-     * dependency was built somewhere else or on this machine.
+     * run from the jar its build wrote, from any directory, but not from a copy
+     * of that jar elsewhere. A file packaged into a dependency is left out,
+     * whether the dependency was built somewhere else or on this machine.
      *
      * @param candidate
      *            the location of the token file inside a jar, not {@code null}
@@ -300,7 +301,9 @@ public class DefaultApplicationConfigurationFactory
             return null;
         }
         if (!buildInfo.has(NPM_TOKEN)) {
-            return "it is not from a production build and does not name the project it was written for";
+            // Not written by a development build, which always names its
+            // project, so it carries no folders of another machine
+            return null;
         }
         String projectFolder = buildInfo.get(NPM_TOKEN).asString();
         if (!new File(projectFolder).exists()) {
@@ -318,23 +321,18 @@ public class DefaultApplicationConfigurationFactory
                         classpathProjectFolder);
             }
         } else {
-            // The working directory is only a hint: a multi-module build may
-            // be started from its root, so a project inside it is accepted
+            // A multi-module build may be started from its root, so a project
+            // inside the working directory is accepted. Otherwise, the jar has
+            // to be the one the build of the named project wrote, as the
+            // working directory may be any project.
             File workingDirectory = getWorkingDirectoryProjectFolder();
-            if (workingDirectory != null) {
-                if (!isInsideFolder(project, workingDirectory)) {
-                    return notWrittenForThisApplication(projectFolder,
-                            workingDirectory);
-                }
-            } else {
-                // Nothing tells the project of the application, so only the
-                // jar that the build of the named project wrote is trusted
-                File jar = ResourceFolderUtil.getJarFile(candidate);
-                if (!isInsideFolder(jar, project)) {
-                    return String.format(
-                            "it is not from a production build and the jar it is in, '%s', is not inside the project it was written for, '%s', so it is packaged into a dependency by mistake",
-                            jar, projectFolder);
-                }
+            boolean insideWorkingDirectory = workingDirectory != null
+                    && isInsideFolder(project, workingDirectory);
+            File jar = ResourceFolderUtil.getJarFile(candidate);
+            if (!insideWorkingDirectory && !isInsideFolder(jar, project)) {
+                return String.format(
+                        "it is not from a production build, its jar '%s' is not inside the project it was written for, '%s', and that project is not inside the working directory, so it is packaged into a dependency by mistake",
+                        jar, projectFolder);
             }
         }
         return null;
