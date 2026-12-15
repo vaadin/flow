@@ -272,14 +272,15 @@ public class DefaultApplicationConfigurationFactory
      * written for the application that is being run, and the project it names
      * has to be on this machine. When the project folder of the application can
      * be told from the class path, the file has to name exactly that folder.
-     * Otherwise, the file is used when the project it names is the working
-     * directory or inside it, or when the jar holding the file is inside that
-     * project.
+     * Otherwise, the file is used when the jar holding it is inside the project
+     * it names, or when the working directory is a Maven or Gradle project and
+     * the project the file names is that folder or inside it.
      * <p>
      * So an application packaged in development mode keeps working when it is
      * run from the jar its build wrote, from any directory, but not from a copy
-     * of that jar elsewhere. A file packaged into a dependency is left out,
-     * whether the dependency was built somewhere else or on this machine.
+     * of that jar elsewhere. A file packaged into a dependency that is read
+     * from a repository is left out, whether the dependency was built somewhere
+     * else or on this machine.
      *
      * @param candidate
      *            the location of the token file inside a jar, not {@code null}
@@ -331,7 +332,7 @@ public class DefaultApplicationConfigurationFactory
             File jar = ResourceFolderUtil.getJarFile(candidate);
             if (!insideWorkingDirectory && !isInsideFolder(jar, project)) {
                 return String.format(
-                        "it is not from a production build, its jar '%s' is not inside the project it was written for, '%s', and that project is not inside the working directory, so it is packaged into a dependency by mistake",
+                        "it is not from a production build, its jar '%s' is not inside the project it was written for, '%s', and the working directory is not a project that contains it, so it is packaged into a dependency by mistake",
                         jar, projectFolder);
             }
         }
