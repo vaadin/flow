@@ -22,11 +22,13 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.type.TypeReference;
 
 import com.vaadin.flow.signals.Id;
 import com.vaadin.flow.signals.InvalidSignalValueTypeException;
+import com.vaadin.flow.signals.Node.Data;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.SignalCommand;
 import com.vaadin.flow.signals.SignalCommand.SetCommand;
@@ -597,6 +599,24 @@ public class SharedValueSignalTest extends SignalTestBase {
         };
 
         Usage usage = UsageTracker.track(signal::get);
+        assertEquals(1, legacyCalls.get());
+
+        signal.set("update");
+        assertTrue(usage.hasChanges());
+    }
+
+    @Test
+    void usageTracking_legacyCreateUsageOverride_overrideUsedByFailingGet() {
+        AtomicInteger legacyCalls = new AtomicInteger();
+        SharedValueSignal<String> signal = new LegacyUsageSignal(legacyCalls) {
+            @Override
+            protected String extractValue(@Nullable Data data) {
+                throw new IllegalStateException("Expected");
+            }
+        };
+
+        Usage usage = UsageTracker.track(
+                () -> assertThrows(IllegalStateException.class, signal::get));
         assertEquals(1, legacyCalls.get());
 
         signal.set("update");

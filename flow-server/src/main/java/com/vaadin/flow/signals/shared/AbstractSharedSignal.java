@@ -533,7 +533,7 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
      * @deprecated override {@link #createUsage(Transaction, Data)} instead,
      *             since that is the method used by {@link #get()}
      */
-    @Deprecated(since = "25.4", forRemoval = true)
+    @Deprecated(since = "25.5", forRemoval = true)
     protected Usage createUsage(Transaction transaction) {
         return createUsage(transaction, data(transaction));
     }
