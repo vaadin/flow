@@ -462,6 +462,18 @@ export class MessageHandler {
     if ('timings' in valueMap) {
       this.#serverTimingInfo = valueMap.timings as number[];
     }
+    this.#applyChanges(valueMap, lock, start);
+  }
+
+  /**
+   * Applies the tree changes of a message, propagates them to the DOM and
+   * handles its metadata.
+   *
+   * @param valueMap - the message payload
+   * @param lock - the lock object for this response
+   * @param start - the time processing of the message started
+   */
+  #applyChanges(valueMap: ValueMap, lock: object, start: number): void {
     let applied = false;
     try {
       const processUidlStart = performance.now();
@@ -512,40 +524,53 @@ export class MessageHandler {
       this.#nextResponseSessionExpiredHandler = null;
       applied = true;
     } finally {
-      // Mark the initial UIDL handled and end the request in finally so the UI
-      // settles (ApplicationConnection.isActive returns false) even if applying
-      // the message threw. In GWT the equivalent work ran inside $entry, so an
-      // uncaught error never left the client perpetually "active"; here we
-      // guarantee the same by not gating these on successful processing.
-      this.lastProcessingTime = Math.round(performance.now() - start);
-      this.totalProcessingTime += this.lastProcessingTime;
-      if (!this.#initialMessageHandled) {
-        this.#initialMessageHandled = true;
+      this.#finishProcessing(valueMap, lock, start, applied);
+    }
+  }
 
-        const fetchStart = getFetchStartTime();
-        if (fetchStart !== 0) {
-          const time = Math.round(Date.now() - fetchStart);
-          Console.debug(`First response processed ${time} ms after fetchStart`);
-        }
+  /**
+   * Completes the processing of a message: records timings, ends the request
+   * and releases the response lock.
+   *
+   * @param valueMap - the message payload
+   * @param lock - the lock object for this response
+   * @param start - the time processing of the message started
+   * @param applied - whether the changes of the message were applied
+   */
+  #finishProcessing(valueMap: ValueMap, lock: object, start: number, applied: boolean): void {
+    // Mark the initial UIDL handled and end the request unconditionally so the UI
+    // settles (ApplicationConnection.isActive returns false) even if applying
+    // the message threw. In GWT the equivalent work ran inside $entry, so an
+    // uncaught error never left the client perpetually "active"; here we
+    // guarantee the same by not gating these on successful processing.
+    this.lastProcessingTime = Math.round(performance.now() - start);
+    this.totalProcessingTime += this.lastProcessingTime;
+    if (!this.#initialMessageHandled) {
+      this.#initialMessageHandled = true;
 
-        this.#bootstrapTime = calculateBootstrapTime();
-        if (isEnabled() && this.#bootstrapTime !== -1) {
-          logBootstrapTimings();
-        }
+      const fetchStart = getFetchStartTime();
+      if (fetchStart !== 0) {
+        const time = Math.round(Date.now() - fetchStart);
+        Console.debug(`First response processed ${time} ms after fetchStart`);
       }
 
-      Console.debug(` Processing time was ${this.lastProcessingTime}ms`);
-
-      this.#endMessage(valueMap, applied ? 'applied' : 'failed');
-      this.#endRequestIfResponse(valueMap);
-      this.resumeResponseHandling(lock);
-
-      if (isEnabled()) {
-        getScheduler().scheduleDeferred(() => {
-          logTimings();
-          resetProfiler();
-        });
+      this.#bootstrapTime = calculateBootstrapTime();
+      if (isEnabled() && this.#bootstrapTime !== -1) {
+        logBootstrapTimings();
       }
+    }
+
+    Console.debug(` Processing time was ${this.lastProcessingTime}ms`);
+
+    this.#endMessage(valueMap, applied ? 'applied' : 'failed');
+    this.#endRequestIfResponse(valueMap);
+    this.resumeResponseHandling(lock);
+
+    if (isEnabled()) {
+      getScheduler().scheduleDeferred(() => {
+        logTimings();
+        resetProfiler();
+      });
     }
   }
 
