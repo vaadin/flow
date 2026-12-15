@@ -163,15 +163,14 @@ class ReflectionsClassFinderTest {
     }
 
     @Test
-    void notExistingDirectory_noExceptionThrown() throws Exception {
+    void unreadableEntries_skippedAndOtherEntriesScanned() throws Exception {
         Path notExistingDir = externalModules
                 .resolve(Path.of("not-existing", "target", "classes"));
         ReflectionsClassFinder finder = new ReflectionsClassFinder(
-                notExistingDir.toUri().toURL());
-        // Verify scan completed successfully (returns empty set, not null)
-        Set<Class<?>> result = finder.getAnnotatedClasses(NpmPackage.class);
-        assertTrue(result.isEmpty(),
-                "Scan should complete even with non-existing directory");
+                notExistingDir.toUri().toURL(),
+                new URL("http://localhost/not-a-local-file.jar"), urls[0]);
+        assertEquals(List.of("com.vaadin.flow.test.last.ComponentN"),
+                toList(finder.getAnnotatedClasses(NpmPackage.class)));
     }
 
     @Test
