@@ -18,6 +18,7 @@ package com.vaadin.flow.server.scanner;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -29,9 +30,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Collectors;
 
@@ -312,11 +316,14 @@ class ReflectionsClassFinderTest {
     }
 
     @Test
-    void jarFile_classesFound() throws Exception {
+    void jarFile_classesFound_unreadableClassSkipped() throws Exception {
         String pkg = "com.vaadin.flow.test.jar";
+        File componentJar = externalModules.resolve("component.jar").toFile();
+        createTestJar(componentJar, "jar-scan", pkg, "JarComponent", "1.0.0");
         File jarFile = externalModules.resolve("scanned-component.jar")
                 .toFile();
-        createTestJar(jarFile, "jar-scan", pkg, "JarComponent", "1.0.0");
+        addCorruptClass(componentJar, jarFile,
+                pkg.replace('.', '/') + "/Broken.class");
 
         try (ReflectionsClassFinder finder = new ReflectionsClassFinder(
                 jarFile.toURI().toURL())) {
@@ -326,6 +333,47 @@ class ReflectionsClassFinderTest {
             assertEquals(expected,
                     toList(finder.getAnnotatedClasses(NpmPackage.class)));
         }
+    }
+
+    /**
+     * Copies a jar and adds a class entry whose compressed data is broken, so
+     * that reading the entry fails.
+     */
+    private void addCorruptClass(File source, File target, String entryName)
+            throws IOException {
+        // Random bytes do not compress, so they are written as a stored
+        // deflate block, which starts with its length and the length's
+        // complement
+        byte[] content = new byte[256];
+        new Random(42).nextBytes(content);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (JarFile jar = new JarFile(source);
+                JarOutputStream jos = new JarOutputStream(bytes)) {
+            for (JarEntry entry : Collections.list(jar.entries())) {
+                jos.putNextEntry(new JarEntry(entry.getName()));
+                try (InputStream in = jar.getInputStream(entry)) {
+                    in.transferTo(jos);
+                }
+                jos.closeEntry();
+            }
+            jos.putNextEntry(new JarEntry(entryName));
+            jos.write(content);
+            jos.closeEntry();
+        }
+        byte[] jarBytes = bytes.toByteArray();
+        int offset = indexOf(jarBytes, content);
+        assertTrue(offset >= 0, "The class bytes should be stored as is");
+        jarBytes[offset - 4] ^= 0xFF;
+        Files.write(target.toPath(), jarBytes);
+    }
+
+    private static int indexOf(byte[] data, byte[] part) {
+        for (int i = 0; i <= data.length - part.length; i++) {
+            if (Arrays.equals(data, i, i + part.length, part, 0, part.length)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private URL createRepeatableAnnotationTestModule() throws IOException {

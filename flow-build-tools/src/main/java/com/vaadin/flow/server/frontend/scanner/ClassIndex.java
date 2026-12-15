@@ -21,8 +21,11 @@ import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.FileSystemNotFoundException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -36,7 +39,6 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
-import java.util.stream.Stream;
 import java.util.zip.ZipFile;
 
 import org.objectweb.asm.AnnotationVisitor;
@@ -148,22 +150,31 @@ public record ClassIndex(Set<String> classNames,
     private static List<ClassData> readDirectory(Path directory,
             Predicate<String> acceptClass) throws IOException {
         List<ClassData> classes = new ArrayList<>();
-        try (Stream<Path> files = Files.walk(directory)) {
-            for (Path file : (Iterable<Path>) files
-                    .filter(Files::isRegularFile)::iterator) {
+        Files.walkFileTree(directory, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path file,
+                    BasicFileAttributes attributes) {
                 String entryName = directory.relativize(file).toString()
                         .replace(file.getFileSystem().getSeparator(), "/");
-                if (isScannedClass(entryName, acceptClass)) {
+                if (attributes.isRegularFile()
+                        && isScannedClass(entryName, acceptClass)) {
                     try (InputStream stream = Files.newInputStream(file)) {
                         readClass(stream, entryName).ifPresent(classes::add);
                     } catch (IOException e) {
-                        // A file can be removed while a compiler writes into
-                        // the folder, which says nothing about the others
                         warnUnreadable(file, e);
                     }
                 }
+                return FileVisitResult.CONTINUE;
             }
-        }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException e) {
+                // A file or folder can be removed while a compiler writes into
+                // the folder, which says nothing about the others
+                warnUnreadable(file, e);
+                return FileVisitResult.CONTINUE;
+            }
+        });
         return classes;
     }
 
