@@ -46,14 +46,23 @@ public enum ContentSecurityPolicyMode {
      */
     OFF,
     /**
-     * The application runs unchanged, but every call that would not work under
-     * a strict Content Security Policy is logged as a warning, with a stack
-     * trace that leads from the API to its caller. When the stack reaches no
-     * application code, such as for JavaScript that Flow sends while it writes
-     * the response, the trace does not reach the code that set the JavaScript,
-     * and the warning says so. A warning is logged once per call site, or, when
-     * a component reports what the JavaScript belongs to, once per call site
-     * and reported part, such as a chart option.
+     * The application runs unchanged, except for the calls described below.
+     * Every call that would not work under a strict Content Security Policy is
+     * logged as a warning, with a stack trace that leads from the API to its
+     * caller. When the stack reaches no application code, such as for
+     * JavaScript that Flow sends while it writes the response, the trace does
+     * not reach the code that set the JavaScript, and the warning says so. A
+     * warning is logged once per call site, or, when a component reports what
+     * the JavaScript belongs to, once per call site and reported part, such as
+     * a chart option.
+     * <p>
+     * One kind of call needs the bundle in this mode, as in the {@link #STRICT}
+     * mode: a call of a {@link com.vaadin.flow.js.JsDefinition} interface whose
+     * JavaScript the production bundle lacks. In the {@link #OFF} mode, some
+     * such calls are sent as strings instead, as described for
+     * {@link com.vaadin.flow.js.JsDefinition}. In this mode they fail in the
+     * browser, and the server logs an error that names the interface and how to
+     * get it into the bundle.
      * <p>
      * Vaadin also sends the policy of the {@link #STRICT} mode, with a new
      * nonce on the scripts of every index HTML response, but as a
