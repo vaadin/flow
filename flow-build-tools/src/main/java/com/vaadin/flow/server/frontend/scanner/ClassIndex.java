@@ -181,7 +181,8 @@ public record ClassIndex(Set<String> classNames,
                 if (e != null) {
                     // Listing stopped part way, the files visited before
                     // are kept
-                    warnUnreadable(dir, e);
+                    getLogger().warn("Unable to list all the classes in {}",
+                            dir, e);
                 }
                 return FileVisitResult.CONTINUE;
             }
