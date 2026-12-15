@@ -206,6 +206,34 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
                 TestUtil.readConfirmedRootValue(tree));
     }
 
+    @Test
+    void confirm_batchConfirmedInParts_nextBatchWaitsForLastPart() {
+        AsyncTestTree tree = new AsyncTestTree();
+        SignalCommand second = TestUtil.writeRootValueCommand("second");
+        SignalCommand third = TestUtil.writeRootValueCommand("third");
+        SignalCommand fourth = TestUtil.writeRootValueCommand("fourth");
+
+        tree.commitSingleCommand(TestUtil.writeRootValueCommand("first"));
+        tree.commitSingleCommand(second);
+        tree.commitSingleCommand(third);
+        tree.confirmSubmitted();
+        assertEquals(List.of(List.of(second, third)), tree.submitted);
+        tree.submitted.clear();
+
+        tree.commitSingleCommand(fourth);
+        tree.confirm(List.of(second));
+
+        assertEquals(List.of(), tree.submitted);
+        assertEquals(new StringNode("second"),
+                TestUtil.readConfirmedRootValue(tree));
+
+        tree.confirm(List.of(third));
+
+        assertEquals(List.of(List.of(fourth)), tree.submitted);
+        assertEquals(new StringNode("third"),
+                TestUtil.readConfirmedRootValue(tree));
+    }
+
     @ParameterizedTest
     @MethodSource("applicationFailures")
     void confirm_resultHandlerThrows_nextBatchSubmitted(Throwable failure) {
