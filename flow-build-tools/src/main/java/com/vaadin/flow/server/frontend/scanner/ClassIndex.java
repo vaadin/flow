@@ -54,11 +54,11 @@ import org.slf4j.LoggerFactory;
  * {@code Component} when only the classes of an application are scanned, are
  * read from the class loader given to
  * {@link #scan(ClassLoader, Predicate, URL...)}. The annotations of a class are
- * the ones {@link Class#getAnnotations()} would return: the annotations present
- * on the class and the {@link java.lang.annotation.Inherited} annotations of
- * its superclasses. In addition, they include the meta-annotations of those
- * annotations, where a meta-annotation on an inherited annotation counts only
- * if it is {@link java.lang.annotation.Inherited} too.
+ * the ones declared on it, including the ones not retained at runtime, and the
+ * {@link java.lang.annotation.Inherited} annotations of its superclasses. They
+ * also include the meta-annotations of those annotations, where a
+ * meta-annotation on an inherited annotation counts only if it is
+ * {@link java.lang.annotation.Inherited} too.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  *
@@ -116,7 +116,8 @@ public record ClassIndex(Set<String> classNames,
             }
         }
         return new ClassIndex(Collections.unmodifiableSet(scanned.keySet()),
-                annotatedClasses, subtypes);
+                Collections.unmodifiableMap(annotatedClasses),
+                Collections.unmodifiableMap(subtypes));
     }
 
     private static List<ClassData> readEntry(URL url,
@@ -205,8 +206,8 @@ public record ClassIndex(Set<String> classNames,
                     | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         } catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e) {
             // ASM rejects class files that are newer than it supports or that
-            // are malformed
-            getLogger().debug("Unable to read the class {}", source, e);
+            // are malformed, which leaves the class out of the scan
+            getLogger().warn("Unable to read the class {}", source, e);
             return Optional.empty();
         }
         return Optional.of(visitor.toClassData());

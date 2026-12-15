@@ -170,8 +170,70 @@ class ReflectionsClassFinderTest {
                 notExistingDir.toUri().toURL());
         // Verify scan completed successfully (returns empty set, not null)
         Set<Class<?>> result = finder.getAnnotatedClasses(NpmPackage.class);
-        assertNotNull(result,
+        assertTrue(result.isEmpty(),
                 "Scan should complete even with non-existing directory");
+    }
+
+    @Test
+    void getSubTypesOf_supertypeInRejectedPackage_subclassFound()
+            throws Exception {
+        Path sources = externalModules.resolve("rejected-super/src");
+        File buildDir = Files
+                .createDirectories(
+                        externalModules.resolve("rejected-super/target"))
+                .toFile();
+        writeSource(sources, "org.springframework.feature.ui", "SpringBase",
+                "public class SpringBase extends com.vaadin.flow.component.Component {}");
+        Path appSource = writeSource(sources, "com.vaadin.flow.test.app",
+                "AppComponent",
+                "public class AppComponent extends org.springframework.feature.ui.SpringBase {}");
+        // Shares a prefix with the rejected org.yaml package only
+        Path siblingSource = writeSource(sources, "org.yamlx", "YamlxComponent",
+                "public class YamlxComponent extends com.vaadin.flow.component.Component {}");
+        compile(appSource.toFile(), sources.toFile(), buildDir);
+        compile(siblingSource.toFile(), sources.toFile(), buildDir);
+
+        ReflectionsClassFinder finder = new ReflectionsClassFinder(
+                buildDir.toURI().toURL());
+
+        assertEquals(
+                List.of("com.vaadin.flow.test.app.AppComponent",
+                        "org.yamlx.YamlxComponent"),
+                toList(finder.getSubTypesOf(Component.class)));
+    }
+
+    @Test
+    void getAnnotatedClasses_metaAnnotation_found() throws Exception {
+        Path sources = externalModules.resolve("meta/src");
+        File buildDir = Files
+                .createDirectories(externalModules.resolve("meta/target"))
+                .toFile();
+        String pkg = "com.vaadin.flow.test.meta";
+        writeSource(sources, pkg, "Stereotype",
+                """
+                        @com.vaadin.flow.component.dependency.NpmPackage(value = "@vaadin/something", version = "1.0.0")
+                        @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                        public @interface Stereotype {}
+                        """);
+        Path annotated = writeSource(sources, pkg, "Annotated",
+                "@Stereotype public class Annotated {}");
+        compile(annotated.toFile(), sources.toFile(), buildDir);
+
+        ReflectionsClassFinder finder = new ReflectionsClassFinder(
+                buildDir.toURI().toURL());
+
+        assertEquals(List.of(pkg + ".Annotated", pkg + ".Stereotype"),
+                toList(finder.getAnnotatedClasses(NpmPackage.class)));
+    }
+
+    private Path writeSource(Path sources, String pkg, String className,
+            String body) throws IOException {
+        Path dir = Files
+                .createDirectories(sources.resolve(pkg.replace('.', '/')));
+        Path file = dir.resolve(className + ".java");
+        Files.writeString(file, "package " + pkg + ";\n\n" + body,
+                StandardCharsets.UTF_8);
+        return file;
     }
 
     @Test
