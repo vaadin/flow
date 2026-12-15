@@ -742,6 +742,39 @@ class EffectTest extends SignalTestBase {
     }
 
     @Test
+    void cachedReadsNoSignalAndThrowsNewException_effectNotReRunOnEveryRead() {
+        ValueSignal<Boolean> enabled = new ValueSignal<>(true);
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        AtomicInteger failures = new AtomicInteger();
+        Signal<Integer> cached = Signal.cached(() -> {
+            if (enabled.peek()) {
+                return source.get();
+            }
+            throw new IllegalStateException(
+                    "failure " + failures.incrementAndGet());
+        });
+        ArrayList<Object> invocations = new ArrayList<>();
+
+        new Effect(() -> {
+            try {
+                invocations.add(cached.get());
+            } catch (IllegalStateException e) {
+                invocations.add(String.valueOf(e.getMessage()));
+            }
+        });
+
+        enabled.set(false);
+        source.set(2);
+        // The listener stores "failure 1", the read in the effect gets the
+        // latest one
+        assertEquals(List.of(1, "failure 2"), invocations);
+
+        enabled.set(true);
+        source.set(4);
+        assertEquals(List.of(1, "failure 2", 4), invocations);
+    }
+
+    @Test
     void cachedReadsNoSignalWhileListened_effectRecovers() {
         ValueSignal<Boolean> enabled = new ValueSignal<>(true);
         ValueSignal<Integer> source = new ValueSignal<>(1);

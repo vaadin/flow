@@ -524,6 +524,46 @@ class ComputedSignalTest extends SignalTestBase {
     }
 
     @Test
+    void cached_readsNoSignalAndThrowsNewException_latestExceptionThrown() {
+        ValueSignal<Integer> source = new ValueSignal<>(1);
+        AtomicInteger failures = new AtomicInteger();
+        Signal<Integer> inner = Signal.cached(() -> {
+            if (source.peek() > 0) {
+                return source.get();
+            }
+            throw new IllegalStateException(
+                    "failure " + failures.incrementAndGet());
+        });
+        AtomicInteger outerCount = new AtomicInteger();
+        Signal<String> outer = Signal.cached(() -> {
+            outerCount.incrementAndGet();
+            try {
+                return "value " + inner.get();
+            } catch (IllegalStateException e) {
+                return String.valueOf(e.getMessage());
+            }
+        });
+
+        assertEquals("value 1", outer.peek());
+
+        source.set(-1);
+        assertEquals("failure 1",
+                assertThrows(IllegalStateException.class, inner::peek)
+                        .getMessage());
+        assertEquals("failure 2",
+                assertThrows(IllegalStateException.class, inner::peek)
+                        .getMessage());
+
+        assertEquals("failure 3", outer.peek());
+        assertEquals("failure 3", outer.peek());
+        assertEquals(2, outerCount.intValue());
+
+        source.set(2);
+        assertEquals(2, inner.peek());
+        assertEquals("value 2", outer.peek());
+    }
+
+    @Test
     void cached_readsNoSignalWhileFailing_dependentNotComputedOnEveryRead() {
         ValueSignal<Integer> source = new ValueSignal<>(1);
         Signal<Integer> inner = Signal

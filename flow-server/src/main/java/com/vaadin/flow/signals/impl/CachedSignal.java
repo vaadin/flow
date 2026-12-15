@@ -356,7 +356,10 @@ public class CachedSignal<T extends @Nullable Object>
                  * every read computes again until it succeeds, and a listener
                  * waits for the next write to them. While the computation keeps
                  * reading no signal, the stored state is kept, so that readers
-                 * are not invalidated on every read.
+                 * are not invalidated on every read. A new exception from the
+                 * computation is still thrown to the reader, but not stored:
+                 * each one is a change, so storing it would run listeners again
+                 * on every read.
                  */
                 if (state == null) {
                     if (holder[1] != null) {
@@ -367,6 +370,11 @@ public class CachedSignal<T extends @Nullable Object>
                             "A computing inner signal must read at least one other signal value.");
                 }
                 if (state.withoutUsage) {
+                    if (holder[1] != null) {
+                        return new CacheState(null, (Exception) holder[1],
+                                state.dependencies, state.cachedDependencies,
+                                true);
+                    }
                     return state;
                 }
                 Exception exception = holder[1] != null ? (Exception) holder[1]
