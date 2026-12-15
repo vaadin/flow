@@ -214,7 +214,9 @@ class ReflectionsClassFinderTest {
                 .createDirectories(externalModules.resolve("cycle/target"))
                 .toFile();
         String pkg = "com.vaadin.flow.test.cycle";
-        writeSource(sources, pkg, "CycB", "public class CycB {}");
+        writeSource(sources, pkg, "CycB",
+                "@com.vaadin.flow.component.dependency.NpmPackage(value = \"@vaadin/something\", version = \"1.0.0\")"
+                        + " public class CycB {}");
         Path cycA = writeSource(sources, pkg, "CycA",
                 "public class CycA extends CycB {}");
         compile(cycA.toFile(), sources.toFile(), buildDir);
@@ -229,7 +231,9 @@ class ReflectionsClassFinderTest {
         ReflectionsClassFinder finder = new ReflectionsClassFinder(
                 buildDir.toURI().toURL());
 
-        assertTrue(finder.shouldInspectClass(pkg + ".CycA"));
+        // CycA itself cannot be loaded, but the rest of the scan is there
+        assertEquals(List.of(pkg + ".CycB"),
+                toList(finder.getAnnotatedClasses(NpmPackage.class)));
     }
 
     @Test
