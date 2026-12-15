@@ -161,9 +161,8 @@ public interface ClickNotifier<T extends Component> extends Serializable {
     }
 
     /**
-     * The click count filters of {@link ClickNotifier}, as JavaScript snippets
-     * for {@link JsSnippets#of(Class)}, so that the browser does not compile
-     * them from a string.
+     * A click count filter, as a JavaScript snippet for
+     * {@link JsSnippets#of(Class)}. {@link ClickNotifier} no longer uses it.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      * 
