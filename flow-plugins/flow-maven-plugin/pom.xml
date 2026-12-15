@@ -71,13 +71,18 @@
         </exclusion>
       </exclusions>
     </dependency>
-    <!-- plexus-build-api 1.2.0 brings 4.0.0, and that is the only copy a consumer of this plugin
-         resolves, since maven-core is provided. The 4.x line dropped the xml classes maven-core
-         still calls, so the current 3.x is what works on both sides. -->
+    <!-- maven-core is provided, so this is the only copy a consumer of this plugin resolves.
+         The 4.x line moved the xml classes maven-core 3.x still calls into plexus-xml; its 3.x
+         line is the one for Maven 3 (4.x is for Maven 4). -->
     <dependency>
       <groupId>org.codehaus.plexus</groupId>
       <artifactId>plexus-utils</artifactId>
-      <version>3.6.2</version>
+      <version>4.3.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.codehaus.plexus</groupId>
+      <artifactId>plexus-xml</artifactId>
+      <version>3.1.2</version>
     </dependency>
 
     <dependency>
