@@ -374,6 +374,9 @@ public class DefaultApplicationConfigurationFactory
         try {
             return Files.isSameFile(folder.toPath(), other.toPath());
         } catch (IOException e) {
+            getLogger().debug(
+                    "Unable to compare folders '{}' and '{}' on the file system, comparing their paths instead",
+                    folder, other, e);
             return folder.getAbsoluteFile().equals(other.getAbsoluteFile());
         }
     }
@@ -383,6 +386,9 @@ public class DefaultApplicationConfigurationFactory
             return folder.toPath().toRealPath()
                     .startsWith(parent.toPath().toRealPath());
         } catch (IOException e) {
+            getLogger().debug(
+                    "Unable to resolve '{}' or '{}' on the file system, comparing their paths instead",
+                    folder, parent, e);
             return folder.toPath().toAbsolutePath().normalize()
                     .startsWith(parent.toPath().toAbsolutePath().normalize());
         }
@@ -428,7 +434,7 @@ public class DefaultApplicationConfigurationFactory
         return count;
     }
 
-    private Logger getLogger() {
+    private static Logger getLogger() {
         return LoggerFactory
                 .getLogger(DefaultApplicationConfigurationFactory.class);
     }

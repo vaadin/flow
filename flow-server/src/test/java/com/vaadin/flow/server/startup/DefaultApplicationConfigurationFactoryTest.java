@@ -617,14 +617,12 @@ class DefaultApplicationConfigurationFactoryTest {
     }
 
     private void mockJarTokenFile(ResourceProvider resourceProvider,
-            String jarName, String content)
-            throws IOException, MalformedURLException {
+            String jarName, String content) throws IOException {
         mockClassPathTokenFile(resourceProvider, jarName + "!/", content);
     }
 
     private void mockClassPathTokenFile(ResourceProvider resourceProvider,
-            String pathPrefix, String content)
-            throws IOException, MalformedURLException {
+            String pathPrefix, String content) throws IOException {
         when(resourceProvider
                 .getApplicationResources(VAADIN_SERVLET_RESOURCES + TOKEN_FILE))
                 .thenReturn(Collections
