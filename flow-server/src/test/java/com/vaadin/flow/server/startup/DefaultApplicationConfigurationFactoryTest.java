@@ -437,9 +437,9 @@ class DefaultApplicationConfigurationFactoryTest {
 
         mockClassPathTokenFiles(resourceProvider, mockTokenFileUrl(
                 "/opt/app.jar!/BOOT-INF/lib/addon.jar!/",
-                "{ \"productionMode\": true, \"externalStatsUrl\": \"http://addon/stats.json\" }"),
+                "{ \"externalStatsUrl\": \"http://addon/stats.json\" }"),
                 mockTokenFileUrl("/opt/app.jar!/",
-                        "{ \"productionMode\": true, \"externalStatsUrl\": \"http://application/stats.json\" }"));
+                        "{ \"externalStatsUrl\": \"http://application/stats.json\" }"));
 
         DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
         ApplicationConfiguration configuration = factory.create(context);
@@ -468,9 +468,9 @@ class DefaultApplicationConfigurationFactoryTest {
 
         mockClassPathTokenFiles(resourceProvider, mockTokenFileUrl(
                 "nested:/opt/app.jar/!BOOT-INF/lib/addon.jar!/",
-                "{ \"productionMode\": true, \"externalStatsUrl\": \"http://addon/stats.json\" }"),
+                "{ \"externalStatsUrl\": \"http://addon/stats.json\" }"),
                 mockTokenFileUrl("file:/opt/app.jar!/",
-                        "{ \"productionMode\": true, \"externalStatsUrl\": \"http://application/stats.json\" }"));
+                        "{ \"externalStatsUrl\": \"http://application/stats.json\" }"));
 
         DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
         ApplicationConfiguration configuration = factory.create(context);
@@ -613,7 +613,7 @@ class DefaultApplicationConfigurationFactoryTest {
 
     private void mockClassPathTokenFile(ResourceProvider resourceProvider,
             String content) throws IOException, MalformedURLException {
-        mockClassPathTokenFile(resourceProvider, "classes/", content);
+        mockClassPathTokenFile(resourceProvider, "foo.jar!/", content);
     }
 
     private void mockJarTokenFile(ResourceProvider resourceProvider,
