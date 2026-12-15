@@ -124,7 +124,8 @@ public interface DomListenerRegistration extends Registration {
      * {@link DomEvent#getEventData(DomEventData)}:
      *
      * <pre>
-     * DomEventData&lt;String&gt; label = JS.attribute("data-label");
+     * DomEventData&lt;String&gt; label = DomEventData
+     *         .closestAttribute("[data-label]", "data-label");
      * button.getElement()
      *         .addEventListener("click",
      *                 event -&gt; show(event.getEventData(label)))
@@ -221,6 +222,7 @@ public interface DomListenerRegistration extends Registration {
      * @return this registration, for chaining
      * @throws IllegalArgumentException
      *             if the string is not a property path
+     * @since 25.4
      */
     // A property path is never compiled or reported by setFilter(String)
     @SuppressForbidden
@@ -241,7 +243,7 @@ public interface DomListenerRegistration extends Registration {
      *
      * <pre>
      * field.getElement().addEventListener("keydown", event -&gt; submit())
-     *         .setFilterExpression(JS.isKey("Enter"));
+     *         .setFilterExpression(DomEventFilter.isKey("Enter"));
      * </pre>
      * <p>
      * The browser does not compile any JavaScript from a string, unlike with

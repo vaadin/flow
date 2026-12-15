@@ -909,6 +909,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 24.8
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyJson(String name, BaseJsonNode value) {
@@ -935,6 +936,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 4.0
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyBean(String name, Object value) {
