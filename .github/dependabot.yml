@@ -25,6 +25,12 @@ updates:
       # to be the next one, so the non-LTS 3.2 and 3.3 releases are skipped.
       - dependency-name: "tools.jackson*"
         versions: ["[3.2,3.4)"]
+      # Stay on Weld 6.x. Weld 7 implements CDI 5.0 (Jakarta EE 12), while
+      # Flow targets Jakarta EE 11 / CDI 4.1.
+      - dependency-name: "org.jboss.weld.se:*"
+        versions: [">= 7"]
+      - dependency-name: "org.jboss.weld.servlet:*"
+        versions: [">= 7"]
       # flow-maven-plugin stays on plexus-utils 3.x. The 4.x line moved the
       # XML classes that maven-core 3.x still calls into plexus-xml (see the
       # comment on the dependency in flow-plugins/flow-maven-plugin/pom.xml).
