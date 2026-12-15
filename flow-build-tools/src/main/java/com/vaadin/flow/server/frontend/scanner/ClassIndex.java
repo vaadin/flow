@@ -156,6 +156,10 @@ public record ClassIndex(Set<String> classNames,
                 if (isScannedClass(entryName, acceptClass)) {
                     try (InputStream stream = Files.newInputStream(file)) {
                         readClass(stream, entryName).ifPresent(classes::add);
+                    } catch (IOException e) {
+                        // A file can be removed while a compiler writes into
+                        // the folder, which says nothing about the others
+                        warnUnreadable(file, e);
                     }
                 }
             }
@@ -174,11 +178,17 @@ public record ClassIndex(Set<String> classNames,
                     try (InputStream stream = jarFile.getInputStream(entry)) {
                         readClass(stream, entry.getName())
                                 .ifPresent(classes::add);
+                    } catch (IOException e) {
+                        warnUnreadable(entry.getName(), e);
                     }
                 }
             }
         }
         return classes;
+    }
+
+    private static void warnUnreadable(Object source, Exception e) {
+        getLogger().warn("Unable to read the class {}", source, e);
     }
 
     private static boolean isScannedClass(String entryName,
@@ -209,7 +219,7 @@ public record ClassIndex(Set<String> classNames,
         } catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e) {
             // ASM rejects class files that are newer than it supports or that
             // are malformed, which leaves the class out of the scan
-            getLogger().warn("Unable to read the class {}", source, e);
+            warnUnreadable(source, e);
             return Optional.empty();
         }
         return Optional.of(visitor.toClassData());
