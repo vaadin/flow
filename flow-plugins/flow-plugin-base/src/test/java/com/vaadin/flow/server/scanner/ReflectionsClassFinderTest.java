@@ -166,7 +166,6 @@ class ReflectionsClassFinderTest {
     void notExistingDirectory_noExceptionThrown() throws Exception {
         Path notExistingDir = externalModules
                 .resolve(Path.of("not-existing", "target", "classes"));
-        // ClassGraph should handle non-existing directories gracefully
         ReflectionsClassFinder finder = new ReflectionsClassFinder(
                 notExistingDir.toUri().toURL());
         // Verify scan completed successfully (returns empty set, not null)
@@ -246,14 +245,26 @@ class ReflectionsClassFinderTest {
         // Component is only known as a supertype outside the scanned URLs
         assertFalse(finder.shouldInspectClass(Component.class.getName()));
 
-        // @Inherited is only known when the annotation type is scanned too
-        ReflectionsClassFinder finderWithFlowServer = new ReflectionsClassFinder(
-                classLoader, moduleUrl, NpmPackage.class.getProtectionDomain()
-                        .getCodeSource().getLocation());
+        // @Inherited is read from NpmPackage outside the scanned URLs
         assertEquals(expected,
-                toList(finderWithFlowServer
-                        .getAnnotatedClasses(NpmPackage.class)).stream()
-                        .filter(name -> name.startsWith(pkg)).toList());
+                toList(finder.getAnnotatedClasses(NpmPackage.class)));
+    }
+
+    @Test
+    void jarFile_classesFound() throws Exception {
+        String pkg = "com.vaadin.flow.test.jar";
+        File jarFile = externalModules.resolve("scanned-component.jar")
+                .toFile();
+        createTestJar(jarFile, "jar-scan", pkg, "JarComponent", "1.0.0");
+
+        try (ReflectionsClassFinder finder = new ReflectionsClassFinder(
+                jarFile.toURI().toURL())) {
+            List<String> expected = List.of(pkg + ".JarComponent");
+            assertEquals(expected,
+                    toList(finder.getSubTypesOf(Component.class)));
+            assertEquals(expected,
+                    toList(finder.getAnnotatedClasses(NpmPackage.class)));
+        }
     }
 
     private URL createRepeatableAnnotationTestModule() throws IOException {
