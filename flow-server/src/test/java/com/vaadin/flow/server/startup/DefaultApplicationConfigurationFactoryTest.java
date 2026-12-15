@@ -199,7 +199,7 @@ class DefaultApplicationConfigurationFactoryTest {
     }
 
     @Test
-    void create_developmentModeTokenFileInsideJarForAnotherProject_tokenFileIsIgnored()
+    void create_developmentModeTokenFileInsideJarForProjectNotOnThisMachine_tokenFileIsIgnored()
             throws IOException {
         VaadinContext context = mock(VaadinContext.class);
         VaadinConfig config = mock(VaadinConfig.class);
@@ -207,13 +207,15 @@ class DefaultApplicationConfigurationFactoryTest {
                 context);
 
         // A token file written by prepare-frontend and packaged into a
-        // dependency by mistake: it points to the folders of the machine that
-        // built the dependency and carries the Node version used there.
+        // dependency by mistake: it points to a project folder of the machine
+        // that built the dependency, which is not on this machine, and carries
+        // the Node version used there.
         String npmFolder = new File(temporaryFolder.toFile(), "other-project")
                 .getAbsolutePath().replace("\\", "\\\\");
         mockJarTokenFile(resourceProvider, "addon.jar",
                 "{ \"productionMode\": false, \"npmFolder\": \"" + npmFolder
-                        + "\", \"node.version\": \"v18.14.1\" }");
+                        + "\", \"node.version\": \"" + USABLE_NODE_VERSION
+                        + "\" }");
 
         DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
         ApplicationConfiguration configuration = factory.create(context);
@@ -448,6 +450,41 @@ class DefaultApplicationConfigurationFactoryTest {
                 configuration.getStringProperty(Constants.EXTERNAL_STATS_URL,
                         null),
                 "The token file of the application should be used instead of the one of a dependency");
+    }
+
+    @Test
+    void create_packagedApplicationWithIgnoredTokenFile_tokenFileOfDependencyIsNotUsed()
+            throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        when(resourceProvider
+                .getApplicationResource(FrontendUtils.VITE_GENERATED_CONFIG))
+                .thenReturn(new URL("file", "", -1,
+                        "/opt/app.jar!/BOOT-INF/lib/flow-server.jar!/"
+                                + FrontendUtils.VITE_GENERATED_CONFIG));
+
+        // The file of the application is from a development build whose
+        // project is not on this machine, so it is ignored
+        String missingProject = temporaryFolder.resolve("missing")
+                .toAbsolutePath().toString().replace("\\", "\\\\");
+        mockClassPathTokenFiles(resourceProvider, mockTokenFileUrl(
+                "/opt/app.jar!/BOOT-INF/lib/addon.jar!/",
+                "{ \"productionMode\": true, \"externalStatsUrl\": \"http://addon/stats.json\" }"),
+                mockTokenFileUrl("/opt/app.jar!/",
+                        "{ \"productionMode\": false, \"npmFolder\": \""
+                                + missingProject + "\" }"));
+
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+        ApplicationConfiguration configuration = factory.create(context);
+
+        assertNull(
+                configuration.getStringProperty(Constants.EXTERNAL_STATS_URL,
+                        null),
+                "The token file of a dependency should not take the place of the ignored one of the application");
+        assertFalse(configuration.isProductionMode());
     }
 
     @Test

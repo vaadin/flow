@@ -227,6 +227,14 @@ public class DefaultApplicationConfigurationFactory
                                 url -> countArchiveLevels(url.getPath())))
                         .toList()
                 : resources;
+        if (runningFromJar
+                && countArchiveLevels(candidates.get(0).getPath()) == 1) {
+            // The application has a file of its own, so a file of a
+            // dependency must not take its place even if it is ignored
+            candidates = candidates.stream()
+                    .filter(url -> countArchiveLevels(url.getPath()) == 1)
+                    .toList();
+        }
 
         for (URL candidate : candidates) {
             String content = FrontendUtils
