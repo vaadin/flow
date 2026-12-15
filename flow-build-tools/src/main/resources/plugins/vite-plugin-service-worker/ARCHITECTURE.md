@@ -99,6 +99,11 @@ knows everything:
     route while offline. It is the only response made frameable by the same
     origin (`allowSameOriginFraming`), in case a proxy or security filter adds
     `X-Frame-Options: DENY` to everything (#25504).
+- **POST requests** (UIDL, push and the unload beacon) go to the network
+  without reaching the worker, through a static route that the `install`
+  handler adds where the browser supports static routing. Chromium can
+  otherwise drop the unload beacon of a reloaded page, which leaves its UI
+  open on the server (#27586).
 - **Other requests** are served by the precache (cache-first), or
   network-first for `additionalNetworkFirstUrls`. In development mode, the
   same applies to `/VAADIN/*` on the server port.
