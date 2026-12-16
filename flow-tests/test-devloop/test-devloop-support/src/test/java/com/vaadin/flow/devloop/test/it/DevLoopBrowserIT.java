@@ -56,7 +56,7 @@ class DevLoopBrowserIT extends AbstractBrowserIT {
 
     @Override
     protected String getRootURL() {
-        return AbstractDevLoopIT.ROOT_URL;
+        return AbstractDevLoopIT.rootUrl(getDeploymentHostname());
     }
 
     @BeforeEach

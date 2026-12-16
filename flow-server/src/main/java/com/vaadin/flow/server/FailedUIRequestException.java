@@ -31,7 +31,7 @@ import com.vaadin.flow.component.UI;
  * directly can catch this exception and handle the original exception from
  * {@link #getCause()}.
  * 
- * @since 25.5
+ * @since 25.4
  */
 public final class FailedUIRequestException extends RuntimeException {
 

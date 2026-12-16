@@ -195,6 +195,13 @@ public class PushRequestHandler
                 VoidAnnotationProcessor.class.getName());
         atmosphere.addInitParameter(ApplicationConfig.PROPERTY_SESSION_SUPPORT,
                 "true");
+        // A push request never needs a new HTTP session: without one there is
+        // no Vaadin session to push to. Creating one for a request whose
+        // session has expired would hand the client a fresh session, which
+        // e.g. Spring Security may then fill with the expired session's
+        // authentication.
+        atmosphere.addInitParameter(ApplicationConfig.PROPERTY_SESSION_CREATE,
+                "false");
         atmosphere.addInitParameter(ApplicationConfig.MESSAGE_DELIMITER,
                 String.valueOf(PushConstants.MESSAGE_DELIMITER));
         // Disable Atmosphere's CorsInterceptor, which reflects any Origin with

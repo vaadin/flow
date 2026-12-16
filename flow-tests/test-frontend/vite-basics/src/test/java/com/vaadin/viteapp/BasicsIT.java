@@ -39,6 +39,59 @@ public class BasicsIT extends ViteDevModeIT {
     }
 
     @Test
+    public void devModeEntryPointLoadedWithoutInlineEventHandler() {
+        // A wrong URL in the import that loads it shows as a failed request
+        Assert.assertEquals("vite-devmode.ts should have been loaded", 200L,
+                executeScript("""
+                        return performance.getEntriesByType('resource')
+                            .find(entry => new URL(entry.name).pathname
+                                === '/VAADIN/generated/vite-devmode.ts')
+                            ?.responseStatus
+                        """));
+        // A Content Security Policy that only allows scripts with a nonce
+        // blocks inline event handlers
+        Assert.assertEquals(
+                "The scripts of the page should have no inline event handler",
+                "", executeScript(
+                        """
+                                return [...document.scripts]
+                                    .flatMap(script => [...script.attributes])
+                                    .filter(attribute => attribute.name.startsWith('on'))
+                                    .map(attribute => attribute.ownerElement.outerHTML)
+                                    .join('\\n')
+                                """));
+    }
+
+    @Test
+    public void usageStatisticsRunWithoutFunctionConstructor() {
+        // The development mode detector runs code that is left in a dev mode
+        // comment with new Function, which a strict Content Security Policy
+        // blocks. With the code taken out of the comment, it is not called.
+        Assert.assertEquals(
+                "The usage statistics should run without new Function",
+                "ran without new Function", executeScript("""
+                        // Something else may have run them already
+                        delete window.Vaadin.usageStatsChecker;
+                        const original = window.Function;
+                        let functionCalled = false;
+                        window.Function = function () {
+                            functionCalled = true;
+                            throw new Error('new Function called');
+                        };
+                        try {
+                            window.runUsageStatistics();
+                        } finally {
+                            window.Function = original;
+                        }
+                        if (functionCalled) {
+                            return 'new Function called';
+                        }
+                        return window.Vaadin.usageStatsChecker
+                            ? 'ran without new Function' : 'did not run';
+                        """));
+    }
+
+    @Test
     public void noTypescriptErrors() throws Exception {
         // Ensure the file was loaded
         Assert.assertEquals("good", executeScript("return window.bad()"));

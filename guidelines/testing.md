@@ -39,6 +39,33 @@ instead:
   An event already in flight can still land right after the stop marker
   appears in the DOM.
 
+## Testing client-side routing and history
+
+The cases to check are in the Testing section of
+[`CONVENTIONS.md`](../CONVENTIONS.md#testing). Each one has hidden a real bug:
+
+- **Back alone is not enough.** A fix that is right for one step back can drop
+  the entries ahead after a cancelled forward, or the entries in between after
+  a cancelled `history.go(-2)`. Assert what back and forward reach after the
+  cancel, not only the URL right after it.
+- **Reload.** The session history survives a reload and client memory does
+  not, so anything Flow left in an entry shows up only then.
+- **Quick repeats.** Two back presses within one server round trip
+  (`history.back(); setTimeout(() => history.back(), 20)`) run the server's
+  answer to the first against the state of the second.
+- **Query string and fragment.** A URL the code rebuilds instead of reading
+  it from the browser only differs from the original once it has a query or a
+  fragment.
+- **Both routers.** The test module decides the router, not the test. React
+  Router runs in `test-default`, vaadin-router in `test-vaadin-router`. Check
+  which router a module runs before counting its ITs as coverage for a mode;
+  a test that passes in the wrong module proves nothing about the other.
+- **Client-only decisions.** A guard that keeps code out of one router mode,
+  or decides how many steps to move, is client logic. A client-side test in
+  `flow-client/src/test/frontend/` can call the container's callbacks
+  directly and assert `history.state` and the URL, which an IT that only
+  compares URLs cannot.
+
 ## Waiting for a state
 
 When an assertion becomes a wait, a bare `TimeoutException` does not say what

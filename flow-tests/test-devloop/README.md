@@ -73,12 +73,12 @@ the missing file. Run spotless from the repository root instead, e.g.
 
 Pull request validation runs `test-devloop-spring` and `test-devloop-jetty`,
 the two fixtures listed in this aggregator's `<modules>`: one of each shape, and
-a restart takes seconds on both, so their suites fit in one IT shard. The other
-fixtures restart through a server of their own - up to two minutes a time on
-JBoss EAP - so they are in the `devloop-nightly` profile and run in the nightly
-build on bender.vaadin.com, for `main` and each maintenance branch that has the
-dev loop. Any Maven command that names one of them, `spotless:apply` included,
-needs `-Pdevloop-nightly`; the Formatter workflow passes it.
+a restart takes seconds on both, so each suite fits in an IT shard of its own.
+The other fixtures restart through a server of their own - up to two minutes a
+time on JBoss EAP - so they are in the `devloop-nightly` profile and run in the
+nightly build on bender.vaadin.com, for `main` and each maintenance branch that
+has the dev loop. Any Maven command that names one of them, `spotless:apply`
+included, needs `-Pdevloop-nightly`; the Formatter workflow passes it.
 
 ## Running
 
@@ -106,6 +106,13 @@ mvn -o -pl flow-tests/test-devloop/test-devloop-jetty/devloop-app -Pdevloop-mave
 
 `-Dit.test=` narrows both executions, so the named ITs run once with each
 compiler.
+
+The browser ITs use a local headless Chrome. To run them on a Selenium hub,
+as the other Flow ITs do in CI, add `-Dtest.use.hub=true` and
+`-Dcom.vaadin.testbench.Parameters.hubHostname=<hub>`. The browser then opens
+the application at this machine's site-local address rather than at
+`localhost`, so every fixture listens on all interfaces and passes
+`vaadin.devmode.hostsAllowed` to let that browser use the dev tools connection.
 
 Each fixture's README has the rest: what it pins and why, how to drive the loop
 by hand, and the patch-and-revert rule the ITs follow so that a failed run never

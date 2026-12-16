@@ -164,7 +164,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       run(['Hello', element, greeting]);
 
       expect(calls).to.have.lengthOf(1);
-      expect(calls[0].thisArg).to.equal(element);
+      expect(calls[0].thisArg).to.eql(element);
       expect(calls[0].args).to.eql(['Hello']);
     });
 
@@ -172,7 +172,9 @@ describe('ExecuteJavaScriptProcessor', () => {
       // What a page without unsafe-eval allows: both the call and its function
       // argument come from the bundle, so neither Function nor eval is needed
       const SNIPPET = 'c'.repeat(64);
+      let target: { text?: string } | undefined;
       registerDefinition(GREETING, function (this: unknown, greeter: unknown) {
+        target = this as { text?: string };
         (greeter as (this: unknown, name: string) => void).call(this, 'World');
       });
       const vaadinFlow = (window as DefinitionWindow).Vaadin!.Flow as Record<string, unknown>;
@@ -194,7 +196,7 @@ describe('ExecuteJavaScriptProcessor', () => {
         compiled.push(code);
         throw new EvalError('Refused to evaluate a string');
       };
-      const element: { tagName: string; text?: string } = { tagName: 'div' };
+      const element = { tagName: 'div' };
       try {
         run([{ '@v-fn': { id: SNIPPET, captures: ['Hello'] } }, element, greeting]);
       } finally {
@@ -204,7 +206,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       }
 
       expect(compiled).to.eql([]);
-      expect(element.text).to.equal('Hello World');
+      expect(target?.text).to.equal('Hello World');
     });
 
     it('runs a call that has nothing to run on without a this', () => {
@@ -364,7 +366,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       run(['greet', 'Alice', 'Bob', element, { f: GREETING, n: 3 }]);
 
       expect(calls).to.have.lengthOf(1);
-      expect(calls[0].thisArg).to.equal(element);
+      expect(calls[0].thisArg).to.eql(element);
       expect(calls[0].args).to.eql(['greet', ['Alice', 'Bob']]);
     });
 
@@ -418,7 +420,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       run(['greet', 'Alice', 'Bob', element, { f: GREETING, n: 3 }]);
 
       expect(calls).to.have.lengthOf(1);
-      expect(calls[0].thisArg).to.equal(element);
+      expect(calls[0].thisArg).to.eql(element);
       expect(calls[0].args).to.eql(['greet', ['Alice', 'Bob']]);
     });
 

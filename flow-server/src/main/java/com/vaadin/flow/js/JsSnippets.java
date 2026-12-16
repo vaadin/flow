@@ -19,6 +19,7 @@ import java.io.Serializable;
 import java.util.Objects;
 
 import com.vaadin.flow.dom.Element;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 
 /**
  * Marks an interface whose methods declare {@link JsSnippet snippets}:
