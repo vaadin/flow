@@ -395,11 +395,14 @@ public class NodeInstaller {
             try {
                 FileIOUtils.delete(tmpDirectory);
             } catch (IOException e) {
+                // The message of the exception itself asks to run the build
+                // again, which is not needed as Node.js is installed
+                Throwable reason = e.getCause() != null ? e.getCause() : e;
                 getLogger().warn(
                         "Node.js was installed, but its temporary directory {} "
-                                + "could not be deleted. It can be deleted by "
-                                + "hand once no process uses it.",
-                        tmpDirectory);
+                                + "could not be deleted: {}. It can be deleted "
+                                + "by hand once no process uses it.",
+                        tmpDirectory, reason.toString());
                 getLogger().debug("Failed to delete temporary directory {}",
                         tmpDirectory, e);
             }

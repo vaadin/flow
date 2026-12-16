@@ -177,6 +177,8 @@ class NodeInstallerTest {
                 : versionedNodeDir + "/bin/" + nodeExec;
         assertTrue(new File(targetDir, nodeInstallPath).exists(),
                 "node should have been installed");
+        assertTrue(new File(targetDir, versionedNodeDir + "/tmp").exists(),
+                "The temporary directory should have been left in place");
     }
 
     /**
