@@ -19,7 +19,7 @@ import jakarta.servlet.annotation.WebServlet;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.JavaArchive;
 import org.junit.jupiter.api.Test;
@@ -39,7 +39,7 @@ public class CustomVaadinServletLoadOnStartupTest {
     private static final String WARNING = "Vaadin Servlet needs to be eagerly loaded";
 
     @RegisterExtension
-    static final QuarkusUnitTest unitTest = new QuarkusUnitTest()
+    static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
             .setArchiveProducer(() -> ShrinkWrap.create(JavaArchive.class)
                     .addClass(LazyServlet.class))
             .setLogRecordPredicate(

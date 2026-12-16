@@ -71,6 +71,7 @@ public interface BlurNotifier<T extends Component> extends Serializable {
          *            <code>true</code> if the event originated from the client
          *            side, <code>false</code> otherwise
          * @see ComponentEvent
+         * @since 25.0.7
          */
         public BlurEvent(C source, boolean fromClient) {
             super(source, fromClient);
@@ -90,6 +91,7 @@ public interface BlurNotifier<T extends Component> extends Serializable {
          *            {@code event.target._nextBlurIsFromClient}, overrides
          *            {@code fromClient} when non-null
          * @see ComponentEvent
+         * @since 25.0.5
          */
         public BlurEvent(C source, boolean fromClient,
                 @EventData("event.target._nextBlurIsFromClient") Boolean eventFromClient) {

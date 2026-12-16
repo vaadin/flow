@@ -54,7 +54,7 @@ public class InMemoryUploadHandler
             } catch (IOException e) {
                 notifyError(event, e);
                 throw e;
-            } catch (RuntimeException e) {
+            } catch (Exception e) {
                 notifyError(event, new IOException(e));
                 throw e;
             }

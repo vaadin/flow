@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
@@ -52,7 +53,6 @@ import com.vaadin.flow.server.HandlerHelper;
 import com.vaadin.flow.server.RouteRegistry;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinServlet;
-import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.auth.AccessCheckDecision;
 import com.vaadin.flow.server.auth.AccessCheckResult;
@@ -95,6 +95,8 @@ public class RequestUtil {
 
     @Autowired(required = false)
     private FileRouterRequestUtil fileRouterRequestUtil;
+
+    private VaadinRolePrefixHolder rolePrefixHolder;
 
     private WebIconsRequestMatcher webIconsRequestMatcher;
 
@@ -266,11 +268,51 @@ public class RequestUtil {
         }
     }
 
+    /**
+     * Gets the authorities that grant access to the Hilla route of the request.
+     * <p>
+     * The route declares role names, like {@code @RolesAllowed} does, so they
+     * are prefixed with the role prefix in the same way as
+     * {@link HttpServletRequest#isUserInRole(String)} does in Spring Security.
+     * This keeps the check consistent with the filtering of the client-side
+     * routes, which uses {@code isUserInRole}.
+     */
     private Set<String> getHillaAllowedAuthorities(HttpServletRequest request) {
-        if (fileRouterRequestUtil != null) {
-            return fileRouterRequestUtil.getAllowedAuthorities(request);
+        if (fileRouterRequestUtil == null) {
+            return Collections.emptySet();
         }
-        return Collections.emptySet();
+        var roles = fileRouterRequestUtil.getAllowedAuthorities(request);
+        if (roles.isEmpty()) {
+            return roles;
+        }
+        var rolePrefix = getRolePrefix(request);
+        if (rolePrefix == null || rolePrefix.isEmpty()) {
+            return roles;
+        }
+        return roles.stream().map(role -> role.startsWith(rolePrefix) ? role
+                : (rolePrefix + role)).collect(Collectors.toSet());
+    }
+
+    @Autowired(required = false)
+    void setRolePrefixHolder(VaadinRolePrefixHolder rolePrefixHolder) {
+        this.rolePrefixHolder = rolePrefixHolder;
+    }
+
+    private String getRolePrefix(HttpServletRequest request) {
+        if (rolePrefixHolder == null) {
+            return "ROLE_";
+        }
+        if (!rolePrefixHolder.isSet()) {
+            // A prefix configured only on the filter chain is not known
+            // before a Vaadin request has run, but the request being
+            // authorized already carries it
+            rolePrefixHolder.resetRolePrefixFromServletRequest(request);
+        }
+        if (rolePrefixHolder.isSet()) {
+            return rolePrefixHolder.getRolePrefix();
+        }
+        // The default of SecurityContextHolderAwareRequestWrapper
+        return "ROLE_";
     }
 
     /**
@@ -609,9 +651,13 @@ public class RequestUtil {
 
     private static VaadinServletService getVaadinService(
             HttpServletRequest request) {
-        VaadinServlet servlet = new VaadinServletContext(
-                request.getServletContext()).getAttribute(VaadinServlet.class);
-        return servlet != null ? servlet.getService() : null;
+        // Read the servlet context directly: VaadinServletContext locks the
+        // context on every read, and several matchers run for each request.
+        Object servlet = request.getServletContext()
+                .getAttribute(VaadinServlet.class.getName());
+        return servlet instanceof VaadinServlet vaadinServlet
+                ? vaadinServlet.getService()
+                : null;
     }
 
     private Logger getLogger() {
