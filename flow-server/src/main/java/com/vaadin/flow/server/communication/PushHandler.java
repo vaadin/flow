@@ -44,6 +44,7 @@ import com.vaadin.flow.server.VaadinServletRequest;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.server.communication.ServerRpcHandler.InvalidUIDLSecurityKeyException;
+import com.vaadin.flow.server.communication.ServerRpcHandler.ResynchronizationRequiredException;
 import com.vaadin.flow.server.dau.DAUUtils;
 import com.vaadin.flow.server.dau.DauEnforcementException;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
@@ -163,6 +164,9 @@ public class PushHandler {
                                     .getMaxRequestBodySize(vaadinRequest)),
                     vaadinRequest);
             connection.push(false);
+        } catch (ResynchronizationRequiredException e) { // NOSONAR
+            // Resync on the client side, as the XHR path does
+            connection.pushResync();
         } catch (RequestBodyTooLargeException e) {
             getLogger().warn(
                     "Rejected a push message with a body larger than the "
