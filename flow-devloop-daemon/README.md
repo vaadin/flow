@@ -658,6 +658,26 @@ candidate's version and vendor are read from its own `release` file
 directory name — which is how `jbr-9` used to outrank `jbr-21`. The JBR closest above
 the requirement wins; failing that, the closest JDK, and the log says what that cost.
 
+**A JVM built for another platform is skipped**, and the log says so. A home directory
+shared with a machine of another OS, architecture or C library — a container
+bind-mounting the host's `~/.vaadin` — holds JVMs that cannot run here, and the closest
+version is as likely to be one of those as not. The `release` file's `OS_NAME` /
+`OS_ARCH` / `LIBC` are compared with this machine's, normalized first, since the two
+spell the same platform differently (`Darwin` / `Mac OS X`, `x86_64` / `amd64`).
+Another OS or C library (musl vs glibc) always rules a JVM out. Another architecture
+does only where the hardware cannot emulate it: arm64 macOS (Rosetta 2) and Windows
+run x86_64 JVMs, 64-bit Windows runs x86 ones, and x86_64 hardware runs no arm64 JVM.
+The machine's architecture is the hardware's, not the daemon JVM's `os.arch`, which
+reports `x86_64` when the daemon itself is emulated. macOS reads the hardware's from
+`sysctl`; Windows from `PROCESSOR_ARCHITEW6432` / `PROCESSOR_IDENTIFIER`. The machine's
+C library comes from the daemon JVM's own `release` file, or else from the installed
+dynamic loader (`ld-musl-*` or `ld-linux*`). It is unknown when both loaders or neither
+are installed. Any
+part a `release` file does not name, or that cannot be told for this machine, keeps
+the JVM a candidate.
+`vaadin.dev.javaHome` is never second-guessed: a JVM it names for another platform is
+still used, with a warning that the application will not start.
+
 ## The frontend leg
 
 `Frontend` owns it: where the frontend folder is, and what a change under it
