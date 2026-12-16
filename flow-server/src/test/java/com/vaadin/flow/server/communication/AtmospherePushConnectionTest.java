@@ -39,6 +39,7 @@ import com.vaadin.flow.server.MockVaadinSession;
 import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.communication.AtmospherePushConnection.PushMessage;
 import com.vaadin.flow.server.communication.AtmospherePushConnection.State;
+import com.vaadin.flow.shared.ApplicationConstants;
 import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.flow.shared.communication.PushMode;
 import com.vaadin.tests.util.MockUI;
@@ -135,6 +136,37 @@ public class AtmospherePushConnectionTest {
                 .readTree(sent.substring(prefix.length(), sent.length() - 1));
         Assert.assertTrue(message.toString(), message.get("meta")
                 .get(JsonConstants.META_SESSION_EXPIRED).asBoolean());
+    }
+
+    @Test
+    public void connect_deferredResync_isSentOnReconnectWithResyncFlag()
+            throws Exception {
+        connection.connectionLost();
+
+        vaadinSession.runWithLock(() -> {
+            connection.pushResync();
+            return null;
+        });
+        Mockito.verifyNoInteractions(broadcaster);
+
+        vaadinSession.runWithLock(() -> {
+            connection.connect(resource);
+            connection.push(true);
+            return null;
+        });
+
+        // The client ignores anything but a resync response while it waits
+        // for one, so the deferred response must still be a resync.
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        Mockito.verify(broadcaster, Mockito.times(2))
+                .broadcast(captor.capture(), ArgumentMatchers.eq(resource));
+        String resync = "\"" + ApplicationConstants.RESYNCHRONIZE_ID
+                + "\":true";
+        Assert.assertTrue(((PushMessage) captor.getAllValues().get(0)).message
+                .contains(resync));
+        Assert.assertFalse("Only the resync response is flagged",
+                ((PushMessage) captor.getAllValues().get(1)).message
+                        .contains(resync));
     }
 
     @Test

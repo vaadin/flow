@@ -42,12 +42,15 @@ import com.vaadin.flow.shared.communication.PushConstants;
 public class AtmospherePushConnection
         implements PushConnection, FragmentedMessageHolder {
 
-    private UI ui;
+    private final UI ui;
     private transient State state = State.DISCONNECTED;
     private transient AtmosphereResource resource;
     private transient FragmentedMessage incomingMessage;
     private transient Future<Object> outgoingMessage;
     private transient Object lock = new Object();
+    // The client ignores regular messages while it waits for a resync
+    // response, so a deferred resync response must keep its resync flag.
+    private transient boolean resyncPending;
     private AtomicBoolean disconnecting = new AtomicBoolean(false);
 
     /**
@@ -214,7 +217,7 @@ public class AtmospherePushConnection
                 }
                 try {
                     JsonNode response = new UidlWriter().createUidl(getUI(),
-                            async);
+                            async, resyncPending);
                     if (!isConnected()) {
                         // Creating the message ran pending tasks that
                         // destroyed the session. Closing the UI already pushed
@@ -225,11 +228,22 @@ public class AtmospherePushConnection
                         return;
                     }
                     sendMessage("for(;;);[" + response + "]");
+                    resyncPending = false;
                 } catch (Exception e) {
                     throw new RuntimeException("Push failed", e);
                 }
             }
         }
+    }
+
+    /**
+     * Sends the full UI state to the client, as a response to a client request
+     * to resynchronize. If not connected, defers it until a connection is
+     * established, like {@link #push(boolean)} does.
+     */
+    void pushResync() {
+        resyncPending = true;
+        push(false);
     }
 
     /**
