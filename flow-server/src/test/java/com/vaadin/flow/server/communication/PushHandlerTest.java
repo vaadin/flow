@@ -15,10 +15,13 @@
  */
 package com.vaadin.flow.server.communication;
 
+import jakarta.servlet.http.HttpSession;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringReader;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -28,8 +31,10 @@ import org.atmosphere.cpr.AtmosphereResource;
 import org.atmosphere.cpr.AtmosphereResource.TRANSPORT;
 import org.atmosphere.cpr.AtmosphereResourceEvent;
 import org.atmosphere.cpr.AtmosphereResponse;
+import org.atmosphere.cpr.Broadcaster;
 import org.junit.Assert;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import com.vaadin.flow.component.UI;
@@ -45,11 +50,78 @@ import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.VaadinSession;
+import com.vaadin.flow.server.communication.AtmospherePushConnection.PushMessage;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.shared.ApplicationConstants;
+import com.vaadin.flow.shared.communication.PushMode;
 import com.vaadin.tests.util.MockDeploymentConfiguration;
+import com.vaadin.tests.util.MockUI;
 
 public class PushHandlerTest {
+
+    @Test
+    public void onMessage_clientAsksToResynchronize_fullStateIsPushedWithResyncFlag()
+            throws Exception {
+        AtomicReference<UI> currentUi = new AtomicReference<>();
+        AtomicReference<VaadinSession> currentSession = new AtomicReference<>();
+        MockVaadinServletService service = new MockVaadinServletService() {
+            @Override
+            public VaadinSession findVaadinSession(VaadinRequest request) {
+                VaadinSession session = currentSession.get();
+                VaadinSession.setCurrent(session);
+                return session;
+            }
+
+            @Override
+            public UI findUI(VaadinRequest request) {
+                UI ui = currentUi.get();
+                UI.setCurrent(ui);
+                return ui;
+            }
+        };
+        MockVaadinSession session = new MockVaadinSession(service);
+        currentSession.set(session);
+
+        AtmosphereResource resource = Mockito.mock(AtmosphereResource.class);
+        AtmosphereRequest request = Mockito.mock(AtmosphereRequest.class);
+        HttpSession httpSession = Mockito.mock(HttpSession.class);
+        Mockito.when(httpSession.getAttributeNames())
+                .thenReturn(Collections.emptyEnumeration());
+        Mockito.when(request.getSession(true)).thenReturn(httpSession);
+        Broadcaster broadcaster = Mockito.mock(Broadcaster.class);
+        Mockito.when(resource.getRequest()).thenReturn(request);
+        Mockito.when(resource.getBroadcaster()).thenReturn(broadcaster);
+        Mockito.when(resource.uuid()).thenReturn("1");
+        Mockito.when(resource.transport()).thenReturn(TRANSPORT.WEBSOCKET);
+
+        session.runWithLock(() -> {
+            UI ui = new MockUI(session);
+            currentUi.set(ui);
+            ui.getPushConfiguration().setPushMode(PushMode.AUTOMATIC);
+            AtmospherePushConnection pushConnection = new AtmospherePushConnection(
+                    ui);
+            pushConnection.connect(resource);
+            ui.getInternals().setPushConnection(pushConnection);
+
+            String message = "{\"csrfToken\":\"" + ui.getCsrfToken()
+                    + "\",\"rpc\":[],\"syncId\":0,\"clientId\":0,\""
+                    + ApplicationConstants.RESYNCHRONIZE_ID + "\":true}";
+            Mockito.when(request.getReader())
+                    .thenReturn(reader(message.length() + "|" + message));
+            return null;
+        });
+
+        new PushHandler(service).onMessage(resource);
+
+        // Without the resync flag the client ignores the response while it
+        // waits for the resync, and the UI stops updating.
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        Mockito.verify(broadcaster).broadcast(captor.capture(),
+                Mockito.eq(resource));
+        String pushed = ((PushMessage) captor.getValue()).message;
+        Assert.assertTrue(pushed, pushed.contains(
+                "\"" + ApplicationConstants.RESYNCHRONIZE_ID + "\":true"));
+    }
 
     @Test
     public void onConnect_websocketTransport_requestStartIsCalledOnServiceInstance() {
@@ -389,6 +461,10 @@ public class PushHandlerTest {
         Assert.assertTrue(sessionIsSet.get());
 
         return service;
+    }
+
+    private static BufferedReader reader(String content) {
+        return new BufferedReader(new StringReader(content));
     }
 
     private VaadinServletService runTest(VaadinServletService service,
