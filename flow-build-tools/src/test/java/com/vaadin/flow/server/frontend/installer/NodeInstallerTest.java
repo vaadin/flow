@@ -38,6 +38,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
+import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendVersion;
 import com.vaadin.flow.internal.Platform;
 import com.vaadin.flow.server.frontend.FrontendTools;
@@ -48,6 +49,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 
@@ -137,6 +140,43 @@ class NodeInstallerTest {
                 "The downloaded archive should have been removed after it was unpacked");
         assertTrue(sourceArchive.exists(),
                 "Only the downloaded copy should be removed, not the download source");
+    }
+
+    /**
+     * On Windows another process, such as a virus scanner, may still hold a
+     * file of the unpacked archive open when the installer cleans up.
+     */
+    @Test
+    void installNode_temporaryDirectoryCannotBeDeleted_nodeIsInstalled()
+            throws IOException {
+        Platform platform = Platform.guess();
+        String nodeExec = platform.isWindows() ? "node.exe" : "node";
+        createDownloadableNodeArchive(platform, nodeArchivePrefix(platform));
+
+        File targetDir = new File(baseDir + "/installation");
+        NodeInstaller nodeInstaller = new NodeInstaller(targetDir,
+                Collections.emptyList())
+                .setNodeVersion(FrontendTools.DEFAULT_NODE_VERSION)
+                .setNodeDownloadRoot(new File(baseDir).toPath().toUri());
+
+        try (MockedStatic<FileIOUtils> fileIOUtils = mockStatic(
+                FileIOUtils.class, CALLS_REAL_METHODS)) {
+            fileIOUtils
+                    .when(() -> FileIOUtils.delete(argThat(
+                            (File file) -> "tmp".equals(file.getName()))))
+                    .thenThrow(new IOException("File in use"));
+
+            nodeInstaller.install();
+        } catch (InstallationException e) {
+            throw new IllegalStateException("Failed to install Node", e);
+        }
+
+        String versionedNodeDir = "node-" + FrontendTools.DEFAULT_NODE_VERSION;
+        String nodeInstallPath = platform.isWindows()
+                ? versionedNodeDir + "/" + nodeExec
+                : versionedNodeDir + "/bin/" + nodeExec;
+        assertTrue(new File(targetDir, nodeInstallPath).exists(),
+                "node should have been installed");
     }
 
     /**
