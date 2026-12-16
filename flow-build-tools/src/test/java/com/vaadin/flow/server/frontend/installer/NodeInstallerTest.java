@@ -19,6 +19,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -36,7 +37,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.helpers.MessageFormatter;
 
 import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendVersion;
@@ -53,6 +58,8 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 class NodeInstallerTest {
 
@@ -159,17 +166,41 @@ class NodeInstallerTest {
                 .setNodeVersion(FrontendTools.DEFAULT_NODE_VERSION)
                 .setNodeDownloadRoot(new File(baseDir).toPath().toUri());
 
+        String lockedFile = new File(baseDir, "node.exe").getAbsolutePath();
+        IOException deletionFailure = new IOException(
+                "Failed to delete " + lockedFile + ". Run the build again.",
+                new FileSystemException(lockedFile, null, "File in use"));
+        Logger logger = spy(Logger.class);
+
         try (MockedStatic<FileIOUtils> fileIOUtils = mockStatic(
-                FileIOUtils.class, CALLS_REAL_METHODS)) {
+                FileIOUtils.class, CALLS_REAL_METHODS);
+                MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                        LoggerFactory.class, CALLS_REAL_METHODS)) {
             fileIOUtils
                     .when(() -> FileIOUtils.delete(argThat(
                             (File file) -> "tmp".equals(file.getName()))))
-                    .thenThrow(new IOException("File in use"));
+                    .thenThrow(deletionFailure);
+            loggerFactory.when(() -> LoggerFactory.getLogger("NodeInstaller"))
+                    .thenReturn(logger);
 
             nodeInstaller.install();
         } catch (InstallationException e) {
             throw new IllegalStateException("Failed to install Node", e);
         }
+
+        ArgumentCaptor<String> format = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object> directory = ArgumentCaptor
+                .forClass(Object.class);
+        ArgumentCaptor<Object> reason = ArgumentCaptor.forClass(Object.class);
+        verify(logger).warn(format.capture(), directory.capture(),
+                reason.capture());
+        String message = MessageFormatter.format(format.getValue(),
+                directory.getValue(), reason.getValue()).getMessage();
+        assertTrue(message.contains(lockedFile + ": File in use"),
+                "The warning should name the locked file: " + message);
+        assertFalse(message.contains("Run the build again"),
+                "The warning should not ask to run the build again: "
+                        + message);
 
         String versionedNodeDir = "node-" + FrontendTools.DEFAULT_NODE_VERSION;
         String nodeInstallPath = platform.isWindows()
