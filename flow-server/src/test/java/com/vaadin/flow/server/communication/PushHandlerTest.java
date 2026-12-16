@@ -88,6 +88,7 @@ public class PushHandlerTest {
         Mockito.when(resource.transport()).thenReturn(TRANSPORT.WEBSOCKET);
 
         session.runWithLock(() -> {
+            session.setConfiguration(service.getDeploymentConfiguration());
             UI ui = new MockUI(session);
             currentUi.set(ui);
             ui.getPushConfiguration().setPushMode(PushMode.AUTOMATIC);
