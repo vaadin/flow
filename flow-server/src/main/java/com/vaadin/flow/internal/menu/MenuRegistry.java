@@ -392,7 +392,7 @@ public class MenuRegistry {
                         "{} Showing {} as a root menu entry.", e.getMessage(),
                         navigationTarget.getName(), e);
                 return Optional.empty();
-            } catch (RuntimeException e) {
+            } catch (Exception e) {
                 // The menu has no route parameters to offer, so a resolver
                 // that requires one fails here. Treat that as "no parent"
                 // rather than failing the whole menu. Any other failure, such
