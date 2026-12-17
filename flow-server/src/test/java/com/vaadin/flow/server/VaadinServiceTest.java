@@ -56,6 +56,7 @@ import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.AppShellConfigurator;
+import com.vaadin.flow.component.page.ExtendedClientDetails;
 import com.vaadin.flow.di.Instantiator;
 import com.vaadin.flow.di.InstantiatorFactory;
 import com.vaadin.flow.di.Lookup;
@@ -1094,6 +1095,43 @@ class VaadinServiceTest {
     }
 
     @Test
+    void cleanupSession_heartbeatDisabled_browserTabIsKept() {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setHeartbeatInterval(0);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration);
+        WrappedSession wrappedSession = mock(WrappedSession.class);
+        MockVaadinSession session = new MockVaadinSession(service) {
+            @Override
+            public WrappedSession getSession() {
+                return wrappedSession;
+            }
+        };
+        AtomicInteger destroyed = new AtomicInteger();
+        AtomicInteger temporaryDestroyed = new AtomicInteger();
+        session.lock();
+        try {
+            UI closedUI = addUI(session, 1);
+            BrowserTab.get(closedUI)
+                    .addDestroyListener(tab -> destroyed.incrementAndGet());
+            closedUI.close();
+            // A UI that never reported its window name, like an embedded web
+            // component, leaves a tab that no other UI can use
+            UI embeddedUI = addUI(session, 2, null);
+            BrowserTab.get(embeddedUI).addDestroyListener(
+                    tab -> temporaryDestroyed.incrementAndGet());
+            embeddedUI.close();
+
+            service.cleanupSession(session);
+
+            assertEquals(0, destroyed.get());
+            assertEquals(1, temporaryDestroyed.get());
+        } finally {
+            session.unlock();
+        }
+    }
+
+    @Test
     void removeFromHttpSession_setExplicitSessionCloseAttribute()
             throws ServiceException {
         WrappedSession httpSession = mock(WrappedSession.class);
@@ -1386,12 +1424,20 @@ class VaadinServiceTest {
     }
 
     private static UI addUI(VaadinSession session, int uiId) {
+        return addUI(session, uiId, "tab-" + uiId);
+    }
+
+    private static UI addUI(VaadinSession session, int uiId,
+            String windowName) {
         UI ui = new UI() {
             @Override
             public int getUIId() {
                 return uiId;
             }
         };
+        ExtendedClientDetails details = mock(ExtendedClientDetails.class);
+        when(details.getWindowName()).thenReturn(windowName);
+        ui.getInternals().setExtendedClientDetails(details);
         ui.getInternals().setSession(session);
         session.addUI(ui);
         return ui;
