@@ -68,8 +68,9 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link Element#executeJs(Class)} or {@link JsSnippets#of(Class)}, throws an
  * {@link IllegalStateException} that names the definition. In the
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} mode, the
- * server logs that error once, and a call fails in the browser unless it is
- * sent as a string, as described next.
+ * calls that can be sent as strings, as described next, still run. For any
+ * other definition, the server logs the same message as an error once, and its
+ * calls fail in the browser.
  * <p>
  * In production mode with the Content Security Policy mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, some calls

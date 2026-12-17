@@ -1303,6 +1303,16 @@ class JsDefinitionProxyTest {
         return Set.copyOf(ids.getValue().get());
     }
 
+    @SuppressWarnings("unchecked")
+    private static Set<String> captureRequiredIds(
+            MockedStatic<BundleUtils> bundleUtils, Class<?> definition) {
+        ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
+                .forClass(Supplier.class);
+        bundleUtils.verify(() -> BundleUtils
+                .requireJsFunctionsBundled(eq(definition), ids.capture()));
+        return Set.copyOf(ids.getValue().get());
+    }
+
     @JsDefinition
     interface ContextJs extends JsInvokers {
         @JsExpression("console.log($executionContext);")
@@ -1385,6 +1395,9 @@ class JsDefinitionProxyTest {
                     never());
             bundleUtils.verify(() -> BundleUtils
                     .checkJsFunctionsBundled(eq(ImportingJs.class), any()));
+            bundleUtils.verify(
+                    () -> BundleUtils.requireJsFunctionsBundled(any(), any()),
+                    never());
         } finally {
             CurrentInstance.clearAll();
         }
@@ -1394,7 +1407,7 @@ class JsDefinitionProxyTest {
     @EnumSource(value = ContentSecurityPolicyMode.class, names = { "WARN",
             "STRICT" })
     void create_productionModeWithPolicy_requiresTheBundleForEveryProxy(
-            ContentSecurityPolicyMode mode) {
+            ContentSecurityPolicyMode mode) throws NoSuchMethodException {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
         when(configuration.isProductionMode()).thenReturn(true);
@@ -1421,10 +1434,21 @@ class JsDefinitionProxyTest {
             }
             assertSame(missing, assertThrows(IllegalStateException.class,
                     () -> JsDefinitionProxy.createSnippets(LoggerJs.class)));
+            assertThrows(IllegalStateException.class,
+                    () -> JsDefinitionProxy.create(FocusFallbacks.class,
+                            JsDefinitionProxy.Role.ELEMENT, call -> null));
 
             bundleUtils.verify(() -> BundleUtils
                     .requireJsFunctionsBundled(eq(GreeterJs.class), any()),
                     times(2));
+            bundleUtils.verify(() -> BundleUtils
+                    .requireJsFunctionsBundled(eq(LoggerJs.class), any()));
+            // Checks the identifiers that the calls are sent with
+            Method focus = FocusFallbacks.class.getMethod("focus");
+            assertEquals(
+                    Set.of(JsStringFallbacks.functionId(FocusFallbacks.class,
+                            focus)),
+                    captureRequiredIds(bundleUtils, FocusFallbacks.class));
             bundleUtils.verify(
                     () -> BundleUtils.checkJsFunctionsBundled(any(), any()),
                     never());

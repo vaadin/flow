@@ -16,8 +16,11 @@
 package com.vaadin.flow.internal;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -212,14 +215,19 @@ class BundleUtilsTest {
             BundleUtils.requireJsFunctionsBundled(CarriedJs.class,
                     () -> List.of("f00d"));
 
-            // Logging the error once does not stop the next proxy
-            BundleUtils.checkJsFunctionsBundled(RequiredJs.class,
-                    () -> List.of("dead"));
+            // Logging the error once does not stop the next proxy, and the
+            // identifiers are collected once for both
+            AtomicInteger collected = new AtomicInteger();
+            Supplier<Collection<String>> ids = () -> {
+                collected.incrementAndGet();
+                return List.of("dead");
+            };
+            BundleUtils.checkJsFunctionsBundled(RequiredJs.class, ids);
             for (int i = 0; i < 2; i++) {
                 IllegalStateException exception = assertThrows(
                         IllegalStateException.class,
                         () -> BundleUtils.requireJsFunctionsBundled(
-                                RequiredJs.class, () -> List.of("dead")));
+                                RequiredJs.class, ids));
                 assertTrue(
                         exception.getMessage()
                                 .startsWith(RequiredJs.class.getName()
@@ -230,6 +238,7 @@ class BundleUtilsTest {
                                 .contains("@Uses(RequiredJs.class)"),
                         exception.getMessage());
             }
+            assertEquals(1, collected.get());
         });
     }
 
