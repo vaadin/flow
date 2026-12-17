@@ -595,7 +595,7 @@ public record JsCall(Class<?> definitionType, String methodName,
     /**
      * Runs this call on an implementation of the JavaScript definition, which
      * is how a driver of the client side reproduces it without running the
-     * JavaScript.
+     * JavaScript. The definition does not have to be public.
      *
      * @param implementation
      *            an implementation of {@link #definitionType()}, not
@@ -606,15 +606,19 @@ public record JsCall(Class<?> definitionType, String methodName,
      *             if the implementation does not implement
      *             {@link #definitionType()}
      */
+    // S3011: a definition does not have to be public, and an implementation
+    // in its package, such as a tester, implements one that is not
+    @SuppressWarnings("java:S3011")
     public Object invokeOn(Object implementation) {
         if (!definitionType.isInstance(implementation)) {
             throw new IllegalArgumentException(
                     implementation.getClass().getName() + " does not implement "
                             + definitionType.getName());
         }
+        Method method = resolveMethod().method();
+        method.trySetAccessible();
         try {
-            return resolveMethod().method().invoke(implementation,
-                    arguments.toArray());
+            return method.invoke(implementation, arguments.toArray());
         } catch (IllegalAccessException | InvocationTargetException e) {
             Throwable cause = e instanceof InvocationTargetException
                     ? e.getCause()

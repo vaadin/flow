@@ -620,6 +620,29 @@ class JsDefinitionProxyTest {
     }
 
     @Test
+    void create_callOfAPackagePrivateDefinition_runsOnAnImplementation() {
+        // A driver of the client side in the package of the definition, such
+        // as a tester, replays the call on its own implementation
+        proxy(GreeterJs.class).showGreeting("Hello");
+        List<String> greetings = new ArrayList<>();
+        GreeterJs implementation = new GreeterJs() {
+            @Override
+            public void showGreeting(String greeting) {
+                greetings.add(greeting);
+            }
+
+            @Override
+            public PendingJavaScriptResult readValue() {
+                throw new UnsupportedOperationException();
+            }
+        };
+
+        calls.get(0).invokeOn(implementation);
+
+        assertEquals(List.of("Hello"), greetings);
+    }
+
+    @Test
     void create_methodDeclaringAResult_answersWithWhatRanIt() {
         assertSame(result, proxy(GreeterJs.class).readValue(),
                 "a method that declares a result answers with the pending one");
