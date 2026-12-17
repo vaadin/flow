@@ -1066,16 +1066,28 @@ class VaadinServiceTest {
                     tab -> reloadedTabDestroyed.incrementAndGet());
             reloadedUI.getInternals().setLastHeartbeatTimestamp(now - 25_000);
             reloadedUI.close();
-            // A UI closed as inactive in this pass takes its tab along
+            // A UI closed as inactive in this pass takes its tab along, after
+            // the UI is detached so that its detach listeners still find it
             UI inactiveUI = addUI(session, 2);
             inactiveUI.getInternals().setLastHeartbeatTimestamp(now - 35_000);
-            BrowserTab.get(inactiveUI).addDestroyListener(
+            BrowserTab inactiveTab = BrowserTab.get(inactiveUI);
+            inactiveTab.addDestroyListener(
                     tab -> inactiveTabDestroyed.incrementAndGet());
+            List<BrowserTab> tabsAtDetach = new ArrayList<>();
+            inactiveUI.addDetachListener(event -> {
+                assertEquals(0, inactiveTabDestroyed.get());
+                tabsAtDetach.add(BrowserTab.get(inactiveUI));
+            });
+            AtomicInteger tabsCreated = new AtomicInteger();
+            service.addBrowserTabInitListener(
+                    event -> tabsCreated.incrementAndGet());
 
             service.cleanupSession(session);
 
             assertEquals(0, reloadedTabDestroyed.get());
             assertEquals(1, inactiveTabDestroyed.get());
+            assertEquals(List.of(inactiveTab), tabsAtDetach);
+            assertEquals(0, tabsCreated.get());
         } finally {
             session.unlock();
         }

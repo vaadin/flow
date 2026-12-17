@@ -27,6 +27,8 @@ import java.io.Serializable;
  * the same browser tab does not create a new browser tab, which makes this the
  * place for initializing the state of a browser tab and registering its cleanup
  * with {@link BrowserTab#addDestroyListener}.
+ * <p>
+ * The listener runs with the session lock held.
  *
  * @see VaadinService#addBrowserTabInitListener(BrowserTabInitListener)
  */

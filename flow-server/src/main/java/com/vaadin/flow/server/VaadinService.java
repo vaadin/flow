@@ -1005,7 +1005,8 @@ public abstract class VaadinService implements Serializable {
 
     /**
      * Adds a listener that gets notified once for each new browser tab, before
-     * any route target or layout of the first UI in the tab is created.
+     * any route target or layout of the first UI in the tab is created. The
+     * listener runs with the session lock held.
      *
      * @param listener
      *            the browser tab initialization listener
@@ -1879,11 +1880,10 @@ public abstract class VaadinService implements Serializable {
     void cleanupSession(VaadinSession session) {
         if (isSessionActive(session)) {
             closeInactiveUIs(session);
-            // Before the closed UIs are removed, so that their last heartbeat
-            // still counts for the browser tab they were loaded in
+            BrowserTab.updateLastActive(session);
+            removeClosedUIs(session);
             BrowserTab.destroyInactiveTabs(session,
                     1000L * getHeartbeatTimeout());
-            removeClosedUIs(session);
         } else {
             if (session.getState() == VaadinSessionState.OPEN) {
                 closeSession(session);

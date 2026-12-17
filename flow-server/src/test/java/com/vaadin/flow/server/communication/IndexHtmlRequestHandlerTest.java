@@ -62,6 +62,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.experimental.Feature;
 import com.vaadin.experimental.FeatureFlags;
+import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.component.page.ColorScheme;
@@ -71,9 +72,11 @@ import com.vaadin.flow.internal.ContentSecurityPolicyNonceProvider;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.UsageStatistics;
 import com.vaadin.flow.internal.menu.MenuRegistry;
+import com.vaadin.flow.internal.nodefeature.ReturnChannelMap;
 import com.vaadin.flow.router.QueryParameters;
 import com.vaadin.flow.server.AppShellRegistry;
 import com.vaadin.flow.server.BootstrapHandler;
+import com.vaadin.flow.server.BrowserTab;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.HandlerHelper;
@@ -100,6 +103,7 @@ import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_FRAME_OPTI
 import static com.vaadin.flow.server.InitParameters.THEMED_HTML;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -839,6 +843,31 @@ public class IndexHtmlRequestHandlerTest {
         Element initialUidlScript = findScript(scripts,
                 INITIAL_UIDL_SEARCH_STRING);
         assertEquals("", initialUidlScript.attr("initial"));
+    }
+
+    @Test
+    public void eagerServerLoad_reportedWindowName_namesBrowserTab()
+            throws IOException {
+        deploymentConfiguration.setEagerServerLoad(true);
+
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        // The page request has no window name, so the UI starts with a
+        // temporary browser tab and asks the browser for the window name
+        UI ui = UI.getCurrent();
+        BrowserTab tab = ComponentUtil.getData(ui, BrowserTab.class);
+        assertNotNull(tab);
+        assertNotEquals("tab-a", tab.getId());
+
+        ObjectNode details = JacksonUtils.createObjectNode();
+        details.put("v-sw", "1");
+        details.put("v-wn", "tab-a");
+        ui.getInternals().getStateTree().getRootNode()
+                .getFeature(ReturnChannelMap.class).get(0)
+                .invoke(JacksonUtils.createArrayNode().add(details));
+
+        assertEquals("tab-a", tab.getId());
     }
 
     @Test

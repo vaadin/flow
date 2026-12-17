@@ -80,7 +80,16 @@ import com.vaadin.flow.shared.Registration;
  * from a payment provider or a login service, starts a new browser tab.</li>
  * <li>Application code that assigns {@code window.name}, or opens the
  * application with a named target, changes the identity of the tab.</li>
- * <li>When the window name of a UI is not known, which is the case for
+ * <li>When the server creates a UI before the browser has reported its window
+ * name, the UI starts with a temporary browser tab of its own. This happens
+ * when
+ * {@link com.vaadin.flow.function.DeploymentConfiguration#isEagerServerLoad()
+ * eager server load} renders the first view in the response to the page
+ * request. The browser reports the window name right after the page has loaded.
+ * If the window already has a browser tab, the UI then moves to it and the
+ * temporary browser tab is destroyed, so its attributes are lost. Otherwise the
+ * temporary browser tab becomes the browser tab of the window.</li>
+ * <li>When the window name of a UI is never reported, which is the case for
  * applications that are only embedded as web components, the browser tab lives
  * only as long as that one UI.</li>
  * </ul>
@@ -110,7 +119,10 @@ public final class BrowserTab implements Serializable {
 
     private final VaadinSession session;
 
-    private final String id;
+    private String id;
+
+    // Created for a UI whose window name was not known yet
+    private boolean temporary;
 
     private final Map<String, Object> attributes = new HashMap<>();
 
@@ -148,6 +160,12 @@ public final class BrowserTab implements Serializable {
      * Gets the browser tab that the given UI is loaded in. Creates the browser
      * tab if none of the UIs in the tab has used it yet, and notifies the
      * {@link BrowserTabInitListener}s of the service about it.
+     * <p>
+     * If the window name of the UI is not known yet, the UI gets a temporary
+     * browser tab of its own. Once the window name is known, this method
+     * returns the browser tab of that window instead. The temporary browser tab
+     * becomes that browser tab if the window has none yet, and is otherwise
+     * destroyed.
      *
      * @param ui
      *            the UI to get the browser tab for, not {@code null}
@@ -167,12 +185,16 @@ public final class BrowserTab implements Serializable {
 
     private static BrowserTab getLocked(VaadinSession session, UI ui) {
         BrowserTab tab = findTab(session, ui);
+        String windowName = getWindowName(ui);
+        if (tab != null && tab.temporary && windowName != null) {
+            tab = moveToWindow(session, ui, tab, windowName);
+        }
         if (tab == null) {
-            String windowName = getWindowName(ui);
             tab = new BrowserTab(session,
                     windowName == null ? UUID.randomUUID().toString()
                             : windowName,
                     ui.getInternals().getLastHeartbeatTimestamp());
+            tab.temporary = windowName == null;
             getOrCreateRegistry(session).tabs.put(tab.id, tab);
             ComponentUtil.setData(ui, BrowserTab.class, tab);
             VaadinService service = session.getService();
@@ -184,10 +206,28 @@ public final class BrowserTab implements Serializable {
         return tab;
     }
 
+    private static BrowserTab moveToWindow(VaadinSession session, UI ui,
+            BrowserTab temporaryTab, String windowName) {
+        Registry registry = getOrCreateRegistry(session);
+        registry.tabs.remove(temporaryTab.id);
+        BrowserTab windowTab = registry.tabs.get(windowName);
+        if (windowTab == null) {
+            temporaryTab.id = windowName;
+            temporaryTab.temporary = false;
+            registry.tabs.put(windowName, temporaryTab);
+            return temporaryTab;
+        }
+        // The destroy listeners of the temporary tab see the UI in its window
+        ComponentUtil.setData(ui, BrowserTab.class, windowTab);
+        temporaryTab.destroy();
+        return windowTab;
+    }
+
     /**
      * Gets the id of this browser tab. The id is the {@code window.name} of the
-     * browser window, or a random value if the window name of the UI that
-     * created the browser tab was not known.
+     * browser window. A temporary browser tab, created while the window name of
+     * its UI was not known, has a random id until it becomes the browser tab of
+     * the window, see {@link #get(UI)}.
      *
      * @return the id of this browser tab, not {@code null}
      */
@@ -296,14 +336,17 @@ public final class BrowserTab implements Serializable {
     }
 
     /**
-     * Adds a listener that is run when this browser tab is destroyed, either
-     * because none of its UIs has been active for the heartbeat timeout or
-     * because the session is destroyed. The listener receives the destroyed
+     * Adds a listener that is run when this browser tab is destroyed: when none
+     * of its UIs has been active for the heartbeat timeout, when the session is
+     * destroyed, or when a temporary browser tab is replaced by the browser tab
+     * of its window, see {@link #get(UI)}. The listener receives the destroyed
      * browser tab, whose attributes can still be read, but not changed, while
      * the listeners run. Use the given browser tab rather than
      * {@link #getCurrent()}, which returns the browser tab of the UI of the
      * request that happens to run the cleanup, or {@code null} when the session
      * is being destroyed.
+     * <p>
+     * The listener runs with the session lock held.
      *
      * @param listener
      *            the listener to add, not {@code null}
@@ -323,8 +366,31 @@ public final class BrowserTab implements Serializable {
     }
 
     /**
-     * Destroys the browser tabs of the given session that have no open UI and
-     * whose UIs have not been active for the given time.
+     * Records the last heartbeat of each UI of the given session as activity of
+     * its browser tab. Call this before closed UIs are removed from the
+     * session, so that their last heartbeat still counts for their browser tab.
+     *
+     * @param session
+     *            the session to clean up, locked
+     */
+    static void updateLastActive(VaadinSession session) {
+        if (session.getAttribute(Registry.class) == null) {
+            return;
+        }
+        for (UI ui : session.getUIs()) {
+            BrowserTab tab = findTab(session, ui);
+            if (tab != null) {
+                tab.lastActiveTimestamp = Math.max(tab.lastActiveTimestamp,
+                        ui.getInternals().getLastHeartbeatTimestamp());
+            }
+        }
+    }
+
+    /**
+     * Destroys the browser tabs of the given session that have no UI in the
+     * session and have not been active for the given time. Call this after
+     * closed UIs are removed from the session, so that their detach listeners
+     * still find their browser tab.
      *
      * @param session
      *            the session to clean up, locked
@@ -332,25 +398,19 @@ public final class BrowserTab implements Serializable {
      *            the time without activity after which a browser tab is
      *            destroyed, or a negative number to keep browser tabs until the
      *            session is destroyed
+     * @see #updateLastActive(VaadinSession)
      */
     static void destroyInactiveTabs(VaadinSession session, long timeoutMillis) {
         Registry registry = session.getAttribute(Registry.class);
-        if (registry == null) {
+        if (registry == null || timeoutMillis < 0) {
             return;
         }
         Set<BrowserTab> openTabs = new HashSet<>();
         for (UI ui : session.getUIs()) {
             BrowserTab tab = findTab(session, ui);
             if (tab != null) {
-                tab.lastActiveTimestamp = Math.max(tab.lastActiveTimestamp,
-                        ui.getInternals().getLastHeartbeatTimestamp());
-                if (!ui.isClosing()) {
-                    openTabs.add(tab);
-                }
+                openTabs.add(tab);
             }
-        }
-        if (timeoutMillis < 0) {
-            return;
         }
         long now = System.currentTimeMillis();
         for (BrowserTab tab : new ArrayList<>(registry.tabs.values())) {

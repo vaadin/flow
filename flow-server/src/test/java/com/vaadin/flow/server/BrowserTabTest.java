@@ -84,6 +84,40 @@ class BrowserTabTest {
     }
 
     @Test
+    void get_windowNameReportedLater_temporaryTabBecomesWindowTab() {
+        List<BrowserTabInitEvent> events = new ArrayList<>();
+        session.getService().addBrowserTabInitListener(events::add);
+        UI ui = addUI(null);
+        BrowserTab tab = BrowserTab.get(ui);
+        tab.setAttribute("key", "value");
+
+        setWindowName(ui, "tab-a");
+
+        assertSame(tab, BrowserTab.get(ui));
+        assertEquals("tab-a", tab.getId());
+        assertSame(tab, BrowserTab.get(addUI("tab-a")));
+        assertEquals("value", tab.getAttribute("key"));
+        assertEquals(1, events.size());
+    }
+
+    @Test
+    void get_windowNameReportedLater_movesToExistingWindowTab() {
+        BrowserTab windowTab = BrowserTab.get(addUI("tab-a"));
+        UI ui = addUI(null);
+        BrowserTab temporaryTab = BrowserTab.get(ui);
+        List<BrowserTab> tabsAtDestroy = new ArrayList<>();
+        temporaryTab.addDestroyListener(
+                destroyedTab -> tabsAtDestroy.add(BrowserTab.get(ui)));
+
+        setWindowName(ui, "tab-a");
+
+        assertSame(windowTab, BrowserTab.get(ui));
+        assertEquals(List.of(windowTab), tabsAtDestroy);
+        assertThrows(IllegalStateException.class,
+                () -> temporaryTab.getAttribute("key"));
+    }
+
+    @Test
     void methods_calledFromOtherThread_waitForSessionLock() throws Exception {
         UI ui = addUI("tab-a");
         BrowserTab tab = BrowserTab.get(ui);
@@ -161,10 +195,12 @@ class BrowserTabTest {
             destroyed.incrementAndGet();
         });
 
-        // A closing UI, like the one being reloaded, does not keep the tab,
-        // but its recent heartbeat does until the timeout
+        // A closed UI keeps the tab until it is removed, and its recent
+        // heartbeat keeps it after that until the timeout
         ui.close();
-        BrowserTab.destroyInactiveTabs(session, 60_000);
+        BrowserTab.destroyInactiveTabs(session, 0);
+        assertEquals(0, destroyed.get());
+        BrowserTab.updateLastActive(session);
         removeUI(ui);
         BrowserTab.destroyInactiveTabs(session, 60_000);
         BrowserTab.destroyInactiveTabs(session, -1);
@@ -218,6 +254,11 @@ class BrowserTabTest {
         ui.getInternals().setExtendedClientDetails(details);
         session.addUI(ui);
         return ui;
+    }
+
+    private static void setWindowName(UI ui, String windowName) {
+        when(ui.getInternals().getExtendedClientDetails().getWindowName())
+                .thenReturn(windowName);
     }
 
     private void removeUI(UI ui) {
