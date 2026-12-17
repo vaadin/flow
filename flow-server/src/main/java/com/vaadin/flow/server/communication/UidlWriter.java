@@ -383,18 +383,21 @@ public class UidlWriter implements Serializable {
             PendingJavaScriptInvocation invocation, ConstantPool constantPool,
             DeploymentConfiguration configuration) {
         JsCall jsCall = invocation.getInvocation().getJsCall();
+        List<Object> parametersList = invocation.getInvocation()
+                .getParameters();
         String expression;
         if (jsCall == null) {
             expression = invocation.getInvocation().getExpression();
         } else if (JsDefinitionProxy.isSentAsExpression(jsCall,
                 configuration)) {
-            expression = wrapDeclaredExpression(jsCall);
+            JsFunction context = invocation.getInvocation().getContext();
+            if (context != null) {
+                parametersList = withContext(parametersList, context);
+            }
+            expression = wrapDeclaredExpression(jsCall, context != null);
         } else {
             return encodeJsCall(invocation, jsCall, constantPool);
         }
-
-        List<Object> parametersList = invocation.getInvocation()
-                .getParameters();
 
         Stream<Object> parameters = parametersList.stream();
 
@@ -451,8 +454,15 @@ public class UidlWriter implements Serializable {
      * module the build generates the function in. The JavaScript of a
      * {@link JsStringFallback} interface also sees the element as the parameter
      * after the arguments of its method, as the string it stands in for does.
+     * <p>
+     * A call with a context function carries that function right before the
+     * element, as {@link #encodeJsCall} sends it. The script then runs the
+     * JavaScript on what the function resolves from the element instead, and
+     * fails if that is <code>null</code> or <code>undefined</code>, as the
+     * client does for a call of a bundled function.
      */
-    private static String wrapDeclaredExpression(JsCall call) {
+    private static String wrapDeclaredExpression(JsCall call,
+            boolean resolvesContext) {
         int lastParameter = call.arguments().size() - 1;
         String parameters = IntStream.rangeClosed(0, lastParameter)
                 .mapToObj(index -> (call.isVariadic() && index == lastParameter
@@ -478,9 +488,33 @@ public class UidlWriter implements Serializable {
         // this is null rather than the window for a call without an element.
         // The directive opens the script, since a function with a rest
         // parameter can not have one of its own.
-        return "\"use strict\";\nreturn (async function (" + parameters
-                + ") {\n" + body + "\n}).apply($" + argumentCount + ", ["
+        String thisArg = "$" + argumentCount;
+        String resolveContext = "";
+        if (resolvesContext) {
+            thisArg = "$context";
+            resolveContext = "const $context = $" + argumentCount + "($"
+                    + (argumentCount + 1) + ");\n"
+                    + "if ($context === null || $context === undefined) {\n"
+                    + "throw new Error(\"The context function returned \" + $context + \", so there is nothing to run it on\");\n"
+                    + "}\n";
+        }
+        return "\"use strict\";\n" + resolveContext + "return (async function ("
+                + parameters + ") {\n" + body + "\n}).apply(" + thisArg + ", ["
                 + arguments + "])";
+    }
+
+    /**
+     * Adds a context function to the parameters of a call right before the
+     * element, which is the last parameter.
+     */
+    private static List<Object> withContext(List<Object> parameters,
+            JsFunction context) {
+        List<Object> withContext = new ArrayList<>(parameters);
+        // Ahead of the element rather than after it, so the last parameter
+        // of a call that is not subscribed to is still never a function,
+        // which the client relies on to find the error channel
+        withContext.add(withContext.size() - 1, context);
+        return withContext;
     }
 
     /**
@@ -524,14 +558,11 @@ public class UidlWriter implements Serializable {
     private static ArrayNode encodeJsCall(
             PendingJavaScriptInvocation invocation, JsCall call,
             ConstantPool constantPool) {
-        List<Object> invocationParameters = new ArrayList<>(
-                invocation.getInvocation().getParameters());
+        List<Object> invocationParameters = invocation.getInvocation()
+                .getParameters();
         JsFunction context = invocation.getInvocation().getContext();
         if (context != null) {
-            // Ahead of the element rather than after it, so the last parameter
-            // of a call that is not subscribed to is still never a function,
-            // which the client relies on to find the error channel
-            invocationParameters.add(invocationParameters.size() - 1, context);
+            invocationParameters = withContext(invocationParameters, context);
         }
         Stream<Object> parameters = invocationParameters.stream();
 

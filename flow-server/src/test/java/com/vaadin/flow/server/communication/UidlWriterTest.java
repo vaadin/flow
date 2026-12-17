@@ -570,6 +570,42 @@ class UidlWriterTest {
                 encoded.get(6).asString());
     }
 
+    @Test
+    void encodeExecuteJavaScript_unbundledCallWithContext_runsOnWhatTheContextResolves() {
+        Element element = ElementFactory.createDiv();
+        JsFunction context = JsFunctions.elementProperty("$connector");
+        JsCall call = new JsCall(TestJs.class, "method", List.of("foo"));
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                element.getNode(), new JavaScriptInvocation(call, context,
+                        call.getExpression(), call.parametersFor(element)));
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode encoded = (ArrayNode) encodeUnbundled(pending, constantPool)
+                .get(0);
+
+        // The argument, the context function and the element, which is null
+        // since it is not attached, as for a call of a bundled function
+        assertEquals(4, encoded.size(), encoded.toString());
+        assertTrue(JacksonUtils.jsonEquals(
+                JacksonCodec.encodeWithTypeInfo(context), encoded.get(1)),
+                "the context should come right before the element: " + encoded);
+        assertTrue(encoded.get(2).isNull(), encoded.toString());
+        String script = """
+                "use strict";
+                const $context = $1($2);
+                if ($context === null || $context === undefined) {
+                throw new Error("The context function returned " + $context + ", so there is nothing to run it on");
+                }
+                return (async function ($0) {
+                this.method($0)
+                }).apply($context, [$0])""";
+        assertEquals(
+                nameOfWhatRuns(JacksonUtils.createNode(script),
+                        constantPool.dumpConstants()),
+                encoded.get(3).asString(),
+                "the declared JavaScript should run on what the context function resolves from the element rather than on the element");
+    }
+
     /**
      * Encodes the given invocation in production mode without a Content
      * Security Policy, with a bundle that lacks the function of its call.
