@@ -85,8 +85,8 @@ import com.vaadin.flow.dom.JsFunction;
  * its methods may set {@link JsExpression#requiresBundle()}. Otherwise every
  * call of the interface needs the bundle, and so does every call of an
  * interface that extends {@link JsModuleInvokers}. When the production bundle
- * lacks such a definition, the server logs an error that names it once, and its
- * calls fail in the browser.
+ * lacks such a definition, the server logs an error that names it. It logs the
+ * error only once, and the calls of the definition fail in the browser.
  * <p>
  * The browser does not transpile the string. A dynamic <code>import()</code> in
  * it must use a URL the browser can load, such as an absolute path. Mark it
