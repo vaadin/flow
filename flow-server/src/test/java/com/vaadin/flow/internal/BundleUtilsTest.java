@@ -289,9 +289,11 @@ class BundleUtilsTest {
             "false, dead, false" })
     void lacksJsFunction_answersFromTheListedFunctions(
             boolean statsListFunctions, String functionId, boolean expected) {
-        runCheck(mock(Logger.class), true, statsListFunctions,
-                () -> assertEquals(expected,
-                        BundleUtils.lacksJsFunction(functionId)));
+        runCheck(mock(Logger.class), true, statsListFunctions, () -> {
+            assertEquals(expected, BundleUtils.lacksJsFunction(functionId));
+            assertEquals(expected, BundleUtils.lacksJsFunction(functionId,
+                    VaadinService.getCurrent().getDeploymentConfiguration()));
+        });
     }
 
     @ParameterizedTest

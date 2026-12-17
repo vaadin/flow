@@ -68,11 +68,7 @@ import com.vaadin.flow.dom.JsFunction;
  * interface that extends {@link JsInvokers} or {@link JsModuleInvokers}, it is
  * thrown when an implementation is got, such as through
  * {@link Element#executeJs(Class)}. For one that extends {@link JsSnippets}, it
- * is thrown where a snippet is used, as described for {@link JsSnippets}. In
- * the {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} mode,
- * the calls that can be sent as strings, as described next, still run. For any
- * other definition, the server logs the same message as an error once, and its
- * calls fail in the browser.
+ * is thrown where a snippet is used, as described for {@link JsSnippets}.
  * <p>
  * With the Content Security Policy mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, most
@@ -88,11 +84,14 @@ import com.vaadin.flow.dom.JsFunction;
  * inherited ones included, may have a {@link JsDefinitionImport}, and none of
  * its methods may set {@link JsExpression#requiresBundle()}. Otherwise every
  * call of the interface needs the bundle, and so does every call of an
- * interface that extends {@link JsModuleInvokers}. The browser does not
- * transpile the string. A dynamic <code>import()</code> in it must use a URL
- * the browser can load, such as an absolute path, marked with
- * <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves it alone
- * when the definition is bundled:
+ * interface that extends {@link JsModuleInvokers}. When the production bundle
+ * lacks such a definition, the server logs an error that names it once, and its
+ * calls fail in the browser.
+ * <p>
+ * The browser does not transpile the string. A dynamic <code>import()</code> in
+ * it must use a URL the browser can load, such as an absolute path. Mark it
+ * with <code>/* &#64;vite-ignore *&#47;</code>, so that the build leaves it
+ * alone when the definition is bundled:
  * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. Only the
  * build resolves another path, such as a <code>./</code> path or a package
  * name. The build finds such a literal path and then requires the bundle for
