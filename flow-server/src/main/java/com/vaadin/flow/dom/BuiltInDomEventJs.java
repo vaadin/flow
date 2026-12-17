@@ -55,7 +55,7 @@ public interface BuiltInDomEventJs extends JsSnippets {
      * Declares the snippet of {@link DomEventFilter#isKey(String...)}.
      *
      * @param keys
-     *            the key values to pass events for
+     *            the <code>key</code> values to pass events for
      * @return the filter, not <code>null</code>
      */
     @JsExpression("return $0.includes(event.key);")
@@ -65,7 +65,7 @@ public interface BuiltInDomEventJs extends JsSnippets {
      * Declares the snippet of {@link DomEventFilter#isCode(String...)}.
      *
      * @param codes
-     *            the key codes to pass events for
+     *            the <code>code</code> values to pass events for
      * @return the filter, not <code>null</code>
      */
     @JsExpression("return $0.includes(event.code);")
@@ -127,7 +127,7 @@ public interface BuiltInDomEventJs extends JsSnippets {
      * {@link DomEventData#closestAttribute(String, String)}.
      *
      * @param selector
-     *            the CSS selector to match
+     *            the CSS selector of the element to read
      * @param attribute
      *            the name of the attribute to read
      * @return the event data, not <code>null</code>
@@ -148,7 +148,7 @@ public interface BuiltInDomEventJs extends JsSnippets {
      * Declares the snippet of {@link DomEventData#clipboardData(String)}.
      *
      * @param mimeType
-     *            the MIME type of the clipboard data to read
+     *            the MIME type of the data to send
      * @return the event data, not <code>null</code>
      */
     @JsExpression("return event.clipboardData?.getData($0) || null;")
