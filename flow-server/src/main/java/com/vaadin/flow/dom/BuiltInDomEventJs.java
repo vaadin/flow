@@ -43,18 +43,30 @@ public interface BuiltInDomEventJs extends JsSnippets {
 
     /**
      * Declares the snippet of {@link DomEventFilter#isButton(int)}.
+     *
+     * @param button
+     *            the button to pass events for
+     * @return the filter, not <code>null</code>
      */
     @JsExpression("return event.button === $0;")
     DomEventFilter isButton(int button);
 
     /**
      * Declares the snippet of {@link DomEventFilter#isKey(String...)}.
+     *
+     * @param keys
+     *            the key values to pass events for
+     * @return the filter, not <code>null</code>
      */
     @JsExpression("return $0.includes(event.key);")
     DomEventFilter isKey(String... keys);
 
     /**
      * Declares the snippet of {@link DomEventFilter#isCode(String...)}.
+     *
+     * @param codes
+     *            the key codes to pass events for
+     * @return the filter, not <code>null</code>
      */
     @JsExpression("return $0.includes(event.code);")
     DomEventFilter isCode(String... codes);
@@ -62,18 +74,30 @@ public interface BuiltInDomEventJs extends JsSnippets {
     /**
      * Declares the snippet of
      * {@link DomEventFilter#isClickCountBetween(int, int)}.
+     *
+     * @param min
+     *            the lowest click count to pass, inclusive
+     * @param max
+     *            the highest click count to pass, inclusive
+     * @return the filter, not <code>null</code>
      */
     @JsExpression("return event.detail >= $0 && event.detail <= $1;")
     DomEventFilter isClickCountBetween(int min, int max);
 
     /**
      * Declares the snippet of {@link DomEventFilter#isTargetSelf()}.
+     *
+     * @return the filter, not <code>null</code>
      */
     @JsExpression("return event.composedPath()[0] === element;")
     DomEventFilter isTargetSelf();
 
     /**
      * Declares the snippet of {@link DomEventFilter#isTargetMatching(String)}.
+     *
+     * @param selector
+     *            the CSS selector to match
+     * @return the filter, not <code>null</code>
      */
     @JsExpression("""
             for (const node of event.composedPath()) {
@@ -89,6 +113,8 @@ public interface BuiltInDomEventJs extends JsSnippets {
 
     /**
      * Declares the snippet of {@link DomEventFilter#isOutsideEditableField()}.
+     *
+     * @return the filter, not <code>null</code>
      */
     @JsExpression("""
             return !event.composedPath().some(e => e.tagName
@@ -99,6 +125,12 @@ public interface BuiltInDomEventJs extends JsSnippets {
     /**
      * Declares the snippet of
      * {@link DomEventData#closestAttribute(String, String)}.
+     *
+     * @param selector
+     *            the CSS selector to match
+     * @param attribute
+     *            the name of the attribute to read
+     * @return the event data, not <code>null</code>
      */
     @JsExpression("""
             for (const node of event.composedPath()) {
@@ -114,6 +146,10 @@ public interface BuiltInDomEventJs extends JsSnippets {
 
     /**
      * Declares the snippet of {@link DomEventData#clipboardData(String)}.
+     *
+     * @param mimeType
+     *            the MIME type of the clipboard data to read
+     * @return the event data, not <code>null</code>
      */
     @JsExpression("return event.clipboardData?.getData($0) || null;")
     DomEventData<String> clipboardData(String mimeType);
