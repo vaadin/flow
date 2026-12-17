@@ -72,7 +72,7 @@ env:
     -Daether.connector.http.retryHandler.count=3
     -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504,403
     -Daether.connector.http.connectionMaxTtl=25
-  # For the QuarkusUnitTest resolver in the test JVM, which does not read
+  # For the QuarkusExtensionTest resolver in the test JVM, which does not read
   # MAVEN_ARGS. See the note in the settings file.
   MAVEN_CONFIG: -gs ${{ github.workspace }}/.github/maven/settings.xml
 jobs:
@@ -1257,16 +1257,30 @@ jobs:
     # A docs-only change skips the tests, and with them this job; anything
     # else, including the changes job failing, still runs it.
     if: ${{ always() && !github.event.pull_request.head.repo.fork && needs.changes.outputs.docs-only != 'true' }}
-    needs: [changes, unit-tests, it-tests, cdi-tests, quarkus-tests]
+    needs: [changes, build, unit-tests, it-tests, cdi-tests, quarkus-tests]
     runs-on: ubuntu-26.04
     steps:
+      - name: Check that the build passed
+        # Without a build every test job is skipped and there are no results
+        # to publish. Fail here, naming the build, so that this check does not
+        # look like the cause. It still has to fail: a skipped required check
+        # would let auto-merge proceed.
+        if: ${{ needs.build.result != 'success' }}
+        env:
+          _BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          echo "🚫 No tests ran: the build job ended as **$_BUILD_RESULT**. The cause is in the build job, or in the changes job when the build was skipped." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: tests-output-*
           merge-multiple: true
       - name: extract downloaded files
-        run: for i in *.tgz; do tar xvf $i; done
+        # nullglob: when every test job was cancelled there is nothing to
+        # extract, and the failure status below names that instead of tar.
+        run: shopt -s nullglob; for i in *.tgz; do tar xvf "$i"; done
       - name: Publish Unit Test Results
         uses: EnricoMi/publish-unit-test-result-action@d0a4676d0e0b938bc201470d88276b7c74c712b3 # v2.24.0
         with:
@@ -1276,7 +1290,7 @@ jobs:
         run: |
           ./scripts/computeMatrix.js test-results >> $GITHUB_STEP_SUMMARY
       - name: Set Failure Status
-        if: ${{ always() && (needs.unit-tests.result != 'success' || needs.it-tests.result != 'success' || needs.cdi-tests.result != 'success' || needs.quarkus-tests.result != 'success') }}
+        if: ${{ always() && needs.build.result == 'success' && (needs.unit-tests.result != 'success' || needs.it-tests.result != 'success' || needs.cdi-tests.result != 'success' || needs.quarkus-tests.result != 'success') }}
         run: |
           echo "🚫 THERE ARE TEST MODULES WITH FAILURES or BEEN CANCELLED" | tee -a $GITHUB_STEP_SUMMARY
           exit 1
@@ -1515,6 +1529,13 @@ jobs:
         run: |
           set -euo pipefail
           failed=$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")' <<<"$_NEEDS")
+          # A job that hits its timeout ends as cancelled, not failed. Name it
+          # too, otherwise only its knock-on failures, such as test-results,
+          # are reported.
+          cancelled=$(jq -r '[to_entries[] | select(.value.result == "cancelled") | .key] | join(", ")' <<<"$_NEEDS")
+          if [ -n "$cancelled" ]; then
+            failed="$failed (cancelled or timed out: $cancelled)"
+          fi
           branch=${_BRANCH_REF#refs/heads/}
           commit_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

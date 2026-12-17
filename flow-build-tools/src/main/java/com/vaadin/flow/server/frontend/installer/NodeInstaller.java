@@ -383,10 +383,29 @@ public class NodeInstaller {
         return nodeInstallDirectory;
     }
 
-    private void deleteTempDirectory(File tmpDirectory) throws IOException {
+    /**
+     * Deletes the directory the archive was unpacked into. Node.js has been
+     * installed by then, so a failure only leaves files behind and does not
+     * fail the installation. On Windows another process, such as a virus
+     * scanner checking the unpacked files, often still holds a file open.
+     */
+    private void deleteTempDirectory(File tmpDirectory) {
         if (tmpDirectory != null && tmpDirectory.exists()) {
             getLogger().debug("Deleting temporary directory {}", tmpDirectory);
-            FileIOUtils.delete(tmpDirectory);
+            try {
+                FileIOUtils.delete(tmpDirectory);
+            } catch (IOException e) {
+                // The message of the exception itself asks to run the build
+                // again, which is not needed as Node.js is installed
+                Throwable reason = e.getCause() != null ? e.getCause() : e;
+                getLogger().warn(
+                        "Node.js was installed, but its temporary directory {} "
+                                + "could not be deleted: {}. It can be deleted "
+                                + "by hand once no process uses it.",
+                        tmpDirectory, reason.toString());
+                getLogger().debug("Failed to delete temporary directory {}",
+                        tmpDirectory, e);
+            }
         }
     }
 
