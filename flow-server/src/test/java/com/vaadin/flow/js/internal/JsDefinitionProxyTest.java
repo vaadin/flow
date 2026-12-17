@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -48,6 +49,7 @@ import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.Shortcuts;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.JavaScriptResult;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
@@ -1408,7 +1410,7 @@ class JsDefinitionProxyTest {
     @ParameterizedTest
     @EnumSource(value = ContentSecurityPolicyMode.class, names = { "WARN",
             "STRICT" })
-    void create_productionModeWithPolicy_requiresTheBundleForEveryProxy(
+    void create_productionModeWithPolicy_requiresTheBundleForEveryInvokersProxy(
             ContentSecurityPolicyMode mode) throws NoSuchMethodException {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
@@ -1485,6 +1487,14 @@ class JsDefinitionProxyTest {
                         JsDefinitionProxy.findDeclaredCall(snippet),
                         (Runnable) () -> new Element("div").executeJs("$0",
                                 List.of(snippet))),
+                Arguments.of("in a map",
+                        JsDefinitionProxy.findDeclaredCall(snippet),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                Map.of("key", snippet))),
+                Arguments.of("in an array",
+                        JsDefinitionProxy.findDeclaredCall(snippet),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                (Object) new Object[] { snippet })),
                 Arguments.of("argument of another snippet",
                         JsDefinitionProxy.findDeclaredCall(snippet),
                         (Runnable) () -> new Element("div").executeJs("$0",
@@ -1502,7 +1512,12 @@ class JsDefinitionProxyTest {
                                 .addJsInitializer(initializer)),
                 Arguments.of("dynamic import", initializer.getDeclaredCall(),
                         (Runnable) () -> new UI().getPage()
-                                .addDynamicImport(initializer)));
+                                .addDynamicImport(initializer)),
+                Arguments.of("shortcut element locator",
+                        initializer.getDeclaredCall(),
+                        (Runnable) () -> Shortcuts
+                                .setShortcutListenOnElementLocator(initializer,
+                                        new UI())));
     }
 
     @ParameterizedTest(name = "{0}")

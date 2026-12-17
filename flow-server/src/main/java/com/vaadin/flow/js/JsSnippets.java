@@ -95,9 +95,10 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * JavaScript call, to
  * {@link com.vaadin.flow.dom.DomListenerRegistration#addEventData(com.vaadin.flow.dom.DomEventData)},
  * {@link com.vaadin.flow.dom.DomListenerRegistration#setFilterExpression(com.vaadin.flow.dom.DomEventFilter)},
- * {@link com.vaadin.flow.dom.Element#addJsInitializer(com.vaadin.flow.dom.JsFunction)}
+ * {@link com.vaadin.flow.dom.Element#addJsInitializer(com.vaadin.flow.dom.JsFunction)},
+ * {@link com.vaadin.flow.component.page.Page#addDynamicImport(com.vaadin.flow.dom.JsFunction)}
  * or
- * {@link com.vaadin.flow.component.page.Page#addDynamicImport(com.vaadin.flow.dom.JsFunction)},
+ * {@link com.vaadin.flow.component.Shortcuts#setShortcutListenOnElementLocator(com.vaadin.flow.dom.JsFunction, com.vaadin.flow.component.Component)},
  * also when it is among the arguments of another snippet, the captures of a
  * function, or in a collection, a map or an array. Bean properties are not
  * looked into. Creating the implementation with {@link #of(Class)} does not

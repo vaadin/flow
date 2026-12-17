@@ -150,7 +150,8 @@ public interface DomListenerRegistration extends Registration {
      *             WARN} or
      *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
      *             STRICT}, if the production bundle lacks the function of the
-     *             event data, see {@link com.vaadin.flow.js.JsSnippets}
+     *             event data or of a snippet among its arguments, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @see DomEventData
      * @since 25.4
      */
@@ -269,7 +270,8 @@ public interface DomListenerRegistration extends Registration {
      *             WARN} or
      *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
      *             STRICT}, if the production bundle lacks the function of the
-     *             filter, see {@link com.vaadin.flow.js.JsSnippets}
+     *             filter or of a snippet among its arguments, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @see DomEventFilter
      * @since 25.4
      */

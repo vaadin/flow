@@ -501,7 +501,7 @@ public class ElementListenerMap extends NodeMap {
         public DomListenerRegistration addEventData(DomEventData<?> eventData) {
             Objects.requireNonNull(eventData, "Event data cannot be null");
             JsDefinitionProxy
-                    .requireSnippetBundled(eventData.getDeclaredCall());
+                    .requireSnippetsBundled(eventData.getDeclaredCall());
 
             if (eventDataSnippets == null) {
                 // Most listeners have one value, not the default ten
@@ -548,10 +548,8 @@ public class ElementListenerMap extends NodeMap {
         @Override
         public DomListenerRegistration setFilterExpression(
                 DomEventFilter filter) {
-            if (filter != null) {
-                JsDefinitionProxy
-                        .requireSnippetBundled(filter.getDeclaredCall());
-            }
+            JsDefinitionProxy.requireSnippetsBundled(
+                    filter == null ? null : filter.getDeclaredCall());
             return updateFilter(
                     filter == null ? null : SnippetEntry.of(filter));
         }

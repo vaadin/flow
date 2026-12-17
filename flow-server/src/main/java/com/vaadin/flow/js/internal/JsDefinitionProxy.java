@@ -296,11 +296,6 @@ public final class JsDefinitionProxy {
      *             if the type is not an interface, is not annotated with
      *             {@link JsDefinition}, does not extend {@link JsSnippets}
      *             alone, or has a method that does not declare a snippet
-     * @throws IllegalStateException
-     *             in production mode with the Content Security Policy mode
-     *             {@link ContentSecurityPolicyMode#WARN WARN} or
-     *             {@link ContentSecurityPolicyMode#STRICT STRICT}, if the
-     *             bundle lacks a function of the definition
      */
     @SuppressWarnings("unchecked")
     public static <T extends JsSnippets> T createSnippets(
@@ -510,26 +505,6 @@ public final class JsDefinitionProxy {
     public static void requireSnippetsBundled(@Nullable Object value) {
         if (value != null && requiresBundle(getCurrentConfiguration())) {
             requireBundled(value);
-        }
-    }
-
-    /**
-     * Checks that the production bundle carries the function of the given call
-     * of a snippet, which is about to be sent to the browser, and of the
-     * snippets among its arguments, see
-     * {@link #requireSnippetsBundled(Object)}.
-     * <p>
-     * For internal use only. May be renamed or removed in a future release.
-     *
-     * @param call
-     *            the call that declared the snippet, not <code>null</code>
-     * @throws IllegalStateException
-     *             if the bundle lacks the function of the call or of a snippet
-     *             among its arguments
-     */
-    public static void requireSnippetBundled(JsCall call) {
-        if (requiresBundle(getCurrentConfiguration())) {
-            requireBundled(call);
         }
     }
 
