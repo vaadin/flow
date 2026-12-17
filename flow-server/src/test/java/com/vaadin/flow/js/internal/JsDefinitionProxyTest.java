@@ -622,7 +622,9 @@ class JsDefinitionProxyTest {
     @Test
     void create_callOfAPackagePrivateDefinition_runsOnAnImplementation() {
         // A driver of the client side in the package of the definition, such
-        // as a tester, replays the call on its own implementation
+        // as a tester, replays the call on its own implementation. The case
+        // has to stay outside the package of JsCall, which can access a
+        // package-private definition of its own package without the fix.
         proxy(GreeterJs.class).showGreeting("Hello");
         List<String> greetings = new ArrayList<>();
         GreeterJs implementation = new GreeterJs() {
