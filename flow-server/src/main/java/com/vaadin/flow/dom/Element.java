@@ -909,6 +909,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 24.8
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyJson(String name, BaseJsonNode value) {
@@ -935,6 +936,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 4.0
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyBean(String name, Object value) {
@@ -2067,11 +2069,7 @@ public class Element extends Node<Element> {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare the JavaScript in a {@link JsInvokers}
-     *             interface and call it through {@link #executeJs(Class)}.
      */
-    @Deprecated(since = "25.4")
     public PendingJavaScriptResult executeJs(String expression,
             @Nullable Object @Nullable... parameters) {
         @Nullable
@@ -2138,7 +2136,9 @@ public class Element extends Node<Element> {
      * <code>unsafe-eval</code>, and what declared the JavaScript in Java is not
      * sent to a production browser either. A method without
      * {@link JsExpression} is the exception: the JavaScript it runs is a call
-     * of the method of the same name, so that name is in the bundle.
+     * of the method of the same name, so that name is in the bundle. When the
+     * production bundle lacks the JavaScript, it may be sent as a string
+     * instead, as described for {@link JsDefinition}.
      * <p>
      * The scheduled invocation carries the call as a {@link JsCall}, so a
      * driver of the client side that can not run JavaScript can recognize it,
@@ -2175,6 +2175,13 @@ public class Element extends Node<Element> {
      *             <code>PendingJavaScriptResult</code>, has a method that
      *             declares no JavaScript, or has a method annotated with
      *             {@link OptionalElement}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -2222,9 +2229,7 @@ public class Element extends Node<Element> {
      * Asynchronously runs the given JavaScript expression in the browser in the
      * context of this element.
      *
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare the JavaScript in a {@link JsInvokers}
-     *             interface and call it through {@link #executeJs(Class)}. This
+     * @deprecated Use {@link #executeJs(String, Object...)} instead. This
      *             method exists only for binary compatibility.
      * @param expression
      *            the JavaScript expression to invoke
@@ -2280,18 +2285,14 @@ public class Element extends Node<Element> {
      *            no parameters
      * @return a registration that, when removed, invokes the cleanup callback
      *         on the client
+     * @see #addJsInitializer(JsFunction)
      * @since 25.2
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare the initializer as a {@link JsFunction} in a
-     *             {@link JsSnippets} interface and add it with
-     *             {@link #addJsInitializer(JsFunction)}.
      */
-    @Deprecated(since = "25.4")
     @SuppressForbidden
     public Registration addJsInitializer(String expression,
             @Nullable Object @Nullable... parameters) {
@@ -2344,9 +2345,16 @@ public class Element extends Node<Element> {
      *         on the client
      * @throws IllegalArgumentException
      *             if the initializer declares runtime arguments
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of a
+     *             snippet in the initializer, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @since 25.4
      */
-    @SuppressWarnings("removal")
     public Registration addJsInitializer(JsFunction initializer) {
         Objects.requireNonNull(initializer, "Initializer cannot be null");
         // No separate check of the JsCall is needed: JsFunction.ofDeclaredCall
@@ -2363,6 +2371,7 @@ public class Element extends Node<Element> {
                     + " and pass the values it needs as arguments of the"
                     + " snippet method or as captures.");
         }
+        JsDefinitionProxy.requireSnippetsBundled(initializer);
         return new ElementJsInitializerRegistration(getNode(), initializer);
     }
 

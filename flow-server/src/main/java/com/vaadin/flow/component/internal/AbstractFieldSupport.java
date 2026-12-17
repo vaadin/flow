@@ -258,11 +258,14 @@ public class AbstractFieldSupport<C extends Component & HasValue<ComponentValueC
 
         if (!fromInternal) {
             boolean pendingInternalUpdated;
+            boolean applied = false;
             try {
                 pendingInternalUpdated = applyValue(newValue);
-            } catch (RuntimeException e) {
-                bufferedValue = oldValue;
-                throw e;
+                applied = true;
+            } finally {
+                if (!applied) {
+                    bufferedValue = oldValue;
+                }
             }
 
             /*

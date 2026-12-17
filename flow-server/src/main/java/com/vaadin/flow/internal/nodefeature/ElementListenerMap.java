@@ -58,6 +58,7 @@ import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.internal.change.MapPutChange;
 import com.vaadin.flow.internal.change.NodeChange;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.shared.JsonConstants;
 
 /**
@@ -410,11 +411,7 @@ public class ElementListenerMap extends NodeMap {
             }
         }
 
-        /**
-         * @deprecated see {@link DomListenerRegistration#addEventData(String)}
-         */
         @Override
-        @Deprecated(since = "25.4")
         public DomListenerRegistration addEventData(String eventData) {
             if (eventData == null) {
                 throw new IllegalArgumentException(
@@ -503,6 +500,8 @@ public class ElementListenerMap extends NodeMap {
         @Override
         public DomListenerRegistration addEventData(DomEventData<?> eventData) {
             Objects.requireNonNull(eventData, "Event data cannot be null");
+            JsDefinitionProxy
+                    .requireSnippetsBundled(eventData.getDeclaredCall());
 
             if (eventDataSnippets == null) {
                 // Most listeners have one value, not the default ten
@@ -531,16 +530,6 @@ public class ElementListenerMap extends NodeMap {
             return this;
         }
 
-        /**
-         * {@inheritDoc}
-         *
-         * @deprecated JavaScript that is sent as a string is compiled by the
-         *             browser. Use {@link #setFilterByProperty(String)} for a
-         *             property path, and a {@link DomEventFilter} with
-         *             {@link #setFilterExpression(DomEventFilter)} for any
-         *             other filter.
-         */
-        @Deprecated(since = "25.4")
         @Override
         public DomListenerRegistration setFilter(String filter) {
             if (filter != null && !isPropertyPath(filter)) {
@@ -559,6 +548,8 @@ public class ElementListenerMap extends NodeMap {
         @Override
         public DomListenerRegistration setFilterExpression(
                 DomEventFilter filter) {
+            JsDefinitionProxy.requireSnippetsBundled(
+                    filter == null ? null : filter.getDeclaredCall());
             return updateFilter(
                     filter == null ? null : SnippetEntry.of(filter));
         }
@@ -1087,7 +1078,6 @@ public class ElementListenerMap extends NodeMap {
      *             browser
      * @since 25.4
      */
-    @SuppressWarnings("deprecation")
     @SuppressForbidden
     public static void addEventData(DomListenerRegistration registration,
             List<String> eventData) {

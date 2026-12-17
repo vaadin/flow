@@ -17,7 +17,9 @@ package com.vaadin.flow.devloop.daemon;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -28,6 +30,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -62,12 +67,308 @@ final class Jvm {
      *            the feature version, or {@code 0} when it could not be read -
      *            which only survives for an explicitly overridden home, since
      *            discovery drops anything that does not clear {@link #FLOOR}
+     * @param platform
+     *            what the JVM was built for, as far as its {@code release} file
+     *            says
      */
-    record Jdk(Path home, Path binary, int feature, String version,
-            boolean jbr) {
+    record Jdk(Path home, Path binary, int feature, String version, boolean jbr,
+            Platform platform) {
 
         String describe() {
             return (jbr ? "JBR " : "JDK ") + version + " at " + home;
+        }
+    }
+
+    /**
+     * An operating system, CPU architecture and C library, normalized so that
+     * the spellings of a {@code release} file ({@code Darwin}, {@code x86_64})
+     * and of a running JVM ({@code Mac OS X}, {@code amd64}) compare equal.
+     * <p>
+     * Not {@code com.vaadin.flow.internal.Platform}: the daemon must not depend
+     * on flow-server (see the module's enforcer rule), and that class only
+     * reads the running JVM's properties, so it cannot parse a {@code release}
+     * file's {@code Darwin} or tell whether one platform runs another's
+     * binaries.
+     *
+     * @param os
+     *            the normalized operating system, or {@code null} when unknown
+     * @param arch
+     *            the normalized architecture, or {@code null} when unknown
+     * @param libc
+     *            the C library, {@code gnu} or {@code musl}, or {@code null}
+     *            when unknown
+     */
+    record Platform(String os, String arch, String libc) {
+
+        private static final String MACOS = "macos";
+
+        private static final String WINDOWS = "windows";
+
+        private static final String LINUX = "linux";
+
+        private static final String AARCH64 = "aarch64";
+
+        private static final String X86_64 = "x86_64";
+
+        private static final String GNU = "gnu";
+
+        private static final String MUSL = "musl";
+
+        /**
+         * The machine the daemon runs on, resolved once.
+         * <p>
+         * The architecture is the hardware's, not the daemon JVM's
+         * {@code os.arch}: a daemon on an x86_64 JVM under Rosetta 2 or x64
+         * emulation on Windows reports {@code x86_64} on arm64 hardware, and
+         * which JVMs can run depends on the hardware. The C library comes from
+         * the daemon JVM's own {@code release} file, since that JVM evidently
+         * runs here, and otherwise from which dynamic loader is installed.
+         */
+        static Platform current() {
+            return Host.CURRENT;
+        }
+
+        /**
+         * What went wrong while resolving {@link #current()}, for the launch
+         * log; empty when nothing did.
+         */
+        static List<String> currentProblems() {
+            return List.copyOf(Host.PROBLEMS);
+        }
+
+        /**
+         * A platform from the raw names, either a {@code release} file's
+         * {@code OS_NAME} and {@code OS_ARCH} or a JVM's {@code os.name} and
+         * {@code os.arch}; a missing name stays unknown, and so does the C
+         * library.
+         */
+        static Platform of(String osName, String osArch) {
+            return of(osName, osArch, null);
+        }
+
+        /**
+         * A platform from the raw names, either a {@code release} file's
+         * {@code OS_NAME}, {@code OS_ARCH} and {@code LIBC} or a JVM's
+         * {@code os.name} and {@code os.arch} with a known C library; a missing
+         * name stays unknown.
+         */
+        static Platform of(String osName, String osArch, String libc) {
+            return new Platform(normalizeOs(osName), normalizeArch(osArch),
+                    normalizeLibc(libc));
+        }
+
+        /**
+         * Whether a JVM built for this platform can run on {@code host}. An
+         * unknown part is taken to match: a home whose {@code release} file
+         * does not say was a candidate before platforms were compared, and
+         * rejecting it now would leave a working JDK unused.
+         * <p>
+         * Another operating system or C library never runs: a musl build cannot
+         * find its dynamic loader on a glibc system, nor the reverse. Another
+         * architecture only runs where the hardware emulates it: an x86_64 JVM
+         * on arm64 macOS (Rosetta 2) or Windows, and an x86 JVM on 64-bit
+         * Windows. {@code host} must therefore name the hardware's
+         * architecture, as {@link #current()} does.
+         */
+        boolean runsOn(Platform host) {
+            if (differs(os, host.os) || differs(libc, host.libc)) {
+                return false;
+            }
+            if (arch == null || host.arch == null || arch.equals(host.arch)) {
+                return true;
+            }
+            String system = os != null ? os : host.os;
+            if (X86_64.equals(arch) && AARCH64.equals(host.arch)) {
+                return MACOS.equals(system) || WINDOWS.equals(system);
+            }
+            return "x86".equals(arch) && WINDOWS.equals(system)
+                    && (X86_64.equals(host.arch) || AARCH64.equals(host.arch));
+        }
+
+        @Override
+        public String toString() {
+            return (os == null ? "unknown OS" : os) + " "
+                    + (arch == null ? "unknown architecture" : arch)
+                    + (libc == null ? "" : (" " + libc));
+        }
+
+        /**
+         * The hardware's architecture, given what the daemon JVM reports.
+         * <p>
+         * An emulated JVM reports the emulated architecture, and only ever on
+         * arm64 hardware, so only a non-arm64 report is checked. On macOS the
+         * hardware answers through {@code sysctl}; on Windows a 32-bit process
+         * sees it in {@code PROCESSOR_ARCHITEW6432}, and an emulated x64 one in
+         * {@code PROCESSOR_IDENTIFIER}, which names the processor itself. When
+         * neither says, the reported architecture stands.
+         *
+         * @param reported
+         *            the platform the daemon JVM reports
+         * @param env
+         *            the environment variables
+         * @param appleSilicon
+         *            whether a Mac is arm64 hardware, asked only on macOS
+         * @return the normalized hardware architecture, or {@code null} when
+         *         unknown
+         */
+        static String hardwareArch(Platform reported, UnaryOperator<String> env,
+                BooleanSupplier appleSilicon) {
+            if (reported.arch == null || AARCH64.equals(reported.arch)) {
+                return reported.arch;
+            }
+            if (MACOS.equals(reported.os)) {
+                return appleSilicon.getAsBoolean() ? AARCH64 : reported.arch;
+            }
+            if (WINDOWS.equals(reported.os)) {
+                String native32 = normalizeArch(
+                        env.apply("PROCESSOR_ARCHITEW6432"));
+                if (native32 != null) {
+                    return native32;
+                }
+                String processor = env.apply("PROCESSOR_IDENTIFIER");
+                return processor != null && processor.trim()
+                        .toUpperCase(Locale.ROOT).startsWith("ARM") ? AARCH64
+                                : reported.arch;
+            }
+            return reported.arch;
+        }
+
+        /**
+         * The C library of a Linux system, from the dynamic loaders installed
+         * under {@code root}: {@code ld-musl-*} for musl, {@code ld-linux*} for
+         * glibc.
+         * <p>
+         * Unknown when both are there, as on a glibc system with the musl
+         * package or an Alpine one with {@code gcompat}, and when neither is:
+         * guessing wrong would skip the only JVM that runs.
+         *
+         * @return {@code gnu}, {@code musl}, or {@code null} when unknown or
+         *         not Linux
+         */
+        static String loaderLibc(String os, Path root) {
+            if (!LINUX.equals(os)) {
+                return null;
+            }
+            boolean musl = hasLoader(root, "ld-musl-");
+            boolean gnu = hasLoader(root, "ld-linux");
+            if (musl == gnu) {
+                return null;
+            }
+            return musl ? MUSL : GNU;
+        }
+
+        private static boolean hasLoader(Path root, String prefix) {
+            for (String dir : List.of("lib", "lib64")) {
+                String[] names = root.resolve(dir).toFile()
+                        .list((parent, name) -> name.startsWith(prefix));
+                if (names != null && names.length > 0) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean differs(String mine, String theirs) {
+            return mine != null && theirs != null && !mine.equals(theirs);
+        }
+
+        private static String normalizeOs(String name) {
+            if (name == null || name.isBlank()) {
+                return null;
+            }
+            String lower = name.trim().toLowerCase(Locale.ROOT);
+            if (lower.startsWith(WINDOWS)) {
+                return WINDOWS;
+            }
+            if (lower.startsWith("mac") || lower.equals("darwin")) {
+                return MACOS;
+            }
+            return lower;
+        }
+
+        private static String normalizeArch(String name) {
+            if (name == null || name.isBlank()) {
+                return null;
+            }
+            String lower = name.trim().toLowerCase(Locale.ROOT);
+            return switch (lower) {
+            case "amd64", "x64", "x86-64" -> X86_64;
+            case "i386", "i486", "i586", "i686", "x86_32" -> "x86";
+            case "arm64" -> AARCH64;
+            default -> lower;
+            };
+        }
+
+        private static String normalizeLibc(String name) {
+            if (name == null || name.isBlank()) {
+                return null;
+            }
+            String lower = name.trim().toLowerCase(Locale.ROOT);
+            return lower.equals("glibc") ? GNU : lower;
+        }
+
+        /**
+         * The machine a JVM reporting {@code reported} runs on: the hardware's
+         * architecture, see {@link #hardwareArch}, and the reported C library,
+         * else the one {@link #loaderLibc} finds under {@code root}.
+         *
+         * @param reported
+         *            the daemon JVM's {@code os.name} and {@code os.arch}, and
+         *            the {@code LIBC} of its own {@code release} file
+         */
+        static Platform host(Platform reported, UnaryOperator<String> env,
+                BooleanSupplier appleSilicon, Path root) {
+            return new Platform(reported.os,
+                    hardwareArch(reported, env, appleSilicon),
+                    reported.libc != null ? reported.libc
+                            : loaderLibc(reported.os, root));
+        }
+
+        /** Holds {@link #current()}, so it is resolved on first use only. */
+        private static final class Host {
+
+            private static final List<String> PROBLEMS = new ArrayList<>();
+
+            private static final Platform CURRENT = host(
+                    of(System.getProperty("os.name"),
+                            System.getProperty("os.arch"),
+                            release(Path.of(System.getProperty("java.home")))
+                                    .get("LIBC")),
+                    System::getenv, () -> isAppleSilicon(PROBLEMS),
+                    Path.of("/"));
+
+            /**
+             * Whether this Mac is arm64 hardware. An Intel Mac has no
+             * {@code hw.optional.arm64}, so {@code sysctl} prints nothing
+             * there. A {@code sysctl} that cannot run answers {@code false} and
+             * is reported to {@code problems}.
+             */
+            private static boolean isAppleSilicon(List<String> problems) {
+                try {
+                    Process process = new ProcessBuilder("/usr/sbin/sysctl",
+                            "-n", "hw.optional.arm64")
+                            .redirectError(ProcessBuilder.Redirect.DISCARD)
+                            .start();
+                    String output;
+                    try (InputStream in = process.getInputStream()) {
+                        output = new String(in.readAllBytes(),
+                                StandardCharsets.UTF_8).trim();
+                    }
+                    process.waitFor(5, TimeUnit.SECONDS);
+                    return "1".equals(output);
+                } catch (IOException e) {
+                    // Not fatal: the reported architecture stands, which at
+                    // worst skips a usable arm64 JVM under Rosetta 2.
+                    problems.add("could not ask sysctl for the CPU, assuming "
+                            + "the reported architecture: " + e);
+                    return false;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    problems.add("interrupted asking sysctl for the CPU, "
+                            + "assuming the reported architecture");
+                    return false;
+                }
+            }
         }
     }
 
@@ -110,7 +411,7 @@ final class Jvm {
      * already, because by the time they wonder, the launch is long past.
      */
     static Jdk select(Optional<Requirement> required, Launch.Log log) {
-        return select(required, candidates(), log);
+        return select(required, candidates(log), log);
     }
 
     /**
@@ -126,6 +427,12 @@ final class Jvm {
             if (forced.feature() > 0 && forced.feature() < FLOOR) {
                 log.line("WARNING: vaadin.dev.javaHome is Java "
                         + forced.feature() + " and Flow requires " + FLOOR
+                        + "; the application will not start");
+            }
+            Platform host = Platform.current();
+            if (!forced.platform().runsOn(host)) {
+                log.line("WARNING: vaadin.dev.javaHome is built for "
+                        + forced.platform() + " and this machine is " + host
                         + "; the application will not start");
             }
             log.line(
@@ -210,34 +517,60 @@ final class Jvm {
         return OptionalInt.of(first);
     }
 
-    /** Every installed JVM that could run the application. */
-    static List<Jdk> candidates() {
-        return candidates(homes());
+    /**
+     * Every installed JVM that could run the application, logging each one
+     * skipped because it is built for another platform.
+     */
+    static List<Jdk> candidates(Launch.Log log) {
+        Platform host = Platform.current();
+        Platform.currentProblems().forEach(log::line);
+        return candidates(homes(), host, log);
     }
 
     /**
-     * As {@link #candidates()}, over given homes, which is how this is tested:
-     * the answer must not depend on what the developer happens to have
-     * installed.
+     * As {@link #candidates(Launch.Log)}, over given homes and for a given host
+     * platform, which is how this is tested: the answer must not depend on what
+     * the developer happens to have installed, nor on the machine the test runs
+     * on.
      */
-    static List<Jdk> candidates(List<Path> homes) {
+    static List<Jdk> candidates(List<Path> homes, Platform host,
+            Launch.Log log) {
         List<Jdk> found = new ArrayList<>();
         List<Path> seen = new ArrayList<>();
         for (Path home : homes) {
             Path real = Reactor.real(home);
-            if (seen.contains(real)) {
-                continue;
-            }
-            seen.add(real);
-            Jdk jdk = describe(real);
-            // Below the floor is not a candidate at all: it cannot load a class
-            // file Flow compiled, so ranking it would only ever produce an
-            // UnsupportedClassVersionError with a JVM the daemon chose itself.
-            if (jdk.feature() >= FLOOR && Files.isRegularFile(jdk.binary())) {
-                found.add(jdk);
+            if (!seen.contains(real)) {
+                seen.add(real);
+                Jdk jdk = describe(real);
+                if (canRun(jdk, host, log)) {
+                    found.add(jdk);
+                }
             }
         }
         return found;
+    }
+
+    /**
+     * Whether a discovered JVM can run the application on {@code host}, logging
+     * it when it is skipped for being built for another platform.
+     */
+    private static boolean canRun(Jdk jdk, Platform host, Launch.Log log) {
+        // Below the floor is not a candidate at all: it cannot load a class
+        // file Flow compiled, so ranking it would only ever produce an
+        // UnsupportedClassVersionError with a JVM the daemon chose itself.
+        if (jdk.feature() < FLOOR || !Files.isRegularFile(jdk.binary())) {
+            return false;
+        }
+        // A home directory shared with a machine of another platform - a
+        // container bind-mounting the host's - holds JVMs that cannot even be
+        // executed here, and the closest version is as likely to be one of
+        // those as not.
+        if (!jdk.platform().runsOn(host)) {
+            log.line("skipped " + jdk.describe() + ": built for "
+                    + jdk.platform() + ", this machine is " + host);
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -316,7 +649,9 @@ final class Jvm {
                 .orElse(0);
         return new Jdk(real, binary, feature,
                 version != null ? version : "unknown version",
-                isJetBrains(release.get("IMPLEMENTOR"), binary));
+                isJetBrains(release.get("IMPLEMENTOR"), binary),
+                Platform.of(release.get("OS_NAME"), release.get("OS_ARCH"),
+                        release.get("LIBC")));
     }
 
     /** The launcher in a JDK home, whichever platform it is for. */

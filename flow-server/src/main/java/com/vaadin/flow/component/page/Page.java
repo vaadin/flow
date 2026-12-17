@@ -445,18 +445,14 @@ public class Page implements Serializable {
      *
      * @param expression
      *            the JavaScript expression which return a Promise
+     * @see #addDynamicImport(JsFunction)
      * @since 2.1
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare a {@link JsFunction} that returns the
-     *             <code>Promise</code> in a {@link JsSnippets} interface and
-     *             add it with {@link #addDynamicImport(JsFunction)}.
      */
-    @Deprecated(since = "25.4")
     public void addDynamicImport(String expression) {
         JsCall fallback = JsStringFallbacks.findDeclaredFunction(expression,
                 new Object[0]);
@@ -513,9 +509,18 @@ public class Page implements Serializable {
      * @throws IllegalArgumentException
      *             if the function captures an element or a component, as
      *             described above
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of a
+     *             snippet in the function, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @since 25.4
      */
     public void addDynamicImport(JsFunction dynamicImport) {
+        JsDefinitionProxy.requireSnippetsBundled(dynamicImport);
         addDependency(new Dependency(dynamicImport));
     }
 
@@ -562,7 +567,9 @@ public class Page implements Serializable {
      * how to keep one that it does not reach. No expression is sent and none is
      * compiled in the browser, so the call works under a content security
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
-     * in Java is not sent to a production browser either.
+     * in Java is not sent to a production browser either. When the production
+     * bundle lacks the JavaScript, it may be sent as a string instead, as
+     * described for {@link JsDefinition}.
      * <p>
      * A call of a method that has an {@link Element}, another
      * {@link com.vaadin.flow.dom.Node} or a
@@ -593,6 +600,13 @@ public class Page implements Serializable {
      *             not annotated with {@link JsExpression}, or has a method that
      *             is not annotated with {@link OptionalElement} and has more
      *             than one element parameter without it
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -735,6 +749,13 @@ public class Page implements Serializable {
      *             <code>PendingJavaScriptResult</code>, or if a method that is
      *             not annotated with {@link OptionalElement} has more than one
      *             element parameter without it
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
@@ -818,11 +839,7 @@ public class Page implements Serializable {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare the JavaScript in a {@link JsInvokers}
-     *             interface and call it through {@link #executeJs(Class)}.
      */
-    @Deprecated(since = "25.4")
     @SuppressForbidden
     public PendingJavaScriptResult executeJs(String expression,
             Object... parameters) {
@@ -841,9 +858,7 @@ public class Page implements Serializable {
     /**
      * Executes the given JavaScript expression in the browser.
      *
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare the JavaScript in a {@link JsInvokers}
-     *             interface and call it through {@link #executeJs(Class)}. This
+     * @deprecated Use {@link #executeJs(String, Object...)} instead. This
      *             method exists only for binary compatibility.
      * @param expression
      *            the JavaScript expression to execute

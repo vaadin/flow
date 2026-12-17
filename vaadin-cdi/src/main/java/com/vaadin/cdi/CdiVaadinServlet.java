@@ -39,6 +39,8 @@ import com.vaadin.flow.server.VaadinServletService;
  * customize it, in which case
  * {@link #createServletService(DeploymentConfiguration)} must call
  * service.init() .
+ * 
+ * @since 10.0
  */
 
 public class CdiVaadinServlet extends VaadinServlet {
