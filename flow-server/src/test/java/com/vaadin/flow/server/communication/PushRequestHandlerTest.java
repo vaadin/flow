@@ -35,6 +35,8 @@ import org.atmosphere.cpr.AtmosphereResource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
@@ -65,11 +67,12 @@ class PushRequestHandlerTest {
     private PushHandler pushHandler;
     private PushRequestHandler handler;
     private ServletConfig servletConfig;
+    private ServletContext context;
 
     @BeforeEach
     void setUp() throws ServiceException {
         Map<String, Object> contextAttributes = new HashMap<>();
-        ServletContext context = mock(ServletContext.class);
+        context = mock(ServletContext.class);
         when(context.getClassLoader()).thenReturn(getClass().getClassLoader());
         when(context.getInitParameterNames())
                 .thenReturn(Collections.emptyEnumeration());
@@ -141,11 +144,19 @@ class PushRequestHandlerTest {
         }
     }
 
-    @Test
-    void initAtmosphere_sessionSupportParameterFalse_sessionSupportDisabled() {
-        when(servletConfig
-                .getInitParameter(ApplicationConfig.PROPERTY_SESSION_SUPPORT))
-                .thenReturn("false");
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void initAtmosphere_sessionSupportParameterFalse_sessionSupportDisabled(
+            boolean contextParameter) {
+        if (contextParameter) {
+            when(context.getInitParameter(
+                    ApplicationConfig.PROPERTY_SESSION_SUPPORT))
+                    .thenReturn("false");
+        } else {
+            when(servletConfig.getInitParameter(
+                    ApplicationConfig.PROPERTY_SESSION_SUPPORT))
+                    .thenReturn("false");
+        }
         AtmosphereFramework framework = PushRequestHandler
                 .initAtmosphere(servletConfig);
         try {
