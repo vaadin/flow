@@ -16,9 +16,12 @@
 package com.vaadin.quarkus.deployment.vaadinplugin;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,9 +36,12 @@ import io.quarkus.builder.BuildException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 
 import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.plugin.base.BuildFrontendUtil;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.frontend.BundleValidationUtil;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,7 +51,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 class VaadinPluginTest {
@@ -76,6 +85,58 @@ class VaadinPluginTest {
                 .resolve("classes/" + Constants.VAADIN_SERVLET_RESOURCES);
         tokenFile = new File(generatedResourcesDir.toFile(),
                 FrontendUtils.TOKEN_FILE);
+    }
+
+    @Test
+    void generateFilesAndBuildBundle_holdsProjectLockUntilBundleIsBuilt()
+            throws Exception {
+        VaadinBuildTimeConfig config = mock(VaadinBuildTimeConfig.class);
+        when(config.generatedResourceOutputDirectory())
+                .thenReturn(new File(Constants.VAADIN_SERVLET_RESOURCES));
+        when(config.generateBundle()).thenReturn(true);
+        VaadinPlugin bundlingPlugin = VaadinPlugin.of(config, model,
+                buildDir.toPath());
+        Path lockFile = projectDir.resolve(".vaadin-node-tasks.lock");
+        List<String> lockSeenBySteps = new ArrayList<>();
+        try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
+                BuildFrontendUtil.class, CALLS_REAL_METHODS);
+                MockedStatic<BundleValidationUtil> bundleValidationUtil = mockStatic(
+                        BundleValidationUtil.class, CALLS_REAL_METHODS)) {
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runNodeUpdater(any(), any()))
+                    .thenAnswer(invocation -> recordLock(lockFile,
+                            lockSeenBySteps));
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runFrontendBuild(any()))
+                    .thenAnswer(invocation -> recordLock(lockFile,
+                            lockSeenBySteps));
+            bundleValidationUtil
+                    .when(() -> BundleValidationUtil.needsBundleBuild(any()))
+                    .thenReturn(true);
+
+            bundlingPlugin.generateFilesAndBuildBundle(null);
+        }
+
+        assertEquals(2, lockSeenBySteps.size(),
+                "Both steps should run while the lock file exists");
+        assertEquals(lockSeenBySteps.get(0), lockSeenBySteps.get(1),
+                "The lock should not be released and taken again between generating the files and building the bundle");
+        assertFalse(Files.exists(lockFile));
+    }
+
+    /**
+     * Records the identity of the lock file, so that a lock released and taken
+     * again between two steps is told apart from one held throughout.
+     */
+    private static Object recordLock(Path lockFile, List<String> lockSeen)
+            throws IOException {
+        if (Files.exists(lockFile)) {
+            BasicFileAttributes attributes = Files.readAttributes(lockFile,
+                    BasicFileAttributes.class);
+            lockSeen.add(
+                    attributes.creationTime() + " " + attributes.fileKey());
+        }
+        return null;
     }
 
     @Test

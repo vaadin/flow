@@ -180,30 +180,7 @@ public final class VaadinPlugin {
         long start = System.nanoTime();
 
         FrontendDependenciesScanner frontendDependencies = createFrontendScanner();
-        // A dev server starting meanwhile would regenerate the frontend files
-        // for development mode while the bundle is built from them
-        try (NodeTasks.ProjectLock projectLock = NodeTasks
-                .acquireProjectLock(pluginAdapter.npmFolder())) {
-            try {
-                BuildFrontendUtil.runNodeUpdater(pluginAdapter,
-                        frontendDependencies);
-            } catch (ExecutionFailedException | URISyntaxException exception) {
-                throw new BuildException(
-                        "Could not execute build-frontend goal", exception,
-                        List.of());
-            }
-
-            if (pluginAdapter.generateBundle()
-                    && BundleValidationUtil.needsBundleBuild(
-                            pluginAdapter.servletResourceOutputDirectory())) {
-                try {
-                    BuildFrontendUtil.runFrontendBuild(pluginAdapter);
-                } catch (URISyntaxException exception) {
-                    throw new BuildException(exception.getMessage(), exception,
-                            List.of());
-                }
-            }
-        }
+        generateFilesAndBuildBundle(frontendDependencies);
         LicenseChecker.setStrictOffline(true);
         boolean licenseRequired;
         boolean commercialBannerRequired;
@@ -470,6 +447,44 @@ public final class VaadinPlugin {
             return new TaskCleanFrontendFiles(options);
         }
         return null;
+    }
+
+    /**
+     * Generates the frontend files and builds the production bundle when one is
+     * needed, holding the project lock for both steps.
+     *
+     * @param frontendDependencies
+     *            the frontend dependencies scanner to use
+     * @throws BuildException
+     *             if either step fails
+     */
+    void generateFilesAndBuildBundle(
+            FrontendDependenciesScanner frontendDependencies)
+            throws BuildException {
+        // A dev server starting meanwhile would regenerate the frontend files
+        // for development mode while the bundle is built from them
+        try (NodeTasks.ProjectLock projectLock = NodeTasks
+                .acquireProjectLock(pluginAdapter.npmFolder())) {
+            try {
+                BuildFrontendUtil.runNodeUpdater(pluginAdapter,
+                        frontendDependencies);
+            } catch (ExecutionFailedException | URISyntaxException exception) {
+                throw new BuildException(
+                        "Could not execute build-frontend goal", exception,
+                        List.of());
+            }
+
+            if (pluginAdapter.generateBundle()
+                    && BundleValidationUtil.needsBundleBuild(
+                            pluginAdapter.servletResourceOutputDirectory())) {
+                try {
+                    BuildFrontendUtil.runFrontendBuild(pluginAdapter);
+                } catch (URISyntaxException exception) {
+                    throw new BuildException(exception.getMessage(), exception,
+                            List.of());
+                }
+            }
+        }
     }
 
     private FrontendDependenciesScanner createFrontendScanner() {
