@@ -107,6 +107,13 @@ public interface JsSnippets extends Serializable {
      *             if the type is not an interface, is not annotated with
      *             {@link JsDefinition}, also extends another marker interface,
      *             or has a method that does not declare a snippet
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      */
     static <T extends JsSnippets> T of(Class<T> definitionType) {
         Objects.requireNonNull(definitionType,

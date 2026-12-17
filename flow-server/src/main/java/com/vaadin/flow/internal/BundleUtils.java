@@ -24,6 +24,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -32,6 +33,7 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.helpers.MessageFormatter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -69,6 +71,13 @@ public final class BundleUtils {
      * once.
      */
     private static final AtomicReference<@Nullable BundledJsFunctionIds> cachedJsFunctionIds = new AtomicReference<>();
+
+    private static final String MISSING_JS_FUNCTIONS_MESSAGE = "{} declares"
+            + " JavaScript that was not included when creating the production"
+            + " bundle, so using it fails. Check that a class the application"
+            + " uses refers to {} and that it is not used only through"
+            + " reflection. If needed add a @Uses({}.class) to a class that"
+            + " the application uses.";
 
     private BundleUtils() {
         // Util methods only
@@ -227,30 +236,72 @@ public final class BundleUtils {
      */
     public static void checkJsFunctionsBundled(Class<?> declaringType,
             Supplier<Collection<String>> functionIds) {
+        if (!isProductionMode()
+                || !checkedJsFunctionDeclarers.add(declaringType.getName())
+                || areJsFunctionsBundled(declaringType, functionIds)) {
+            return;
+        }
+        String name = declaringType.getSimpleName();
+        getLogger().error(MISSING_JS_FUNCTIONS_MESSAGE, declaringType.getName(),
+                name, name);
+    }
+
+    /**
+     * Throws when the production bundle does not carry a function that the
+     * given class declares JavaScript for. The message says which class is
+     * missing and how to get it into the bundle, as the error that
+     * {@link #checkJsFunctionsBundled(Class, Supplier)} logs does.
+     * <p>
+     * Checks only in production mode with a bundle whose stats list the
+     * functions it registers. Throws every time it is called for a class that
+     * the bundle lacks.
+     *
+     * @param declaringType
+     *            the JavaScript definition that declares the functions, not
+     *            <code>null</code>
+     * @param functionIds
+     *            the identifiers of the functions that the class declares,
+     *            asked for only the first time the class is checked, not
+     *            <code>null</code>
+     * @throws IllegalStateException
+     *             if the bundle lacks a function that the class declares
+     */
+    public static void requireJsFunctionsBundled(Class<?> declaringType,
+            Supplier<Collection<String>> functionIds) {
+        if (isProductionMode()
+                && !areJsFunctionsBundled(declaringType, functionIds)) {
+            String name = declaringType.getSimpleName();
+            throw new IllegalStateException(MessageFormatter
+                    .arrayFormat(MISSING_JS_FUNCTIONS_MESSAGE, new Object[] {
+                            declaringType.getName(), name, name })
+                    .getMessage());
+        }
+    }
+
+    private static boolean isProductionMode() {
         VaadinService service = VaadinService.getCurrent();
         // A service mocked for a test may have no configuration
         DeploymentConfiguration configuration = service == null ? null
                 : service.getDeploymentConfiguration();
-        if (configuration == null || !configuration.isProductionMode()
-                || !checkedJsFunctionDeclarers.add(declaringType.getName())) {
-            return;
-        }
-        Set<String> bundledIds = loadBundledJsFunctionIds();
-        if (bundledIds == null) {
+        return configuration != null && configuration.isProductionMode();
+    }
+
+    /**
+     * Checks whether the production bundle registers every function that the
+     * given class declares, or does not list the functions it registers. The
+     * answer is kept per class for as long as the stats stay the same.
+     */
+    private static boolean areJsFunctionsBundled(Class<?> declaringType,
+            Supplier<Collection<String>> functionIds) {
+        BundledJsFunctionIds bundled = loadBundledJsFunctionIds();
+        Set<String> ids = bundled.ids();
+        if (ids == null) {
             // Built before the stats listed the functions, so there is nothing
             // to tell a missing function by
-            return;
+            return true;
         }
-        if (!bundledIds.containsAll(functionIds.get())) {
-            String name = declaringType.getSimpleName();
-            getLogger().error("{} declares JavaScript that was not included"
-                    + " when creating the production bundle, so using it"
-                    + " fails in the browser. Check that a class the"
-                    + " application uses refers to {} and that it is not used"
-                    + " only through reflection. If needed add a @Uses({}.class)"
-                    + " to a class that the application uses.",
-                    declaringType.getName(), name, name);
-        }
+        return bundled.declarers().computeIfAbsent(declaringType.getName(),
+                key -> ids.containsAll(functionIds.get()));
     }
 
     /**
@@ -267,21 +318,21 @@ public final class BundleUtils {
      *         not list the functions it registers, <code>false</code> otherwise
      */
     public static boolean isJsFunctionBundled(String functionId) {
-        Set<String> bundledIds = loadBundledJsFunctionIds();
+        Set<String> bundledIds = loadBundledJsFunctionIds().ids();
         return bundledIds == null || bundledIds.contains(functionId);
     }
 
     /**
      * Gets the identifiers of the functions that the production bundle
-     * registers, or <code>null</code> when its stats do not list them. The set
-     * is kept for as long as {@link #loadStatsJson()} answers with the same
-     * stats, as it is looked up for every call that is sent.
+     * registers, which are <code>null</code> when its stats do not list them.
+     * They are kept for as long as {@link #loadStatsJson()} answers with the
+     * same stats, as they are looked up for every call that is sent.
      */
-    private static @Nullable Set<String> loadBundledJsFunctionIds() {
+    private static BundledJsFunctionIds loadBundledJsFunctionIds() {
         ObjectNode stats = loadStatsJson();
         BundledJsFunctionIds cached = cachedJsFunctionIds.get();
         if (cached != null && cached.stats() == stats) {
-            return cached.ids();
+            return cached;
         }
         JsonNode bundled = stats.get(JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
         Set<String> ids = null;
@@ -290,12 +341,18 @@ public final class BundleUtils {
             bundled.forEach(id -> collected.add(id.asString()));
             ids = Collections.unmodifiableSet(collected);
         }
-        cachedJsFunctionIds.set(new BundledJsFunctionIds(stats, ids));
-        return ids;
+        BundledJsFunctionIds loaded = new BundledJsFunctionIds(stats, ids,
+                new ConcurrentHashMap<>());
+        cachedJsFunctionIds.set(loaded);
+        return loaded;
     }
 
+    /**
+     * The function identifiers that the stats list, and for each class checked
+     * against them whether the bundle registers all of its functions.
+     */
     private record BundledJsFunctionIds(ObjectNode stats,
-            @Nullable Set<String> ids) {
+            @Nullable Set<String> ids, Map<String, Boolean> declarers) {
     }
 
     private static Logger getLogger() {

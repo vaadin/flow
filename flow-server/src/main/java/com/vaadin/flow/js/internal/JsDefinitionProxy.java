@@ -208,6 +208,11 @@ public final class JsDefinitionProxy {
      *             <code>void</code>, <code>JavaScriptResult</code> or
      *             <code>PendingJavaScriptResult</code>, or does not fit the
      *             given role
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link ContentSecurityPolicyMode#WARN WARN} or
+     *             {@link ContentSecurityPolicyMode#STRICT STRICT}, if the
+     *             bundle lacks a function of the definition
      */
     public static <T extends JsInvokers> T create(Class<T> definitionType,
             Role role,
@@ -238,6 +243,11 @@ public final class JsDefinitionProxy {
      *             <code>PendingJavaScriptResult</code>, does not import exactly
      *             one module as <code>this</code>, or does not fit
      *             {@link Role#PAGE}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link ContentSecurityPolicyMode#WARN WARN} or
+     *             {@link ContentSecurityPolicyMode#STRICT STRICT}, if the
+     *             bundle lacks a function of the definition
      */
     public static <T extends JsModuleInvokers> T createModuleInvokers(
             Class<T> definitionType,
@@ -266,10 +276,7 @@ public final class JsDefinitionProxy {
             // A test may ask about a definition used in either role
         }
         }
-        if (!canRunWithoutBundle(definitionType, getCurrentConfiguration())) {
-            BundleUtils.checkJsFunctionsBundled(definitionType,
-                    () -> collectFunctionIds(definitionType));
-        }
+        checkBundled(definitionType);
         return (T) Proxy.newProxyInstance(definitionType.getClassLoader(),
                 new Class<?>[] { definitionType },
                 new JsDefinitionHandler(runner, definitionType));
@@ -289,6 +296,11 @@ public final class JsDefinitionProxy {
      *             if the type is not an interface, is not annotated with
      *             {@link JsDefinition}, does not extend {@link JsSnippets}
      *             alone, or has a method that does not declare a snippet
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link ContentSecurityPolicyMode#WARN WARN} or
+     *             {@link ContentSecurityPolicyMode#STRICT STRICT}, if the
+     *             bundle lacks a function of the definition
      */
     @SuppressWarnings("unchecked")
     public static <T extends JsSnippets> T createSnippets(
@@ -300,8 +312,7 @@ public final class JsDefinitionProxy {
             throw new IllegalArgumentException(definitionType.getName()
                     + " does not extend " + JsSnippets.class.getSimpleName());
         }
-        BundleUtils.checkJsFunctionsBundled(definitionType,
-                () -> collectFunctionIds(definitionType));
+        checkBundled(definitionType);
         return (T) Proxy.newProxyInstance(definitionType.getClassLoader(),
                 new Class<?>[] { definitionType },
                 new JsSnippetHandler(definitionType));
@@ -437,6 +448,32 @@ public final class JsDefinitionProxy {
         return configuration != null && configuration
                 .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF
                 && definitions.get(definitionType).runsWithoutBundle();
+    }
+
+    /**
+     * Checks that the production bundle carries the functions of the given
+     * definition. A Content Security Policy mode other than
+     * {@link ContentSecurityPolicyMode#OFF OFF} requires them, so a missing
+     * function fails here rather than in the browser. Otherwise a missing
+     * function is logged, unless the calls of the definition are sent as
+     * strings instead.
+     */
+    private static void checkBundled(Class<?> definitionType) {
+        DeploymentConfiguration configuration = getCurrentConfiguration();
+        if (configuration != null && requiresBundle(
+                configuration.getContentSecurityPolicyMode())) {
+            BundleUtils.requireJsFunctionsBundled(definitionType,
+                    () -> collectFunctionIds(definitionType));
+        } else if (!canRunWithoutBundle(definitionType, configuration)) {
+            BundleUtils.checkJsFunctionsBundled(definitionType,
+                    () -> collectFunctionIds(definitionType));
+        }
+    }
+
+    private static boolean requiresBundle(
+            @Nullable ContentSecurityPolicyMode mode) {
+        return mode == ContentSecurityPolicyMode.WARN
+                || mode == ContentSecurityPolicyMode.STRICT;
     }
 
     private static @Nullable DeploymentConfiguration getCurrentConfiguration() {

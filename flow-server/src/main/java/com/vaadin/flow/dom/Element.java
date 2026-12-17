@@ -2175,6 +2175,13 @@ public class Element extends Node<Element> {
      *             <code>PendingJavaScriptResult</code>, has a method that
      *             declares no JavaScript, or has a method annotated with
      *             {@link OptionalElement}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {

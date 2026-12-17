@@ -56,10 +56,20 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link Element#executeJs(Class)}. The definitions in the flow-server jar and
  * those annotated with {@link JsStringFallback} are always collected. Any other
  * definition that is only used through reflection, or from code that no route
- * or other entry point leads to, is left out of that bundle, and a call to it
- * fails in the browser. Name it in
+ * or other entry point leads to, is left out of that bundle. Name it in
  * {@link com.vaadin.flow.component.dependency.Uses} on a class that is reached
  * to keep it. Development mode collects every definition.
+ * <p>
+ * When the production bundle lacks the JavaScript of a definition, what happens
+ * depends on the Content Security Policy mode. In the
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN WARN} and
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT STRICT} modes,
+ * getting an implementation of the definition, such as through
+ * {@link Element#executeJs(Class)} or {@link JsSnippets#of(Class)}, throws an
+ * {@link IllegalStateException} that names the definition. In the
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} mode, the
+ * server logs that error once, and a call fails in the browser unless it is
+ * sent as a string, as described next.
  * <p>
  * In production mode with the Content Security Policy mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, some calls

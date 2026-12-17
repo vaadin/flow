@@ -39,6 +39,7 @@ import org.jspecify.annotations.NullUnmarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -89,6 +90,7 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 // The assertions read exception messages and results that the code under
@@ -1383,6 +1385,49 @@ class JsDefinitionProxyTest {
                     never());
             bundleUtils.verify(() -> BundleUtils
                     .checkJsFunctionsBundled(eq(ImportingJs.class), any()));
+        } finally {
+            CurrentInstance.clearAll();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentSecurityPolicyMode.class, names = { "WARN",
+            "STRICT" })
+    void create_productionModeWithPolicy_requiresTheBundleForEveryProxy(
+            ContentSecurityPolicyMode mode) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(true);
+        when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
+        VaadinService service = mock(VaadinService.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            IllegalStateException missing = new IllegalStateException(
+                    "missing");
+            bundleUtils.when(
+                    () -> BundleUtils.requireJsFunctionsBundled(any(), any()))
+                    .thenThrow(missing);
+            VaadinService.setCurrent(service);
+
+            // Could be sent as a string in the OFF mode, and fails again for
+            // the next proxy rather than only for the first
+            for (int i = 0; i < 2; i++) {
+                assertSame(missing,
+                        assertThrows(IllegalStateException.class,
+                                () -> JsDefinitionProxy.create(GreeterJs.class,
+                                        JsDefinitionProxy.Role.ELEMENT,
+                                        call -> null)));
+            }
+            assertSame(missing, assertThrows(IllegalStateException.class,
+                    () -> JsDefinitionProxy.createSnippets(LoggerJs.class)));
+
+            bundleUtils.verify(() -> BundleUtils
+                    .requireJsFunctionsBundled(eq(GreeterJs.class), any()),
+                    times(2));
+            bundleUtils.verify(
+                    () -> BundleUtils.checkJsFunctionsBundled(any(), any()),
+                    never());
         } finally {
             CurrentInstance.clearAll();
         }

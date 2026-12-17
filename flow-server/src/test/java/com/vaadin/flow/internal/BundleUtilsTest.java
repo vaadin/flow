@@ -35,6 +35,7 @@ import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -179,6 +180,9 @@ class BundleUtilsTest {
     interface NoConfigurationJs {
     }
 
+    interface RequiredJs {
+    }
+
     @Test
     void checkJsFunctionsBundled_productionMode_logsErrorOnceForMissingFunction() {
         Logger logger = mock(Logger.class);
@@ -200,26 +204,63 @@ class BundleUtilsTest {
                 eq("MissingJs"));
     }
 
+    @Test
+    void requireJsFunctionsBundled_productionMode_throwsEveryTimeForMissingFunction() {
+        Logger logger = mock(Logger.class);
+
+        runCheck(logger, true, true, () -> {
+            BundleUtils.requireJsFunctionsBundled(CarriedJs.class,
+                    () -> List.of("f00d"));
+
+            // Logging the error once does not stop the next proxy
+            BundleUtils.checkJsFunctionsBundled(RequiredJs.class,
+                    () -> List.of("dead"));
+            for (int i = 0; i < 2; i++) {
+                IllegalStateException exception = assertThrows(
+                        IllegalStateException.class,
+                        () -> BundleUtils.requireJsFunctionsBundled(
+                                RequiredJs.class, () -> List.of("dead")));
+                assertTrue(
+                        exception.getMessage()
+                                .startsWith(RequiredJs.class.getName()
+                                        + " declares JavaScript"),
+                        exception.getMessage());
+                assertTrue(
+                        exception.getMessage()
+                                .contains("@Uses(RequiredJs.class)"),
+                        exception.getMessage());
+            }
+        });
+    }
+
     @ParameterizedTest
     @CsvSource({ "false, true", "true, false" })
-    void checkJsFunctionsBundled_developmentModeOrUnlistedFunctions_logsNothing(
+    void checkAndRequireJsFunctionsBundled_developmentModeOrUnlistedFunctions_reportNothing(
             boolean productionMode, boolean statsListFunctions) {
         Logger logger = mock(Logger.class);
 
-        runCheck(logger, productionMode, statsListFunctions,
-                () -> BundleUtils.checkJsFunctionsBundled(
-                        productionMode ? UnlistedJs.class : DevelopmentJs.class,
-                        () -> List.of("dead")));
+        Class<?> declaringType = productionMode ? UnlistedJs.class
+                : DevelopmentJs.class;
+        runCheck(logger, productionMode, statsListFunctions, () -> {
+            BundleUtils.checkJsFunctionsBundled(declaringType,
+                    () -> List.of("dead"));
+            BundleUtils.requireJsFunctionsBundled(declaringType,
+                    () -> List.of("dead"));
+        });
 
         verifyNoInteractions(logger);
     }
 
     @Test
-    void checkJsFunctionsBundled_serviceWithoutConfiguration_logsNothing() {
+    void checkAndRequireJsFunctionsBundled_serviceWithoutConfiguration_reportNothing() {
         Logger logger = mock(Logger.class);
 
-        runCheck(logger, null, true, () -> BundleUtils.checkJsFunctionsBundled(
-                NoConfigurationJs.class, () -> List.of("dead")));
+        runCheck(logger, null, true, () -> {
+            BundleUtils.checkJsFunctionsBundled(NoConfigurationJs.class,
+                    () -> List.of("dead"));
+            BundleUtils.requireJsFunctionsBundled(NoConfigurationJs.class,
+                    () -> List.of("dead"));
+        });
 
         verifyNoInteractions(logger);
     }

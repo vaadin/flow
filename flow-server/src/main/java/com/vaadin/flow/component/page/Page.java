@@ -591,6 +591,13 @@ public class Page implements Serializable {
      *             not annotated with {@link JsExpression}, or has a method that
      *             is not annotated with {@link OptionalElement} and has more
      *             than one element parameter without it
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -733,6 +740,13 @@ public class Page implements Serializable {
      *             <code>PendingJavaScriptResult</code>, or if a method that is
      *             not annotated with {@link OptionalElement} has more than one
      *             element parameter without it
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
