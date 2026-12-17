@@ -39,6 +39,7 @@ import com.vaadin.flow.plugin.base.BuildFrontendUtil;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.BundleValidationUtil;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
+import com.vaadin.flow.server.frontend.NodeTasks;
 import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.TaskCleanFrontendFiles;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
@@ -179,22 +180,28 @@ public final class VaadinPlugin {
         long start = System.nanoTime();
 
         FrontendDependenciesScanner frontendDependencies = createFrontendScanner();
-        try {
-            BuildFrontendUtil.runNodeUpdater(pluginAdapter,
-                    frontendDependencies);
-        } catch (ExecutionFailedException | URISyntaxException exception) {
-            throw new BuildException("Could not execute build-frontend goal",
-                    exception, List.of());
-        }
-
-        if (pluginAdapter.generateBundle()
-                && BundleValidationUtil.needsBundleBuild(
-                        pluginAdapter.servletResourceOutputDirectory())) {
+        // A dev server starting meanwhile would regenerate the frontend files
+        // for development mode while the bundle is built from them
+        try (NodeTasks.ProjectLock projectLock = NodeTasks
+                .acquireProjectLock(pluginAdapter.npmFolder())) {
             try {
-                BuildFrontendUtil.runFrontendBuild(pluginAdapter);
-            } catch (URISyntaxException exception) {
-                throw new BuildException(exception.getMessage(), exception,
+                BuildFrontendUtil.runNodeUpdater(pluginAdapter,
+                        frontendDependencies);
+            } catch (ExecutionFailedException | URISyntaxException exception) {
+                throw new BuildException(
+                        "Could not execute build-frontend goal", exception,
                         List.of());
+            }
+
+            if (pluginAdapter.generateBundle()
+                    && BundleValidationUtil.needsBundleBuild(
+                            pluginAdapter.servletResourceOutputDirectory())) {
+                try {
+                    BuildFrontendUtil.runFrontendBuild(pluginAdapter);
+                } catch (URISyntaxException exception) {
+                    throw new BuildException(exception.getMessage(), exception,
+                            List.of());
+                }
             }
         }
         LicenseChecker.setStrictOffline(true);

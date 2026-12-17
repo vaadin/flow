@@ -392,6 +392,9 @@ public class NodeTasks implements FallibleCommand {
      * meanwhile then waits, instead of overwriting those files with their
      * development mode versions. {@code NodeTasks} executed by the thread
      * holding the lock, for the same project, do not wait for it.
+     * <p>
+     * When the lock file cannot be written, this logs the problem and returns
+     * without holding the lock rather than failing the build.
      *
      * @param npmFolder
      *            the project folder, as given to {@link Options}

@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.commons.io.file.AccumulatorPathVisitor;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +40,7 @@ import com.vaadin.tests.util.MockOptions;
 
 import static com.vaadin.flow.server.Constants.TARGET;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -188,11 +190,12 @@ class NodeTasksExecutionTest {
         NodeTasks.ProjectLock projectLock = NodeTasks
                 .acquireProjectLock(options.getNpmFolder());
         NodeTasks otherTasks = nodeTasksAdding(result, "other");
+        AtomicReference<Throwable> otherFailure = new AtomicReference<>();
         Thread other = new Thread(() -> {
             try {
                 otherTasks.execute();
-            } catch (ExecutionFailedException e) {
-                throw new RuntimeException(e);
+            } catch (Throwable e) {
+                otherFailure.set(e);
             }
         });
         try {
@@ -206,6 +209,7 @@ class NodeTasksExecutionTest {
         }
         other.join();
 
+        assertNull(otherFailure.get());
         assertEquals(List.of("holder", "other"), result);
     }
 
