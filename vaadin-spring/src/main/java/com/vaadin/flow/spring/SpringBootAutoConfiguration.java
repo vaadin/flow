@@ -33,7 +33,7 @@ import org.springframework.boot.web.servlet.ServletContextInitializer;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.socket.server.standard.ServerEndpointExporter;
@@ -54,6 +54,11 @@ import com.vaadin.flow.spring.springnative.VaadinBeanFactoryInitializationAotPro
 @AutoConfiguration(before = WebMvcAutoConfiguration.class)
 @ConditionalOnClass(ServletContextInitializer.class)
 @EnableConfigurationProperties(VaadinConfigurationProperties.class)
+// Imported rather than annotated with @Configuration: a component scan of this
+// package without Spring Boot at runtime ignores their conditions and would
+// register them unconditionally
+@Import({ SpringBootAutoConfiguration.WebsocketConfiguration.class,
+        SpringBootAutoConfiguration.MissingWebsocketConfiguration.class })
 public class SpringBootAutoConfiguration {
 
     // By name, as @ConditionalOnMissingClass only accepts class names, so
@@ -181,7 +186,6 @@ public class SpringBootAutoConfiguration {
      * active when the application has Spring WebSocket on the classpath, e.g.
      * through <code>spring-boot-starter-websocket</code>.
      */
-    @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = SERVER_ENDPOINT_EXPORTER)
     static class WebsocketConfiguration {
 
@@ -195,7 +199,6 @@ public class SpringBootAutoConfiguration {
      * Warns when push is available but its websocket endpoints can not be
      * deployed, because push then silently falls back to long polling.
      */
-    @Configuration(proxyBeanMethods = false)
     @ConditionalOnMissingClass(SERVER_ENDPOINT_EXPORTER)
     static class MissingWebsocketConfiguration {
 
