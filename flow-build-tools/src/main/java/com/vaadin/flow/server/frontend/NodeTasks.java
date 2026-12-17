@@ -419,7 +419,7 @@ public class NodeTasks implements FallibleCommand {
      * {@link NodeTasks#acquireProjectLock(File)}.
      */
     @FunctionalInterface
-    public interface ProjectLock extends AutoCloseable {
+    public interface ProjectLock extends AutoCloseable, Serializable {
 
         /**
          * Releases the lock.
