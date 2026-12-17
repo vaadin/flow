@@ -17,6 +17,7 @@ package com.vaadin.quarkus.deployment.vaadinplugin;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,6 +43,7 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.plugin.base.BuildFrontendUtil;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.BundleValidationUtil;
+import com.vaadin.flow.server.frontend.ExecutionFailedException;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -90,12 +92,7 @@ class VaadinPluginTest {
     @Test
     void generateFilesAndBuildBundle_holdsProjectLockUntilBundleIsBuilt()
             throws Exception {
-        VaadinBuildTimeConfig config = mock(VaadinBuildTimeConfig.class);
-        when(config.generatedResourceOutputDirectory())
-                .thenReturn(new File(Constants.VAADIN_SERVLET_RESOURCES));
-        when(config.generateBundle()).thenReturn(true);
-        VaadinPlugin bundlingPlugin = VaadinPlugin.of(config, model,
-                buildDir.toPath());
+        VaadinPlugin bundlingPlugin = createBundlingPlugin();
         Path lockFile = projectDir.resolve(".vaadin-node-tasks.lock");
         List<String> lockSeenBySteps = new ArrayList<>();
         try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
@@ -122,6 +119,58 @@ class VaadinPluginTest {
         assertEquals(lockSeenBySteps.get(0), lockSeenBySteps.get(1),
                 "The lock should not be released and taken again between generating the files and building the bundle");
         assertFalse(Files.exists(lockFile));
+    }
+
+    @Test
+    void generateFilesAndBuildBundle_nodeUpdaterFails_failsBuildAndReleasesLock()
+            throws Exception {
+        VaadinPlugin bundlingPlugin = createBundlingPlugin();
+        try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
+                BuildFrontendUtil.class, CALLS_REAL_METHODS)) {
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runNodeUpdater(any(), any()))
+                    .thenThrow(new ExecutionFailedException("failed"));
+
+            assertThrows(BuildException.class,
+                    () -> bundlingPlugin.generateFilesAndBuildBundle(null));
+        }
+
+        assertFalse(
+                Files.exists(projectDir.resolve(".vaadin-node-tasks.lock")));
+    }
+
+    @Test
+    void generateFilesAndBuildBundle_frontendBuildFails_failsBuildAndReleasesLock()
+            throws Exception {
+        VaadinPlugin bundlingPlugin = createBundlingPlugin();
+        try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
+                BuildFrontendUtil.class, CALLS_REAL_METHODS);
+                MockedStatic<BundleValidationUtil> bundleValidationUtil = mockStatic(
+                        BundleValidationUtil.class, CALLS_REAL_METHODS)) {
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runNodeUpdater(any(), any()))
+                    .thenAnswer(invocation -> null);
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runFrontendBuild(any()))
+                    .thenThrow(new URISyntaxException("input", "failed"));
+            bundleValidationUtil
+                    .when(() -> BundleValidationUtil.needsBundleBuild(any()))
+                    .thenReturn(true);
+
+            assertThrows(BuildException.class,
+                    () -> bundlingPlugin.generateFilesAndBuildBundle(null));
+        }
+
+        assertFalse(
+                Files.exists(projectDir.resolve(".vaadin-node-tasks.lock")));
+    }
+
+    private VaadinPlugin createBundlingPlugin() throws Exception {
+        VaadinBuildTimeConfig config = mock(VaadinBuildTimeConfig.class);
+        when(config.generatedResourceOutputDirectory())
+                .thenReturn(new File(Constants.VAADIN_SERVLET_RESOURCES));
+        when(config.generateBundle()).thenReturn(true);
+        return VaadinPlugin.of(config, model, buildDir.toPath());
     }
 
     /**
