@@ -17,6 +17,7 @@ package com.vaadin.flow.dom;
 
 import org.jspecify.annotations.NullMarked;
 
+import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsSnippets;
@@ -29,26 +30,51 @@ import com.vaadin.flow.js.JsSnippets;
  * The expressions that take a selector walk <code>event.composedPath()</code>
  * from the target up to the listener's <code>element</code>, so they look into
  * open shadow roots and never match an ancestor of the listener's element.
+ * <p>
+ * The interface is public so that a driver of the client side that cannot run
+ * JavaScript can implement it and run a filter or event data with
+ * {@link JsCall#invokeOn(Object)}.
+ * <p>
+ * For internal use only. May be renamed or removed in a future release.
  */
 @NullMarked
 @JsDefinition
-interface BuiltInDomEventJs extends JsSnippets {
+public interface BuiltInDomEventJs extends JsSnippets {
 
+    /**
+     * Declares the snippet of {@link DomEventFilter#isButton(int)}.
+     */
     @JsExpression("return event.button === $0;")
     DomEventFilter isButton(int button);
 
+    /**
+     * Declares the snippet of {@link DomEventFilter#isKey(String...)}.
+     */
     @JsExpression("return $0.includes(event.key);")
     DomEventFilter isKey(String... keys);
 
+    /**
+     * Declares the snippet of {@link DomEventFilter#isCode(String...)}.
+     */
     @JsExpression("return $0.includes(event.code);")
     DomEventFilter isCode(String... codes);
 
+    /**
+     * Declares the snippet of
+     * {@link DomEventFilter#isClickCountBetween(int, int)}.
+     */
     @JsExpression("return event.detail >= $0 && event.detail <= $1;")
     DomEventFilter isClickCountBetween(int min, int max);
 
+    /**
+     * Declares the snippet of {@link DomEventFilter#isTargetSelf()}.
+     */
     @JsExpression("return event.composedPath()[0] === element;")
     DomEventFilter isTargetSelf();
 
+    /**
+     * Declares the snippet of {@link DomEventFilter#isTargetMatching(String)}.
+     */
     @JsExpression("""
             for (const node of event.composedPath()) {
                 if (node instanceof Element && node.matches($0)) {
@@ -61,12 +87,19 @@ interface BuiltInDomEventJs extends JsSnippets {
             return false;""")
     DomEventFilter isTargetMatching(String selector);
 
+    /**
+     * Declares the snippet of {@link DomEventFilter#isOutsideEditableField()}.
+     */
     @JsExpression("""
             return !event.composedPath().some(e => e.tagName
                     && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA'
                             || e.isContentEditable === true));""")
     DomEventFilter isOutsideEditableField();
 
+    /**
+     * Declares the snippet of
+     * {@link DomEventData#closestAttribute(String, String)}.
+     */
     @JsExpression("""
             for (const node of event.composedPath()) {
                 if (node instanceof Element && node.matches($0)) {
@@ -79,6 +112,9 @@ interface BuiltInDomEventJs extends JsSnippets {
             return null;""")
     DomEventData<String> closestAttribute(String selector, String attribute);
 
+    /**
+     * Declares the snippet of {@link DomEventData#clipboardData(String)}.
+     */
     @JsExpression("return event.clipboardData?.getData($0) || null;")
     DomEventData<String> clipboardData(String mimeType);
 }
