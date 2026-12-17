@@ -1363,8 +1363,8 @@ class JsDefinitionProxyTest {
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
             bundleUtils.when(
-                    () -> BundleUtils.isJsFunctionBundled(call.getFunctionId()))
-                    .thenReturn(bundled);
+                    () -> BundleUtils.lacksJsFunction(call.getFunctionId()))
+                    .thenReturn(!bundled);
 
             assertEquals(expected,
                     JsDefinitionProxy.isSentAsExpression(call, configuration));

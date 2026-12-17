@@ -435,7 +435,7 @@ public final class JsDefinitionProxy {
             DeploymentConfiguration configuration) {
         return configuration.isProductionMode()
                 && canRunWithoutBundle(call.definitionType(), configuration)
-                && !BundleUtils.isJsFunctionBundled(call.getFunctionId());
+                && BundleUtils.lacksJsFunction(call.getFunctionId());
     }
 
     /**

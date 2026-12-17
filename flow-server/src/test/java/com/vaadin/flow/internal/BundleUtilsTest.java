@@ -275,14 +275,14 @@ class BundleUtilsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "true, f00d, true", "true, dead, false",
+    @CsvSource({ "true, f00d, false", "true, dead, true",
             // Built before the stats listed the functions
-            "false, dead, true" })
-    void isJsFunctionBundled_answersFromTheListedFunctions(
+            "false, dead, false" })
+    void lacksJsFunction_answersFromTheListedFunctions(
             boolean statsListFunctions, String functionId, boolean expected) {
         runCheck(mock(Logger.class), true, statsListFunctions,
                 () -> assertEquals(expected,
-                        BundleUtils.isJsFunctionBundled(functionId)));
+                        BundleUtils.lacksJsFunction(functionId)));
     }
 
     /**

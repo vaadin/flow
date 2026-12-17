@@ -238,7 +238,7 @@ public final class BundleUtils {
             Supplier<Collection<String>> functionIds) {
         if (!isProductionMode()
                 || !checkedJsFunctionDeclarers.add(declaringType.getName())
-                || areJsFunctionsBundled(declaringType, functionIds)) {
+                || !lacksJsFunctions(declaringType, functionIds)) {
             return;
         }
         String name = declaringType.getSimpleName();
@@ -269,7 +269,7 @@ public final class BundleUtils {
     public static void requireJsFunctionsBundled(Class<?> declaringType,
             Supplier<Collection<String>> functionIds) {
         if (isProductionMode()
-                && !areJsFunctionsBundled(declaringType, functionIds)) {
+                && lacksJsFunctions(declaringType, functionIds)) {
             String name = declaringType.getSimpleName();
             throw new IllegalStateException(MessageFormatter
                     .arrayFormat(MISSING_JS_FUNCTIONS_MESSAGE, new Object[] {
@@ -287,39 +287,41 @@ public final class BundleUtils {
     }
 
     /**
-     * Checks whether the production bundle registers every function that the
-     * given class declares, or does not list the functions it registers. The
-     * answer is kept per class for as long as the stats stay the same.
+     * Checks whether the production bundle is known to lack a function that the
+     * given class declares. When the stats do not list the functions, such as
+     * for a bundle built by an older version, no function can be told missing,
+     * so this is <code>false</code>. The answer is kept per class for as long
+     * as the stats stay the same.
      */
-    private static boolean areJsFunctionsBundled(Class<?> declaringType,
+    private static boolean lacksJsFunctions(Class<?> declaringType,
             Supplier<Collection<String>> functionIds) {
         BundledJsFunctionIds bundled = loadBundledJsFunctionIds();
         Set<String> ids = bundled.ids();
         if (ids == null) {
-            // Built before the stats listed the functions, so there is nothing
-            // to tell a missing function by
-            return true;
+            return false;
         }
-        return bundled.declarers().computeIfAbsent(declaringType.getName(),
+        return !bundled.declarers().computeIfAbsent(declaringType.getName(),
                 key -> ids.containsAll(functionIds.get()));
     }
 
     /**
-     * Checks whether the production bundle registers the function with the
-     * given identifier, which the client looks up the JavaScript of a
+     * Checks whether the production bundle is known to lack the function with
+     * the given identifier, which the client looks up the JavaScript of a
      * {@code @JsDefinition} call by.
      * <p>
-     * A bundle whose stats do not list the functions it registers, such as one
-     * built before they were listed, is taken to register every function.
+     * When the stats do not list the functions the bundle registers, such as
+     * for a bundle built by an older version, no function can be told missing,
+     * so this is <code>false</code>.
      *
      * @param functionId
      *            the identifier of the function, not <code>null</code>
-     * @return <code>true</code> if the bundle registers the function or does
-     *         not list the functions it registers, <code>false</code> otherwise
+     * @return <code>true</code> if the stats list the functions the bundle
+     *         registers and the function is not among them, <code>false</code>
+     *         otherwise
      */
-    public static boolean isJsFunctionBundled(String functionId) {
+    public static boolean lacksJsFunction(String functionId) {
         Set<String> bundledIds = loadBundledJsFunctionIds().ids();
-        return bundledIds == null || bundledIds.contains(functionId);
+        return bundledIds != null && !bundledIds.contains(functionId);
     }
 
     /**
