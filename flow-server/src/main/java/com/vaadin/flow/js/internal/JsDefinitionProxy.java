@@ -135,6 +135,13 @@ public final class JsDefinitionProxy {
          */
         ELEMENT,
         /**
+         * Calls run on the object that a function resolves from the element the
+         * implementation was obtained from, which owns every call, as through
+         * {@link Element#executeJs(Class, JsFunction)}. The checks of
+         * {@link #ELEMENT} apply.
+         */
+        ELEMENT_WITH_CONTEXT,
+        /**
          * Calls run through the page, as through {@link Page#executeJs(Class)}
          * and {@link Page#executeModuleJs(Class)}, and are owned by an element
          * argument. A method may have at most one {@link Node} or
@@ -296,7 +303,7 @@ public final class JsDefinitionProxy {
                     + " annotation");
         }
         switch (role) {
-        case ELEMENT -> checkElementCalls(definitionType);
+        case ELEMENT, ELEMENT_WITH_CONTEXT -> checkElementCalls(definitionType);
         case PAGE -> checkPageCalls(definitionType, kind, true);
         case PAGE_WITH_CONTEXT -> checkPageCalls(definitionType, kind, false);
         case CONNECTOR -> {
@@ -307,7 +314,7 @@ public final class JsDefinitionProxy {
             // A test may ask about a definition used in either role
         }
         }
-        checkBundled(definitionType);
+        checkBundled(definitionType, runsOnContext(role));
         return (T) Proxy.newProxyInstance(definitionType.getClassLoader(),
                 new Class<?>[] { definitionType },
                 new JsDefinitionHandler(runner, definitionType));
@@ -452,20 +459,29 @@ public final class JsDefinitionProxy {
      * string, rather than as the identifier of the function that the bundle
      * registers for it.
      * <p>
-     * That is the case in production mode when the bundle does not register the
-     * function, the {@link ContentSecurityPolicyMode} is
+     * That is the case when all of these hold:
+     * <ul>
+     * <li>The application runs in production mode.
+     * <li>The bundle does not register the function.
+     * <li>The {@link ContentSecurityPolicyMode} is
      * {@link ContentSecurityPolicyMode#OFF OFF}, so the browser may compile the
-     * string, and the definition can run without the bundle: it extends
-     * {@link JsInvokers}, is not annotated with {@link JsConnectorModule}, and
-     * no interface that declares its methods has a {@link JsDefinitionImport},
-     * whose modules only the build can resolve. A call that runs on a context
-     * object is never sent as a string, which the caller checks. Otherwise the
-     * call is sent as usual, and a missing function fails in the browser.
+     * string.
+     * <li>The definition extends {@link JsInvokers}.
+     * <li>No interface that declares its methods has a
+     * {@link JsDefinitionImport}, whose modules only the build can resolve.
+     * <li>The call runs on an element or the page rather than on a context
+     * object, such as a connector, since a string can not run on one.
+     * </ul>
+     * Otherwise the call is sent as usual, and a missing function fails in the
+     * browser.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
      * @param call
      *            the call to send, not <code>null</code>
+     * @param context
+     *            the function that resolves the object the call runs on, or
+     *            <code>null</code> if it runs on an element or the page
      * @param configuration
      *            the configuration of the application, not <code>null</code>
      * @return <code>true</code> if the call is sent as its JavaScript,
@@ -473,20 +489,23 @@ public final class JsDefinitionProxy {
      *         function
      */
     public static boolean isSentAsExpression(JsCall call,
+            @Nullable JsFunction context,
             DeploymentConfiguration configuration) {
         return configuration.isProductionMode()
-                && canRunWithoutBundle(call.definitionType(), configuration)
+                && canRunWithoutBundle(call.definitionType(), context != null,
+                        configuration)
                 && BundleUtils.lacksJsFunction(call.getFunctionId());
     }
 
     /**
      * Checks whether calls of the given definition can be sent as the
      * JavaScript they declare when the bundle lacks their functions, see
-     * {@link #isSentAsExpression(JsCall, DeploymentConfiguration)}.
+     * {@link #isSentAsExpression(JsCall, JsFunction, DeploymentConfiguration)}.
      */
     private static boolean canRunWithoutBundle(Class<?> definitionType,
+            boolean onContext,
             @Nullable DeploymentConfiguration configuration) {
-        return configuration != null && configuration
+        return !onContext && configuration != null && configuration
                 .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF
                 && definitions.get(definitionType).runsWithoutBundle();
     }
@@ -497,17 +516,24 @@ public final class JsDefinitionProxy {
      * {@link ContentSecurityPolicyMode#OFF OFF} requires them, so a missing
      * function fails here rather than in the browser. Otherwise a missing
      * function is logged, unless the calls of the definition are sent as
-     * strings instead.
+     * strings instead, which calls on a context object never are.
      */
-    private static void checkBundled(Class<?> definitionType) {
+    private static void checkBundled(Class<?> definitionType,
+            boolean onContext) {
         DeploymentConfiguration configuration = getCurrentConfiguration();
         if (requiresBundle(configuration)) {
             BundleUtils.requireJsFunctionsBundled(definitionType,
                     () -> collectFunctionIds(definitionType));
-        } else if (!canRunWithoutBundle(definitionType, configuration)) {
+        } else if (!canRunWithoutBundle(definitionType, onContext,
+                configuration)) {
             BundleUtils.checkJsFunctionsBundled(definitionType,
                     () -> collectFunctionIds(definitionType));
         }
+    }
+
+    private static boolean runsOnContext(Role role) {
+        return role == Role.ELEMENT_WITH_CONTEXT
+                || role == Role.PAGE_WITH_CONTEXT || role == Role.CONNECTOR;
     }
 
     private static boolean requiresBundle(
@@ -583,13 +609,11 @@ public final class JsDefinitionProxy {
      * Tells whether the JavaScript of every method of the given definition can
      * be sent as a string: the definition runs its calls on an element or the
      * page, and its methods get no imports and no execution context, which only
-     * a generated function has. A connector definition never does, since its
-     * connector is created by a function that imports the connector module.
+     * a generated function has.
      */
     private static boolean collectRunsWithoutBundle(Class<?> definitionType,
             Kind kind) {
-        if (kind != Kind.CALLS
-                || JsConnectors.findConnectorModule(definitionType) != null) {
+        if (kind != Kind.CALLS) {
             return false;
         }
         for (Method method : ReflectTools

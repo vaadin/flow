@@ -386,11 +386,8 @@ public class UidlWriter implements Serializable {
         String expression;
         if (jsCall == null) {
             expression = invocation.getInvocation().getExpression();
-        } else if (invocation.getInvocation().getContext() == null
-                && JsDefinitionProxy.isSentAsExpression(jsCall,
-                        configuration)) {
-            // A string runs on the element or the page, so a call on a
-            // context object stays the call of its function
+        } else if (JsDefinitionProxy.isSentAsExpression(jsCall,
+                invocation.getInvocation().getContext(), configuration)) {
             expression = wrapDeclaredExpression(jsCall);
         } else {
             return encodeJsCall(invocation, jsCall, constantPool);

@@ -1424,37 +1424,39 @@ class JsDefinitionProxyTest {
     static Stream<Arguments> sentAsExpression() {
         return Stream.of(
                 Arguments.of(GreeterJs.class, "showGreeting", true,
-                        ContentSecurityPolicyMode.OFF, false, true),
+                        ContentSecurityPolicyMode.OFF, false, false, true),
                 // The browser may not compile the string
                 Arguments.of(GreeterJs.class, "showGreeting", true,
-                        ContentSecurityPolicyMode.WARN, false, false),
+                        ContentSecurityPolicyMode.WARN, false, false, false),
                 Arguments.of(GreeterJs.class, "showGreeting", true,
-                        ContentSecurityPolicyMode.STRICT, false, false),
+                        ContentSecurityPolicyMode.STRICT, false, false, false),
                 // Development mode builds what the application declares
                 Arguments.of(GreeterJs.class, "showGreeting", false,
-                        ContentSecurityPolicyMode.OFF, false, false),
+                        ContentSecurityPolicyMode.OFF, false, false, false),
                 Arguments.of(GreeterJs.class, "showGreeting", true,
-                        ContentSecurityPolicyMode.OFF, true, false),
+                        ContentSecurityPolicyMode.OFF, true, false, false),
                 // Only the generated function gets the imports or the context
                 Arguments.of(ImportingJs.class, "init", true,
-                        ContentSecurityPolicyMode.OFF, false, false),
+                        ContentSecurityPolicyMode.OFF, false, false, false),
                 Arguments.of(ImportingChildJs.class, "refresh", true,
-                        ContentSecurityPolicyMode.OFF, false, false),
+                        ContentSecurityPolicyMode.OFF, false, false, false),
                 Arguments.of(ContextJs.class, "log", true,
-                        ContentSecurityPolicyMode.OFF, false, false),
+                        ContentSecurityPolicyMode.OFF, false, false, false),
                 // Calls what only the bundle imports
                 Arguments.of(ModuleChildJs.class, "refresh", true,
-                        ContentSecurityPolicyMode.OFF, false, false),
-                // Only the bundle creates the connector
-                Arguments.of(StatusConnectorJs.class, "setStatus", true,
-                        ContentSecurityPolicyMode.OFF, false, false));
+                        ContentSecurityPolicyMode.OFF, false, false, false),
+                // A string can not run on a context object, such as a
+                // connector
+                Arguments.of(GreeterJs.class, "showGreeting", true,
+                        ContentSecurityPolicyMode.OFF, false, true, false));
     }
 
     @ParameterizedTest
     @MethodSource("sentAsExpression")
     void isSentAsExpression_onlyUnbundledCallThatCanRunAsString(
             Class<?> definition, String methodName, boolean productionMode,
-            ContentSecurityPolicyMode mode, boolean bundled, boolean expected) {
+            ContentSecurityPolicyMode mode, boolean bundled, boolean onContext,
+            boolean expected) {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
         when(configuration.isProductionMode()).thenReturn(productionMode);
@@ -1471,7 +1473,11 @@ class JsDefinitionProxyTest {
                     .thenReturn(!bundled);
 
             assertEquals(expected,
-                    JsDefinitionProxy.isSentAsExpression(call, configuration));
+                    JsDefinitionProxy.isSentAsExpression(call,
+                            onContext
+                                    ? JsFunctions.elementProperty("$connector")
+                                    : null,
+                            configuration));
         }
     }
 
@@ -1502,6 +1508,31 @@ class JsDefinitionProxyTest {
             bundleUtils.verify(
                     () -> BundleUtils.requireJsFunctionsBundled(any(), any()),
                     never());
+        } finally {
+            CurrentInstance.clearAll();
+        }
+    }
+
+    @Test
+    void create_contextWithoutPolicy_reportsWhatTheBundleLacks() {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(true);
+        when(configuration.getContentSecurityPolicyMode())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
+        VaadinService service = mock(VaadinService.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            VaadinService.setCurrent(service);
+            JsDefinitionProxy.create(GreeterJs.class,
+                    JsDefinitionProxy.Role.ELEMENT_WITH_CONTEXT, call -> null);
+
+            // A call on a context object is never sent as a string, so a
+            // missing function is reported even for a definition that could
+            // run as one
+            bundleUtils.verify(() -> BundleUtils
+                    .checkJsFunctionsBundled(eq(GreeterJs.class), any()));
         } finally {
             CurrentInstance.clearAll();
         }

@@ -2258,7 +2258,7 @@ public class Element extends Node<Element> {
             JsFunction context) {
         Objects.requireNonNull(context, "Context cannot be null");
         return createContextProxy(definitionType,
-                JsDefinitionProxy.Role.ELEMENT, context);
+                JsDefinitionProxy.Role.ELEMENT_WITH_CONTEXT, context);
     }
 
     /**
