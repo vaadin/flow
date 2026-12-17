@@ -73,6 +73,13 @@ import com.vaadin.flow.dom.JsFunction;
  *     void scrollTo(int top);
  * }
  * </pre>
+ * <p>
+ * Make the interface public. A driver of the client side that cannot run
+ * JavaScript, such as a test that runs without a browser, reproduces a call by
+ * implementing the interface and passing the implementation to
+ * {@link JsCall#invokeOn(Object)}, which only works for a public interface. A
+ * definition that is not meant to be used by applications can still be public,
+ * with Javadoc that says it is for internal use only.
  *
  * <h2>Which marker to extend</h2>
  *
