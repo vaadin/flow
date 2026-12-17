@@ -289,8 +289,10 @@ at runtime, since the code ships in the frontend bundle, and keeps Java names
 off the wire. See `guidelines/wire-protocol.md`.
 
 Make a `@JsDefinition` interface public, also one that only Flow uses. A
-driver that cannot run JavaScript, such as a browserless test, implements it
-to reproduce a call with `JsCall.invokeOn`, which needs a public interface.
+test that runs without a browser implements it to reproduce a call with
+`JsCall.invokeOn`, which needs a public interface. This applies to invoker
+and snippet definitions alike: a `DomEventFilter` or `DomEventData` carries
+its call too.
 Mark an interface that is not application API "For internal use only. May be
 renamed or removed in a future release." in its Javadoc.
 
