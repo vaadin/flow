@@ -87,6 +87,7 @@ import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.router.AfterNavigationListener;
 import com.vaadin.flow.router.BeforeEnterListener;
 import com.vaadin.flow.router.BeforeLeaveEvent.ContinueNavigationAction;
@@ -193,6 +194,7 @@ public class UIInternals implements Serializable {
             for (Object argument : parameters) {
                 // Throws IAE for unsupported types
                 JacksonCodec.encodeWithTypeInfo(argument);
+                JsDefinitionProxy.requireSnippetsBundled(argument);
             }
 
             this.expression = expression;
