@@ -388,8 +388,8 @@ declared JavaScript of a call whose function the bundle lacks, when
 `JsDefinitionProxy.isSentAsExpression` allows it. The string wraps the
 JavaScript the way the build generates the function, so the parameters are
 the same as for the object form. For a call with a context function, the
-string resolves the context from the element itself and runs the JavaScript
-on it, failing on `null` or `undefined` as the client does.
+script in the string calls the context function with the element and runs the
+JavaScript on the result, failing on `null` or `undefined` as the client does.
 
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step

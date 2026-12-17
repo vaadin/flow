@@ -570,22 +570,29 @@ class UidlWriterTest {
                 encoded.get(6).asString());
     }
 
-    @Test
-    void encodeExecuteJavaScript_unbundledCallWithContext_runsOnWhatTheContextResolves() {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void encodeExecuteJavaScript_unbundledCallWithContext_runsOnWhatTheContextResolves(
+            boolean subscribed) {
         Element element = ElementFactory.createDiv();
         JsFunction context = JsFunctions.elementProperty("$connector");
         JsCall call = new JsCall(TestJs.class, "method", List.of("foo"));
         PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
                 element.getNode(), new JavaScriptInvocation(call, context,
                         call.getExpression(), call.parametersFor(element)));
+        if (subscribed) {
+            pending.then(value -> {
+            });
+        }
 
         ConstantPool constantPool = new ConstantPool();
         ArrayNode encoded = (ArrayNode) encodeUnbundled(pending, constantPool)
                 .get(0);
 
         // The argument, the context function and the element, which is null
-        // since it is not attached, as for a call of a bundled function
-        assertEquals(4, encoded.size(), encoded.toString());
+        // since it is not attached, as for a call of a bundled function, then
+        // the channels, if any
+        assertEquals(subscribed ? 6 : 4, encoded.size(), encoded.toString());
         assertTrue(JacksonUtils.jsonEquals(
                 JacksonCodec.encodeWithTypeInfo(context), encoded.get(1)),
                 "the context should come right before the element: " + encoded);
@@ -599,10 +606,16 @@ class UidlWriterTest {
                 return (async function ($0) {
                 this.method($0)
                 }).apply($context, [$0])""";
+        if (subscribed) {
+            // The channels follow the context and the element
+            script = "try{Promise.resolve((async function(){" + script
+                    + "})()).then($3,function(error){$4(''+error)})"
+                    + "}catch(error){$4(''+error)}";
+        }
         assertEquals(
                 nameOfWhatRuns(JacksonUtils.createNode(script),
                         constantPool.dumpConstants()),
-                encoded.get(3).asString(),
+                encoded.get(encoded.size() - 1).asString(),
                 "the declared JavaScript should run on what the context function resolves from the element rather than on the element");
     }
 

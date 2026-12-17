@@ -663,6 +663,13 @@ public class Page implements Serializable {
      * @throws IllegalArgumentException
      *             for the same reasons as {@link #executeJs(Class)}, except
      *             that a method without {@link JsExpression} is allowed
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType,
             JsFunction context) {
