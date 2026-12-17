@@ -456,10 +456,11 @@ public final class JsDefinitionProxy {
      * function, the {@link ContentSecurityPolicyMode} is
      * {@link ContentSecurityPolicyMode#OFF OFF}, so the browser may compile the
      * string, and the definition can run without the bundle: it extends
-     * {@link JsInvokers}, and no interface that declares its methods has a
-     * {@link JsDefinitionImport}, whose modules only the build can resolve.
-     * Otherwise the call is sent as usual, and a missing function fails in the
-     * browser.
+     * {@link JsInvokers}, is not annotated with {@link JsConnectorModule}, and
+     * no interface that declares its methods has a {@link JsDefinitionImport},
+     * whose modules only the build can resolve. A call that runs on a context
+     * object is never sent as a string, which the caller checks. Otherwise the
+     * call is sent as usual, and a missing function fails in the browser.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
@@ -582,11 +583,13 @@ public final class JsDefinitionProxy {
      * Tells whether the JavaScript of every method of the given definition can
      * be sent as a string: the definition runs its calls on an element or the
      * page, and its methods get no imports and no execution context, which only
-     * a generated function has.
+     * a generated function has. A connector definition never does, since its
+     * connector is created by a function that imports the connector module.
      */
     private static boolean collectRunsWithoutBundle(Class<?> definitionType,
             Kind kind) {
-        if (kind != Kind.CALLS) {
+        if (kind != Kind.CALLS
+                || JsConnectors.findConnectorModule(definitionType) != null) {
             return false;
         }
         for (Method method : ReflectTools

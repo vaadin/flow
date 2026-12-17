@@ -1444,6 +1444,9 @@ class JsDefinitionProxyTest {
                         ContentSecurityPolicyMode.OFF, false, false),
                 // Calls what only the bundle imports
                 Arguments.of(ModuleChildJs.class, "refresh", true,
+                        ContentSecurityPolicyMode.OFF, false, false),
+                // Only the bundle creates the connector
+                Arguments.of(StatusConnectorJs.class, "setStatus", true,
                         ContentSecurityPolicyMode.OFF, false, false));
     }
 

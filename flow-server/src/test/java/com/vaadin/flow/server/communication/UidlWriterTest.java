@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
@@ -387,10 +388,12 @@ class UidlWriterTest {
                         + encoded);
     }
 
+    // A call whose function the bundle lacks is still sent as that function,
+    // since a string would run on the element instead of the context
     @ParameterizedTest
-    @ValueSource(booleans = { false, true })
+    @CsvSource({ "false, false", "true, false", "false, true" })
     void encodeExecuteJavaScript_callWithContext_sendsTheContextBeforeTheElementAndFlagsIt(
-            boolean subscribed) {
+            boolean subscribed, boolean unbundled) {
         Element element = ElementFactory.createDiv();
         JsFunction context = JsFunctions.elementProperty("$connector");
 
@@ -405,8 +408,9 @@ class UidlWriterTest {
         }
 
         ConstantPool constantPool = new ConstantPool();
-        ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(
-                List.of(pending), constantPool, developmentMode);
+        ArrayNode json = unbundled ? encodeUnbundled(pending, constantPool)
+                : UidlWriter.encodeExecuteJavaScriptList(List.of(pending),
+                        constantPool, developmentMode);
 
         ArrayNode encoded = (ArrayNode) json.get(0);
         assertEquals(subscribed ? 6 : 4, encoded.size(),

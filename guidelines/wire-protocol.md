@@ -396,7 +396,8 @@ parameters. The constant is one of two things:
 A call of declared JavaScript can also arrive as **a string**. In production
 mode with the Content Security Policy mode `OFF`, `UidlWriter` sends the
 declared JavaScript of a call whose function the bundle lacks, when
-`JsDefinitionProxy.isSentAsExpression` allows it. The string wraps the
+`JsDefinitionProxy.isSentAsExpression` allows it and the call carries no
+context. A connector call never arrives as a string. The string wraps the
 JavaScript the way the build generates the function, so the parameters are
 the same as for the object form.
 
