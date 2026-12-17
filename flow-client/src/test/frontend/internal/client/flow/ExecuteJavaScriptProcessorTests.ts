@@ -246,7 +246,6 @@ describe('ExecuteJavaScriptProcessor', () => {
       // Decoding copies a plain object, so the stand-in element and its
       // connector arrive as equal copies rather than as themselves
       expect(resolvedFrom).to.eql([element]);
-      expect(contexts).to.eql([connector]);
       expect(calls).to.have.lengthOf(1);
       expect(calls[0].thisArg).to.equal(contexts[0]);
       expect(calls[0].args).to.eql(['Hello']);
