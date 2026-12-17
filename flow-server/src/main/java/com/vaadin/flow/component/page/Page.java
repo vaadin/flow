@@ -509,9 +509,18 @@ public class Page implements Serializable {
      * @throws IllegalArgumentException
      *             if the function captures an element or a component, as
      *             described above
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of a
+     *             snippet in the function, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @since 25.4
      */
     public void addDynamicImport(JsFunction dynamicImport) {
+        JsDefinitionProxy.requireSnippetsBundled(dynamicImport);
         addDependency(new Dependency(dynamicImport));
     }
 
@@ -560,7 +569,9 @@ public class Page implements Serializable {
      * how to keep one that it does not reach. No expression is sent and none is
      * compiled in the browser, so the call works under a content security
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
-     * in Java is not sent to a production browser either.
+     * in Java is not sent to a production browser either. When the production
+     * bundle lacks the JavaScript, it may be sent as a string instead, as
+     * described for {@link JsDefinition}.
      * <p>
      * A call of a method that has an {@link Element}, another
      * {@link com.vaadin.flow.dom.Node} or a
@@ -591,6 +602,13 @@ public class Page implements Serializable {
      *             not annotated with {@link JsExpression}, or has a method that
      *             is not annotated with {@link OptionalElement} and has more
      *             than one element parameter without it
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -790,6 +808,13 @@ public class Page implements Serializable {
      *             <code>PendingJavaScriptResult</code>, or if a method that is
      *             not annotated with {@link OptionalElement} has more than one
      *             element parameter without it
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(

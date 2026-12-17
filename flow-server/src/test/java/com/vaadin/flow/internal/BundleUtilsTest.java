@@ -16,8 +16,11 @@
 package com.vaadin.flow.internal;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +38,7 @@ import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -179,6 +183,9 @@ class BundleUtilsTest {
     interface NoConfigurationJs {
     }
 
+    interface RequiredJs {
+    }
+
     @Test
     void checkJsFunctionsBundled_productionMode_logsErrorOnceForMissingFunction() {
         Logger logger = mock(Logger.class);
@@ -200,28 +207,82 @@ class BundleUtilsTest {
                 eq("MissingJs"));
     }
 
+    @Test
+    void requireJsFunctionsBundled_productionMode_throwsEveryTimeForMissingFunction() {
+        Logger logger = mock(Logger.class);
+
+        runCheck(logger, true, true, () -> {
+            BundleUtils.requireJsFunctionsBundled(CarriedJs.class,
+                    () -> List.of("f00d"));
+
+            // Logging the error once does not stop the next proxy, and the
+            // identifiers are collected once for both
+            AtomicInteger collected = new AtomicInteger();
+            Supplier<Collection<String>> ids = () -> {
+                collected.incrementAndGet();
+                return List.of("dead");
+            };
+            BundleUtils.checkJsFunctionsBundled(RequiredJs.class, ids);
+            for (int i = 0; i < 2; i++) {
+                IllegalStateException exception = assertThrows(
+                        IllegalStateException.class,
+                        () -> BundleUtils.requireJsFunctionsBundled(
+                                RequiredJs.class, ids));
+                assertTrue(
+                        exception.getMessage()
+                                .startsWith(RequiredJs.class.getName()
+                                        + " declares JavaScript"),
+                        exception.getMessage());
+                assertTrue(
+                        exception.getMessage()
+                                .contains("@Uses(RequiredJs.class)"),
+                        exception.getMessage());
+            }
+            assertEquals(1, collected.get());
+        });
+    }
+
     @ParameterizedTest
     @CsvSource({ "false, true", "true, false" })
-    void checkJsFunctionsBundled_developmentModeOrUnlistedFunctions_logsNothing(
+    void checkAndRequireJsFunctionsBundled_developmentModeOrUnlistedFunctions_reportNothing(
             boolean productionMode, boolean statsListFunctions) {
         Logger logger = mock(Logger.class);
 
-        runCheck(logger, productionMode, statsListFunctions,
-                () -> BundleUtils.checkJsFunctionsBundled(
-                        productionMode ? UnlistedJs.class : DevelopmentJs.class,
-                        () -> List.of("dead")));
+        Class<?> declaringType = productionMode ? UnlistedJs.class
+                : DevelopmentJs.class;
+        runCheck(logger, productionMode, statsListFunctions, () -> {
+            BundleUtils.checkJsFunctionsBundled(declaringType,
+                    () -> List.of("dead"));
+            BundleUtils.requireJsFunctionsBundled(declaringType,
+                    () -> List.of("dead"));
+        });
 
         verifyNoInteractions(logger);
     }
 
     @Test
-    void checkJsFunctionsBundled_serviceWithoutConfiguration_logsNothing() {
+    void checkAndRequireJsFunctionsBundled_serviceWithoutConfiguration_reportNothing() {
         Logger logger = mock(Logger.class);
 
-        runCheck(logger, null, true, () -> BundleUtils.checkJsFunctionsBundled(
-                NoConfigurationJs.class, () -> List.of("dead")));
+        runCheck(logger, null, true, () -> {
+            BundleUtils.checkJsFunctionsBundled(NoConfigurationJs.class,
+                    () -> List.of("dead"));
+            BundleUtils.requireJsFunctionsBundled(NoConfigurationJs.class,
+                    () -> List.of("dead"));
+        });
 
         verifyNoInteractions(logger);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, f00d, false", "true, dead, true",
+            // Built before the stats listed the functions
+            "false, dead, false" })
+    void lacksJsFunction_answersFromTheListedFunctions(
+            boolean statsListFunctions, String functionId, boolean expected) {
+        runCheck(mock(Logger.class), true, statsListFunctions,
+                () -> assertEquals(expected,
+                        BundleUtils.lacksJsFunction(functionId)));
     }
 
     /**

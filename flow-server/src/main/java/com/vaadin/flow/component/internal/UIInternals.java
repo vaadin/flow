@@ -87,6 +87,7 @@ import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.router.AfterNavigationListener;
 import com.vaadin.flow.router.BeforeEnterListener;
 import com.vaadin.flow.router.BeforeLeaveEvent.ContinueNavigationAction;
@@ -218,6 +219,7 @@ public class UIInternals implements Serializable {
             for (Object argument : parameters) {
                 // Throws IAE for unsupported types
                 JacksonCodec.encodeWithTypeInfo(argument);
+                JsDefinitionProxy.requireSnippetsBundled(argument);
             }
 
             this.expression = expression;
@@ -1475,6 +1477,7 @@ public class UIInternals implements Serializable {
      *
      * @return {@code true} if the changes should be applied within a view
      *         transition, {@code false} otherwise
+     * @since 25.5
      */
     public boolean isViewTransitionRequested() {
         return viewTransitionRequested;
@@ -1490,6 +1493,7 @@ public class UIInternals implements Serializable {
      * @param viewTransitionRequested
      *            {@code true} to apply the changes within a view transition,
      *            {@code false} otherwise
+     * @since 25.5
      */
     public void setViewTransitionRequested(boolean viewTransitionRequested) {
         session.checkHasLock();

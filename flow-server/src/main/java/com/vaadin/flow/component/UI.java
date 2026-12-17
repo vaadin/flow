@@ -943,10 +943,11 @@ public class UI extends Component
      * so no per-component animation code is needed.
      * <p>
      * By default the browser applies a simple cross-fade. More elaborate
-     * transitions can be defined purely with CSS by assigning a
-     * {@code view-transition-name} to the relevant elements and styling the
-     * {@code ::view-transition-*} pseudo-elements; this method only takes care
-     * of wrapping the update so that such transitions can run.
+     * transitions can be defined by assigning a {@code view-transition-name} to
+     * the relevant elements and styling the {@code ::view-transition-*}
+     * pseudo-elements. The name can be set in CSS or with
+     * {@link com.vaadin.flow.dom.Style#setViewTransitionName(String)}. This
+     * method only wraps the update so that such transitions can run.
      * <p>
      * The view transition is applied on a best-effort basis: if the browser
      * does not support the View Transitions API, the changes are applied
@@ -966,6 +967,7 @@ public class UI extends Component
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API">View
      *      Transition API</a>
+     * @since 25.5
      */
     public void enableViewTransition() {
         VaadinSession session = getSessionOrThrow();
@@ -2017,6 +2019,7 @@ public class UI extends Component
      * @param modal
      *            {@code true} for modal, {@code false} for modeless
      * @see #setChildComponentModal(Component, ModalityMode)
+     * @since 23.0
      */
     /*
      * TODO decide and document whether resize listener still works for UI even
