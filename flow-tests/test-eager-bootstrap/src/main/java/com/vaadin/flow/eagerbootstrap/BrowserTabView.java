@@ -13,36 +13,36 @@
  * License for the specific language governing permissions and limitations under
  * the License.
  */
-package com.vaadin.flow.uitest.ui;
+package com.vaadin.flow.eagerbootstrap;
 
 import java.util.UUID;
 
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.server.BrowserTab;
 
-@Route("com.vaadin.flow.uitest.ui.BrowserTabView")
+/**
+ * Shows the token stored in the browser tab when the button is clicked. The
+ * view itself is built before the browser has reported its window name, so the
+ * token is only read on a later request.
+ */
+@Route("browser-tab")
 public class BrowserTabView extends Div {
 
-    static final String TOKEN_ID = "token";
-    static final String OTHER_VIEW_ID = "other-view";
-
     public BrowserTabView() {
-        BrowserTab tab = BrowserTab.getCurrent();
-        String token = (String) tab.getAttribute(TOKEN_ID);
-        if (token == null) {
-            token = UUID.randomUUID().toString();
-            tab.setAttribute(TOKEN_ID, token);
-        }
-        Div tokenDiv = new Div(token);
-        tokenDiv.setId(TOKEN_ID);
-        add(tokenDiv);
-    }
-
-    @Route("com.vaadin.flow.uitest.ui.BrowserTabView.OtherView")
-    public static class OtherView extends Div {
-        public OtherView() {
-            setId(OTHER_VIEW_ID);
-        }
+        Div token = new Div();
+        token.setId("token");
+        NativeButton show = new NativeButton("Show token", event -> {
+            BrowserTab tab = BrowserTab.getCurrent();
+            String value = tab.getAttribute(String.class);
+            if (value == null) {
+                value = UUID.randomUUID().toString();
+                tab.setAttribute(String.class, value);
+            }
+            token.setText(value);
+        });
+        show.setId("show");
+        add(show, token);
     }
 }
