@@ -57,6 +57,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -65,8 +66,10 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.plugin.TestUtils;
+import com.vaadin.flow.plugin.base.BuildFrontendUtil;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.frontend.BundleValidationUtil;
 import com.vaadin.flow.server.frontend.EndpointGeneratorTaskFactory;
 import com.vaadin.flow.server.frontend.FrontendTools;
 import com.vaadin.flow.server.frontend.installer.NodeInstaller;
@@ -88,10 +91,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 
 @Isolated
@@ -290,6 +295,44 @@ class BuildFrontendMojoTest {
         assertFalse(FileUtils.fileExists(viteConfig));
         mojo.execute();
         assertTrue(FileUtils.fileExists(viteConfig));
+    }
+
+    @Test
+    void generateBundle_holdsProjectLockUntilBundleIsBuilt() throws Exception {
+        ReflectionUtils.setVariableValueInObject(mojo, "generateBundle", true);
+        File lockFile = new File(projectBase, ".vaadin-node-tasks.lock");
+        List<String> stepsRunLocked = new ArrayList<>();
+        try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
+                BuildFrontendUtil.class, CALLS_REAL_METHODS);
+                MockedStatic<BundleValidationUtil> bundleValidationUtil = mockStatic(
+                        BundleValidationUtil.class, CALLS_REAL_METHODS)) {
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runNodeUpdater(any(), any()))
+                    .thenAnswer(invocation -> addIfExists(lockFile,
+                            stepsRunLocked, "node updater"));
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runFrontendBuild(any()))
+                    .thenAnswer(invocation -> addIfExists(lockFile,
+                            stepsRunLocked, "frontend build"));
+            bundleValidationUtil
+                    .when(() -> BundleValidationUtil.needsBundleBuild(any()))
+                    .thenReturn(true);
+
+            // Directly, as execute() runs the goal in an isolated class
+            // loader that the static mocks do not reach
+            mojo.executeInternal();
+        }
+
+        assertEquals(List.of("node updater", "frontend build"), stepsRunLocked);
+        assertFalse(lockFile.exists());
+    }
+
+    private static Object addIfExists(File file, List<String> steps,
+            String step) {
+        if (file.exists()) {
+            steps.add(step);
+        }
+        return null;
     }
 
     @Test
