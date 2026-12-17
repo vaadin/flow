@@ -251,6 +251,49 @@ class BrowserTabTest {
     }
 
     @Test
+    void destroyInactiveTabs_reloadWithTemporaryTab_keepsWindowTab() {
+        UI ui = addUI("tab-a");
+        BrowserTab tab = BrowserTab.get(ui);
+        tab.setAttribute("key", "value");
+        long closedAt = System.currentTimeMillis();
+        ui.close();
+        cleanup(60_000, 60_000, closedAt);
+        removeUI(ui);
+
+        // The reloaded UI does not know its window name yet, as on an eager
+        // page load, and a cleanup runs within the grace period
+        UI reloadedUI = addUI(null);
+        BrowserTab temporaryTab = BrowserTab.get(reloadedUI);
+        cleanup(60_000, 60_000, closedAt + 20_000);
+
+        setWindowName(reloadedUI, "tab-a");
+        assertSame(tab, BrowserTab.get(reloadedUI));
+        assertEquals("value", tab.getAttribute("key"));
+        assertThrows(IllegalStateException.class,
+                () -> temporaryTab.getAttribute("key"));
+
+        // The open UI ends the grace period of the window tab
+        cleanup(60_000, 0, closedAt + 20_000);
+        assertEquals("value", tab.getAttribute("key"));
+    }
+
+    @Test
+    void destroyInactiveTabs_temporaryTabWithoutUI_isDestroyed() {
+        UI ui = addUI(null);
+        AtomicInteger destroyed = new AtomicInteger();
+        BrowserTab.get(ui).addDestroyListener(
+                destroyedTab -> destroyed.incrementAndGet());
+        ui.close();
+        cleanup(Long.MAX_VALUE, Long.MAX_VALUE);
+        assertEquals(0, destroyed.get());
+
+        // No other UI can find a temporary tab, even without timeouts
+        removeUI(ui);
+        cleanup(Long.MAX_VALUE, Long.MAX_VALUE);
+        assertEquals(1, destroyed.get());
+    }
+
+    @Test
     void destroyAllTabs_destroysEveryTab() {
         List<Throwable> errors = new ArrayList<>();
         session.setErrorHandler(event -> errors.add(event.getThrowable()));

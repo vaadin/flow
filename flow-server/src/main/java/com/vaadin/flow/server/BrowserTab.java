@@ -112,8 +112,9 @@ import com.vaadin.flow.shared.Registration;
  * at the end of a request to the session, so a browser tab can stay around for
  * longer, until the session expires if no other tab of the session sends
  * requests. When heartbeats are disabled, browser tabs are only destroyed with
- * the session. Use {@link #addDestroyListener(SerializableConsumer)} to release
- * resources held by the tab.
+ * the session, except for a temporary browser tab whose UI is gone, which no
+ * other UI can use. Use {@link #addDestroyListener(SerializableConsumer)} to
+ * release resources held by the tab.
  * <p>
  * The browser tab is stored in the {@link VaadinSession}. Its methods run with
  * {@link VaadinSession#accessSynchronously(Command)}, so they can also be used
@@ -419,8 +420,9 @@ public final class BrowserTab implements Serializable {
 
     /**
      * Destroys the browser tabs of the given session that have no UI in the
-     * session, and either whose UIs have not been active for the given time or
-     * whose last UI was closed longer ago than the given grace period. Call
+     * session, and either whose UIs have not been active for the given time,
+     * whose last UI was closed longer ago than the given grace period, or that
+     * are temporary, since no other UI can find a temporary browser tab. Call
      * this after closed UIs are removed from the session, so that their detach
      * listeners still find their browser tab.
      *
@@ -439,7 +441,7 @@ public final class BrowserTab implements Serializable {
     static void destroyInactiveTabs(VaadinSession session, long timeoutMillis,
             long closedGraceMillis, long now) {
         Registry registry = session.getAttribute(Registry.class);
-        if (registry == null || timeoutMillis < 0) {
+        if (registry == null) {
             return;
         }
         Set<BrowserTab> openTabs = new HashSet<>();
@@ -453,7 +455,8 @@ public final class BrowserTab implements Serializable {
             boolean inactive = now - tab.lastActiveTimestamp >= timeoutMillis;
             boolean closed = tab.closedTimestamp >= 0
                     && now - tab.closedTimestamp >= closedGraceMillis;
-            if (!openTabs.contains(tab) && (inactive || closed)) {
+            if (!openTabs.contains(tab)
+                    && (inactive || closed || tab.temporary)) {
                 registry.tabs.remove(tab.id);
                 tab.destroy();
             }
