@@ -15,7 +15,6 @@
  */
 package com.vaadin.flow.component;
 
-import java.io.Serializable;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -413,7 +412,6 @@ class ShortcutRegistrationTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void listenOnComponentHasElementLocatorJs_jsExecutionScheduled() {
         final ElementLocatorTestFixture fixture = new ElementLocatorTestFixture();
         final Key key = Key.KEY_A;
@@ -973,7 +971,6 @@ class ShortcutRegistrationTest {
             this(null);
         }
 
-        @SuppressWarnings("removal")
         ElementLocatorTestFixture(JsFunction declaredLocator) {
             VaadinSession session = mock(VaadinSession.class);
             when(session.hasLock()).thenReturn(true);
@@ -1123,7 +1120,7 @@ class ShortcutRegistrationTest {
     }
 
     @JsDefinition
-    public interface LocatorJs extends Serializable {
+    public interface LocatorJs extends JsSnippets {
 
         @JsExpression("return this.overlay;")
         JsFunction locateOverlay();

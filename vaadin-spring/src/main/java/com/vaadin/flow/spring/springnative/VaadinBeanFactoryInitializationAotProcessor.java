@@ -21,6 +21,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -43,6 +44,9 @@ import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.ResolvableType;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.io.DefaultResourceLoader;
+import org.springframework.core.io.ResourceLoader;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.core.type.filter.AssignableTypeFilter;
 
@@ -57,6 +61,7 @@ import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.i18n.I18NProvider;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.router.HasErrorParameter;
 import com.vaadin.flow.router.HasUrlParameter;
 import com.vaadin.flow.router.Layout;
@@ -65,6 +70,9 @@ import com.vaadin.flow.router.RouteAlias;
 import com.vaadin.flow.router.RouterLayout;
 import com.vaadin.flow.server.PWA;
 import com.vaadin.flow.server.auth.MenuAccessControl;
+import com.vaadin.flow.spring.VaadinConfigurationProperties;
+import com.vaadin.flow.spring.VaadinServletContextInitializer;
+import com.vaadin.flow.spring.io.FilterableResourceResolver;
 
 /**
  * Bean factory initialization AOT processor for Vaadin applications.
@@ -160,12 +168,44 @@ public class VaadinBeanFactoryInitializationAotProcessor
                 registerSubTypes(hints, pkg, WebComponentExporter.class);
                 registerSubTypes(hints, pkg, I18NProvider.class);
                 registerSubTypes(hints, pkg, MenuAccessControl.class);
-
-                for (var c : getJsDefinitionTypes(pkg)) {
-                    registerJsDefinition(hints, c);
-                }
             }
+            registerJsDefinitions(hints, beanFactory);
         };
+    }
+
+    /**
+     * Registers the JavaScript definitions that development mode finds, with
+     * the same scan: the whole class path, without what it never scans and what
+     * {@code vaadin.blocked-packages} blocks, or, when
+     * {@code vaadin.allowed-packages} is set, only the allowed packages besides
+     * the ones of Vaadin and of the application. So a definition of an add-on
+     * outside the packages of the application is registered too. The packages
+     * of Vaadin and of the application are always scanned without the
+     * development mode filter, so a definition in a Vaadin package that
+     * development mode never scans, such as the ones of Hilla and Copilot, is
+     * registered as well. Each definition is implemented with a proxy, which
+     * the native image has only when it is registered.
+     */
+    private void registerJsDefinitions(RuntimeHints hints,
+            ConfigurableListableBeanFactory beanFactory) {
+        ConfigurableEnvironment environment = beanFactory
+                .getBean(ConfigurableEnvironment.class);
+        Set<Class<?>> definitionTypes = new LinkedHashSet<>();
+        if (VaadinConfigurationProperties.getAllowedPackages(environment)
+                .isEmpty()) {
+            // The empty package is the root of the class path
+            definitionTypes.addAll(getJsDefinitionTypes("",
+                    VaadinServletContextInitializer.createClassPathScanLoader(
+                            new DefaultResourceLoader(), environment)));
+        }
+        ResourceLoader resourceLoader = new FilterableResourceResolver(
+                new DefaultResourceLoader());
+        for (String pkg : AotScanPackages.getPackagesToScan(beanFactory)) {
+            definitionTypes.addAll(getJsDefinitionTypes(pkg, resourceLoader));
+        }
+        for (Class<?> definitionType : definitionTypes) {
+            registerJsDefinition(hints, definitionType);
+        }
     }
 
     private void registerSubTypes(RuntimeHints hints, String pkg,
@@ -368,13 +408,23 @@ public class VaadinBeanFactoryInitializationAotProcessor
      * for a proxy that is known at build time, and reflection on the interface
      * and the interfaces it extends, which is how the annotations it is
      * validated against and the generic return types of its methods are read.
-     * The types that its typed results are converted to are registered for
-     * Jackson.
+     * The snippet types its methods return get a proxy too, and reflection on
+     * the snippet type and the interfaces it extends, which is how the check
+     * that a snippet type declares no methods, inherited ones included, and its
+     * {@code @JsFunctionParameterNames} names are read. The types that its
+     * typed results are converted to are registered for Jackson.
      */
     private void registerJsDefinition(RuntimeHints hints,
             Class<?> definitionType) {
         hints.proxies().registerJdkProxy(definitionType);
         registerInterfaceHierarchy(hints, definitionType);
+        for (Method method : definitionType.getMethods()) {
+            Class<?> returnType = method.getReturnType();
+            if (JsDefinitionProxy.isApplicationSnippetType(returnType)) {
+                hints.proxies().registerJdkProxy(returnType);
+                registerInterfaceHierarchy(hints, returnType);
+            }
+        }
         Set<Class<?>> resultTypes = getJsResultTypes(definitionType);
         if (!resultTypes.isEmpty()) {
             new BindingReflectionHintsRegistrar().registerReflectionHints(
@@ -560,7 +610,8 @@ public class VaadinBeanFactoryInitializationAotProcessor
     }
 
     // Visible for testing
-    Collection<Class<?>> getJsDefinitionTypes(String basePackage) {
+    Collection<Class<?>> getJsDefinitionTypes(String basePackage,
+            ResourceLoader resourceLoader) {
         // A JavaScript definition is an interface, which the scanner leaves
         // out by default as it only accepts what can be instantiated
         ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(
@@ -574,6 +625,7 @@ public class VaadinBeanFactoryInitializationAotProcessor
                         && beanDefinition.getMetadata().isIndependent();
             }
         };
+        scanner.setResourceLoader(resourceLoader);
         scanner.addIncludeFilter(new AnnotationTypeFilter(JsDefinition.class));
 
         return loadCandidates(scanner, basePackage);

@@ -17,6 +17,9 @@ package com.vaadin.flow.server;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.ExtendedClientDetails;
 import com.vaadin.flow.internal.CurrentInstance;
+import com.vaadin.flow.shared.Registration;
 import com.vaadin.tests.util.MockUI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -80,6 +84,67 @@ class BrowserTabTest {
     }
 
     @Test
+    void get_windowNameReportedLater_temporaryTabBecomesWindowTab() {
+        List<BrowserTabInitEvent> events = new ArrayList<>();
+        session.getService().addBrowserTabInitListener(events::add);
+        UI ui = addUI(null);
+        BrowserTab tab = BrowserTab.get(ui);
+        tab.setAttribute("key", "value");
+
+        setWindowName(ui, "tab-a");
+
+        assertSame(tab, BrowserTab.get(ui));
+        assertEquals("tab-a", tab.getId());
+        assertSame(tab, BrowserTab.get(addUI("tab-a")));
+        assertEquals("value", tab.getAttribute("key"));
+        assertEquals(1, events.size());
+    }
+
+    @Test
+    void get_windowNameReportedLater_movesToExistingWindowTab() {
+        BrowserTab windowTab = BrowserTab.get(addUI("tab-a"));
+        UI ui = addUI(null);
+        BrowserTab temporaryTab = BrowserTab.get(ui);
+        List<BrowserTab> tabsAtDestroy = new ArrayList<>();
+        temporaryTab.addDestroyListener(
+                destroyedTab -> tabsAtDestroy.add(BrowserTab.get(ui)));
+
+        setWindowName(ui, "tab-a");
+
+        assertSame(windowTab, BrowserTab.get(ui));
+        assertEquals(List.of(windowTab), tabsAtDestroy);
+        assertThrows(IllegalStateException.class,
+                () -> temporaryTab.getAttribute("key"));
+    }
+
+    @Test
+    void methods_calledFromOtherThread_waitForSessionLock() throws Exception {
+        UI ui = addUI("tab-a");
+        BrowserTab tab = BrowserTab.get(ui);
+        Registration registration = tab.addDestroyListener(destroyedTab -> {
+        });
+        List<Runnable> calls = List.of(() -> BrowserTab.get(ui),
+                () -> tab.setAttribute("key", "value"),
+                () -> tab.getAttribute("key"),
+                () -> tab.addDestroyListener(destroyedTab -> {
+                }), registration::remove);
+
+        CompletableFuture<?>[] futures = calls.stream()
+                .map(CompletableFuture::runAsync)
+                .toArray(CompletableFuture[]::new);
+        assertThrows(TimeoutException.class, () -> CompletableFuture
+                .anyOf(futures).get(200, TimeUnit.MILLISECONDS));
+
+        session.unlock();
+        try {
+            CompletableFuture.allOf(futures).get(10, TimeUnit.SECONDS);
+        } finally {
+            session.lock();
+        }
+        assertEquals("value", tab.getAttribute("key"));
+    }
+
+    @Test
     void get_newTab_notifiesInitListenersOnce() {
         List<BrowserTabInitEvent> events = new ArrayList<>();
         session.getService().addBrowserTabInitListener(event -> {
@@ -117,6 +182,8 @@ class BrowserTabTest {
     @Test
     void destroyInactiveTabs_tabWithoutOpenUI_isDestroyedAfterTimeout() {
         UI ui = addUI("tab-a");
+        ui.getInternals().setLastHeartbeatTimestamp(
+                System.currentTimeMillis() - 120_000);
         BrowserTab tab = BrowserTab.get(ui);
         tab.setAttribute("key", "value");
         AtomicInteger destroyed = new AtomicInteger();
@@ -130,9 +197,13 @@ class BrowserTabTest {
             destroyed.incrementAndGet();
         });
 
-        // A closing UI, like the one being reloaded, does not keep the tab,
-        // but its recent heartbeat does until the timeout
+        // A closed UI keeps the tab until it is removed, and its last
+        // heartbeat, recorded before the removal, keeps it after that until
+        // the timeout
         ui.close();
+        cleanup(0, 0);
+        assertEquals(0, destroyed.get());
+        ui.getInternals().setLastHeartbeatTimestamp(System.currentTimeMillis());
         cleanup(60_000, 60_000);
         removeUI(ui);
         cleanup(60_000, 60_000);
@@ -225,6 +296,11 @@ class BrowserTabTest {
         BrowserTab.updateTabActivity(session, now);
         BrowserTab.destroyInactiveTabs(session, timeoutMillis,
                 closedGraceMillis, now);
+    }
+
+    private static void setWindowName(UI ui, String windowName) {
+        when(ui.getInternals().getExtendedClientDetails().getWindowName())
+                .thenReturn(windowName);
     }
 
     private void removeUI(UI ui) {

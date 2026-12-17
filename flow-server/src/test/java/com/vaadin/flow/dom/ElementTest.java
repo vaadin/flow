@@ -17,6 +17,7 @@ package com.vaadin.flow.dom;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -84,7 +85,9 @@ import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.server.ErrorEvent;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.StreamResource;
@@ -200,6 +203,7 @@ class ElementTest extends AbstractNodeTest {
         ignore.add("bindEnabled");
         ignore.add("bindProperty");
         ignore.add("bindAttribute");
+        ignore.add("bindAttributeBoolean");
         ignore.add("bindText");
         ignore.add("bindVisible");
 
@@ -1328,6 +1332,22 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
+    void setViewTransitionNameAndClass() {
+        Element element = ElementFactory.createDiv();
+
+        element.getStyle().setViewTransitionName("task-1")
+                .setViewTransitionClass("task");
+
+        assertEquals("view-transition-name:task-1;view-transition-class:task",
+                element.getAttribute("style"));
+
+        element.getStyle().setViewTransitionName(null)
+                .setViewTransitionClass(null);
+
+        assertFalse(element.hasAttribute("style"));
+    }
+
+    @Test
     void removeStyles() {
         Element element = ElementFactory.createDiv();
 
@@ -1558,6 +1578,34 @@ class ElementTest extends AbstractNodeTest {
         assertEquals("fooAnother text node", element.getText());
         assertEquals("foospan contentsstrong contentsAnother text node",
                 element.getTextRecursively());
+    }
+
+    @Test
+    void getText_innerHtml_includesItsText() {
+        Element child = ElementFactory.createSpan();
+        child.setProperty("innerHTML", "Hi <b>there</b>");
+        Element element = ElementFactory.createDiv();
+        element.appendChild(child, Element.createText("!"));
+
+        assertEquals("Hi there!", element.getTextRecursively());
+        assertEquals("Hi ", child.getText());
+    }
+
+    @Test
+    void getTextRecursively_innerHtmlWithBr_brAddsNoText() {
+        Element element = ElementFactory.createParagraph();
+        element.setProperty("innerHTML", "a<br>b");
+
+        assertEquals("ab", element.getTextRecursively());
+    }
+
+    @Test
+    void getTextRecursively_innerHtmlWithStyleAndScript_includesTheirContent() {
+        Element element = ElementFactory.createDiv();
+        element.setProperty("innerHTML",
+                "a<style>.x{}</style><script>var y;</script>b");
+
+        assertEquals("a.x{}var y;b", element.getTextRecursively());
     }
 
     @Test
@@ -2456,8 +2504,9 @@ class ElementTest extends AbstractNodeTest {
         List<ErrorEvent> errors = new ArrayList<>();
         ui.getSession().setErrorHandler(errors::add);
 
+        // Application code can throw a checked exception it does not declare
         child.whenAttached(ignored -> () -> {
-            throw new IllegalStateException("cleanup failed");
+            throw TestUtil.sneakyThrow(new IOException("cleanup failed"));
         });
         List<String> log = new ArrayList<>();
         logWhenAttached(child, log, "");
@@ -2662,6 +2711,26 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
+    void callFunctionAndExecuteJs_nullArgumentArray_treatedAsNoArguments() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+
+        element.callJsFunction("method", (Object[]) null);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertPendingFunctionCall(ui, element, "method");
+
+        element.executeJs("foo", (Object[]) null);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        List<PendingJavaScriptInvocation> pendingJs = ui.getInternals()
+                .dumpPendingJavaScriptInvocations();
+        assertEquals(1, pendingJs.size());
+        assertEquals(List.of(element),
+                pendingJs.get(0).getInvocation().getParameters(),
+                "only the element should be passed to the expression");
+    }
+
+    @Test
     void callFunctionWithBean() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
@@ -2746,18 +2815,49 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @JsDefinition
-    interface ResultJs extends Serializable {
+    interface ResultJs extends JsInvokers {
         @JsExpression("return this.value;")
         PendingJavaScriptResult readValue();
     }
 
     @JsDefinition
-    interface TestJs extends Serializable {
+    interface TestJs extends JsInvokers {
         @JsExpression("this.method($0)")
         void method(String value);
 
         @JsExpression("this.method($0, ...$1)")
         void methodWithMany(String value, Object... rest);
+    }
+
+    @JsDefinition
+    interface OptionalMethodJs extends JsInvokers {
+        @OptionalElement
+        @JsExpression("this.method($0)")
+        void methodWhileHidden(String value);
+    }
+
+    @JsDefinition
+    interface OptionalParameterJs extends JsInvokers {
+        @JsExpression("this.append($0)")
+        void adopt(@OptionalElement Element other);
+    }
+
+    @Test
+    void executeJsWithDefinition_optionalElementMethodRefused_parameterAccepted() {
+        MockUI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        Element other = ElementFactory.createSpan();
+        ui.getElement().appendChild(element, other);
+        element.setVisible(false);
+
+        String message = assertThrows(IllegalArgumentException.class,
+                () -> element.executeJs(OptionalMethodJs.class)).getMessage();
+        assertTrue(message.contains("methodWhileHidden")
+                && message.contains("@OptionalElement"), message);
+
+        element.executeJs(OptionalParameterJs.class).adopt(other);
+        assertEquals(List.of(), ui.dumpPendingJsInvocations(),
+                "the element owns the call, so it should be held while hidden");
     }
 
     @Test
@@ -2839,7 +2939,7 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @JsDefinition
-    interface InitializerSnippetsJs extends Serializable {
+    interface InitializerSnippetsJs extends JsSnippets {
         @JsExpression("""
                 this.classList.add($0);
                 return () => this.classList.remove($0);""")
@@ -2859,7 +2959,6 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void addJsInitializer_runsOnAttach_emitsInitInvocation() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();

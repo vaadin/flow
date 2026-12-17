@@ -67,7 +67,7 @@ public abstract class AbstractCspStrictIT extends AbstractBrowserIT {
 
     @Override
     protected String getRootURL() {
-        return "http://localhost:" + PORT;
+        return "http://" + getDeploymentHostname() + ":" + PORT;
     }
 
     /**
