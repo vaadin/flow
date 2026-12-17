@@ -231,8 +231,10 @@ describe('ExecuteJavaScriptProcessor', () => {
       const connector = { name: 'connector' };
       const element = { tagName: 'div', $connector: connector };
       const resolvedFrom: unknown[] = [];
+      const contexts: unknown[] = [];
       const context = (from: { $connector: unknown }): unknown => {
         resolvedFrom.push(from);
+        contexts.push(from.$connector);
         return from.$connector;
       };
       const resolved: unknown[] = [];
@@ -241,9 +243,12 @@ describe('ExecuteJavaScriptProcessor', () => {
       await Promise.resolve();
       await Promise.resolve();
 
+      // Decoding copies a plain object, so the stand-in element and its
+      // connector arrive as equal copies rather than as themselves
       expect(resolvedFrom).to.eql([element]);
+      expect(contexts).to.eql([connector]);
       expect(calls).to.have.lengthOf(1);
-      expect(calls[0].thisArg).to.equal(connector);
+      expect(calls[0].thisArg).to.equal(contexts[0]);
       expect(calls[0].args).to.eql(['Hello']);
       expect(resolved).to.eql(['done']);
     });
