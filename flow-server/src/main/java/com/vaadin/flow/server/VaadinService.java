@@ -1887,12 +1887,12 @@ public abstract class VaadinService implements Serializable {
             removeClosedUIs(session);
             // Without heartbeats, browser tabs are kept until the session is
             // destroyed, except temporary ones that no UI can use any more
-            long timeoutMillis = heartbeatInterval > 0
-                    ? 1000L * getHeartbeatTimeout()
-                    : Long.MAX_VALUE;
-            long closedGraceMillis = heartbeatInterval > 0
-                    ? 1000L * heartbeatInterval
-                    : Long.MAX_VALUE;
+            long timeoutMillis = Long.MAX_VALUE;
+            long closedGraceMillis = Long.MAX_VALUE;
+            if (heartbeatInterval > 0) {
+                timeoutMillis = 1000L * getHeartbeatTimeout();
+                closedGraceMillis = 1000L * heartbeatInterval;
+            }
             BrowserTab.destroyInactiveTabs(session, timeoutMillis,
                     closedGraceMillis, now);
         } else {
