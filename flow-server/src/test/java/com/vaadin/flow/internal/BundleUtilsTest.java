@@ -19,8 +19,11 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.AfterEach;
@@ -43,6 +46,7 @@ import com.vaadin.flow.server.VaadinService;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
@@ -188,6 +192,9 @@ class BundleUtilsTest {
     interface NoConfigurationJs {
     }
 
+    interface RequiredJs {
+    }
+
     @Test
     void checkJsFunctionsBundled_productionMode_logsErrorOnceForMissingFunction() {
         Logger logger = mock(Logger.class);
@@ -209,50 +216,90 @@ class BundleUtilsTest {
                 eq("MissingJs"));
     }
 
+    @Test
+    void requireJsFunctionsBundled_productionMode_throwsEveryTimeForMissingFunction() {
+        Logger logger = mock(Logger.class);
+
+        runCheck(logger, true, true, () -> {
+            BundleUtils.requireJsFunctionsBundled(CarriedJs.class,
+                    () -> List.of("f00d"));
+
+            // Logging the error once does not stop the next proxy, and the
+            // identifiers are collected once for both
+            AtomicInteger collected = new AtomicInteger();
+            Supplier<Collection<String>> ids = () -> {
+                collected.incrementAndGet();
+                return List.of("dead");
+            };
+            BundleUtils.checkJsFunctionsBundled(RequiredJs.class, ids);
+            for (int i = 0; i < 2; i++) {
+                IllegalStateException exception = assertThrows(
+                        IllegalStateException.class,
+                        () -> BundleUtils.requireJsFunctionsBundled(
+                                RequiredJs.class, ids));
+                assertTrue(
+                        exception.getMessage()
+                                .startsWith(RequiredJs.class.getName()
+                                        + " declares JavaScript"),
+                        exception.getMessage());
+                assertTrue(
+                        exception.getMessage()
+                                .contains("@Uses(RequiredJs.class)"),
+                        exception.getMessage());
+            }
+            assertEquals(1, collected.get());
+        });
+    }
+
     @ParameterizedTest
     @CsvSource({ "false, true", "true, false" })
-    void checkJsFunctionsBundled_developmentModeOrUnlistedFunctions_logsNothing(
+    void checkAndRequireJsFunctionsBundled_developmentModeOrUnlistedFunctions_reportNothing(
             boolean productionMode, boolean statsListFunctions) {
         Logger logger = mock(Logger.class);
 
-        runCheck(logger, productionMode, statsListFunctions,
-                () -> BundleUtils.checkJsFunctionsBundled(
-                        productionMode ? UnlistedJs.class : DevelopmentJs.class,
-                        () -> List.of("dead")));
+        Class<?> declaringType = productionMode ? UnlistedJs.class
+                : DevelopmentJs.class;
+        runCheck(logger, productionMode, statsListFunctions, () -> {
+            BundleUtils.checkJsFunctionsBundled(declaringType,
+                    () -> List.of("dead"));
+            BundleUtils.requireJsFunctionsBundled(declaringType,
+                    () -> List.of("dead"));
+        });
 
         verifyNoInteractions(logger);
     }
 
     @Test
-    void checkJsFunctionsBundled_serviceWithoutConfiguration_logsNothing() {
+    void checkAndRequireJsFunctionsBundled_serviceWithoutConfiguration_reportNothing() {
         Logger logger = mock(Logger.class);
 
-        runCheck(logger, null, true, () -> BundleUtils.checkJsFunctionsBundled(
-                NoConfigurationJs.class, () -> List.of("dead")));
+        runCheck(logger, null, true, () -> {
+            BundleUtils.checkJsFunctionsBundled(NoConfigurationJs.class,
+                    () -> List.of("dead"));
+            BundleUtils.requireJsFunctionsBundled(NoConfigurationJs.class,
+                    () -> List.of("dead"));
+        });
 
         verifyNoInteractions(logger);
     }
 
     @ParameterizedTest
-    @CsvSource({ "true, f00d, true", "true, dead, false",
+    @CsvSource({ "true, f00d, false", "true, dead, true",
             // Built before the stats listed the functions
-            "false, dead, true" })
-    void isJsFunctionBundled_answersFromTheListedFunctions(
+            "false, dead, false" })
+    void lacksJsFunction_answersFromTheListedFunctions(
             boolean statsListFunctions, String functionId, boolean expected) {
-        DeploymentConfiguration configuration = mock(
-                DeploymentConfiguration.class);
-        when(configuration.isProductionMode()).thenReturn(true);
         runCheck(mock(Logger.class), true, statsListFunctions,
-                () -> assertEquals(expected, BundleUtils
-                        .isJsFunctionBundled(functionId, configuration)));
+                () -> assertEquals(expected,
+                        BundleUtils.lacksJsFunction(functionId)));
     }
 
     @ParameterizedTest
-    @CsvSource({ "DEVELOPMENT_BUNDLE, f00d, true",
-            "DEVELOPMENT_BUNDLE, dead, false",
+    @CsvSource({ "DEVELOPMENT_BUNDLE, f00d, false",
+            "DEVELOPMENT_BUNDLE, dead, true",
             // The development server serves every function
-            "DEVELOPMENT_FRONTEND_LIVERELOAD, dead, true" })
-    void isJsFunctionBundled_developmentMode_answersFromTheDevelopmentBundle(
+            "DEVELOPMENT_FRONTEND_LIVERELOAD, dead, false" })
+    void lacksJsFunction_developmentMode_answersFromTheDevelopmentBundle(
             Mode mode, String functionId, boolean expected,
             @TempDir File projectFolder) throws IOException {
         DeploymentConfiguration configuration = developmentConfiguration(mode,
@@ -260,38 +307,37 @@ class BundleUtilsTest {
         writeDevBundleStats(projectFolder, "f00d");
 
         assertEquals(expected,
-                BundleUtils.isJsFunctionBundled(functionId, configuration));
+                BundleUtils.lacksJsFunction(functionId, configuration));
     }
 
     @Test
-    void isJsFunctionBundled_developmentBundleRebuiltOnRestart_answersFromTheNewBundle(
+    void lacksJsFunction_developmentBundleRebuiltOnRestart_answersFromTheNewBundle(
             @TempDir File projectFolder) throws IOException {
         writeDevBundleStats(projectFolder, "f00d");
-        assertFalse(BundleUtils.isJsFunctionBundled("beef",
-                developmentConfiguration(Mode.DEVELOPMENT_BUNDLE,
-                        projectFolder)));
+        assertTrue(BundleUtils.lacksJsFunction("beef", developmentConfiguration(
+                Mode.DEVELOPMENT_BUNDLE, projectFolder)));
 
         // A restart, which rebuilds the bundle, starts with a new configuration
         writeDevBundleStats(projectFolder, "beef");
 
-        assertTrue(BundleUtils.isJsFunctionBundled("beef",
-                developmentConfiguration(Mode.DEVELOPMENT_BUNDLE,
-                        projectFolder)));
+        assertFalse(
+                BundleUtils.lacksJsFunction("beef", developmentConfiguration(
+                        Mode.DEVELOPMENT_BUNDLE, projectFolder)));
     }
 
     @Test
-    void isJsFunctionBundled_developmentBundle_readOncePerConfiguration(
+    void lacksJsFunction_developmentBundle_readOncePerConfiguration(
             @TempDir File projectFolder) throws IOException {
         DeploymentConfiguration configuration = developmentConfiguration(
                 Mode.DEVELOPMENT_BUNDLE, projectFolder);
         writeDevBundleStats(projectFolder, "f00d");
-        assertTrue(BundleUtils.isJsFunctionBundled("f00d", configuration));
+        assertFalse(BundleUtils.lacksJsFunction("f00d", configuration));
 
-        // Without the stats, every function would count as bundled
+        // Without the stats, no function could be told missing
         FileUtils.deleteDirectory(
                 DevBundleUtils.getDevBundleFolder(projectFolder, "target"));
 
-        assertFalse(BundleUtils.isJsFunctionBundled("dead", configuration),
+        assertTrue(BundleUtils.lacksJsFunction("dead", configuration),
                 "the bundle is not rebuilt while the application runs, so its stats should not be read again for every call");
     }
 

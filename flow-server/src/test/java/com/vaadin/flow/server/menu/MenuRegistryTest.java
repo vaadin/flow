@@ -82,6 +82,7 @@ import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.server.startup.ApplicationRouteRegistry;
+import com.vaadin.tests.util.TestUtil;
 
 import static com.vaadin.flow.internal.FrontendUtils.GENERATED;
 import static com.vaadin.flow.internal.menu.MenuRegistry.FILE_ROUTES_JSON_NAME;
@@ -1178,9 +1179,14 @@ class MenuRegistryTest {
         @Override
         public Optional<RouteReference> resolveParent(
                 RouteParentContext context) {
-            String orgId = context.routeParameters().get("orgId").orElseThrow();
+            Optional<String> orgId = context.routeParameters().get("orgId");
+            if (orgId.isEmpty()) {
+                // Application code can throw a checked exception it does not
+                // declare
+                throw TestUtil.sneakyThrow(new IOException("No orgId"));
+            }
             return Optional.of(new RouteReference(TreeDashboard.class,
-                    new RouteParameters("orgId", orgId)));
+                    new RouteParameters("orgId", orgId.get())));
         }
     }
 

@@ -56,10 +56,23 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link Element#executeJs(Class)}. The definitions in the flow-server jar and
  * those annotated with {@link JsStringFallback} are always collected. Any other
  * definition that is only used through reflection, or from code that no route
- * or other entry point leads to, is left out of that bundle, and a call to it
- * fails in the browser. Name it in
+ * or other entry point leads to, is left out of that bundle. Name it in
  * {@link com.vaadin.flow.component.dependency.Uses} on a class that is reached
  * to keep it. Development mode collects every definition.
+ * <p>
+ * When the production bundle lacks the JavaScript of a definition, what happens
+ * depends on the Content Security Policy mode. In the
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN WARN} and
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT STRICT} modes,
+ * an {@link IllegalStateException} that names the definition is thrown. For an
+ * interface that extends {@link JsInvokers} or {@link JsModuleInvokers}, it is
+ * thrown when an implementation is got, such as through
+ * {@link Element#executeJs(Class)}. For one that extends {@link JsSnippets}, it
+ * is thrown where a snippet is used, as described for {@link JsSnippets}. In
+ * the {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} mode,
+ * the calls that can be sent as strings, as described next, still run. For any
+ * other definition, the server logs the same message as an error once, and its
+ * calls fail in the browser.
  * <p>
  * With the Content Security Policy mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, most
@@ -77,9 +90,13 @@ import com.vaadin.flow.dom.JsFunction;
  * call of the interface needs the bundle, and so does every call of an
  * interface that extends {@link JsModuleInvokers}. The browser does not
  * transpile the string. A dynamic <code>import()</code> in it must use a URL
- * the browser can load, such as an absolute path. Only the build resolves
- * another path, such as a <code>./</code> path or a package name. The build
- * finds such a literal path and then requires the bundle for the method.
+ * the browser can load, such as an absolute path, marked with
+ * <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves it alone
+ * when the definition is bundled:
+ * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. Only the
+ * build resolves another path, such as a <code>./</code> path or a package
+ * name. The build finds such a literal path and then requires the bundle for
+ * the method.
  * <p>
  * A production build still puts every definition it reaches into the bundle, so
  * the application works with every Content Security Policy mode. The

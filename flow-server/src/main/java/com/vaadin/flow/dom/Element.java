@@ -909,6 +909,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 24.8
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyJson(String name, BaseJsonNode value) {
@@ -935,6 +936,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 4.0
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyBean(String name, Object value) {
@@ -2173,6 +2175,13 @@ public class Element extends Node<Element> {
      *             <code>PendingJavaScriptResult</code>, has a method that
      *             declares no JavaScript, or has a method annotated with
      *             {@link OptionalElement}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -2336,6 +2345,14 @@ public class Element extends Node<Element> {
      *         on the client
      * @throws IllegalArgumentException
      *             if the initializer declares runtime arguments
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of a
+     *             snippet in the initializer, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @since 25.4
      */
     public Registration addJsInitializer(JsFunction initializer) {
@@ -2354,6 +2371,7 @@ public class Element extends Node<Element> {
                     + " and pass the values it needs as arguments of the"
                     + " snippet method or as captures.");
         }
+        JsDefinitionProxy.requireSnippetsBundled(initializer);
         return new ElementJsInitializerRegistration(getNode(), initializer);
     }
 

@@ -46,14 +46,24 @@ public enum ContentSecurityPolicyMode {
      */
     OFF,
     /**
-     * The application runs unchanged, but every call that would not work under
-     * a strict Content Security Policy is logged as a warning, with a stack
-     * trace that leads from the API to its caller. When the stack reaches no
-     * application code, such as for JavaScript that Flow sends while it writes
-     * the response, the trace does not reach the code that set the JavaScript,
-     * and the warning says so. A warning is logged once per call site, or, when
-     * a component reports what the JavaScript belongs to, once per call site
-     * and reported part, such as a chart option.
+     * The application runs unchanged, except for a JavaScript definition that
+     * the production bundle lacks, as described below. Every call that would
+     * not work under a strict Content Security Policy is logged as a warning,
+     * with a stack trace that leads from the API to its caller. When the stack
+     * reaches no application code, such as for JavaScript that Flow sends while
+     * it writes the response, the trace does not reach the code that set the
+     * JavaScript, and the warning says so. A warning is logged once per call
+     * site, or, when a component reports what the JavaScript belongs to, once
+     * per call site and reported part, such as a chart option.
+     * <p>
+     * In production mode, a {@link com.vaadin.flow.js.JsDefinition} interface
+     * whose JavaScript the production bundle lacks causes an
+     * {@link IllegalStateException}, as in the {@link #STRICT} mode. For
+     * invokers, it is thrown when an implementation is got; for snippets, when
+     * a snippet is used. The message names the interface and says how to get it
+     * into the bundle. In the {@link #OFF} mode, some calls of such an
+     * interface are sent as strings instead, as described for
+     * {@link com.vaadin.flow.js.JsDefinition}.
      * <p>
      * Vaadin also sends the policy of the {@link #STRICT} mode, with a new
      * nonce on the scripts of every index HTML response, but as a
@@ -125,6 +135,13 @@ public enum ContentSecurityPolicyMode {
      * that the application declares in a
      * {@link com.vaadin.flow.js.JsStringFallback} interface runs the bundled
      * JavaScript instead, which makes an add-on that sends it work.
+     * <p>
+     * In production mode, a {@link com.vaadin.flow.js.JsDefinition} interface
+     * whose JavaScript the production bundle lacks causes an
+     * {@link IllegalStateException}. For invokers, it is thrown when an
+     * implementation is got; for snippets, when a snippet is used, as described
+     * for {@link com.vaadin.flow.js.JsDefinition}. The message names the
+     * interface and says how to get it into the bundle.
      */
     STRICT
 }
