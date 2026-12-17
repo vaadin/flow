@@ -26,6 +26,7 @@ import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -300,20 +301,20 @@ class BuildFrontendMojoTest {
     @Test
     void generateBundle_holdsProjectLockUntilBundleIsBuilt() throws Exception {
         ReflectionUtils.setVariableValueInObject(mojo, "generateBundle", true);
-        File lockFile = new File(projectBase, ".vaadin-node-tasks.lock");
-        List<String> stepsRunLocked = new ArrayList<>();
+        Path lockFile = projectBase.toPath().resolve(".vaadin-node-tasks.lock");
+        List<String> lockSeenBySteps = new ArrayList<>();
         try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
                 BuildFrontendUtil.class, CALLS_REAL_METHODS);
                 MockedStatic<BundleValidationUtil> bundleValidationUtil = mockStatic(
                         BundleValidationUtil.class, CALLS_REAL_METHODS)) {
             buildFrontendUtil
                     .when(() -> BuildFrontendUtil.runNodeUpdater(any(), any()))
-                    .thenAnswer(invocation -> addIfExists(lockFile,
-                            stepsRunLocked, "node updater"));
+                    .thenAnswer(invocation -> recordLock(lockFile,
+                            lockSeenBySteps));
             buildFrontendUtil
                     .when(() -> BuildFrontendUtil.runFrontendBuild(any()))
-                    .thenAnswer(invocation -> addIfExists(lockFile,
-                            stepsRunLocked, "frontend build"));
+                    .thenAnswer(invocation -> recordLock(lockFile,
+                            lockSeenBySteps));
             bundleValidationUtil
                     .when(() -> BundleValidationUtil.needsBundleBuild(any()))
                     .thenReturn(true);
@@ -323,14 +324,24 @@ class BuildFrontendMojoTest {
             mojo.executeInternal();
         }
 
-        assertEquals(List.of("node updater", "frontend build"), stepsRunLocked);
-        assertFalse(lockFile.exists());
+        assertEquals(2, lockSeenBySteps.size(),
+                "Both steps should run while the lock file exists");
+        assertEquals(lockSeenBySteps.get(0), lockSeenBySteps.get(1),
+                "The lock should not be released and taken again between generating the files and building the bundle");
+        assertFalse(Files.exists(lockFile));
     }
 
-    private static Object addIfExists(File file, List<String> steps,
-            String step) {
-        if (file.exists()) {
-            steps.add(step);
+    /**
+     * Records the identity of the lock file, so that a lock released and taken
+     * again between two steps is told apart from one held throughout.
+     */
+    private static Object recordLock(Path lockFile, List<String> lockSeen)
+            throws IOException {
+        if (Files.exists(lockFile)) {
+            BasicFileAttributes attributes = Files.readAttributes(lockFile,
+                    BasicFileAttributes.class);
+            lockSeen.add(
+                    attributes.creationTime() + " " + attributes.fileKey());
         }
         return null;
     }
