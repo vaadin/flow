@@ -1058,8 +1058,8 @@ class VaadinServiceTest {
             long now = System.currentTimeMillis();
             // The heartbeat timeout is 31 seconds for a 10 second interval.
             // A UI closed by a reload keeps its tab within the timeout. Its
-            // last heartbeat is newer than the tab, so it only counts if the
-            // tabs are checked before closed UIs are removed.
+            // last heartbeat is newer than the tab, so it only counts if it is
+            // recorded before closed UIs are removed.
             UI reloadedUI = addUI(session, 1);
             reloadedUI.getInternals().setLastHeartbeatTimestamp(now - 40_000);
             BrowserTab.get(reloadedUI).addDestroyListener(

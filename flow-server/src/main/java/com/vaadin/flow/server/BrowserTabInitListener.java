@@ -28,6 +28,13 @@ import java.io.Serializable;
  * place for initializing the state of a browser tab and registering its cleanup
  * with {@link BrowserTab#addDestroyListener}.
  * <p>
+ * With
+ * {@link com.vaadin.flow.function.DeploymentConfiguration#isEagerServerLoad()
+ * eager server load}, the first UI of each page load starts with a temporary
+ * browser tab, and the listener is notified for it. On a reload of a tab that
+ * already has a browser tab, that temporary browser tab is destroyed right
+ * after the page has loaded. See {@link BrowserTab} for details.
+ * <p>
  * The listener runs with the session lock held.
  *
  * @see VaadinService#addBrowserTabInitListener(BrowserTabInitListener)

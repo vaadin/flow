@@ -182,6 +182,8 @@ class BrowserTabTest {
     @Test
     void destroyInactiveTabs_tabWithoutOpenUI_isDestroyedAfterTimeout() {
         UI ui = addUI("tab-a");
+        ui.getInternals().setLastHeartbeatTimestamp(
+                System.currentTimeMillis() - 120_000);
         BrowserTab tab = BrowserTab.get(ui);
         tab.setAttribute("key", "value");
         AtomicInteger destroyed = new AtomicInteger();
@@ -195,11 +197,13 @@ class BrowserTabTest {
             destroyed.incrementAndGet();
         });
 
-        // A closed UI keeps the tab until it is removed, and its recent
-        // heartbeat keeps it after that until the timeout
+        // A closed UI keeps the tab until it is removed, and its last
+        // heartbeat, recorded before the removal, keeps it after that until
+        // the timeout
         ui.close();
         BrowserTab.destroyInactiveTabs(session, 0);
         assertEquals(0, destroyed.get());
+        ui.getInternals().setLastHeartbeatTimestamp(System.currentTimeMillis());
         BrowserTab.updateLastActive(session);
         removeUI(ui);
         BrowserTab.destroyInactiveTabs(session, 60_000);

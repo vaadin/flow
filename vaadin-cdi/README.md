@@ -75,6 +75,7 @@ For other beans you can use `@NormalRouteScoped`, it is a normal scope.
 All UIs loaded in the same browser tab share the beans, so they survive a reload and navigation to another URL of the application in that tab.
 The beans are destroyed with the browser tab, some time after the tab was closed or when the session ends.
 `@PreDestroy` methods must therefore not rely on the current UI.
+With eager server load, beans used while the first view of a page is built belong to a temporary browser tab, which is destroyed after the page has loaded if the tab already had one.
 
 Same as before, for vaadin components use `@BrowserTabScoped`, it is a pseudo scope.
 For other beans you can use `@NormalBrowserTabScoped`, it is a normal scope.

@@ -63,7 +63,8 @@ import com.vaadin.flow.shared.Registration;
  * {@link BrowserTabInitListener} with
  * {@link VaadinService#addBrowserTabInitListener(BrowserTabInitListener)}. It
  * is notified once for each new browser tab, before the UIInitListeners of the
- * UI that is loaded first in the tab.
+ * UI that is loaded first in the tab. It is also notified for each temporary
+ * browser tab, see below.
  * <p>
  * The tab is identified by the {@code window.name} of the browser window, which
  * the Vaadin client sets to a random value when the application is loaded in a
@@ -85,9 +86,13 @@ import com.vaadin.flow.shared.Registration;
  * when
  * {@link com.vaadin.flow.function.DeploymentConfiguration#isEagerServerLoad()
  * eager server load} renders the first view in the response to the page
- * request. The browser reports the window name right after the page has loaded.
- * If the window already has a browser tab, the UI then moves to it and the
- * temporary browser tab is destroyed, so its attributes are lost. Otherwise the
+ * request. Everything that runs while that view is built, such as the
+ * {@link BrowserTabInitListener}s, the UIInitListeners, the view itself and the
+ * tab-scoped beans it uses, gets the empty temporary browser tab, even when the
+ * page is reloaded in a tab that has stored state. The browser reports the
+ * window name right after the page has loaded. If the window already has a
+ * browser tab, the UI then moves to it and the temporary browser tab is
+ * destroyed, together with its attributes and tab-scoped beans. Otherwise the
  * temporary browser tab becomes the browser tab of the window.</li>
  * <li>When the window name of a UI is never reported, which is the case for
  * applications that are only embedded as web components, the browser tab lives
@@ -187,7 +192,7 @@ public final class BrowserTab implements Serializable {
         BrowserTab tab = findTab(session, ui);
         String windowName = getWindowName(ui);
         if (tab != null && tab.temporary && windowName != null) {
-            tab = moveToWindow(session, ui, tab, windowName);
+            tab = moveToWindow(session, tab, windowName);
         }
         if (tab == null) {
             tab = new BrowserTab(session,
@@ -206,7 +211,7 @@ public final class BrowserTab implements Serializable {
         return tab;
     }
 
-    private static BrowserTab moveToWindow(VaadinSession session, UI ui,
+    private static BrowserTab moveToWindow(VaadinSession session,
             BrowserTab temporaryTab, String windowName) {
         Registry registry = getOrCreateRegistry(session);
         registry.tabs.remove(temporaryTab.id);
@@ -217,8 +222,6 @@ public final class BrowserTab implements Serializable {
             registry.tabs.put(windowName, temporaryTab);
             return temporaryTab;
         }
-        // The destroy listeners of the temporary tab see the UI in its window
-        ComponentUtil.setData(ui, BrowserTab.class, windowTab);
         temporaryTab.destroy();
         return windowTab;
     }

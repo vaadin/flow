@@ -32,12 +32,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 import org.jsoup.Jsoup;
 import org.jsoup.internal.StringUtil;
@@ -58,6 +60,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.experimental.Feature;
@@ -103,7 +106,6 @@ import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_FRAME_OPTI
 import static com.vaadin.flow.server.InitParameters.THEMED_HTML;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -858,13 +860,32 @@ public class IndexHtmlRequestHandlerTest {
         UI ui = UI.getCurrent();
         BrowserTab tab = ComponentUtil.getData(ui, BrowserTab.class);
         assertNotNull(tab);
-        assertNotEquals("tab-a", tab.getId());
+        String script = Jsoup
+                .parse(responseOutput.toString(StandardCharsets.UTF_8)).head()
+                .getElementsByTag("script").stream()
+                .filter(element -> element.data()
+                        .contains(INITIAL_UIDL_SEARCH_STRING))
+                .findFirst().orElseThrow().data().replace("\\x3C", "<");
+        JsonNode execute = JacksonUtils
+                .readTree(script.substring(
+                        script.indexOf(INITIAL_UIDL_SEARCH_STRING)
+                                + INITIAL_UIDL_SEARCH_STRING.length(),
+                        script.lastIndexOf('}') + 1))
+                .at("/initial/appConfig/uidl/execute");
+        JsonNode returnChannel = StreamSupport
+                .stream(execute.spliterator(), false)
+                .flatMap(invocation -> StreamSupport
+                        .stream(invocation.spliterator(), false))
+                .map(argument -> argument.get("@v-return"))
+                .filter(Objects::nonNull).findFirst().orElseThrow();
 
         ObjectNode details = JacksonUtils.createObjectNode();
         details.put("v-sw", "1");
         details.put("v-wn", "tab-a");
-        ui.getInternals().getStateTree().getRootNode()
-                .getFeature(ReturnChannelMap.class).get(0)
+        ui.getInternals().getStateTree()
+                .getNodeById(returnChannel.get(0).asInt())
+                .getFeature(ReturnChannelMap.class)
+                .get(returnChannel.get(1).asInt())
                 .invoke(JacksonUtils.createArrayNode().add(details));
 
         assertEquals("tab-a", tab.getId());
