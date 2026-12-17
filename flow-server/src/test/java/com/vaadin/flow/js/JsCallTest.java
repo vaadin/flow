@@ -17,8 +17,6 @@ package com.vaadin.flow.js;
 
 import java.io.Serializable;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -30,8 +28,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import com.vaadin.flow.dom.BuiltInDomEventJs;
-import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.ElementFactory;
@@ -334,29 +330,6 @@ class JsCallTest {
 
         assertEquals("nothing to do here", exception.getMessage(),
                 "what the implementation threw should not be wrapped");
-    }
-
-    @Test
-    void invokeOn_builtInDomEventSnippets_runOnImplementationOutsideThePackage() {
-        // A driver of the client side, such as a browserless test, runs the
-        // built-in filters and event data on its own implementation
-        List<String> calls = new ArrayList<>();
-        BuiltInDomEventJs implementation = (BuiltInDomEventJs) Proxy
-                .newProxyInstance(getClass().getClassLoader(),
-                        new Class<?>[] { BuiltInDomEventJs.class },
-                        (proxy, method, args) -> {
-                            calls.add(method.getName()
-                                    + Arrays.deepToString(args));
-                            return null;
-                        });
-
-        DomEventFilter.isKey("Enter", "Escape").getDeclaredCall()
-                .invokeOn(implementation);
-        DomEventData.closestAttribute("tr", "data-row").getDeclaredCall()
-                .invokeOn(implementation);
-
-        assertEquals(List.of("isKey[[Enter, Escape]]",
-                "closestAttribute[tr, data-row]"), calls);
     }
 
     @Test

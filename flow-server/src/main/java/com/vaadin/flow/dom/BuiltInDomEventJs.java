@@ -42,7 +42,8 @@ import com.vaadin.flow.js.JsSnippets;
 public interface BuiltInDomEventJs extends JsSnippets {
 
     /**
-     * Declares the snippet of {@link DomEventFilter#isButton(int)}.
+     * Passes a mouse or pointer event whose <code>button</code> is the given
+     * one. Backs {@link DomEventFilter#isButton(int)}.
      *
      * @param button
      *            the button to pass events for
@@ -52,7 +53,8 @@ public interface BuiltInDomEventJs extends JsSnippets {
     DomEventFilter isButton(int button);
 
     /**
-     * Declares the snippet of {@link DomEventFilter#isKey(String...)}.
+     * Passes a keyboard event whose <code>key</code> is one of the given
+     * values. Backs {@link DomEventFilter#isKey(String...)}.
      *
      * @param keys
      *            the <code>key</code> values to pass events for
@@ -62,7 +64,8 @@ public interface BuiltInDomEventJs extends JsSnippets {
     DomEventFilter isKey(String... keys);
 
     /**
-     * Declares the snippet of {@link DomEventFilter#isCode(String...)}.
+     * Passes a keyboard event whose <code>code</code> is one of the given
+     * values. Backs {@link DomEventFilter#isCode(String...)}.
      *
      * @param codes
      *            the <code>code</code> values to pass events for
@@ -72,7 +75,9 @@ public interface BuiltInDomEventJs extends JsSnippets {
     DomEventFilter isCode(String... codes);
 
     /**
-     * Declares the snippet of
+     * Passes a click whose click count, the <code>detail</code> of the event,
+     * is within the given range. A comparison with an undefined
+     * <code>detail</code> is false, so such an event does not pass. Backs
      * {@link DomEventFilter#isClickCountBetween(int, int)}.
      *
      * @param min
@@ -85,7 +90,9 @@ public interface BuiltInDomEventJs extends JsSnippets {
     DomEventFilter isClickCountBetween(int min, int max);
 
     /**
-     * Declares the snippet of {@link DomEventFilter#isTargetSelf()}.
+     * Passes an event whose first node in <code>composedPath()</code> is the
+     * listener's element, so the event was not dispatched to a child, not even
+     * one in the shadow DOM. Backs {@link DomEventFilter#isTargetSelf()}.
      *
      * @return the filter, not <code>null</code>
      */
@@ -93,7 +100,9 @@ public interface BuiltInDomEventJs extends JsSnippets {
     DomEventFilter isTargetSelf();
 
     /**
-     * Declares the snippet of {@link DomEventFilter#isTargetMatching(String)}.
+     * Passes an event when a node of <code>composedPath()</code>, from the
+     * target up to the listener's element, matches the selector. Backs
+     * {@link DomEventFilter#isTargetMatching(String)}.
      *
      * @param selector
      *            the CSS selector to match
@@ -112,7 +121,9 @@ public interface BuiltInDomEventJs extends JsSnippets {
     DomEventFilter isTargetMatching(String selector);
 
     /**
-     * Declares the snippet of {@link DomEventFilter#isOutsideEditableField()}.
+     * Passes an event when no node of <code>composedPath()</code> is an
+     * <code>input</code>, a <code>textarea</code> or editable content. Backs
+     * {@link DomEventFilter#isOutsideEditableField()}.
      *
      * @return the filter, not <code>null</code>
      */
@@ -123,7 +134,9 @@ public interface BuiltInDomEventJs extends JsSnippets {
     DomEventFilter isOutsideEditableField();
 
     /**
-     * Declares the snippet of
+     * Reads the attribute of the first node of <code>composedPath()</code>,
+     * from the target up to the listener's element, that matches the selector.
+     * Gives <code>null</code> when no node matches. Backs
      * {@link DomEventData#closestAttribute(String, String)}.
      *
      * @param selector
@@ -145,7 +158,9 @@ public interface BuiltInDomEventJs extends JsSnippets {
     DomEventData<String> closestAttribute(String selector, String attribute);
 
     /**
-     * Declares the snippet of {@link DomEventData#clipboardData(String)}.
+     * Reads the clipboard data of the given type from the event. Gives
+     * <code>null</code> when the event has no clipboard data or the data is
+     * empty. Backs {@link DomEventData#clipboardData(String)}.
      *
      * @param mimeType
      *            the MIME type of the data to send
