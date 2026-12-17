@@ -472,7 +472,7 @@ public final class JsDefinitionProxy {
 
     private static boolean requiresBundle(
             @Nullable DeploymentConfiguration configuration) {
-        if (configuration == null || !configuration.isProductionMode()) {
+        if (configuration == null) {
             return false;
         }
         ContentSecurityPolicyMode mode = configuration

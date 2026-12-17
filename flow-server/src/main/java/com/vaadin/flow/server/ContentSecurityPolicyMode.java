@@ -57,12 +57,12 @@ public enum ContentSecurityPolicyMode {
      * per call site and reported part, such as a chart option.
      * <p>
      * In production mode, a {@link com.vaadin.flow.js.JsDefinition} interface
-     * whose JavaScript the production bundle lacks makes Vaadin throw an
-     * {@link IllegalStateException}, as in the {@link #STRICT} mode, when an
-     * implementation of it is got, or for a snippet, when the snippet is used.
-     * The message names the interface and says how to get it into the bundle.
-     * In the {@link #OFF} mode, some calls of such an interface are sent as
-     * strings instead, as described for
+     * whose JavaScript the production bundle lacks causes an
+     * {@link IllegalStateException}, as in the {@link #STRICT} mode. For
+     * invokers, it is thrown when an implementation is got; for snippets, when
+     * a snippet is used. The message names the interface and says how to get it
+     * into the bundle. In the {@link #OFF} mode, some calls of such an
+     * interface are sent as strings instead, as described for
      * {@link com.vaadin.flow.js.JsDefinition}.
      * <p>
      * Vaadin also sends the policy of the {@link #STRICT} mode, with a new
@@ -137,11 +137,11 @@ public enum ContentSecurityPolicyMode {
      * JavaScript instead, which makes an add-on that sends it work.
      * <p>
      * In production mode, a {@link com.vaadin.flow.js.JsDefinition} interface
-     * whose JavaScript the production bundle lacks makes Vaadin throw an
-     * {@link IllegalStateException} when an implementation of it is got, or for
-     * a snippet, when the snippet is used, as described for
-     * {@link com.vaadin.flow.js.JsDefinition}. The message names the interface
-     * and says how to get it into the bundle.
+     * whose JavaScript the production bundle lacks causes an
+     * {@link IllegalStateException}. For invokers, it is thrown when an
+     * implementation is got; for snippets, when a snippet is used, as described
+     * for {@link com.vaadin.flow.js.JsDefinition}. The message names the
+     * interface and says how to get it into the bundle.
      */
     STRICT
 }
