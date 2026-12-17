@@ -40,6 +40,7 @@ import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.frontend.BundleValidationUtil;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
+import com.vaadin.flow.server.frontend.NodeTasks;
 import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.TaskCleanFrontendFiles;
 import com.vaadin.flow.server.frontend.scanner.FrontendDependenciesScanner;
@@ -212,23 +213,29 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
                         generateEmbeddableWebComponents, featureFlags,
                         reactEnabled, true);
 
-        try {
-            BuildFrontendUtil.runNodeUpdater(this, frontendDependencies);
-        } catch (ExecutionFailedException | URISyntaxException exception) {
-            throw new MojoFailureException(
-                    "Could not execute build-frontend goal", exception);
-        }
-
-        if (generateBundle() && BundleValidationUtil
-                .needsBundleBuild(servletResourceOutputDirectory())) {
+        // A dev server starting meanwhile would regenerate the frontend files
+        // for development mode while the bundle is built from them
+        try (NodeTasks.ProjectLock projectLock = NodeTasks
+                .acquireProjectLock(npmFolder())) {
             try {
-                BuildFrontendUtil.runFrontendBuild(this);
-                if (cleanFrontendFiles()) {
-                    cleanTask.execute();
+                BuildFrontendUtil.runNodeUpdater(this, frontendDependencies);
+            } catch (ExecutionFailedException | URISyntaxException exception) {
+                throw new MojoFailureException(
+                        "Could not execute build-frontend goal", exception);
+            }
+
+            if (generateBundle() && BundleValidationUtil
+                    .needsBundleBuild(servletResourceOutputDirectory())) {
+                try {
+                    BuildFrontendUtil.runFrontendBuild(this);
+                    if (cleanFrontendFiles()) {
+                        cleanTask.execute();
+                    }
+                } catch (URISyntaxException
+                        | ExecutionFailedException exception) {
+                    throw new MojoExecutionException(exception.getMessage(),
+                            exception);
                 }
-            } catch (URISyntaxException | ExecutionFailedException exception) {
-                throw new MojoExecutionException(exception.getMessage(),
-                        exception);
             }
         }
         LicenseChecker.setStrictOffline(true);

@@ -25,10 +25,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.apache.commons.io.file.AccumulatorPathVisitor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.vaadin.experimental.FeatureFlags;
@@ -175,6 +177,47 @@ class NodeTasksExecutionTest {
         t2.join();
 
         assertEquals(List.of("Start 1", "End 1", "Start 2", "End 2"), result);
+    }
+
+    @Test
+    @Timeout(30)
+    void acquireProjectLock_holdingThreadRunsNodeTasks_otherThreadWaitsForClose()
+            throws Exception {
+        List<String> result = new CopyOnWriteArrayList<>();
+
+        NodeTasks.ProjectLock projectLock = NodeTasks
+                .acquireProjectLock(options.getNpmFolder());
+        NodeTasks otherTasks = nodeTasksAdding(result, "other");
+        Thread other = new Thread(() -> {
+            try {
+                otherTasks.execute();
+            } catch (ExecutionFailedException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        try {
+            other.start();
+            nodeTasksAdding(result, "holder").execute();
+            // Give the other thread time to run, if it does not wait
+            Thread.sleep(500);
+            assertEquals(List.of("holder"), result);
+        } finally {
+            projectLock.close();
+        }
+        other.join();
+
+        assertEquals(List.of("holder", "other"), result);
+    }
+
+    private NodeTasks nodeTasksAdding(List<String> result, String value)
+            throws ReflectiveOperationException {
+        FallibleCommand command = () -> result.add(value);
+        NodeTasks tasks = spy(new NodeTasks(options));
+        List<FallibleCommand> tasksCommands = getCommands(tasks);
+        tasksCommands.clear();
+        tasksCommands.add(command);
+        doReturn(1).when(tasks).getIndex(command);
+        return tasks;
     }
 
     @Test
