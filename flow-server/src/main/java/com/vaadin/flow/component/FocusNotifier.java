@@ -71,6 +71,7 @@ public interface FocusNotifier<T extends Component> extends Serializable {
          *            <code>true</code> if the event originated from the client
          *            side, <code>false</code> otherwise
          * @see ComponentEvent
+         * @since 25.0.7
          */
         public FocusEvent(C source, boolean fromClient) {
             super(source, fromClient);
@@ -90,6 +91,7 @@ public interface FocusNotifier<T extends Component> extends Serializable {
          *            {@code event.target._nextFocusIsFromClient}, overrides
          *            {@code fromClient} when non-null
          * @see ComponentEvent
+         * @since 25.0.5
          */
         public FocusEvent(C source, boolean fromClient,
                 @EventData("event.target._nextFocusIsFromClient") Boolean eventFromClient) {

@@ -17,6 +17,7 @@ package com.vaadin.flow.dom;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -1338,6 +1339,22 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
+    void setViewTransitionNameAndClass() {
+        Element element = ElementFactory.createDiv();
+
+        element.getStyle().setViewTransitionName("task-1")
+                .setViewTransitionClass("task");
+
+        assertEquals("view-transition-name:task-1;view-transition-class:task",
+                element.getAttribute("style"));
+
+        element.getStyle().setViewTransitionName(null)
+                .setViewTransitionClass(null);
+
+        assertFalse(element.hasAttribute("style"));
+    }
+
+    @Test
     void removeStyles() {
         Element element = ElementFactory.createDiv();
 
@@ -2494,8 +2511,9 @@ class ElementTest extends AbstractNodeTest {
         List<ErrorEvent> errors = new ArrayList<>();
         ui.getSession().setErrorHandler(errors::add);
 
+        // Application code can throw a checked exception it does not declare
         child.whenAttached(ignored -> () -> {
-            throw new IllegalStateException("cleanup failed");
+            throw TestUtil.sneakyThrow(new IOException("cleanup failed"));
         });
         List<String> log = new ArrayList<>();
         logWhenAttached(child, log, "");

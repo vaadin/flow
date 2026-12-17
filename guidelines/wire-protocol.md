@@ -393,10 +393,17 @@ parameters. The constant is one of two things:
   `context(element)` right before the call runs and uses the result as
   `this`, failing the call when it is `null` or `undefined`.
 
+A call of declared JavaScript can also arrive as **a string**. In production
+mode with the Content Security Policy mode `OFF`, `UidlWriter` sends the
+declared JavaScript of a call whose function the bundle lacks, when
+`JsDefinitionProxy.isSentAsExpression` allows it. The string wraps the
+JavaScript the way the build generates the function, so the parameters are
+the same as for the object form.
+
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step
-further and sends no JavaScript code over the wire at all; the code ships in
-the frontend bundle.
+further and sends no JavaScript code over the wire when the bundle carries
+it, which it always does for the definitions of Flow itself.
 
 Parameters are encoded by `JacksonCodec.encodeWithTypeInfo`. Native JSON
 types travel as themselves; everything JSON has no representation for
@@ -487,8 +494,9 @@ it, and by its function id otherwise.
 - **Declared JavaScript** is what the Client-Side JavaScript section of
   [`CONVENTIONS.md`](../CONVENTIONS.md#client-side-javascript) asks for in
   new framework code, because of the properties above: it works without
-  `unsafe-eval`, sends no JavaScript code over the wire at runtime, and keeps
-  Java names off the wire.
+  `unsafe-eval`, sends no JavaScript code over the wire at runtime when
+  bundled, as framework definitions always are, and keeps Java names off
+  the wire.
 - **A value concatenated into an expression is a leak.** Every distinct
   expression string becomes a pool entry that is never evicted, so an
   expression with a value baked in adds one per call for the lifetime of

@@ -912,6 +912,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 24.8
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyJson(String name, BaseJsonNode value) {
@@ -938,6 +939,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 4.0
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyBean(String name, Object value) {
@@ -2137,7 +2139,9 @@ public class Element extends Node<Element> {
      * <code>unsafe-eval</code>, and what declared the JavaScript in Java is not
      * sent to a production browser either. A method without
      * {@link JsExpression} is the exception: the JavaScript it runs is a call
-     * of the method of the same name, so that name is in the bundle.
+     * of the method of the same name, so that name is in the bundle. When the
+     * production bundle lacks the JavaScript, it may be sent as a string
+     * instead, as described for {@link JsDefinition}.
      * <p>
      * The scheduled invocation carries the call as a {@link JsCall}, so a
      * driver of the client side that can not run JavaScript can recognize it,
@@ -2176,6 +2180,13 @@ public class Element extends Node<Element> {
      *             {@link OptionalElement}, or is annotated with
      *             {@link JsConnectorModule}, which is used through
      *             {@link #initializeConnector(Class)}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -2492,6 +2503,14 @@ public class Element extends Node<Element> {
      *         on the client
      * @throws IllegalArgumentException
      *             if the initializer declares runtime arguments
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of a
+     *             snippet in the initializer, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @since 25.4
      */
     public Registration addJsInitializer(JsFunction initializer) {
@@ -2510,6 +2529,7 @@ public class Element extends Node<Element> {
                     + " and pass the values it needs as arguments of the"
                     + " snippet method or as captures.");
         }
+        JsDefinitionProxy.requireSnippetsBundled(initializer);
         return new ElementJsInitializerRegistration(getNode(), initializer);
     }
 
