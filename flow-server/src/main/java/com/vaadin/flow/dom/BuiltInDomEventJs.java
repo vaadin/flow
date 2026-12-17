@@ -76,8 +76,8 @@ public interface BuiltInDomEventJs extends JsSnippets {
 
     /**
      * Passes a click whose click count, the <code>detail</code> of the event,
-     * is within the given range. A comparison with an undefined
-     * <code>detail</code> is false, so such an event does not pass. Backs
+     * is within the given range. An event without a <code>detail</code>
+     * property does not pass. Backs
      * {@link DomEventFilter#isClickCountBetween(int, int)}.
      *
      * @param min
