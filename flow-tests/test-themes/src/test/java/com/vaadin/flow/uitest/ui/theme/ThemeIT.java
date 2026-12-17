@@ -55,6 +55,24 @@ public class ThemeIT extends AbstractBaseIT {
                 "CSS was not applied as background color was not as expected.",
                 "rgba(255, 165, 0, 1)",
                 helloWorld.getCssValue("background-color"));
+
+        String backgroundImage = helloWorld.getCssValue("background-image");
+        Assert.assertTrue(
+                "Asset URL in the imported CSS was not resolved: "
+                        + backgroundImage,
+                backgroundImage.matches(
+                        "url\\(\".*/VAADIN/build/dice-[^/]+\\.jpg\"\\)"));
+
+        Assert.assertEquals(
+                "CSS imported as a default import was not added to the document",
+                "rgba(0, 0, 255, 1)", helloWorld.getCssValue("color"));
+
+        String cssModuleClass = helloWorld.$("span").id("css-module-class")
+                .getText();
+        Assert.assertTrue(
+                "CSS module import did not return the class names: "
+                        + cssModuleClass,
+                cssModuleClass.matches("_label_\\w+"));
     }
 
     @Test
