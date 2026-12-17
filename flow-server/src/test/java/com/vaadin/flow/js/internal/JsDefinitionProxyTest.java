@@ -39,6 +39,7 @@ import org.jspecify.annotations.NullUnmarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -47,6 +48,7 @@ import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.JavaScriptResult;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.component.page.PendingJavaScriptResult.JavaScriptException;
@@ -1432,8 +1434,9 @@ class JsDefinitionProxyTest {
                                         JsDefinitionProxy.Role.ELEMENT,
                                         call -> null)));
             }
-            assertSame(missing, assertThrows(IllegalStateException.class,
-                    () -> JsDefinitionProxy.createSnippets(LoggerJs.class)));
+            // A snippet is checked where it is used instead, as it is often
+            // created in a static initializer
+            JsDefinitionProxy.createSnippets(LoggerJs.class);
             assertThrows(IllegalStateException.class,
                     () -> JsDefinitionProxy.create(FocusFallbacks.class,
                             JsDefinitionProxy.Role.ELEMENT, call -> null));
@@ -1442,7 +1445,8 @@ class JsDefinitionProxyTest {
                     .requireJsFunctionsBundled(eq(GreeterJs.class), any()),
                     times(2));
             bundleUtils.verify(() -> BundleUtils
-                    .requireJsFunctionsBundled(eq(LoggerJs.class), any()));
+                    .requireJsFunctionsBundled(eq(LoggerJs.class), any()),
+                    never());
             // Checks the identifiers that the calls are sent with
             Method focus = FocusFallbacks.class.getMethod("focus");
             assertEquals(
@@ -1452,6 +1456,111 @@ class JsDefinitionProxyTest {
             bundleUtils.verify(
                     () -> BundleUtils.checkJsFunctionsBundled(any(), any()),
                     never());
+        } finally {
+            CurrentInstance.clearAll();
+        }
+    }
+
+    @JsDefinition
+    interface InitJs extends JsSnippets {
+        @JsExpression("return null;")
+        JsFunction init();
+    }
+
+    static Stream<Arguments> snippetUses() {
+        LoggerJs logger = JsSnippets.of(LoggerJs.class);
+        EventJs events = JsSnippets.of(EventJs.class);
+        TemplateJs template = JsSnippets.of(TemplateJs.class);
+        InitJs init = JsSnippets.of(InitJs.class);
+        JsFunction function = logger.createLogger("x");
+        TemplateSnippet snippet = template.label("x");
+        DomEventData<String> data = events.attribute("id");
+        DomEventFilter filter = events.isKey("Enter");
+        JsFunction initializer = init.init();
+        return Stream.of(
+                Arguments.of("call argument", function.getDeclaredCall(),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                function)),
+                Arguments.of("in a list",
+                        JsDefinitionProxy.findDeclaredCall(snippet),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                List.of(snippet))),
+                Arguments.of("argument of another snippet",
+                        JsDefinitionProxy.findDeclaredCall(snippet),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                template.echo(snippet))),
+                Arguments.of("event data", data.getDeclaredCall(),
+                        (Runnable) () -> new Element("div")
+                                .addEventListener("click", event -> {
+                                }).addEventData(data)),
+                Arguments.of("event filter", filter.getDeclaredCall(),
+                        (Runnable) () -> new Element("div")
+                                .addEventListener("click", event -> {
+                                }).setFilterExpression(filter)),
+                Arguments.of("initializer", initializer.getDeclaredCall(),
+                        (Runnable) () -> new Element("div")
+                                .addJsInitializer(initializer)),
+                Arguments.of("dynamic import", initializer.getDeclaredCall(),
+                        (Runnable) () -> new UI().getPage()
+                                .addDynamicImport(initializer)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("snippetUses")
+    void useSnippet_productionModeWithPolicy_requiresItsFunction(String name,
+            JsCall missing, Runnable use) {
+        Class<?> definition = missing.definitionType();
+        runWithMissingFunction(ContentSecurityPolicyMode.WARN, true,
+                missing.getFunctionId(), () -> {
+                    IllegalStateException exception = assertThrows(
+                            IllegalStateException.class, use::run);
+                    assertTrue(
+                            exception.getMessage().contains("@Uses("
+                                    + definition.getSimpleName() + ".class)"),
+                            exception.getMessage());
+                });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "STRICT, true, true", "OFF, true, false",
+            "WARN, false, false" })
+    void requireSnippetsBundled_onlyInProductionModeWithPolicy(
+            ContentSecurityPolicyMode mode, boolean productionMode,
+            boolean throwsException) {
+        JsFunction function = JsSnippets.of(LoggerJs.class).createLogger("x");
+        runWithMissingFunction(mode, productionMode,
+                function.getDeclaredCall().getFunctionId(), () -> {
+                    if (throwsException) {
+                        assertThrows(IllegalStateException.class,
+                                () -> JsDefinitionProxy
+                                        .requireSnippetsBundled(function));
+                    } else {
+                        JsDefinitionProxy.requireSnippetsBundled(function);
+                    }
+                });
+    }
+
+    /**
+     * Runs the given checks with a current service in the given modes and a
+     * bundle that lacks only the function with the given identifier.
+     */
+    private static void runWithMissingFunction(ContentSecurityPolicyMode mode,
+            boolean productionMode, String missingId, Runnable checks) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(productionMode);
+        when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
+        VaadinService service = mock(VaadinService.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        when(service.getClassLoader())
+                .thenReturn(JsDefinitionProxyTest.class.getClassLoader());
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            bundleUtils.when(() -> BundleUtils.lacksJsFunction(any()))
+                    .thenAnswer(invocation -> missingId
+                            .equals(invocation.getArgument(0)));
+            VaadinService.setCurrent(service);
+            checks.run();
         } finally {
             CurrentInstance.clearAll();
         }

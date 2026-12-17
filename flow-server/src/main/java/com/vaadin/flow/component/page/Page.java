@@ -509,9 +509,18 @@ public class Page implements Serializable {
      * @throws IllegalArgumentException
      *             if the function captures an element or a component, as
      *             described above
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of a
+     *             snippet in the function, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @since 25.4
      */
     public void addDynamicImport(JsFunction dynamicImport) {
+        JsDefinitionProxy.requireSnippetsBundled(dynamicImport);
         addDependency(new Dependency(dynamicImport));
     }
 

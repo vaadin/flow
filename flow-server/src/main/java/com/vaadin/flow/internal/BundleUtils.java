@@ -270,12 +270,40 @@ public final class BundleUtils {
             Supplier<Collection<String>> functionIds) {
         if (isProductionMode()
                 && lacksJsFunctions(declaringType, functionIds)) {
-            String name = declaringType.getSimpleName();
-            throw new IllegalStateException(MessageFormatter
-                    .arrayFormat(MISSING_JS_FUNCTIONS_MESSAGE, new Object[] {
-                            declaringType.getName(), name, name })
-                    .getMessage());
+            throw missingJsFunctions(declaringType);
         }
+    }
+
+    /**
+     * Throws when the production bundle lacks the function with the given
+     * identifier, with the message of
+     * {@link #requireJsFunctionsBundled(Class, Supplier)}.
+     * <p>
+     * Checks only in production mode with a bundle whose stats list the
+     * functions it registers.
+     *
+     * @param declaringType
+     *            the JavaScript definition that declares the function, not
+     *            <code>null</code>
+     * @param functionId
+     *            the identifier of the function, not <code>null</code>
+     * @throws IllegalStateException
+     *             if the bundle lacks the function
+     */
+    public static void requireJsFunctionBundled(Class<?> declaringType,
+            String functionId) {
+        if (isProductionMode() && lacksJsFunction(functionId)) {
+            throw missingJsFunctions(declaringType);
+        }
+    }
+
+    private static IllegalStateException missingJsFunctions(
+            Class<?> declaringType) {
+        String name = declaringType.getSimpleName();
+        return new IllegalStateException(MessageFormatter
+                .arrayFormat(MISSING_JS_FUNCTIONS_MESSAGE,
+                        new Object[] { declaringType.getName(), name, name })
+                .getMessage());
     }
 
     private static boolean isProductionMode() {

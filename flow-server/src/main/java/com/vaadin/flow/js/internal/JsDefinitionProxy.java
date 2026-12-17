@@ -312,7 +312,13 @@ public final class JsDefinitionProxy {
             throw new IllegalArgumentException(definitionType.getName()
                     + " does not extend " + JsSnippets.class.getSimpleName());
         }
-        checkBundled(definitionType);
+        // Under a policy, a snippet is checked where it is used, as it is
+        // often created in a static initializer, where an exception would
+        // break the whole class and no configuration may be current
+        if (!requiresBundle(getCurrentConfiguration())) {
+            BundleUtils.checkJsFunctionsBundled(definitionType,
+                    () -> collectFunctionIds(definitionType));
+        }
         return (T) Proxy.newProxyInstance(definitionType.getClassLoader(),
                 new Class<?>[] { definitionType },
                 new JsSnippetHandler(definitionType));
@@ -460,8 +466,7 @@ public final class JsDefinitionProxy {
      */
     private static void checkBundled(Class<?> definitionType) {
         DeploymentConfiguration configuration = getCurrentConfiguration();
-        if (configuration != null && requiresBundle(
-                configuration.getContentSecurityPolicyMode())) {
+        if (requiresBundle(configuration)) {
             BundleUtils.requireJsFunctionsBundled(definitionType,
                     () -> collectFunctionIds(definitionType));
         } else if (!canRunWithoutBundle(definitionType, configuration)) {
@@ -471,9 +476,86 @@ public final class JsDefinitionProxy {
     }
 
     private static boolean requiresBundle(
-            @Nullable ContentSecurityPolicyMode mode) {
+            @Nullable DeploymentConfiguration configuration) {
+        if (configuration == null || !configuration.isProductionMode()) {
+            return false;
+        }
+        ContentSecurityPolicyMode mode = configuration
+                .getContentSecurityPolicyMode();
         return mode == ContentSecurityPolicyMode.WARN
                 || mode == ContentSecurityPolicyMode.STRICT;
+    }
+
+    /**
+     * Checks that the production bundle carries the functions of the snippets
+     * in the given value, which is about to be sent to the browser. A
+     * {@link JsFunction} or {@link JsSnippet} that a {@link JsSnippets}
+     * interface created is checked, and so are the arguments of its call, the
+     * captures of a function, and what a collection, a map or an array holds.
+     * Bean properties are not looked into.
+     * <p>
+     * Only checks in production mode with the Content Security Policy mode
+     * {@link ContentSecurityPolicyMode#WARN WARN} or
+     * {@link ContentSecurityPolicyMode#STRICT STRICT}. A snippet is checked
+     * here rather than when it is created, since it is often created in a
+     * static initializer.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param value
+     *            the value to check, or <code>null</code>
+     * @throws IllegalStateException
+     *             if the bundle lacks the function of a snippet in the value
+     */
+    public static void requireSnippetsBundled(@Nullable Object value) {
+        if (value != null && requiresBundle(getCurrentConfiguration())) {
+            requireBundled(value);
+        }
+    }
+
+    /**
+     * Checks that the production bundle carries the function of the given call
+     * of a snippet, which is about to be sent to the browser, and of the
+     * snippets among its arguments, see
+     * {@link #requireSnippetsBundled(Object)}.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param call
+     *            the call that declared the snippet, not <code>null</code>
+     * @throws IllegalStateException
+     *             if the bundle lacks the function of the call or of a snippet
+     *             among its arguments
+     */
+    public static void requireSnippetBundled(JsCall call) {
+        if (requiresBundle(getCurrentConfiguration())) {
+            requireBundled(call);
+        }
+    }
+
+    private static void requireBundled(@Nullable Object value) {
+        if (value instanceof JsFunction function) {
+            JsCall call = function.getDeclaredCall();
+            if (call != null) {
+                requireBundled(call);
+            }
+            function.getCaptures().forEach(JsDefinitionProxy::requireBundled);
+        } else if (value instanceof JsSnippet snippet) {
+            JsCall call = findDeclaredCall(snippet);
+            if (call != null) {
+                requireBundled(call);
+            }
+        } else if (value instanceof JsCall call) {
+            BundleUtils.requireJsFunctionBundled(call.definitionType(),
+                    call.getFunctionId());
+            call.flattenArguments().forEach(JsDefinitionProxy::requireBundled);
+        } else if (value instanceof Iterable<?> iterable) {
+            iterable.forEach(JsDefinitionProxy::requireBundled);
+        } else if (value instanceof Map<?, ?> map) {
+            map.values().forEach(JsDefinitionProxy::requireBundled);
+        } else if (value instanceof Object[] array) {
+            Stream.of(array).forEach(JsDefinitionProxy::requireBundled);
+        }
     }
 
     private static @Nullable DeploymentConfiguration getCurrentConfiguration() {

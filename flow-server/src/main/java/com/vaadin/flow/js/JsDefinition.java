@@ -64,11 +64,13 @@ import com.vaadin.flow.dom.JsFunction;
  * depends on the Content Security Policy mode. In the
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN WARN} and
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT STRICT} modes,
- * getting an implementation of the definition, such as through
- * {@link Element#executeJs(Class)} or {@link JsSnippets#of(Class)}, throws an
- * {@link IllegalStateException} that names the definition. In the
- * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} mode, the
- * calls that can be sent as strings, as described next, still run. For any
+ * an {@link IllegalStateException} that names the definition is thrown. For an
+ * interface that extends {@link JsInvokers} or {@link JsModuleInvokers}, it is
+ * thrown when an implementation is got, such as through
+ * {@link Element#executeJs(Class)}. For one that extends {@link JsSnippets}, it
+ * is thrown where a snippet is used, as described for {@link JsSnippets}. In
+ * the {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} mode,
+ * the calls that can be sent as strings, as described next, still run. For any
  * other definition, the server logs the same message as an error once, and its
  * calls fail in the browser.
  * <p>

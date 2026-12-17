@@ -56,12 +56,13 @@ public enum ContentSecurityPolicyMode {
      * site, or, when a component reports what the JavaScript belongs to, once
      * per call site and reported part, such as a chart option.
      * <p>
-     * In production mode, getting an implementation of a
-     * {@link com.vaadin.flow.js.JsDefinition} interface whose JavaScript the
-     * production bundle lacks throws an {@link IllegalStateException}, as in
-     * the {@link #STRICT} mode. The message names the interface and says how to
-     * get it into the bundle. In the {@link #OFF} mode, some calls of such an
-     * interface are sent as strings instead, as described for
+     * In production mode, a {@link com.vaadin.flow.js.JsDefinition} interface
+     * whose JavaScript the production bundle lacks makes Vaadin throw an
+     * {@link IllegalStateException}, as in the {@link #STRICT} mode, when an
+     * implementation of it is got, or for a snippet, when the snippet is used.
+     * The message names the interface and says how to get it into the bundle.
+     * In the {@link #OFF} mode, some calls of such an interface are sent as
+     * strings instead, as described for
      * {@link com.vaadin.flow.js.JsDefinition}.
      * <p>
      * Vaadin also sends the policy of the {@link #STRICT} mode, with a new
@@ -135,10 +136,12 @@ public enum ContentSecurityPolicyMode {
      * {@link com.vaadin.flow.js.JsStringFallback} interface runs the bundled
      * JavaScript instead, which makes an add-on that sends it work.
      * <p>
-     * In production mode, getting an implementation of a
-     * {@link com.vaadin.flow.js.JsDefinition} interface whose JavaScript the
-     * production bundle lacks throws an {@link IllegalStateException}, which
-     * names the interface and says how to get it into the bundle.
+     * In production mode, a {@link com.vaadin.flow.js.JsDefinition} interface
+     * whose JavaScript the production bundle lacks makes Vaadin throw an
+     * {@link IllegalStateException} when an implementation of it is got, or for
+     * a snippet, when the snippet is used, as described for
+     * {@link com.vaadin.flow.js.JsDefinition}. The message names the interface
+     * and says how to get it into the bundle.
      */
     STRICT
 }
