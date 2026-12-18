@@ -141,13 +141,18 @@ hash of the function and its captured values (`JsCall.createSnippetKey()`).
 No JavaScript expression starts with `@`, so this key never equals the
 key of an expression. Its value is an object, not one of the three
 debounce forms above, which is how the client tells that it runs a
-function from the bundle rather than compiling or reading the key. The
+declared function rather than compiling or reading the key. The
 key alone does not tell it: a bundled `@EventData` value, described
 below, keeps the expression as its key. The object holds:
 
 - `f` — the id of the declared function. The client calls
   `window.Vaadin.Flow.jsSnippets[id]` with the captures, and calls what
   that returns with the event and the element.
+- `j` — instead of `f`, when the bundle lacks the function: the source of
+  the function the bundle would register (`EVENT_SETTINGS_SOURCE`). The
+  client compiles it once and calls it like the function of `f`. This only
+  happens with the Content Security Policy mode `off`, as described in
+  "Wire shape" below.
 - `d` — the debounce settings, in the same three forms as above.
 - `c` — the captured values, left out when there are none.
 - `s` — `preventDefault` or `stopPropagation`, for
