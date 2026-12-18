@@ -310,10 +310,15 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      *            what to log about the definitions and the modules that the
      *            functions import, which a caller that writes the file logs, so
      *            that a build rendering the file more than once logs it once
+     * @param requiringBundle
+     *            the identifiers of the functions whose JavaScript only works
+     *            from the bundle, which the server never sends as a string; the
+     *            others can be sent as a string when the bundle lacks them and
+     *            the Content Security Policy mode allows it
      */
     record Rendered(String content, Map<String, String> functionIds,
             Map<String, List<String>> names, List<String> imports,
-            Issues issues) {
+            Issues issues, Set<String> requiringBundle) {
     }
 
     /**
@@ -322,11 +327,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * <code>null</code> when it registers none, what it is written as, the
      * paths of the modules it imports, and which module it imports can not be
      * found and why, which stops a build and keeps it out of a file written
-     * while the application runs.
+     * while the application runs, and whether its JavaScript only works from
+     * the bundle.
      */
     private record RenderedFunction(String id, String declaredBy, String name,
             String text, List<String> imports, @Nullable ImportIssue unresolved,
-            List<ImportIssue> undeclaredPackages) {
+            List<ImportIssue> undeclaredPackages, boolean requiresBundle) {
     }
 
     /**
@@ -1018,6 +1024,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 renderEventDataFunctions(eventTypes, definitions, withNames));
 
         List<String> lines = new ArrayList<>(renderHeader(withNames));
+        Set<String> requiringBundle = new TreeSet<>();
         Map<String, String> functionIds = new LinkedHashMap<>();
         Map<String, List<String>> names = new LinkedHashMap<>();
         Set<String> imports = new TreeSet<>();
@@ -1037,6 +1044,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             // The identifier is a hash of the JavaScript, so a function
             // declared twice is one function, which the first one names
             functionIds.putIfAbsent(function.id(), function.declaredBy());
+            if (function.requiresBundle()) {
+                requiringBundle.add(function.id());
+            }
             if (function.name() != null) {
                 // The file assigns the name of each, so the last one is what
                 // a browser has, and any of them is right for the function
@@ -1047,7 +1057,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         lines.addAll(FOOTER);
         return new Rendered(String.join(System.lineSeparator(), lines),
                 functionIds, names, List.copyOf(imports),
-                Issues.of(invalid, functions, misplacedImports));
+                Issues.of(invalid, functions, misplacedImports),
+                Set.copyOf(requiringBundle));
     }
 
     /**
@@ -1125,7 +1136,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     declaringClassOf.get(functionId),
                     withNames ? declaredBy.get(functionId) : null,
                     String.join(System.lineSeparator(), lines), List.of(), null,
-                    List.of()));
+                    List.of(), false));
         });
         return functions;
     }
@@ -1229,6 +1240,28 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             }
             return List.of();
         }
+    }
+
+    /**
+     * The JavaScript definitions of the given ones that declare JavaScript that
+     * only works from the bundle, which the server never sends as a string, see
+     * {@link Rendered#requiringBundle()}. That is the case for a definition
+     * that can not run without the bundle at all.
+     *
+     * @param definitions
+     *            the JavaScript definitions to check, not <code>null</code>
+     * @return those that need the bundle or declare no JavaScript that can be
+     *         rendered, empty when none does
+     */
+    public static List<Class<?>> findRequiringBundle(
+            Collection<Class<?>> definitions) {
+        return definitions.stream().filter(definition -> {
+            Rendered rendered = render(List.of(definition), List.of(), false);
+            // One that is left out as invalid is kept, so it is not taken
+            // for one that runs without the bundle
+            return rendered.functionIds().isEmpty()
+                    || !rendered.requiringBundle().isEmpty();
+        }).toList();
     }
 
     /**
@@ -1596,6 +1629,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             return List.of();
         }
         boolean snippets = kind == Kind.SNIPPETS;
+        boolean runsWithoutBundle = JsDefinitionProxy
+                .canRunWithoutBundle(definition, kind);
         List<Method> methods = new ArrayList<>();
         // Not getMethods(), whose inherited methods keep the annotations they
         // had before the interface declaring them was hotswapped
@@ -1700,10 +1735,11 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                         "window.Vaadin.Flow.jsDefinitionNames[%s] = %s;",
                         functionId, quote(nameOf(definition, method))));
             }
+            boolean requiresBundle = !runsWithoutBundle;
             functions.add(new RenderedFunction(rawId, definition.getName(),
                     withNames ? nameOf(definition, method) : null,
                     String.join(System.lineSeparator(), function), importPaths,
-                    unresolved, undeclaredPackages));
+                    unresolved, undeclaredPackages, requiresBundle));
         }
         return functions;
     }

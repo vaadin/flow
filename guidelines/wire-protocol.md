@@ -376,12 +376,12 @@ parameters. The constant is one of two things:
   `Page.executeModuleJs(Class)`. For the latter the generated function,
   not the wire, supplies the module as `this`.
 
-A call of declared JavaScript can also arrive as **a string**. In production
-mode with the Content Security Policy mode `OFF`, `UidlWriter` sends the
-declared JavaScript of a call whose function the bundle lacks, when
-`JsDefinitionProxy.isSentAsExpression` allows it. The string wraps the
-JavaScript the way the build generates the function, so the parameters are
-the same as for the object form.
+A call of declared JavaScript can also arrive as **a string**. With the
+Content Security Policy mode `OFF`, in production mode and with a development
+bundle, `UidlWriter` sends the declared JavaScript of a call whose function the
+bundle lacks, when `JsDefinitionProxy.isSentAsExpression` allows it. The string
+wraps the JavaScript the way the build generates the function, so the
+parameters are the same as for the object form.
 
 A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
 carries `src` instead of `id`: the source of the function the bundle would

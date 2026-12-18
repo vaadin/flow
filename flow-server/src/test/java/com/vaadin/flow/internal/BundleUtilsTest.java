@@ -15,6 +15,9 @@
  */
 package com.vaadin.flow.internal;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -22,8 +25,10 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
+import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
@@ -35,9 +40,11 @@ import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -327,9 +334,78 @@ class BundleUtilsTest {
             "false, dead, false" })
     void lacksJsFunction_answersFromTheListedFunctions(
             boolean statsListFunctions, String functionId, boolean expected) {
-        runCheck(mock(Logger.class), true, statsListFunctions,
-                () -> assertEquals(expected,
-                        BundleUtils.lacksJsFunction(functionId)));
+        runCheck(mock(Logger.class), true, statsListFunctions, () -> {
+            assertEquals(expected, BundleUtils.lacksJsFunction(functionId));
+            assertEquals(expected, BundleUtils.lacksJsFunction(functionId,
+                    VaadinService.getCurrent().getDeploymentConfiguration()));
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "DEVELOPMENT_BUNDLE, f00d, false",
+            "DEVELOPMENT_BUNDLE, dead, true",
+            // The development server serves every function
+            "DEVELOPMENT_FRONTEND_LIVERELOAD, dead, false" })
+    void lacksJsFunction_developmentMode_answersFromTheDevelopmentBundle(
+            Mode mode, String functionId, boolean expected,
+            @TempDir File projectFolder) throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(mode,
+                projectFolder);
+        writeDevBundleStats(projectFolder, "f00d");
+
+        assertEquals(expected,
+                BundleUtils.lacksJsFunction(functionId, configuration));
+    }
+
+    @Test
+    void lacksJsFunction_developmentBundleRebuiltOnRestart_answersFromTheNewBundle(
+            @TempDir File projectFolder) throws IOException {
+        writeDevBundleStats(projectFolder, "f00d");
+        assertTrue(BundleUtils.lacksJsFunction("beef", developmentConfiguration(
+                Mode.DEVELOPMENT_BUNDLE, projectFolder)));
+
+        // A restart, which rebuilds the bundle, starts with a new configuration
+        writeDevBundleStats(projectFolder, "beef");
+
+        assertFalse(
+                BundleUtils.lacksJsFunction("beef", developmentConfiguration(
+                        Mode.DEVELOPMENT_BUNDLE, projectFolder)));
+    }
+
+    @Test
+    void lacksJsFunction_developmentBundle_readOncePerConfiguration(
+            @TempDir File projectFolder) throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(
+                Mode.DEVELOPMENT_BUNDLE, projectFolder);
+        writeDevBundleStats(projectFolder, "f00d");
+        assertFalse(BundleUtils.lacksJsFunction("f00d", configuration));
+
+        // Without the stats, no function could be told missing
+        FileUtils.deleteDirectory(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"));
+
+        assertTrue(BundleUtils.lacksJsFunction("dead", configuration),
+                "the bundle is not rebuilt while the application runs, so its stats should not be read again for every call");
+    }
+
+    private static DeploymentConfiguration developmentConfiguration(Mode mode,
+            File projectFolder) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.getMode()).thenReturn(mode);
+        when(configuration.getProjectFolder()).thenReturn(projectFolder);
+        when(configuration.getBuildFolder()).thenReturn("target");
+        return configuration;
+    }
+
+    private static void writeDevBundleStats(File projectFolder,
+            String functionId) throws IOException {
+        File stats = new File(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"),
+                "config/stats.json");
+        stats.getParentFile().mkdirs();
+        Files.writeString(stats.toPath(),
+                "{\"jsDefinitionFunctionIds\":[\"" + functionId + "\"]}");
     }
 
     /**

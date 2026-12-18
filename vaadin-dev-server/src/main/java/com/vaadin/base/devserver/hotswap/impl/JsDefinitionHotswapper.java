@@ -153,6 +153,7 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             // only a build produces, so a change can only be reported
             missing = TaskGenerateJsDefinitions
                     .findMissingFromGeneratedFile(options, definitions);
+            missing = findRequiringBundle(missing);
         }
 
         if (!missing.isEmpty()) {
@@ -265,6 +266,22 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
                 new ClassFinder.DefaultClassFinder(service.getClassLoader()),
                 configuration.getProjectFolder()).withFrontendDirectory(
                         FrontendUtils.getProjectFrontendDir(configuration));
+    }
+
+    /**
+     * Picks the definitions whose JavaScript only works from the bundle, of
+     * those the development bundle lacks. The server sends the JavaScript of
+     * the others as a string, so a change to them needs no new bundle, as the
+     * check of the development bundle at startup expects.
+     * <p>
+     * Package-private so that a case can report every missing definition.
+     *
+     * @param missing
+     *            the JavaScript definitions the bundle does not carry
+     * @return those that need the bundle
+     */
+    List<Class<?>> findRequiringBundle(List<Class<?>> missing) {
+        return TaskGenerateJsDefinitions.findRequiringBundle(missing);
     }
 
     /**
