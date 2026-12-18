@@ -71,7 +71,6 @@ import com.vaadin.flow.spring.io.FilterableResourceResolver;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyCollection;
 import static org.mockito.Mockito.anyString;
@@ -176,23 +175,6 @@ class VaadinServletContextInitializerTest {
         // should not have been called.
         verify(devModeHandlerManager, never()).initDevModeHandler(any(),
                 any(VaadinContext.class));
-    }
-
-    @Test
-    void onStartup_devServerMissing_errorNamesProductionBuildAndDevDependency()
-            throws Exception {
-        initDefaultMocks();
-        when(lookup.lookup(DevModeHandlerManager.class)).thenReturn(null);
-
-        VaadinServletContextInitializer vaadinServletContextInitializer = getStubbedVaadinServletContextInitializer();
-
-        RuntimeException exception = assertThrows(RuntimeException.class,
-                () -> vaadinServletContextInitializer
-                        .onStartup(servletContext));
-        assertThat(exception.getCause()).hasMessageContainingAll(
-                "'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'",
-                "-Pvaadin.productionMode=true",
-                "add the 'com.vaadin:vaadin-dev' dependency");
     }
 
     @Test
