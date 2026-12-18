@@ -350,8 +350,8 @@ public class InitParameters implements Serializable {
     /**
      * Configuration name for enabling ci build for npm/pnpm.
      * 
-     * @deprecated this is a build property, not read at runtime; use
-     *             {@link BuildTimeProperties#CI_BUILD} instead
+     * @deprecated this is a build property, not read at runtime; set it in the
+     *             build configuration instead
      * @since 24.1
      */
     @Deprecated(forRemoval = true)
@@ -360,8 +360,8 @@ public class InitParameters implements Serializable {
     /**
      * Configuration name for disabling dev bundle rebuild.
      * 
-     * @deprecated this is a build property, not read at runtime; use
-     *             {@link BuildTimeProperties#SKIP_DEV_BUNDLE_REBUILD} instead
+     * @deprecated this is a build property, not read at runtime; set it in the
+     *             build configuration instead
      * @since 24.1
      */
     @Deprecated(forRemoval = true)
@@ -370,8 +370,8 @@ public class InitParameters implements Serializable {
     /**
      * Configuration name for forcing optimized production bundle build.
      * 
-     * @deprecated this is a build property, not read at runtime; use
-     *             {@link BuildTimeProperties#FORCE_PRODUCTION_BUILD} instead
+     * @deprecated this is a build property, not read at runtime; set it in the
+     *             build configuration instead
      * @since 24.1
      */
     @Deprecated(forRemoval = true)
@@ -390,8 +390,8 @@ public class InitParameters implements Serializable {
      * application when commercial components are used without a valid license
      * key.
      * 
-     * @deprecated this is a build property, not read at runtime; use
-     *             {@link BuildTimeProperties#COMMERCIAL_WITH_BANNER} instead
+     * @deprecated this is a build property, not read at runtime; set it in the
+     *             build configuration instead
      * @since 24.9
      */
     @Deprecated(forRemoval = true)
@@ -400,9 +400,8 @@ public class InitParameters implements Serializable {
     /**
      * Configuration name for cleaning or leaving frontend files in build.
      * 
-     * @deprecated this is a build property, not read at runtime; use
-     *             {@link BuildTimeProperties#CLEAN_BUILD_FRONTEND_FILES}
-     *             instead
+     * @deprecated this is a build property, not read at runtime; set it in the
+     *             build configuration instead
      * @since 24.4
      */
     @Deprecated(forRemoval = true)

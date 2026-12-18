@@ -50,6 +50,7 @@ public final class BuildTimeProperties implements Serializable {
     /**
      * Property name for building the application with a commercial banner,
      * shown when commercial components are used without a valid license key.
+     * Read as {@code vaadin.commercialWithBanner}.
      */
     public static final String COMMERCIAL_WITH_BANNER = "commercialWithBanner";
 
