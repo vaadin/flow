@@ -656,7 +656,11 @@ public class Page implements Serializable {
      * A function that is compiled from a string, as from
      * {@link JsFunction#of(String, Object...)}, is reported or refused by the
      * {@link ContentSecurityPolicyMode} of the application. A function declared
-     * by a method of a {@link JsSnippets} interface is not.
+     * by a method of a {@link JsSnippets} interface is not. Such a function
+     * needs the production bundle instead: with the mode
+     * {@link ContentSecurityPolicyMode#WARN WARN} or
+     * {@link ContentSecurityPolicyMode#STRICT STRICT}, each call throws an
+     * {@link IllegalStateException} if the bundle lacks it.
      *
      * @param <T>
      *            the JavaScript definition type

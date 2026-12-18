@@ -212,6 +212,12 @@ public class UIInternals implements Serializable {
                     Objects.requireNonNull(context, "context"));
         }
 
+        private static void checkParameter(@Nullable Object parameter) {
+            // Throws IAE for unsupported types
+            JacksonCodec.encodeWithTypeInfo(parameter);
+            JsDefinitionProxy.requireSnippetsBundled(parameter);
+        }
+
         private static Object[] requireElementParameter(Object[] parameters) {
             if (parameters.length == 0) {
                 throw new IllegalArgumentException(
@@ -229,9 +235,11 @@ public class UIInternals implements Serializable {
              * that can't be serialized, we do a dry run at this point.
              */
             for (Object argument : parameters) {
-                // Throws IAE for unsupported types
-                JacksonCodec.encodeWithTypeInfo(argument);
-                JsDefinitionProxy.requireSnippetsBundled(argument);
+                checkParameter(argument);
+            }
+            if (context != null) {
+                // Sent as a parameter too, so it is checked like one
+                checkParameter(context);
             }
 
             this.expression = expression;
