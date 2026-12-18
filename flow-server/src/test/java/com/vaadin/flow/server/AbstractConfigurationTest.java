@@ -74,7 +74,10 @@ class AbstractConfigurationTest {
                     .contains(temporaryFolder.toFile().getAbsolutePath()));
             assertTrue(exception.getMessage().contains(
                     "'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'"));
-            assertTrue(exception.getMessage().contains("prepare-frontend"));
+            assertTrue(exception.getMessage()
+                    .contains("-Pvaadin.productionMode=true"));
+            assertTrue(
+                    exception.getMessage().contains("vaadinPrepareFrontend"));
         });
     }
 

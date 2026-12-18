@@ -289,9 +289,9 @@ public interface AbstractConfiguration extends Serializable {
 
                             See https://vaadin.com/docs/latest/flow/production/production-build for more details.
 
-                            If you want development mode, start the application from the project directory,
-                            or run the 'prepare-frontend' Maven goal or the 'vaadinPrepareFrontend' Gradle task
-                            before deploying, so that 'flow-build-info.json' records the project directory.
+                            If you want development mode, start the application from the project directory.
+                            Or, before deploying, run the 'prepare-frontend' Maven goal or the 'vaadinPrepareFrontend' Gradle task.
+                            It writes the project directory to 'flow-build-info.json'.
                             """,
                     path.toString()));
         }
