@@ -35,7 +35,6 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.spring.SpringLookupInitializer.SpringApplicationContextInit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -138,10 +137,28 @@ class SpringApplicationConfigurationFactoryTest {
         when(webAppContext.getBean(Environment.class)).thenReturn(springEnv);
         Map<String, String> props = new HashMap<>();
 
-        ApplicationConfiguration config = factory.doCreate(context, props);
+        factory.doCreate(context, props);
 
         assertEquals(Map.of(InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL,
                 "42"), props);
-        assertNull(config.getStringProperty(InitParameters.CI_BUILD, null));
+    }
+
+    @Test
+    @SuppressWarnings("removal")
+    void doCreate_nameAddedToPropertyNames_isCopied() {
+        StandardEnvironment springEnv = new StandardEnvironment();
+        springEnv.getPropertySources().addFirst(new MapPropertySource("app",
+                Map.of("vaadin.custom.parameter", "value")));
+        when(webAppContext.getBean(Environment.class)).thenReturn(springEnv);
+        Map<String, String> props = new HashMap<>();
+
+        SpringServlet.PROPERTY_NAMES.add("custom.parameter");
+        try {
+            factory.doCreate(context, props);
+        } finally {
+            SpringServlet.PROPERTY_NAMES.remove("custom.parameter");
+        }
+
+        assertEquals("value", props.get("custom.parameter"));
     }
 }
