@@ -558,7 +558,7 @@ public class VaadinServletContextInitializer
 
                                 See https://vaadin.com/docs/latest/flow/production/production-build for more details.
 
-                                If you run the application from the IDE or with 'spring-boot:run' / 'bootRun',
+                                If you run the application from the IDE or with 'mvn spring-boot:run' or 'gradle bootRun',
                                 you might be missing a dependency:
 
                                 Maven:
