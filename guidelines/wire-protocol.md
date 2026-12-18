@@ -421,7 +421,8 @@ travels as a single-key wrapper object whose key is reserved:
   modules from `window.Vaadin.Flow.jsDefinitionModules` while it is
   decoded, so the declared expression gets the imported names without
   waiting for anything. A module that no loaded chunk registered is logged
-  with `Console.error` at that point, so only outside production mode, and
+  with `Console.error` at that point, so only outside production mode or
+  with the `vaadin.browserLog` flag, and
   the value decodes to a function that throws the same error, as for a
   missing id.
 

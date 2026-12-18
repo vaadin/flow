@@ -1561,8 +1561,8 @@ const reportedSnippetErrors = new Set<string>();
 
 /**
  * Reports the error of a declared snippet of an event listener once per
- * function. It is reported as an uncaught error, the way an error thrown by the
- * JavaScript of the snippet is, so that it also reaches the browser console in
+ * function. It is reported as an uncaught error, like an error thrown by the
+ * JavaScript of the snippet. So it also reaches the browser console in
  * production mode, where Console.error logs nothing.
  */
 function reportSnippetErrorOnce(functionId: string, error: unknown): void {

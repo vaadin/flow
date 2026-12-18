@@ -82,9 +82,9 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
   }
 
   // Clicks the element the given number of times in production mode, where
-  // Console.error logs nothing, and returns the errors that were reported
+  // Console.error logs nothing, and returns the values that were reported
   // through Console.reportStacktrace meanwhile.
-  function clickCollectingReportedErrors(times: number): string[] {
+  function clickCollectingReportedErrors(times: number): unknown[] {
     const reportStacktrace = sinon.stub(Console, 'reportStacktrace');
     Console.setProductionMode(true);
     try {
@@ -95,7 +95,7 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
       Console.setProductionMode(false);
       reportStacktrace.restore();
     }
-    return reportStacktrace.args.map(([error]) => String(error));
+    return reportStacktrace.args.map(([error]) => error);
   }
 
   // Adds a bound child element, so that the DOM subtree has more than one node
@@ -469,7 +469,8 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     const errors = clickCollectingReportedErrors(2);
 
     expect(errors).to.have.length(1);
-    expect(errors[0]).to.contain('No JavaScript in the bundle for missing-fn-id');
+    expect(errors[0]).to.be.instanceOf(Error);
+    expect((errors[0] as Error).message).to.contain('No JavaScript in the bundle for missing-fn-id');
     expect(harness.collectedEventData).to.deep.equal([
       { 'event.type': 'click', '@missing': null },
       { 'event.type': 'click', '@missing': null }
@@ -478,11 +479,13 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
 
   it('sends null for a declared snippet whose module is not loaded and still sends the event, reporting once per snippet', () => {
     // As the bundle generates a snippet that imports a module no chunk registered
+    const formatError = new Error('./format.js is not loaded');
+    const otherError = new Error('./other.js is not loaded');
     snippets()['unloaded-module-fn-id'] = () => {
-      throw new Error('./format.js is not loaded');
+      throw formatError;
     };
     snippets()['other-unloaded-module-fn-id'] = () => {
-      throw new Error('./other.js is not loaded');
+      throw otherError;
     };
     bindWithClickSettings({
       'event.type': false,
@@ -491,7 +494,7 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     });
     const errors = clickCollectingReportedErrors(2);
 
-    expect(errors).to.deep.equal(['Error: ./format.js is not loaded', 'Error: ./other.js is not loaded']);
+    expect(errors).to.have.ordered.members([formatError, otherError]);
     expect(harness.collectedEventData).to.deep.equal([
       { 'event.type': 'click', '@format': null, '@other': null },
       { 'event.type': 'click', '@format': null, '@other': null }
