@@ -151,9 +151,8 @@ below, keeps the expression as its key. The object holds:
 - `j` — instead of `f`, when the bundle lacks the function: the source of
   the function the bundle would register (`EVENT_SETTINGS_SOURCE`). The
   client compiles it once and calls it like the function of `f`. This only
-  happens in production mode with the Content Security Policy mode `off`,
-  as described in
-  "Wire shape" below.
+  happens in production mode with the Content Security Policy mode `OFF`,
+  as described in "Wire shape" below.
 - `d` — the debounce settings, in the same three forms as above.
 - `c` — the captured values, left out when there are none.
 - `s` — `preventDefault` or `stopPropagation`, for
