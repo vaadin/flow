@@ -29,6 +29,7 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.RuntimeParameterNames;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.spring.SpringLookupInitializer.SpringApplicationContextInit;
@@ -77,13 +78,13 @@ class SpringApplicationConfigurationFactoryTest {
     @Test
     void doCreate_vaadinApplicationConfigurationHasSpringPropertiesPrefixedByVaadin() {
         String prefix = "foo_";
-        SpringServlet.PROPERTY_NAMES.stream()
+        RuntimeParameterNames.getAll().stream()
                 .forEach(name -> when(env.getProperty("vaadin." + name))
                         .thenReturn(prefix + name));
         Map<String, String> props = new HashMap<>();
         ApplicationConfiguration config = factory.doCreate(context, props);
 
-        for (String prop : SpringServlet.PROPERTY_NAMES) {
+        for (String prop : RuntimeParameterNames.getAll()) {
             assertEquals(prefix + prop, config.getStringProperty(prop, null),
                     "'" + prop + "' property is not available via "
                             + ApplicationConfiguration.class);
@@ -92,7 +93,7 @@ class SpringApplicationConfigurationFactoryTest {
                     + ApplicationConfiguration.class.getSimpleName() + " CTOR");
         }
 
-        assertEquals(SpringServlet.PROPERTY_NAMES.size(), props.size());
+        assertEquals(RuntimeParameterNames.getAll().size(), props.size());
     }
 
     @Test
