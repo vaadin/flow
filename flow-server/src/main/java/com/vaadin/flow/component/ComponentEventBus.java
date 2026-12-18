@@ -116,7 +116,7 @@ public class ComponentEventBus implements Serializable {
      *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
      *             STRICT}, if the production bundle lacks the filter or the
      *             {@link EventData} values of the event type, see
-     *             {@link DomEvent#filter()}
+     *             {@link com.vaadin.flow.component.DomEvent#filter()}
      */
     public <T extends ComponentEvent<?>> Registration addListener(
             Class<T> eventType, ComponentEventListener<T> listener) {
@@ -154,7 +154,7 @@ public class ComponentEventBus implements Serializable {
      *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
      *             STRICT}, if the production bundle lacks the filter or the
      *             {@link EventData} values of the event type, see
-     *             {@link DomEvent#filter()}
+     *             {@link com.vaadin.flow.component.DomEvent#filter()}
      * @since 1.1
      */
     public <T extends ComponentEvent<?>> Registration addListener(
