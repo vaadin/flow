@@ -26,7 +26,6 @@ import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -74,6 +73,7 @@ import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.frontend.BundleValidationUtil;
 import com.vaadin.flow.server.frontend.EndpointGeneratorTaskFactory;
 import com.vaadin.flow.server.frontend.FrontendTools;
+import com.vaadin.flow.server.frontend.NodeTasks;
 import com.vaadin.flow.server.frontend.installer.NodeInstaller;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 import com.vaadin.pro.licensechecker.LicenseException;
@@ -100,6 +100,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 
 @Isolated
 class BuildFrontendMojoTest {
@@ -307,15 +308,17 @@ class BuildFrontendMojoTest {
         try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
                 BuildFrontendUtil.class, CALLS_REAL_METHODS);
                 MockedStatic<BundleValidationUtil> bundleValidationUtil = mockStatic(
-                        BundleValidationUtil.class, CALLS_REAL_METHODS)) {
+                        BundleValidationUtil.class, CALLS_REAL_METHODS);
+                MockedStatic<NodeTasks> nodeTasks = mockStatic(NodeTasks.class,
+                        CALLS_REAL_METHODS)) {
             buildFrontendUtil
                     .when(() -> BuildFrontendUtil.runNodeUpdater(any(), any()))
                     .thenAnswer(invocation -> recordLock(lockFile,
-                            lockSeenBySteps));
+                            lockSeenBySteps, "node updater"));
             buildFrontendUtil
                     .when(() -> BuildFrontendUtil.runFrontendBuild(any()))
                     .thenAnswer(invocation -> recordLock(lockFile,
-                            lockSeenBySteps));
+                            lockSeenBySteps, "frontend build"));
             bundleValidationUtil
                     .when(() -> BundleValidationUtil.needsBundleBuild(any()))
                     .thenReturn(true);
@@ -323,26 +326,21 @@ class BuildFrontendMojoTest {
             // Directly, as execute() runs the goal in an isolated class
             // loader that the static mocks do not reach
             mojo.executeInternal();
+
+            // Released and taken again in between, a dev server could slip in
+            nodeTasks.verify(() -> NodeTasks.acquireProjectLock(any()),
+                    times(1));
         }
 
-        assertEquals(2, lockSeenBySteps.size(),
+        assertEquals(List.of("node updater", "frontend build"), lockSeenBySteps,
                 "Both steps should run while the lock file exists");
-        assertEquals(lockSeenBySteps.get(0), lockSeenBySteps.get(1),
-                "The lock should not be released and taken again between generating the files and building the bundle");
         assertFalse(Files.exists(lockFile));
     }
 
-    /**
-     * Records the identity of the lock file, so that a lock released and taken
-     * again between two steps is told apart from one held throughout.
-     */
-    private static Object recordLock(Path lockFile, List<String> lockSeen)
-            throws IOException {
+    private static Object recordLock(Path lockFile, List<String> stepsRunLocked,
+            String step) {
         if (Files.exists(lockFile)) {
-            BasicFileAttributes attributes = Files.readAttributes(lockFile,
-                    BasicFileAttributes.class);
-            lockSeen.add(
-                    attributes.creationTime() + " " + attributes.fileKey());
+            stepsRunLocked.add(step);
         }
         return null;
     }

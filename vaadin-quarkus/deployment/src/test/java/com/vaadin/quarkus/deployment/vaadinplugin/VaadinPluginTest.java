@@ -16,12 +16,10 @@
 package com.vaadin.quarkus.deployment.vaadinplugin;
 
 import java.io.File;
-import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +42,7 @@ import com.vaadin.flow.plugin.base.BuildFrontendUtil;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.frontend.BundleValidationUtil;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
+import com.vaadin.flow.server.frontend.NodeTasks;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,6 +56,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 class VaadinPluginTest {
@@ -98,26 +98,30 @@ class VaadinPluginTest {
         try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
                 BuildFrontendUtil.class, CALLS_REAL_METHODS);
                 MockedStatic<BundleValidationUtil> bundleValidationUtil = mockStatic(
-                        BundleValidationUtil.class, CALLS_REAL_METHODS)) {
+                        BundleValidationUtil.class, CALLS_REAL_METHODS);
+                MockedStatic<NodeTasks> nodeTasks = mockStatic(NodeTasks.class,
+                        CALLS_REAL_METHODS)) {
             buildFrontendUtil
                     .when(() -> BuildFrontendUtil.runNodeUpdater(any(), any()))
                     .thenAnswer(invocation -> recordLock(lockFile,
-                            lockSeenBySteps));
+                            lockSeenBySteps, "node updater"));
             buildFrontendUtil
                     .when(() -> BuildFrontendUtil.runFrontendBuild(any()))
                     .thenAnswer(invocation -> recordLock(lockFile,
-                            lockSeenBySteps));
+                            lockSeenBySteps, "frontend build"));
             bundleValidationUtil
                     .when(() -> BundleValidationUtil.needsBundleBuild(any()))
                     .thenReturn(true);
 
             bundlingPlugin.generateFilesAndBuildBundle(null);
+
+            // Released and taken again in between, a dev server could slip in
+            nodeTasks.verify(() -> NodeTasks.acquireProjectLock(any()),
+                    times(1));
         }
 
-        assertEquals(2, lockSeenBySteps.size(),
+        assertEquals(List.of("node updater", "frontend build"), lockSeenBySteps,
                 "Both steps should run while the lock file exists");
-        assertEquals(lockSeenBySteps.get(0), lockSeenBySteps.get(1),
-                "The lock should not be released and taken again between generating the files and building the bundle");
         assertFalse(Files.exists(lockFile));
     }
 
@@ -173,17 +177,10 @@ class VaadinPluginTest {
         return VaadinPlugin.of(config, model, buildDir.toPath());
     }
 
-    /**
-     * Records the identity of the lock file, so that a lock released and taken
-     * again between two steps is told apart from one held throughout.
-     */
-    private static Object recordLock(Path lockFile, List<String> lockSeen)
-            throws IOException {
+    private static Object recordLock(Path lockFile, List<String> stepsRunLocked,
+            String step) {
         if (Files.exists(lockFile)) {
-            BasicFileAttributes attributes = Files.readAttributes(lockFile,
-                    BasicFileAttributes.class);
-            lockSeen.add(
-                    attributes.creationTime() + " " + attributes.fileKey());
+            stepsRunLocked.add(step);
         }
         return null;
     }
