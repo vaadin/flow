@@ -88,9 +88,12 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * <code>unsafe-eval</code>.
  * <p>
  * The JavaScript of a snippet can use what a module exports, named with
- * {@link JsDefinitionImport}. The browser takes the module when it receives the
- * snippet, without waiting, so the module has to be loaded by then: it is
- * loaded with the views that reach the definition.
+ * {@link JsDefinitionImport}. The browser takes the module without waiting, so
+ * the module has to be loaded by then: it is loaded with the views that reach
+ * the definition. A snippet passed to a call takes it when the browser receives
+ * the snippet. A snippet used as {@link com.vaadin.flow.dom.DomEventData} or
+ * {@link com.vaadin.flow.dom.DomEventFilter} takes it on each event, and its
+ * value is <code>null</code> when the module is not loaded.
  *
  * <pre>
  * &#64;JsDefinition

@@ -66,9 +66,13 @@ import com.vaadin.flow.component.dependency.JsModule;
  * <p>
  * A call made when no view that reaches the definition has been shown fails
  * with an error that names the module. A call whose result is used gets that
- * error. A {@link JsSnippets snippet} takes its modules when the browser
- * receives it, so the error is logged to the browser console then, and calling
- * the snippet fails with it. The build follows the classes that the code of a
+ * error. A {@link JsSnippets snippet} passed to a call takes its modules when
+ * the browser receives it, so the error is logged to the browser console then,
+ * and calling the snippet fails with it. A snippet used as
+ * {@link com.vaadin.flow.dom.DomEventData} or
+ * {@link com.vaadin.flow.dom.DomEventFilter} takes its modules on each event.
+ * Without them, its value is <code>null</code>, the event is still sent, and
+ * the error is logged once. The build follows the classes that the code of a
  * view names. It does not reach a definition that is only used through a class
  * the view never names. That happens with reflection, or with dependency
  * injection when the view names an interface rather than the class that uses
