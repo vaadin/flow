@@ -544,37 +544,7 @@ public class VaadinServletContextInitializer
             devModeHandlerManager = lookup.lookup(DevModeHandlerManager.class);
             if (devModeHandlerManager == null) {
                 throw new RuntimeException(
-                        """
-                                'vaadin-dev-server' not found, but the application is not in production mode.
-
-                                If you run a packaged application, such as an executable JAR,
-                                it was packaged without the Vaadin production build.
-                                Without that build, Vaadin starts in development mode,
-                                which needs 'com.vaadin:vaadin-dev'.
-                                Keep 'vaadin-dev' out of the package and run the production build when packaging:
-
-                                Maven: add the 'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'
-                                Gradle: apply the 'com.vaadin' plugin
-
-                                See https://vaadin.com/docs/latest/flow/production/production-build for more details.
-
-                                If you run the application from the IDE or with 'mvn spring-boot:run' or 'gradle bootRun',
-                                you might be missing a dependency:
-
-                                Maven:
-                                    <dependency>
-                                        <groupId>com.vaadin</groupId>
-                                        <artifactId>vaadin-dev</artifactId>
-                                        <optional>true</optional>
-                                    </dependency>
-
-                                Gradle:
-                                    dependencies {
-                                        developmentOnly('com.vaadin:vaadin-dev')
-                                    }
-
-                                See https://vaadin.com/docs/latest/flow/configuration/development-mode#development-mode for more details.
-                                """);
+                        DevModeHandlerManager.DEV_MODE_NOT_AVAILABLE_MESSAGE);
             }
             if (devModeHandlerManager.getDevModeHandler() != null) {
                 /*

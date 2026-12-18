@@ -67,6 +67,7 @@ import com.vaadin.flow.internal.AnnotationReader;
 import com.vaadin.flow.internal.BootstrapHandlerHelper;
 import com.vaadin.flow.internal.CssBundler;
 import com.vaadin.flow.internal.DevBundleUtils;
+import com.vaadin.flow.internal.DevModeHandlerManager;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.ReflectTools;
@@ -1589,35 +1590,8 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
         String statsJson = DevBundleUtils.findBundleStatsJson(
                 config.getProjectFolder(), config.getBuildFolder());
         Objects.requireNonNull(statsJson,
-                """
-                        Frontend development bundle is expected to be in the project or on the classpath, but not found.
-
-                        If you run a packaged application, such as a WAR or an executable JAR,
-                        it was packaged without the Vaadin production build.
-                        Without that build, Vaadin runs in development mode,
-                        which needs 'com.vaadin:vaadin-dev'.
-                        Run the production build when packaging:
-
-                        Maven: add the 'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'
-                        Gradle: apply the 'com.vaadin' plugin and build with '-Pvaadin.productionMode=true'
-
-                        See https://vaadin.com/docs/latest/flow/production/production-build for more details.
-
-                        Otherwise, add 'com.vaadin:vaadin-dev' dependency to let Vaadin re-use the pre-compiled development bundle
-                        or 'com.vaadin:vaadin-dev-server' for minimal working configuration.
-
-                        Maven:
-                            <dependency>
-                                <groupId>com.vaadin</groupId>
-                                <artifactId>vaadin-dev</artifactId>
-                            </dependency>
-
-                        Gradle:
-                            dependencies {
-                                implementation('com.vaadin:vaadin-dev')
-                            }
-
-                        """);
+                "Frontend development bundle is expected to be in the project or on the classpath, but not found.\n"
+                        + DevModeHandlerManager.DEV_MODE_NOT_AVAILABLE_MESSAGE);
         return JacksonUtils.readTree(statsJson);
     }
 

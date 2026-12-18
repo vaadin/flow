@@ -99,36 +99,8 @@ public class VaadinServletService extends VaadinService {
                 handlers.add(handlerManager.get());
             } else if (mode == Mode.DEVELOPMENT_FRONTEND_LIVERELOAD
                     && !getDeploymentConfiguration().isBrowserless()) {
-                getLogger()
-                        .warn("""
-                                'vaadin-dev-server' not found, but dev server is enabled.
-
-                                If you run a packaged application, such as a WAR or an executable JAR,
-                                it was packaged without the Vaadin production build.
-                                Without that build, Vaadin runs in development mode,
-                                which needs 'com.vaadin:vaadin-dev'.
-                                Run the production build when packaging:
-
-                                Maven: add the 'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'
-                                Gradle: apply the 'com.vaadin' plugin and build with '-Pvaadin.productionMode=true'
-
-                                See https://vaadin.com/docs/latest/flow/production/production-build for more details.
-
-                                Otherwise, add 'com.vaadin:vaadin-dev' dependency
-                                or 'com.vaadin:vaadin-dev-server' for minimal working configuration.
-
-                                Maven:
-                                    <dependency>
-                                        <groupId>com.vaadin</groupId>
-                                        <artifactId>vaadin-dev</artifactId>
-                                    </dependency>
-
-                                Gradle:
-                                    dependencies {
-                                        implementation('com.vaadin:vaadin-dev')
-                                    }
-
-                                """);
+                getLogger().warn(
+                        DevModeHandlerManager.DEV_MODE_NOT_AVAILABLE_MESSAGE);
             }
         }
 
