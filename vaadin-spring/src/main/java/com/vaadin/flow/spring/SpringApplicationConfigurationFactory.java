@@ -46,9 +46,7 @@ public class SpringApplicationConfigurationFactory
     @Override
     protected ApplicationConfigurationImpl doCreate(VaadinContext context,
             Map<String, String> properties) {
-        ApplicationContext appContext = SpringLookupInitializer
-                .getApplicationContext(context);
-        Environment env = appContext.getBean(Environment.class);
+        Environment env = getEnvironment(context);
         // Collect any vaadin.XZY properties from application.properties
         for (String name : RuntimeParameterNames.getAll()) {
             String value = SpringUtil.getVaadinProperty(env, name);
@@ -70,13 +68,16 @@ public class SpringApplicationConfigurationFactory
     @Override
     protected @Nullable String getRuntimeValue(VaadinContext context,
             String name) {
-        // The factory runs after the Spring context has been set up, as
-        // doCreate also relies on
+        String value = SpringUtil.getVaadinProperty(getEnvironment(context),
+                name);
+        return value != null ? value : super.getRuntimeValue(context, name);
+    }
+
+    private static Environment getEnvironment(VaadinContext context) {
+        // The Spring context is set up before this factory runs
         ApplicationContext appContext = Objects.requireNonNull(
                 SpringLookupInitializer.getApplicationContext(context),
                 "The Spring application context is not available");
-        String value = SpringUtil
-                .getVaadinProperty(appContext.getBean(Environment.class), name);
-        return value != null ? value : super.getRuntimeValue(context, name);
+        return appContext.getBean(Environment.class);
     }
 }
