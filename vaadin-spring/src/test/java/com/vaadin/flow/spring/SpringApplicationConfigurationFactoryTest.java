@@ -161,4 +161,15 @@ class SpringApplicationConfigurationFactoryTest {
 
         assertEquals("value", props.get("custom.parameter"));
     }
+
+    @Test
+    void getRuntimeValue_relaxedSpringProperty_isRead() {
+        StandardEnvironment springEnv = new StandardEnvironment();
+        springEnv.getPropertySources().addFirst(new MapPropertySource("app",
+                Map.of("vaadin.production-mode", "true")));
+        when(webAppContext.getBean(Environment.class)).thenReturn(springEnv);
+
+        assertEquals("true", factory.getRuntimeValue(context,
+                InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE));
+    }
 }

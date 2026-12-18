@@ -17,6 +17,7 @@ package com.vaadin.flow.spring;
 
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 
@@ -55,5 +56,22 @@ public class SpringApplicationConfigurationFactory
             }
         }
         return super.doCreate(context, properties);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Reads the {@code vaadin.}-prefixed property from the Spring
+     * {@link Environment} first, which also covers system properties,
+     * environment variables and relaxed names such as
+     * {@code vaadin.production-mode}.
+     */
+    @Override
+    protected @Nullable String getRuntimeValue(VaadinContext context,
+            String name) {
+        Environment env = SpringLookupInitializer.getApplicationContext(context)
+                .getBean(Environment.class);
+        String value = SpringUtil.getVaadinProperty(env, name);
+        return value != null ? value : super.getRuntimeValue(context, name);
     }
 }

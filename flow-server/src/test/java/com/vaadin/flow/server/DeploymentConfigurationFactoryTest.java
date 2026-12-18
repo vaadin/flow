@@ -50,6 +50,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.server.BuildTimeProperties.BuildValues;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 
 import static com.vaadin.flow.internal.FrontendUtils.PARAM_TOKEN_FILE;
@@ -199,6 +200,23 @@ class DeploymentConfigurationFactoryTest {
         assertEquals(servletConfigHeartbeatIntervalValue,
                 config.getHeartbeatInterval(),
                 "Unexpected value for heartbeat interval, should be the same as in servlet context parameters");
+    }
+
+    @Test
+    void servletConfigParameter_differsFromApplicationBuildValue_buildValueIsUsed()
+            throws Exception {
+        // No token file of its own, so the build values of the application
+        // apply
+        VaadinConfig vaadinConfig = createVaadinConfigMock(
+                Map.of(SERVLET_PARAMETER_PRODUCTION_MODE, "false"), emptyMap());
+        when(contextMock.getAttribute(BuildValues.class.getName()))
+                .thenReturn(new BuildValues(
+                        Map.of(SERVLET_PARAMETER_PRODUCTION_MODE, "true")));
+
+        DeploymentConfiguration config = new DeploymentConfigurationFactory()
+                .createDeploymentConfiguration(NoSettings.class, vaadinConfig);
+
+        assertTrue(config.isProductionMode());
     }
 
     @Test
