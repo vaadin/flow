@@ -453,23 +453,27 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@missing': null });
   });
 
-  it('sends null for a declared snippet whose module is not loaded and still sends the event', () => {
+  it('sends null for a declared snippet whose module is not loaded and still sends the event, logging once', () => {
     // As the bundle generates a snippet that imports a module no chunk registered
-    snippets()['fn-id'] = () => {
+    snippets()['unloaded-module-fn-id'] = () => {
       throw new Error('./format.js is not loaded');
     };
-    bindWithClickSettings({ 'event.type': false, '@format': { f: 'fn-id', d: false } });
+    bindWithClickSettings({ 'event.type': false, '@format': { f: 'unloaded-module-fn-id', d: false } });
     const errors: string[] = [];
     const originalError = console.error;
     console.error = (message: unknown) => errors.push(String(message));
     try {
+      element.click();
       element.click();
     } finally {
       console.error = originalError;
     }
 
     expect(errors).to.deep.equal(['Error: ./format.js is not loaded']);
-    expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@format': null });
+    expect(harness.collectedEventData).to.deep.equal([
+      { 'event.type': 'click', '@format': null },
+      { 'event.type': 'click', '@format': null }
+    ]);
   });
 
   it('runs expressions and declared snippets of the same listener', () => {

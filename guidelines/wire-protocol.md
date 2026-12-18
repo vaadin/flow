@@ -212,10 +212,11 @@ blocked too, under a Content Security Policy without `unsafe-eval`, the
 client logs an error and the event is not sent, so the server never gets
 an event without the value. A declared snippet that is missing from the
 bundle, or whose imported module is not loaded, has no expression to
-fall back to, and the client sends `null` for it. `BundledEventData` decides for
-both the build and the server which values those are and what their ids
-are: property paths, including mapped ones such as `]event.target`, and
-the keys of a `@PrebuiltEventData` event stay plain expressions.
+fall back to, and the client sends `null` for it and logs an error once.
+`BundledEventData` decides for both the build and the server which values
+those are and what their ids are: property paths, including mapped ones
+such as `]event.target`, and the keys of a `@PrebuiltEventData` event stay
+plain expressions.
 
 ```json
 {
