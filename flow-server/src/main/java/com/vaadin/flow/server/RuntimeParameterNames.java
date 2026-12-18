@@ -20,7 +20,6 @@ import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import org.jspecify.annotations.NullMarked;
 
@@ -51,13 +50,12 @@ public final class RuntimeParameterNames implements Serializable {
             InitParameters.SERVLET_PARAMETER_JSBUNDLE,
             InitParameters.SERVLET_PARAMETER_STATISTICS_JSON);
 
-    private static final List<String> NAMES = Arrays
+    private static final List<String> NAMES = List.copyOf(Arrays
             .stream(InitParameters.class.getDeclaredFields())
             // Code coverage tools add synthetic fields
             .filter(field -> !field.isSynthetic())
             .map(RuntimeParameterNames::getValue)
-            .filter(name -> !NOT_READ_AT_RUNTIME.contains(name))
-            .collect(Collectors.toUnmodifiableList());
+            .filter(name -> !NOT_READ_AT_RUNTIME.contains(name)).toList());
 
     private RuntimeParameterNames() {
         // Only static members
