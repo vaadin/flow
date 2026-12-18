@@ -19,11 +19,11 @@ package com.vaadin.flow.server;
  * Names of the properties that configure how the Maven and Gradle plugins build
  * the application.
  * <p>
- * Each constant is the name of a {@code -D} system property for the build. The
- * documentation of each constant says which plugins read it. Each setting also
- * has a plugin parameter, named in the documentation of the constant. The
- * properties have no effect when set at runtime. Runtime configuration
- * parameters are in {@link InitParameters}.
+ * Each constant names a {@code -D} system property for the build. The
+ * documentation of each constant gives the exact property name, which plugins
+ * read it, and the matching plugin parameter. The properties have no effect
+ * when set at runtime. Runtime configuration parameters are in
+ * {@link InitParameters}.
  *
  * @author Vaadin Ltd
  */
