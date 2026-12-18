@@ -88,8 +88,9 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link JsModuleInvokers}. Development mode does not rebuild the development
  * bundle for JavaScript that can be sent as a string, whatever the Content
  * Security Policy mode. So adding or changing such a definition does not need
- * one, but with another mode than {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}
- * its calls run only with the frontend development server.
+ * one, but with another mode than
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} its calls
+ * run only with the frontend development server.
  * <p>
  * The browser does not transpile the string. A dynamic <code>import()</code> in
  * it must use a URL the browser can load, such as an absolute path. Mark it
