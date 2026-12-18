@@ -27,8 +27,11 @@ import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Image;
 import com.vaadin.flow.component.html.NativeButton;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.VaadinService;
 
 /**
  * Loads an image from an origin that the report-only policy of development mode
@@ -52,7 +55,19 @@ public class BrowserReportView extends Div {
                         .map(ILoggingEvent::getFormattedMessage).toList())));
         showLog.setId("show-log");
 
-        add(image, showLog, log);
+        // The policy is only report-only in development mode with the warn
+        // or strict setting, which the flow-tests build can change
+        DeploymentConfiguration configuration = VaadinService.getCurrent()
+                .getDeploymentConfiguration();
+        ContentSecurityPolicyMode mode = configuration
+                .getContentSecurityPolicyMode();
+        boolean reportOnly = mode == ContentSecurityPolicyMode.WARN
+                || (mode == ContentSecurityPolicyMode.STRICT
+                        && !configuration.isProductionMode());
+        Div policy = new Div(reportOnly ? "report-only" : "other");
+        policy.setId("policy");
+
+        add(policy, image, showLog, log);
     }
 
     @Override

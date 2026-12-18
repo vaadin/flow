@@ -1,6 +1,11 @@
 import { expect } from '@open-wc/testing';
 
-import { ContentSecurityPolicyViolationSender } from '../../main/frontend/ContentSecurityPolicyViolations';
+import sinon from 'sinon';
+
+import {
+  ContentSecurityPolicyViolationSender,
+  contentSecurityPolicyViolationSender
+} from '../../main/frontend/ContentSecurityPolicyViolations';
 
 function createViolation(
   blockedURI: string,
@@ -37,6 +42,16 @@ describe('ContentSecurityPolicyViolationSender', () => {
 
   afterEach(() => {
     document.body.removeEventListener('vaadin-content-security-policy-violations', listener);
+    sinon.restore();
+  });
+
+  it('collects the violations that the page reports with the sender of the page', () => {
+    const collectViolation = sinon.stub(contentSecurityPolicyViolationSender, 'collectViolation');
+    const violation = createViolation('eval', '');
+
+    document.dispatchEvent(violation);
+
+    sinon.assert.calledOnceWithExactly(collectViolation, violation);
   });
 
   it('sends the violations from before and after the start once each, in batches', async () => {

@@ -23,6 +23,7 @@ import com.vaadin.flow.test.TestFor;
 import com.vaadin.testbench.BrowserTest;
 
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @TestFor(BrowserReportView.class)
 public class BrowserReportIT extends AbstractDefaultIT {
@@ -30,6 +31,9 @@ public class BrowserReportIT extends AbstractDefaultIT {
     @BrowserTest
     public void imageFromOtherOrigin_violationLoggedOnServer() {
         open();
+        assumeTrue("report-only".equals(findElement(By.id("policy")).getText()),
+                "The policy is report-only only in development mode with "
+                        + "the warn or strict setting");
         String src = findElement(By.id("image")).getAttribute("src");
 
         // The violation reaches the server in a round trip of its own
