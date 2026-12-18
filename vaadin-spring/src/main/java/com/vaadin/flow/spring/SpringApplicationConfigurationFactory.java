@@ -69,11 +69,9 @@ public class SpringApplicationConfigurationFactory
     @Override
     protected @Nullable String getRuntimeValue(VaadinContext context,
             String name) {
-        ApplicationContext appContext = SpringLookupInitializer
-                .getApplicationContext(context);
-        String value = appContext == null ? null
-                : SpringUtil.getVaadinProperty(
-                        appContext.getBean(Environment.class), name);
+        Environment env = SpringLookupInitializer.getApplicationContext(context)
+                .getBean(Environment.class);
+        String value = SpringUtil.getVaadinProperty(env, name);
         return value != null ? value : super.getRuntimeValue(context, name);
     }
 }
