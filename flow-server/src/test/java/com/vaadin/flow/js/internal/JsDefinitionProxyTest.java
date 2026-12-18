@@ -1328,7 +1328,7 @@ class JsDefinitionProxyTest {
             MockedStatic<BundleUtils> bundleUtils, Class<?> definition) {
         ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                 .forClass(Supplier.class);
-        bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+        bundleUtils.verify(() -> BundleUtils.verifyJsFunctionsBundled(
                 eq(definition), ids.capture(), anyBoolean()));
         return Set.copyOf(ids.getValue().get());
     }

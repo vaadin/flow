@@ -328,7 +328,7 @@ public class ComponentEventBus implements Serializable {
         if (!bundledEventData.isEmpty() || bundledFilter) {
             // Before the DOM listener is added, so that a policy that refuses
             // the event type leaves no listener behind
-            BundleUtils.checkJsFunctionsBundled(eventType,
+            BundleUtils.verifyJsFunctionsBundled(eventType,
                     () -> Stream
                             .concat(bundledEventData.stream(),
                                     bundledFilter ? Stream.of(filter)

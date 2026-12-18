@@ -58,7 +58,9 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * <li>{@link JsFunction} (encoded as a JS function literal that closes over its
  * captured parameters on the client, or for one declared by a
  * {@link com.vaadin.flow.js.JsSnippets JsSnippets} interface as the identifier
- * of the function in the bundle and the captured parameters)
+ * of the function in the bundle and the captured parameters, or as the source
+ * of that function when the bundle lacks it and the browser may compile a
+ * string)
  * <li>an implementation of an interface that extends {@link JsSnippet}, which
  * {@link com.vaadin.flow.js.JsSnippets JsSnippets} hands out (encoded like a
  * declared {@link JsFunction})
