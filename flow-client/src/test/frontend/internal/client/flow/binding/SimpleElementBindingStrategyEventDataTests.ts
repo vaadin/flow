@@ -465,11 +465,20 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
   });
 
   it('sends null for a snippet source that does not compile and still sends the event', () => {
-    bindWithClickSettings({ 'event.type': false, '@broken': { j: 'function ( {', d: false } });
+    const errors: string[] = [];
+    const originalError = console.error;
+    console.error = (message: unknown) => errors.push(String(message));
+    try {
+      bindWithClickSettings({ 'event.type': false, '@broken': { j: 'function ( {', d: false } });
 
-    element.click();
+      element.click();
+    } finally {
+      console.error = originalError;
+    }
 
     expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@broken': null });
+    expect(errors).to.have.length(1);
+    expect(errors[0]).to.contain('Could not compile the JavaScript of a snippet').and.contain('function ( {');
   });
 
   it('runs expressions and declared snippets of the same listener', () => {
