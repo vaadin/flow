@@ -420,11 +420,12 @@ public final class JsDefinitionProxy {
      * That is the case when the bundle that the browser runs, the production
      * bundle or the development bundle, does not register the function, the
      * {@link ContentSecurityPolicyMode} is {@link ContentSecurityPolicyMode#OFF
-     * OFF}, so the browser may compile the string, and the definition can run without the bundle: it extends
-     * {@link JsInvokers} or {@link JsSnippets}, and no method that declares
-     * JavaScript gets imports, which only the build resolves, or an execution
-     * context, which only a generated function gets. Otherwise the call is sent
-     * as usual, and a missing function fails in the browser.
+     * OFF}, so the browser may compile the string, and the definition can run
+     * without the bundle: it extends {@link JsInvokers} or {@link JsSnippets},
+     * and no method that declares JavaScript gets imports, which only the build
+     * resolves, or an execution context, which only a generated function gets.
+     * Otherwise the call is sent as usual, and a missing function fails in the
+     * browser.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
