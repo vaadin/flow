@@ -20,6 +20,7 @@ import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.jspecify.annotations.NullMarked;
 
@@ -55,7 +56,8 @@ public final class RuntimeParameterNames implements Serializable {
             // Code coverage tools add synthetic fields
             .filter(field -> !field.isSynthetic())
             .map(RuntimeParameterNames::getValue)
-            .filter(name -> !NOT_READ_AT_RUNTIME.contains(name)).toList();
+            .filter(name -> !NOT_READ_AT_RUNTIME.contains(name))
+            .collect(Collectors.toUnmodifiableList());
 
     private RuntimeParameterNames() {
         // Only static members
@@ -68,8 +70,7 @@ public final class RuntimeParameterNames implements Serializable {
      * @return an unmodifiable list of parameter names, not {@code null}
      */
     public static List<String> getAll() {
-        // A no-op for an unmodifiable list, so no copy is made
-        return List.copyOf(NAMES);
+        return NAMES;
     }
 
     private static String getValue(Field field) {

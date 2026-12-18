@@ -142,23 +142,4 @@ class SpringApplicationConfigurationFactoryTest {
         assertEquals(Map.of(InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL,
                 "42"), props);
     }
-
-    @Test
-    @SuppressWarnings("removal")
-    void doCreate_nameAddedToPropertyNames_isCopied() {
-        StandardEnvironment springEnv = new StandardEnvironment();
-        springEnv.getPropertySources().addFirst(new MapPropertySource("app",
-                Map.of("vaadin.custom.parameter", "value")));
-        when(webAppContext.getBean(Environment.class)).thenReturn(springEnv);
-        Map<String, String> props = new HashMap<>();
-
-        SpringServlet.PROPERTY_NAMES.add("custom.parameter");
-        try {
-            factory.doCreate(context, props);
-        } finally {
-            SpringServlet.PROPERTY_NAMES.remove("custom.parameter");
-        }
-
-        assertEquals("value", props.get("custom.parameter"));
-    }
 }

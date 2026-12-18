@@ -21,6 +21,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RuntimeParameterNamesTest {
@@ -49,5 +50,13 @@ class RuntimeParameterNamesTest {
         assertFalse(names.contains(InitParameters.SERVLET_PARAMETER_JSBUNDLE));
         assertFalse(names
                 .contains(InitParameters.SERVLET_PARAMETER_STATISTICS_JSON));
+    }
+
+    @Test
+    void getAll_isUnmodifiable() {
+        List<String> names = RuntimeParameterNames.getAll();
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> names.add("custom"));
     }
 }
