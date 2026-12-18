@@ -36,6 +36,7 @@ import com.vaadin.flow.component.dependency.NpmPackage;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.plugin.base.BuildFrontendUtil;
 import com.vaadin.flow.plugin.base.PluginAdapterBuild;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.frontend.BundleValidationUtil;
@@ -129,7 +130,7 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
      * This makes sure that the versions in package lock file will not be
      * overwritten and production builds are reproducible.
      */
-    @Parameter(property = InitParameters.CI_BUILD, defaultValue = "false")
+    @Parameter(property = BuildTimeProperties.CI_BUILD, defaultValue = "false")
     private boolean ciBuild;
 
     /**
@@ -139,7 +140,7 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
      * Created production bundle optimization is defined by
      * {@link #optimizeBundle} parameter.
      */
-    @Parameter(property = InitParameters.FORCE_PRODUCTION_BUILD, defaultValue = "false")
+    @Parameter(property = BuildTimeProperties.FORCE_PRODUCTION_BUILD, defaultValue = "false")
     private boolean forceProductionBuild;
 
     /**
@@ -148,7 +149,7 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
      *
      * Mainly this is wanted to be true which it is by default.
      */
-    @Parameter(property = InitParameters.CLEAN_BUILD_FRONTEND_FILES, defaultValue = "true")
+    @Parameter(property = BuildTimeProperties.CLEAN_BUILD_FRONTEND_FILES, defaultValue = "true")
     private boolean cleanFrontendFiles;
 
     /**

@@ -18,6 +18,7 @@ package com.vaadin.flow.component;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.shared.Registration;
 
@@ -242,10 +243,18 @@ public final class Shortcuts {
      * @return a registration for removing the locator, does not affect active
      *         shortcuts or if the locator has changed from what was set for
      *         this registration
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of a
+     *             snippet in the locator, see {@link JsSnippets}
      * @since 25.4
      */
     public static Registration setShortcutListenOnElementLocator(
             JsFunction elementLocator, Component listenOnComponent) {
+        JsDefinitionProxy.requireSnippetsBundled(elementLocator);
         return setElementLocator(elementLocator, listenOnComponent);
     }
 

@@ -68,6 +68,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.plugin.TestUtils;
 import com.vaadin.flow.plugin.base.BuildFrontendUtil;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.frontend.BundleValidationUtil;
@@ -579,7 +580,7 @@ class BuildFrontendMojoTest {
         initialBuildInfo.put(InitParameters.REQUIRE_HOME_NODE_EXECUTABLE, true);
         initialBuildInfo.put(
                 InitParameters.SERVLET_PARAMETER_DEVMODE_OPTIMIZE_BUNDLE, true);
-        initialBuildInfo.put(InitParameters.CI_BUILD, true);
+        initialBuildInfo.put(BuildTimeProperties.CI_BUILD, true);
 
         org.apache.commons.io.FileUtils.forceMkdir(tokenFile.getParentFile());
         org.apache.commons.io.FileUtils.write(tokenFile,
@@ -603,8 +604,8 @@ class BuildFrontendMojoTest {
         assertNull(buildInfo.get(InitParameters.SERVLET_PARAMETER_ENABLE_PNPM),
                 InitParameters.SERVLET_PARAMETER_ENABLE_PNPM
                         + "should have been removed");
-        assertNull(buildInfo.get(InitParameters.CI_BUILD),
-                InitParameters.CI_BUILD + "should have been removed");
+        assertNull(buildInfo.get(BuildTimeProperties.CI_BUILD),
+                BuildTimeProperties.CI_BUILD + "should have been removed");
         assertNull(buildInfo.get(InitParameters.REQUIRE_HOME_NODE_EXECUTABLE),
                 InitParameters.REQUIRE_HOME_NODE_EXECUTABLE
                         + "should have been removed");
@@ -630,7 +631,7 @@ class BuildFrontendMojoTest {
         initialBuildInfo.put(InitParameters.REQUIRE_HOME_NODE_EXECUTABLE, true);
         initialBuildInfo.put(
                 InitParameters.SERVLET_PARAMETER_DEVMODE_OPTIMIZE_BUNDLE, true);
-        initialBuildInfo.put(InitParameters.CI_BUILD, true);
+        initialBuildInfo.put(BuildTimeProperties.CI_BUILD, true);
 
         org.apache.commons.io.FileUtils.forceMkdir(tokenFile.getParentFile());
         org.apache.commons.io.FileUtils.write(tokenFile,
@@ -665,7 +666,7 @@ class BuildFrontendMojoTest {
         initialBuildInfo.put(InitParameters.REQUIRE_HOME_NODE_EXECUTABLE, true);
         initialBuildInfo.put(
                 InitParameters.SERVLET_PARAMETER_DEVMODE_OPTIMIZE_BUNDLE, true);
-        initialBuildInfo.put(InitParameters.CI_BUILD, true);
+        initialBuildInfo.put(BuildTimeProperties.CI_BUILD, true);
 
         org.apache.commons.io.FileUtils.forceMkdir(tokenFile.getParentFile());
         org.apache.commons.io.FileUtils.write(tokenFile,
@@ -726,7 +727,7 @@ class BuildFrontendMojoTest {
             assertNotNull(exception,
                     "Expected the build to fail because of LicenseException, but not found in stack trace");
             assertTrue(exception.getMessage()
-                    .contains(InitParameters.COMMERCIAL_WITH_BANNER));
+                    .contains(BuildTimeProperties.COMMERCIAL_WITH_BANNER));
         });
     }
 
