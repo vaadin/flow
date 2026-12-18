@@ -228,7 +228,7 @@ public final class BuildTimeProperties implements Serializable {
                     throw new IllegalStateException(message);
                 }
                 LoggerFactory.getLogger(BuildTimeProperties.class)
-                        .error(message + " The runtime value is ignored.");
+                        .error("{} The runtime value is ignored.", message);
             }
             result.put(name, buildValue);
         });

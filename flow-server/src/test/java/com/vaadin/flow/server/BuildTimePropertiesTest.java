@@ -49,11 +49,11 @@ class BuildTimePropertiesTest {
             assertEquals(Map.of(NAME, "build"),
                     check(RuntimeOverride.IGNORE, "build", "BUILD"));
         }
-        verify(logger).error("The 'someProperty' property is set to "
-                + "'runtime' at runtime, but the application was built with "
-                + "'build'. Set it in the build configuration instead, and "
-                + "remove it from the runtime configuration. The runtime "
-                + "value is ignored.");
+        verify(logger).error("{} The runtime value is ignored.",
+                "The 'someProperty' property is set to 'runtime' at runtime, "
+                        + "but the application was built with 'build'. Set it "
+                        + "in the build configuration instead, and remove it "
+                        + "from the runtime configuration.");
         verifyNoMoreInteractions(logger);
     }
 
