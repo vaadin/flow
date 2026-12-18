@@ -73,7 +73,12 @@ import { Debouncer } from './Debouncer';
 import { bindServerEventHandlerNames } from './ServerEventHandlerBinder';
 import { Console } from '../../Console';
 import { decodeCopyWithTypeInfo, evaluateDeclaredSnippet } from '../util/ClientJsonCodec';
-import { compileSnippetSource, describeMissingFunction, findDeclaredSnippet } from '../util/DeclaredJavaScript';
+import {
+  compileSnippetSource,
+  describeMissingFunction,
+  findDeclaredSnippet,
+  findSnippetSourceError
+} from '../util/DeclaredJavaScript';
 import { createPropertyPathExpression } from '../util/PropertyPathExpression';
 
 // com.vaadin.client.flow.binding.SimpleElementBindingStrategy.HIDDEN_ATTRIBUTE
@@ -1508,9 +1513,9 @@ function updateAttributeValue(
  * sent. If the server has removed that node since, the function gets null for
  * it, and the event is still sent.
  *
- * If the bundle has no function for the snippet, the error goes to the console
- * and the value is null, so the event is still sent for the other entries of
- * the listener.
+ * If the bundle has no function for the snippet, or the source sent instead
+ * does not compile, the error goes to the console and the value is null, so
+ * the event is still sent for the other entries of the listener.
  *
  * A snippet can have a side effect, `preventDefault` or `stopPropagation`. Then
  * the method of the event is called only if the value is truthy. This way, the
@@ -1524,11 +1529,17 @@ function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Even
   const source = settings[JsonConstants.EVENT_SETTINGS_SOURCE];
   // The source stands in for the id in what a message names the snippet by
   const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION] ?? source ?? '';
-  if (source === undefined && findDeclaredSnippet(functionId) === undefined) {
-    // Checked here, because the value that evaluateDeclaredSnippet returns
-    // for a missing function throws when it is called, inside the handler
-    // of the DOM event
-    Console.error(describeMissingFunction(functionId));
+  // Checked here, because the value that evaluateDeclaredSnippet returns for
+  // a missing function, and compileSnippetSource for a source that does not
+  // compile, throws when it is called, inside the handler of the DOM event
+  const error =
+    source === undefined
+      ? findDeclaredSnippet(functionId) === undefined
+        ? describeMissingFunction(functionId)
+        : undefined
+      : findSnippetSourceError(source);
+  if (error !== undefined) {
+    Console.error(error);
     return null;
   }
 
