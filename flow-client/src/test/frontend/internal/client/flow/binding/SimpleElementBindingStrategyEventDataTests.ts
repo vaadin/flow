@@ -79,6 +79,22 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     Reactive.flush();
   }
 
+  // Clicks the element the given number of times and returns what was logged
+  // with console.error meanwhile.
+  function clickCollectingErrors(times: number): string[] {
+    const errors: string[] = [];
+    const originalError = console.error;
+    console.error = (message: unknown) => errors.push(String(message));
+    try {
+      for (let i = 0; i < times; i++) {
+        element.click();
+      }
+    } finally {
+      console.error = originalError;
+    }
+    return errors;
+  }
+
   // Adds a bound child element, so that the DOM subtree has more than one node
   // mapped to a state node.
   function addChild(tag: string): { childElement: Element; childNode: StateNode } {
@@ -445,34 +461,37 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     expect(harness.collectedEventData[0]).to.deep.equal({ '@first': true, '@second': false });
   });
 
-  it('sends null for a declared snippet missing from the bundle and still sends the event', () => {
+  it('sends null for a declared snippet missing from the bundle and still sends the event, logging once', () => {
     bindWithClickSettings({ 'event.type': false, '@missing': { f: 'missing-fn-id', d: false } });
+    const errors = clickCollectingErrors(2);
 
-    element.click();
-
-    expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@missing': null });
+    expect(errors).to.have.length(1);
+    expect(errors[0]).to.contain('No JavaScript in the bundle for missing-fn-id');
+    expect(harness.collectedEventData).to.deep.equal([
+      { 'event.type': 'click', '@missing': null },
+      { 'event.type': 'click', '@missing': null }
+    ]);
   });
 
-  it('sends null for a declared snippet whose module is not loaded and still sends the event, logging once', () => {
+  it('sends null for a declared snippet whose module is not loaded and still sends the event, logging once per snippet', () => {
     // As the bundle generates a snippet that imports a module no chunk registered
     snippets()['unloaded-module-fn-id'] = () => {
       throw new Error('./format.js is not loaded');
     };
-    bindWithClickSettings({ 'event.type': false, '@format': { f: 'unloaded-module-fn-id', d: false } });
-    const errors: string[] = [];
-    const originalError = console.error;
-    console.error = (message: unknown) => errors.push(String(message));
-    try {
-      element.click();
-      element.click();
-    } finally {
-      console.error = originalError;
-    }
+    snippets()['other-unloaded-module-fn-id'] = () => {
+      throw new Error('./other.js is not loaded');
+    };
+    bindWithClickSettings({
+      'event.type': false,
+      '@format': { f: 'unloaded-module-fn-id', d: false },
+      '@other': { f: 'other-unloaded-module-fn-id', d: false }
+    });
+    const errors = clickCollectingErrors(2);
 
-    expect(errors).to.deep.equal(['Error: ./format.js is not loaded']);
+    expect(errors).to.deep.equal(['Error: ./format.js is not loaded', 'Error: ./other.js is not loaded']);
     expect(harness.collectedEventData).to.deep.equal([
-      { 'event.type': 'click', '@format': null },
-      { 'event.type': 'click', '@format': null }
+      { 'event.type': 'click', '@format': null, '@other': null },
+      { 'event.type': 'click', '@format': null, '@other': null }
     ]);
   });
 
