@@ -98,11 +98,16 @@ public @interface DomEvent {
      * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT} mode. If
      * the bundle does not have the function, for example because the filter
      * changed after the bundle was built, the browser compiles the filter from
-     * a string, which such a policy does not allow. A production build that
-     * optimizes the bundle, which is the default, carries the filters and the
-     * {@link EventData} values only of the event types it can reach from the
-     * entry points of the application. An event type that is only used through
-     * reflection, or from code that no route leads to, has to be named in
+     * a string, which such a policy does not allow. In production mode with the
+     * mode {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN} or
+     * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT}, adding a
+     * listener for an event type whose filter or {@link EventData} values the
+     * production bundle lacks throws an {@link IllegalStateException} instead.
+     * A production build that optimizes the bundle, which is the default,
+     * carries the filters and the {@link EventData} values only of the event
+     * types it can reach from the entry points of the application. An event
+     * type that is only used through reflection, or from code that no route
+     * leads to, has to be named in
      * {@link com.vaadin.flow.component.dependency.Uses} on a class that is
      * reached.
      *

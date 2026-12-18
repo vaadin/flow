@@ -383,6 +383,16 @@ declared JavaScript of a call whose function the bundle lacks, when
 JavaScript the way the build generates the function, so the parameters are
 the same as for the object form.
 
+A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
+carries `src` instead of `id`: the source of the function the bundle would
+register. `JsDefinitionProxy.renderSnippetFunction` renders it, and the build
+uses the same method. The settings of a declared snippet of an event listener
+carry `EVENT_SETTINGS_SOURCE` instead of `EVENT_SETTINGS_FUNCTION`, and an
+`@EventData` value or `@DomEvent` filter is sent as a plain expression. The
+client compiles a source once and keeps it by its text. Unlike an expression,
+a source is not put in the constant pool on its own; the settings of a listener
+are, as usual.
+
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step
 further and sends no JavaScript code over the wire when the bundle carries

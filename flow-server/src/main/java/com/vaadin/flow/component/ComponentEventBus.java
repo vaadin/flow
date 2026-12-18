@@ -109,6 +109,14 @@ public class ComponentEventBus implements Serializable {
      * @param listener
      *            the listener to call when the event occurs
      * @return an object which can be used to remove the event listener
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the filter or the
+     *             {@link EventData} values of the event type, see
+     *             {@link DomEvent#filter()}
      */
     public <T extends ComponentEvent<?>> Registration addListener(
             Class<T> eventType, ComponentEventListener<T> listener) {
@@ -139,6 +147,14 @@ public class ComponentEventBus implements Serializable {
      * @return an object which can be used to remove the event listener
      * @throws IllegalArgumentException
      *             if the event type is not annotated with {@link DomEvent}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the filter or the
+     *             {@link EventData} values of the event type, see
+     *             {@link DomEvent#filter()}
      * @since 1.1
      */
     public <T extends ComponentEvent<?>> Registration addListener(
@@ -306,6 +322,22 @@ public class ComponentEventBus implements Serializable {
                     "The DOM event type cannot be null or empty");
         }
 
+        List<String> bundledEventData = ComponentEventBusUtil
+                .getBundledEventData(eventType);
+        boolean bundledFilter = BundledEventData.isBundledFilter(filter);
+        if (!bundledEventData.isEmpty() || bundledFilter) {
+            // Before the DOM listener is added, so that a policy that refuses
+            // the event type leaves no listener behind
+            BundleUtils.checkJsFunctionsBundled(eventType,
+                    () -> Stream
+                            .concat(bundledEventData.stream(),
+                                    bundledFilter ? Stream.of(filter)
+                                            : Stream.empty())
+                            .map(BundledEventData::getFunctionId).toList(),
+                    // Event data and filters get no imports
+                    true);
+        }
+
         Element element = component.getElement();
 
         // Register DOM event handler
@@ -327,22 +359,11 @@ public class ComponentEventBus implements Serializable {
         } else {
             ElementListenerMap.addEventData(registration, eventData);
         }
-        List<String> bundledEventData = ComponentEventBusUtil
-                .getBundledEventData(eventType);
         if (!bundledEventData.isEmpty()) {
             ElementListenerMap.addBundledEventData(registration,
                     bundledEventData);
         }
 
-        boolean bundledFilter = BundledEventData.isBundledFilter(filter);
-        if (!bundledEventData.isEmpty() || bundledFilter) {
-            BundleUtils.checkJsFunctionsBundled(eventType,
-                    () -> Stream
-                            .concat(bundledEventData.stream(),
-                                    bundledFilter ? Stream.of(filter)
-                                            : Stream.empty())
-                            .map(BundledEventData::getFunctionId).toList());
-        }
         if (bundledFilter) {
             ElementListenerMap.setBundledFilter(registration, filter);
         } else if (!"".equals(filter)) {

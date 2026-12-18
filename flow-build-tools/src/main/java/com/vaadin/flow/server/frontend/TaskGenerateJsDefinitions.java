@@ -1637,14 +1637,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 // Its arguments are captured, and the parameters it is called
                 // with are those of a function around the expression, whose
                 // `this` is whatever the invoker calls it with.
-                function.add(String.format(
-                        "window.Vaadin.Flow.jsSnippets[%s] = function (%s) {",
-                        functionId, parameters));
-                function.add(String.format("  return function (%s) {", String
-                        .join(", ", JsCall.getFunctionParameterNames(method))));
-                function.add(expression);
-                function.add("  };");
-                function.add("};");
+                List<String> snippet = JsDefinitionProxy.renderSnippetFunction(
+                        method.getParameterCount(), method.isVarArgs(),
+                        JsCall.getFunctionParameterNames(method), expression);
+                function.add("window.Vaadin.Flow.jsSnippets[" + functionId
+                        + "] = " + snippet.get(0));
+                function.addAll(snippet.subList(1, snippet.size() - 1));
+                function.add(snippet.get(snippet.size() - 1) + ";");
             } else {
                 // The element the definition was obtained from is the `this`
                 // of a call - the same contract as an executeJs expression

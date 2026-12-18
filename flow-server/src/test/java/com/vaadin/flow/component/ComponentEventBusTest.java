@@ -57,9 +57,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.anyString;
@@ -870,8 +872,9 @@ class ComponentEventBusTest {
 
             ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                     .forClass(Supplier.class);
+            // Event data and filters can always run as strings
             bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
-                    eq(OffsetEvent.class), ids.capture()));
+                    eq(OffsetEvent.class), ids.capture(), eq(true)));
             assertEquals(
                     Set.of(BundledEventData.getFunctionId(OFFSET),
                             BundledEventData.getFunctionId(PATH_TARGET),
@@ -923,11 +926,36 @@ class ComponentEventBusTest {
 
             ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                     .forClass(Supplier.class);
-            bundleUtils.verify(() -> BundleUtils
-                    .checkJsFunctionsBundled(eq(eventType), ids.capture()));
+            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+                    eq(eventType), ids.capture(), eq(true)));
             assertEquals(Set.of(BundledEventData.getFunctionId(expression)),
                     Set.copyOf(ids.getValue().get()));
         }
+    }
+
+    @Test
+    void addListener_bundleCheckRefusesEventType_throwsAndAddsNoListener() {
+        TestComponent component = new TestComponent();
+        IllegalStateException refused = new IllegalStateException("refused");
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            // As in production mode with a policy and a bundle that lacks
+            // the event data
+            bundleUtils
+                    .when(() -> BundleUtils.checkJsFunctionsBundled(
+                            eq(OffsetEvent.class), any(), eq(true)))
+                    .thenThrow(refused);
+
+            assertSame(refused, assertThrows(IllegalStateException.class,
+                    () -> component.addListener(OffsetEvent.class, event -> {
+                    })));
+        }
+
+        assertFalse(component.hasListener(OffsetEvent.class));
+        assertEquals(Set.of(),
+                component.getElement().getNode()
+                        .getFeature(ElementListenerMap.class)
+                        .getExpressions("offset-event"));
     }
 
     @Test
@@ -937,8 +965,9 @@ class ComponentEventBusTest {
             new TestComponent().addListener(PlainEvent.class, event -> {
             });
 
-            bundleUtils.verify(() -> BundleUtils
-                    .checkJsFunctionsBundled(eq(PlainEvent.class), any()),
+            bundleUtils.verify(
+                    () -> BundleUtils.checkJsFunctionsBundled(
+                            eq(PlainEvent.class), any(), anyBoolean()),
                     never());
         }
     }
