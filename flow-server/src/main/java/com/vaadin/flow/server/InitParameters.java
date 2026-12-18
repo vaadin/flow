@@ -25,7 +25,8 @@ import com.vaadin.flow.component.UI;
  *
  * <p>
  * Note: do not add other constants than String constants representing init
- * parameters here.
+ * parameters here. Properties that only the build tools read go to
+ * {@link BuildTimeProperties}.
  *
  * @author Vaadin Ltd
  * @since 4.0
@@ -116,7 +117,7 @@ public class InitParameters implements Serializable {
      *
      * @deprecated not read anywhere; it will be removed
      */
-    @Deprecated(forRemoval = true)
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String SERVLET_PARAMETER_JSBUNDLE = "module.bundle";
     public static final String SERVLET_PARAMETER_POLYFILLS = "module.polyfills";
     public static final String NODE_VERSION = "node.version";
@@ -136,7 +137,7 @@ public class InitParameters implements Serializable {
      *
      * @deprecated not read anywhere; it will be removed
      */
-    @Deprecated(forRemoval = true)
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String SERVLET_PARAMETER_STATISTICS_JSON = "statistics.file.path";
 
     /**
@@ -354,7 +355,7 @@ public class InitParameters implements Serializable {
      *             build configuration instead
      * @since 24.1
      */
-    @Deprecated(forRemoval = true)
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String CI_BUILD = "vaadin.ci.build";
 
     /**
@@ -364,7 +365,7 @@ public class InitParameters implements Serializable {
      *             build configuration instead
      * @since 24.1
      */
-    @Deprecated(forRemoval = true)
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String SKIP_DEV_BUNDLE_REBUILD = "vaadin.skip.dev.bundle";
 
     /**
@@ -374,15 +375,15 @@ public class InitParameters implements Serializable {
      *             build configuration instead
      * @since 24.1
      */
-    @Deprecated(forRemoval = true)
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String FORCE_PRODUCTION_BUILD = "vaadin.force.production.build";
     /**
-     * Configuration name for forcing optimized production bundle build.
+     * Configuration name for compressing the production bundle.
      * 
      * @deprecated not read anywhere; it will be removed
      * @since 24.3
      */
-    @Deprecated(forRemoval = true)
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String COMPRESS_BUNDLE = "vaadin.compress.bundle";
 
     /**
@@ -394,7 +395,7 @@ public class InitParameters implements Serializable {
      *             build configuration instead
      * @since 24.9
      */
-    @Deprecated(forRemoval = true)
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String COMMERCIAL_WITH_BANNER = "commercialWithBanner";
 
     /**
@@ -404,7 +405,7 @@ public class InitParameters implements Serializable {
      *             build configuration instead
      * @since 24.4
      */
-    @Deprecated(forRemoval = true)
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String CLEAN_BUILD_FRONTEND_FILES = "vaadin.clean.build.frontend.files";
 
     /**
