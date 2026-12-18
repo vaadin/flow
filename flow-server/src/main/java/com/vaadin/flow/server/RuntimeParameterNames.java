@@ -50,6 +50,8 @@ public final class RuntimeParameterNames implements Serializable {
             InitParameters.SERVLET_PARAMETER_JSBUNDLE,
             InitParameters.SERVLET_PARAMETER_STATISTICS_JSON);
 
+    // List.copyOf lets static analysis see that the returned list cannot be
+    // modified, which it does not infer from Stream.toList()
     private static final List<String> NAMES = List.copyOf(Arrays
             .stream(InitParameters.class.getDeclaredFields())
             // Code coverage tools add synthetic fields
