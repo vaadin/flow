@@ -17,8 +17,8 @@
     <dependencies>
       <!-- Jetty Websocket client side dependencies  -->
       <dependency>
-        <groupId>org.eclipse.jetty.ee10.websocket</groupId>
-        <artifactId>jetty-ee10-websocket-jakarta-client</artifactId>
+        <groupId>org.eclipse.jetty.ee11.websocket</groupId>
+        <artifactId>jetty-ee11-websocket-jakarta-client</artifactId>
         <version>${jetty.version}</version>
       </dependency>
     </dependencies>
@@ -76,8 +76,8 @@
 
     <!-- Jetty Websocket client side dependencies  -->
     <dependency>
-      <groupId>org.eclipse.jetty.ee10.websocket</groupId>
-      <artifactId>jetty-ee10-websocket-jakarta-client</artifactId>
+      <groupId>org.eclipse.jetty.ee11.websocket</groupId>
+      <artifactId>jetty-ee11-websocket-jakarta-client</artifactId>
     </dependency>
 
   </dependencies>
@@ -149,8 +149,8 @@
         </executions>
       </plugin>
       <plugin>
-        <groupId>org.eclipse.jetty.ee10</groupId>
-        <artifactId>jetty-ee10-maven-plugin</artifactId>
+        <groupId>org.eclipse.jetty.ee11</groupId>
+        <artifactId>jetty-ee11-maven-plugin</artifactId>
         <version>${jetty.version}</version>
         <executions>
           <!-- start and stop jetty (running our app) when running
