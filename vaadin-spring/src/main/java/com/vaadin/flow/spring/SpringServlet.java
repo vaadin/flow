@@ -22,6 +22,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 
@@ -58,12 +59,12 @@ public class SpringServlet extends VaadinServlet {
      * Property names that are read from the application.properties file
      *
      * @since 12.0.2
-     * @deprecated the list is shared by all integrations now; use
-     *             {@link RuntimeParameterNames#getAll()} instead
+     * @deprecated not meant for application code; it will be removed without a
+     *             replacement
      */
     @Deprecated(since = "25.5", forRemoval = true)
-    protected static final List<String> PROPERTY_NAMES = RuntimeParameterNames
-            .getAll();
+    protected static final List<String> PROPERTY_NAMES = new ArrayList<>(
+            RuntimeParameterNames.getAll());
 
     /** The application context the servlet and its service are wired to. */
     private final ApplicationContext context;
@@ -190,11 +191,11 @@ public class SpringServlet extends VaadinServlet {
         return request;
     }
 
+    @SuppressWarnings("removal")
     private Properties config(Properties initParameters) {
         Properties properties = new Properties();
         properties.putAll(initParameters);
-        RuntimeParameterNames.getAll()
-                .forEach(property -> setProperty(property, properties));
+        PROPERTY_NAMES.forEach(property -> setProperty(property, properties));
         return properties;
     }
 

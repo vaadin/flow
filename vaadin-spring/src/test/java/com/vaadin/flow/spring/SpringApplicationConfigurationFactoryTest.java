@@ -35,6 +35,7 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.spring.SpringLookupInitializer.SpringApplicationContextInit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -122,5 +123,25 @@ class SpringApplicationConfigurationFactoryTest {
         assertEquals("true", config.getStringProperty(
                 InitParameters.APPLICATION_PARAMETER_DEVMODE_ENABLE_SERIALIZE_SESSION,
                 null));
+    }
+
+    @Test
+    @SuppressWarnings("removal")
+    void doCreate_parameterNotReadAtRuntime_isNotCopied() {
+        StandardEnvironment springEnv = new StandardEnvironment();
+        springEnv.getPropertySources().addFirst(new MapPropertySource("app",
+                Map.of("vaadin." + InitParameters.CI_BUILD, "true",
+                        "vaadin." + InitParameters.COMPRESS_BUNDLE, "true",
+                        "vaadin."
+                                + InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL,
+                        "42")));
+        when(webAppContext.getBean(Environment.class)).thenReturn(springEnv);
+        Map<String, String> props = new HashMap<>();
+
+        ApplicationConfiguration config = factory.doCreate(context, props);
+
+        assertEquals(Map.of(InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL,
+                "42"), props);
+        assertNull(config.getStringProperty(InitParameters.CI_BUILD, null));
     }
 }

@@ -33,6 +33,9 @@ import com.vaadin.flow.component.UI;
  */
 public class InitParameters implements Serializable {
 
+    // When a constant here is deprecated because the runtime no longer reads
+    // it, add it to the names that RuntimeParameterNames skips.
+
     /**
      * The name of the parameter that is by default used in e.g. web.xml to
      * define the name of the default {@link UI} class.

@@ -21,6 +21,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
+import org.jspecify.annotations.NullMarked;
+
 /**
  * Names of the configuration parameters that integrations read from their own
  * configuration, such as the {@code vaadin.*} properties of a Spring
@@ -33,6 +35,7 @@ import java.util.Set;
  *
  * @author Vaadin Ltd
  */
+@NullMarked
 public final class RuntimeParameterNames implements Serializable {
 
     // The deprecated URL_SAFE_SCHEMES_LEGACY is still read, so the names are
