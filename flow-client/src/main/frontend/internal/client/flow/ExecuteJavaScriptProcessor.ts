@@ -394,7 +394,8 @@ function getContextExecutionObject(
  * Manifests and runs a server-sent JavaScript invocation: builds a function from
  * the parameter names followed by the expression, then applies it with the given
  * context as `this` and the parameter values as arguments. Exceptions are caught
- * and reported (the failing code is logged outside production mode). Mirrors
+ * and reported (the failing code is logged outside production mode). A rejection
+ * of a promise the code returns is reported the same way. Mirrors
  * ExecuteJavaScriptProcessor.invoke (the context object is assembled by
  * getContextExecutionObject).
  */
@@ -431,9 +432,7 @@ function invokeJavaScript(
     // in a returned async function. A subscribed call is wrapped so that it
     // handles the rejection and returns nothing, so what is left would
     // otherwise go unreported.
-    if (result instanceof Promise) {
-      result.catch(reportError);
-    }
+    Promise.resolve(result).catch(reportError);
   } catch (exception) {
     reportError(exception);
   }
