@@ -282,6 +282,7 @@ public interface AbstractConfiguration extends Serializable {
                             If you run a packaged application, such as a WAR or an executable JAR,
                             it was packaged without the Vaadin production build.
                             Without that build, Vaadin runs in development mode.
+
                             To run the production build when packaging:
 
                             Maven: add the 'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'
