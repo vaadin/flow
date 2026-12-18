@@ -58,8 +58,8 @@ public class SpringServlet extends VaadinServlet {
      * Property names that are read from the application.properties file
      *
      * @since 12.0.2
-     * @deprecated not meant for application code; it will be removed. Set other
-     *             parameters as servlet init parameters instead.
+     * @deprecated not meant for application code; it will be removed. The list
+     *             cannot be modified.
      */
     @Deprecated(since = "25.5", forRemoval = true)
     protected static final List<String> PROPERTY_NAMES = RuntimeParameterNames
