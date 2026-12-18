@@ -23,6 +23,7 @@ import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.component.internal.UIInternals;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
@@ -55,13 +56,13 @@ class JavaScriptInvocationTest {
     @Test
     void contextWithoutParameters_throws() {
         JsCall call = new JsCall(TestJs.class, "reset", List.of());
+        JsFunction context = JsFunctions.elementProperty("$connector");
+        String expression = call.getExpression();
 
         // Without the element to resolve the context from, the invocation
         // could not be sent
         assertThrows(IllegalArgumentException.class,
-                () -> new JavaScriptInvocation(call,
-                        JsFunctions.elementProperty("$connector"),
-                        call.getExpression()));
+                () -> new JavaScriptInvocation(call, context, expression));
     }
 
     @JsDefinition

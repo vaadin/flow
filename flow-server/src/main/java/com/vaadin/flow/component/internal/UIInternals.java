@@ -212,20 +212,6 @@ public class UIInternals implements Serializable {
                     Objects.requireNonNull(context, "context"));
         }
 
-        private static void checkParameter(@Nullable Object parameter) {
-            // Throws IAE for unsupported types
-            JacksonCodec.encodeWithTypeInfo(parameter);
-            JsDefinitionProxy.requireSnippetsBundled(parameter);
-        }
-
-        private static Object[] requireElementParameter(Object[] parameters) {
-            if (parameters.length == 0) {
-                throw new IllegalArgumentException(
-                        "The last parameter must be the element to resolve the object from, or null");
-            }
-            return parameters;
-        }
-
         private JavaScriptInvocation(String expression, Object[] parameters,
                 @Nullable JsCall jsCall, @Nullable JsFunction context) {
             /*
@@ -246,6 +232,20 @@ public class UIInternals implements Serializable {
             Collections.addAll(this.parameters, parameters);
             this.jsCall = jsCall;
             this.context = context;
+        }
+
+        private static void checkParameter(@Nullable Object parameter) {
+            // Throws IAE for unsupported types
+            JacksonCodec.encodeWithTypeInfo(parameter);
+            JsDefinitionProxy.requireSnippetsBundled(parameter);
+        }
+
+        private static Object[] requireElementParameter(Object[] parameters) {
+            if (parameters.length == 0) {
+                throw new IllegalArgumentException(
+                        "The last parameter must be the element to resolve the object from, or null");
+            }
+            return parameters;
         }
 
         /**
