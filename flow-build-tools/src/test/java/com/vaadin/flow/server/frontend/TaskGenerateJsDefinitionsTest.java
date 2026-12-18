@@ -400,6 +400,15 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    public interface PartlyImportingJs extends JsInvokers {
+        @JsExpression("return import('lit');")
+        Object loadLit();
+
+        @JsExpression("return 1;")
+        Object one();
+    }
+
+    @JsDefinition
     public interface MissingDynamicImportJs extends JsSnippets {
         @JsExpression("return import('./missing/dyn.js');")
         JsFunction load();
@@ -1981,10 +1990,24 @@ class TaskGenerateJsDefinitionsTest {
                 Arguments.of(
                         "return import('data:text/javascript,export default 1');",
                         false),
+                // A module of a Vite plugin
+                Arguments.of("return import('virtual:my-module');", true),
                 // Computed, so only the developer knows
                 Arguments.of("return import(`./${$0}.js`);", false),
                 Arguments.of("// import('lit')\nreturn null;", false),
                 Arguments.of("return 1;", false));
+    }
+
+    @Test
+    void render_oneMethodImportsWhatOnlyTheBuildResolves_onlyThatMethodRequiresTheBundle()
+            throws NoSuchMethodException {
+        TaskGenerateJsDefinitions.Rendered rendered = TaskGenerateJsDefinitions
+                .render(List.of(PartlyImportingJs.class), List.of(), true);
+
+        assertEquals(
+                Set.of(JsCall.functionId(
+                        PartlyImportingJs.class.getMethod("loadLit"))),
+                rendered.requiringBundle());
     }
 
     @ParameterizedTest

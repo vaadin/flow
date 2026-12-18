@@ -423,9 +423,9 @@ public final class JsDefinitionProxy {
      * OFF}, so the browser may compile the string, and the definition can run
      * without the bundle: it extends {@link JsInvokers} or {@link JsSnippets},
      * and no method that declares JavaScript gets imports, which only the build
-     * resolves, or an execution context, which only a generated function gets.
-     * Otherwise the call is sent as usual, and a missing function fails in the
-     * browser.
+     * resolves, or an execution context, which only a generated function gets,
+     * or sets {@link JsExpression#requiresBundle()}. Otherwise the call is sent
+     * as usual, and a missing function fails in the browser.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *

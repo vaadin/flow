@@ -221,8 +221,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             "(?<![\\w$.])import\\s*\\(\\s*(['\"`])[^'\"`]*\\1(?=\\s*[),])");
 
     // The scheme of an absolute URL, which the browser resolves on its own
+    // Only the schemes the browser loads by itself: the build resolves others,
+    // such as virtual: of a Vite plugin
     private static final Pattern URL_SCHEME = Pattern
-            .compile("[a-zA-Z][a-zA-Z\\d+.-]*:");
+            .compile("(?i)(?:https?|data|blob):");
 
     // A name as nameOf renders it, with the interface it names in the group
     private static final Pattern DEFINITION_NAME = Pattern.compile(

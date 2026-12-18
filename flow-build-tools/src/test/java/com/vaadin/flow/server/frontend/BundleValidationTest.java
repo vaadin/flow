@@ -1437,8 +1437,6 @@ class BundleValidationTest {
                         ImportingAppModuleJs.class, true),
                 Arguments.of(Mode.DEVELOPMENT_BUNDLE, DynamicImportJs.class,
                         true),
-                Arguments.of(Mode.DEVELOPMENT_BUNDLE, PackageImportJs.class,
-                        true),
                 // The browser loads a URL on its own
                 Arguments.of(Mode.DEVELOPMENT_BUNDLE, UrlImportJs.class, false),
                 Arguments.of(Mode.DEVELOPMENT_BUNDLE, TranspiledJs.class,
@@ -3522,12 +3520,6 @@ class BundleValidationTest {
     @JsDefinition
     interface DynamicImportJs extends JsInvokers {
         @JsExpression("import('./views/lit-view.ts').then(view => view.render(this))")
-        void render();
-    }
-
-    @JsDefinition
-    interface PackageImportJs extends JsInvokers {
-        @JsExpression("import('lit').then(lit => lit.render(null, this))")
         void render();
     }
 
