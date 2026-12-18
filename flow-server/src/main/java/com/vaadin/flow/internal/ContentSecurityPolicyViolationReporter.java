@@ -31,8 +31,10 @@ import java.util.stream.IntStream;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.type.TypeReference;
 
 import com.vaadin.flow.component.ShortcutRegistration;
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.BundledEventData;
 import com.vaadin.flow.component.page.Page;
 import com.vaadin.flow.dom.Element;
@@ -56,6 +58,9 @@ import com.vaadin.flow.server.VaadinService;
  * code that called it. When the stack reaches no code outside Flow, e.g. for
  * JavaScript sent while the response is written, the message says that the
  * stack trace does not reach the code that set the JavaScript.
+ * <p>
+ * It also logs the violations that the browser reports for the policy of the
+ * page, see {@link #listenForBrowserReports(UI)}.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  * 
@@ -103,6 +108,27 @@ public final class ContentSecurityPolicyViolationReporter {
             pass the values as parameters or to use a @JsDefinition.
             """
             .formatted(VARYING_JAVASCRIPT_COUNT);
+
+    private static final String BROWSER_REPORTS_EVENT = "vaadin-content-security-policy-violations";
+
+    private static final TypeReference<List<BrowserReport>> BROWSER_REPORTS_TYPE = new TypeReference<>() {
+    };
+
+    // What the browsers have reported, for each service. The browser sends
+    // what it reports, so a client could otherwise grow it without bound
+    private static final Map<VaadinService, Set<String>> loggedBrowserReports = Collections
+            .synchronizedMap(new WeakHashMap<>());
+
+    private static final int MAX_LOGGED_BROWSER_REPORTS = 100;
+
+    // The browser sends these values, so a long one is cut to keep the log
+    // readable
+    private static final int MAX_BROWSER_VALUE_LENGTH = 200;
+
+    private static final String NO_MORE_BROWSER_REPORTS = """
+            %d different violations reported by browsers have now been \
+            logged, so further ones are not logged."""
+            .formatted(MAX_LOGGED_BROWSER_REPORTS);
 
     private ContentSecurityPolicyViolationReporter() {
         // Only static helpers
@@ -336,6 +362,140 @@ public final class ContentSecurityPolicyViolationReporter {
     public static boolean isEnabled() {
         return isEnabled(
                 getContentSecurityPolicyMode(VaadinService.getCurrent()));
+    }
+
+    /**
+     * Logs the violations of the Content Security Policy that the browser
+     * reports for the page of the given UI, when the policy Vaadin sends is
+     * report-only. That is in the {@link ContentSecurityPolicyMode#WARN} mode,
+     * and in the {@link ContentSecurityPolicyMode#STRICT} mode in development
+     * mode. Does nothing in other cases.
+     * <p>
+     * The browser reports what the policy would block, such as an inline script
+     * without the nonce, a string compiled as JavaScript or a resource from
+     * another origin. Flow's client code sends the reports once the UI is
+     * connected, including the ones from before, while the page loaded. A
+     * report is logged as a warning once for each service. It names the
+     * directive, what the browser blocked and where, but it has no Java stack
+     * trace. At most 100 different reports are logged for each service.
+     *
+     * @param ui
+     *            the UI whose page reports the violations, not
+     *            <code>null</code>
+     */
+    public static void listenForBrowserReports(UI ui) {
+        VaadinService service = VaadinService.getCurrent();
+        DeploymentConfiguration configuration = (service == null) ? null
+                : service.getDeploymentConfiguration();
+        if (configuration == null || !isReportOnly(configuration)) {
+            return;
+        }
+        // The listener is kept in the UI, so it gets the service of the
+        // request rather than capturing it
+        ui.getElement()
+                .addEventListener(BROWSER_REPORTS_EVENT,
+                        event -> logBrowserReports(VaadinService.getCurrent(),
+                                event.getEventDetail(BROWSER_REPORTS_TYPE)))
+                .addEventDetail().allowInert();
+    }
+
+    // The same condition as for the header that Vaadin sends, and as for the
+    // one that VaadinSecurityConfigurer configures
+    private static boolean isReportOnly(DeploymentConfiguration configuration) {
+        ContentSecurityPolicyMode mode = configuration
+                .getContentSecurityPolicyMode();
+        return mode == ContentSecurityPolicyMode.WARN
+                || (mode == ContentSecurityPolicyMode.STRICT
+                        && !configuration.isProductionMode());
+    }
+
+    private static void logBrowserReports(@Nullable VaadinService service,
+            @Nullable List<BrowserReport> reports) {
+        if (service == null || reports == null) {
+            return;
+        }
+        Set<String> logged = loggedBrowserReports.computeIfAbsent(service,
+                k -> new HashSet<>());
+        for (BrowserReport report : reports) {
+            String message = report.describe();
+            synchronized (logged) {
+                if (logged.size() >= MAX_LOGGED_BROWSER_REPORTS
+                        || !logged.add(report.key())) {
+                    continue;
+                }
+                if (logged.size() == MAX_LOGGED_BROWSER_REPORTS) {
+                    message += "\n" + NO_MORE_BROWSER_REPORTS;
+                }
+            }
+            LoggerFactory
+                    .getLogger(ContentSecurityPolicyViolationReporter.class)
+                    .warn(message);
+        }
+    }
+
+    /**
+     * A violation as the browser reports it in a
+     * <code>securitypolicyviolation</code> event.
+     */
+    private record BrowserReport(@Nullable String effectiveDirective,
+            @Nullable String blockedURI, @Nullable String sourceFile,
+            int lineNumber, int columnNumber, @Nullable String sample) {
+
+        String key() {
+            return clean(effectiveDirective) + '\n' + clean(blockedURI) + '\n'
+                    + clean(sourceFile) + '\n' + lineNumber + '\n'
+                    + columnNumber;
+        }
+
+        String describe() {
+            String blocked = clean(blockedURI);
+            StringBuilder message = new StringBuilder(
+                    "The browser reports a Content Security Policy violation: "
+                            + "the directive \"")
+                    .append(clean(effectiveDirective))
+                    .append("\" does not allow ");
+            switch (blocked) {
+            case "inline" ->
+                message.append(clean(effectiveDirective).startsWith("style")
+                        ? "an inline style"
+                        : "inline JavaScript, such as a script without "
+                                + "the nonce of the page or an event "
+                                + "handler attribute");
+            case "eval" -> message.append(
+                    "compiling a string as JavaScript, such as with eval or "
+                            + "new Function");
+            default -> message.append('"').append(blocked).append('"');
+            }
+            String source = clean(sourceFile);
+            if (!source.isEmpty()) {
+                message.append(", in ").append(source);
+                if (lineNumber > 0) {
+                    message.append(':').append(lineNumber);
+                    if (columnNumber > 0) {
+                        message.append(':').append(columnNumber);
+                    }
+                }
+            }
+            message.append('.');
+            String cleanSample = clean(sample);
+            if (!cleanSample.isEmpty()) {
+                message.append(" It begins with \"").append(cleanSample)
+                        .append("\".");
+            }
+            return message.toString();
+        }
+
+        // The values come from the browser, so a line break must not start
+        // what looks like another log entry
+        private static String clean(@Nullable String value) {
+            if (value == null) {
+                return "";
+            }
+            String clean = value.replaceAll("\\p{Cntrl}", " ");
+            return clean.length() > MAX_BROWSER_VALUE_LENGTH
+                    ? clean.substring(0, MAX_BROWSER_VALUE_LENGTH) + "..."
+                    : clean;
+        }
     }
 
     private static boolean isEnabled(ContentSecurityPolicyMode mode) {

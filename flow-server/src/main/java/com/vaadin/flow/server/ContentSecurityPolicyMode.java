@@ -70,8 +70,12 @@ public enum ContentSecurityPolicyMode {
      * {@code Content-Security-Policy-Report-Only} header. The browser then
      * reports in its console what the policy would block, such as inline
      * scripts, {@code eval} in client-side code or resources from other
-     * origins, but still runs and loads it. A {@code report-uri} directive
-     * added through
+     * origins, but still runs and loads it. Once the page has started a
+     * server-side UI, as it does for a Flow view, Vaadin also logs each
+     * violation the browser reports as a warning on the server. This includes
+     * the violations from before the UI started. A violation is logged once,
+     * without a Java stack trace, and at most 100 different violations are
+     * logged. A {@code report-uri} directive added through
      * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
      * also sends the reports to a collector of the application. A
      * {@code report-to} directive only names an endpoint group, which the
@@ -113,10 +117,11 @@ public enum ContentSecurityPolicyMode {
      * development. The browser then reports in its console what the policy
      * would block in production mode, such as inline scripts, {@code eval} in
      * client-side code or resources from other origins, without blocking it.
-     * When usage statistics are enabled, its {@code connect-src} also allows
-     * {@code https://tools.vaadin.com}, where the browser sends them. As in the
-     * {@link #WARN} mode, no header is sent if the response already has a
-     * {@code Content-Security-Policy-Report-Only} header. An enforced
+     * Vaadin also logs these violations on the server, as in the {@link #WARN}
+     * mode. When usage statistics are enabled, its {@code connect-src} also
+     * allows {@code https://tools.vaadin.com}, where the browser sends them. As
+     * in the {@link #WARN} mode, no header is sent if the response already has
+     * a {@code Content-Security-Policy-Report-Only} header. An enforced
      * {@code Content-Security-Policy} header is left as it is. Both cases are
      * logged as a warning once.
      * <p>
