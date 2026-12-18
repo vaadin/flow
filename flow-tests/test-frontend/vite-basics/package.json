@@ -33,11 +33,11 @@
     "transform-ast": "2.4.4",
     "typescript": "4.9.5",
     "vite": "3.2.11",
-    "vite-plugin-checker": "0.6.4",
+    "vite-plugin-checker": "0.14.5",
     "workbox-build": "6.6.1",
     "workbox-core": "6.6.1",
     "workbox-precaching": "6.6.1",
-    "@types/node": "18.19.115"
+    "@types/node": "18.19.130"
   },
   "overrides": {
     "@vaadin/testscope-all": "$@vaadin/testscope-all",
@@ -80,11 +80,11 @@
       "transform-ast": "2.4.4",
       "typescript": "4.9.5",
       "vite": "3.2.11",
-      "vite-plugin-checker": "0.6.4",
+      "vite-plugin-checker": "0.14.5",
       "workbox-build": "6.6.1",
       "workbox-core": "6.6.1",
       "workbox-precaching": "6.6.1",
-      "@types/node": "18.19.115"
+      "@types/node": "18.19.130"
     },
     "hash": "8dec626dcbf9bebf81927335afb9585440d6f66f4d6fb84c53640544ad9ca475"
   }
