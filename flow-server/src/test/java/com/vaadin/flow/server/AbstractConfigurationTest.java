@@ -76,8 +76,7 @@ class AbstractConfigurationTest {
                     "'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'"));
             assertTrue(exception.getMessage()
                     .contains("-Pvaadin.productionMode=true"));
-            assertTrue(
-                    exception.getMessage().contains("vaadinPrepareFrontend"));
+            assertTrue(exception.getMessage().contains("mvn spring-boot:run"));
         });
     }
 
