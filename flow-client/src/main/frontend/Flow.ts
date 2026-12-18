@@ -1,6 +1,7 @@
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { ConnectionState, type ConnectionStateChangeListener, type ConnectionStateStore } from './ConnectionState';
 import { collectBrowserDetails } from './BrowserHelpers';
+import { notifyActivityChanged } from './internal/client/ActivityNotifier';
 
 export interface FlowConfig {
   imports?: () => Promise<any>;
@@ -365,6 +366,7 @@ export class Flow {
   loadingFinished() {
     // Make Testbench know that server request has finished
     this.isActive = false;
+    notifyActivityChanged();
     $wnd.Vaadin.connectionState.loadingFinished();
   }
 
@@ -494,6 +496,9 @@ export class Flow {
             // that the server makes in the same round trip wait until the
             // browser is there.
             holdHistoryCalls();
+            // serverPaused reported Flow idle; stay active until the view is
+            // shown, so that readiness checks do not pass during the move
+            this.isActive = true;
             const moved = cancel ? returned : returned.then(() => this.traverseTo(traversal?.to));
             moved.then(() => {
               releaseHistoryCalls();
