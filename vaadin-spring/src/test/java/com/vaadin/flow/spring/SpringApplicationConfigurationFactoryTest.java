@@ -78,7 +78,7 @@ class SpringApplicationConfigurationFactoryTest {
     @Test
     void doCreate_vaadinApplicationConfigurationHasSpringPropertiesPrefixedByVaadin() {
         String prefix = "foo_";
-        RuntimeParameterNames.getAll().stream()
+        RuntimeParameterNames.getAll()
                 .forEach(name -> when(env.getProperty("vaadin." + name))
                         .thenReturn(prefix + name));
         Map<String, String> props = new HashMap<>();

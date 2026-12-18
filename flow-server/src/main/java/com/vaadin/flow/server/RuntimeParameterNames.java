@@ -68,7 +68,8 @@ public final class RuntimeParameterNames implements Serializable {
      * @return an unmodifiable list of parameter names, not {@code null}
      */
     public static List<String> getAll() {
-        return NAMES;
+        // A no-op for an unmodifiable list, so no copy is made
+        return List.copyOf(NAMES);
     }
 
     private static String getValue(Field field) {
