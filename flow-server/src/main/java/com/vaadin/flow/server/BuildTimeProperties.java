@@ -19,9 +19,10 @@ package com.vaadin.flow.server;
  * Names of the properties that configure how the Maven and Gradle plugins build
  * the application.
  * <p>
- * Set them in the build configuration, for example as a plugin parameter or as
- * a {@code -D} system property for the build. They have no effect when set at
- * runtime. Runtime configuration parameters are in {@link InitParameters}.
+ * Pass them as {@code -D} system properties to the build. The Maven plugin also
+ * has a parameter with a different name for each of them. They have no effect
+ * when set at runtime. Runtime configuration parameters are in
+ * {@link InitParameters}.
  *
  * @author Vaadin Ltd
  */

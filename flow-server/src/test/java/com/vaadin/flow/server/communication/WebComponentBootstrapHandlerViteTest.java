@@ -322,39 +322,6 @@ class WebComponentBootstrapHandlerViteTest {
                 result.contains("VAADIN/build/vaadin-bundle-1111.cache.js"));
     }
 
-    @Disabled
-    @Test
-    void writeBootstrapPage_noExportChunk()
-            throws IOException, ServiceException {
-        TestWebComponentBootstrapHandler handler = new TestWebComponentBootstrapHandler();
-        VaadinServletService service = new MockVaadinServletService() {
-            @Override
-            protected void instrumentMockLookup(Lookup lookup) {
-                initLookup(lookup);
-            }
-        };
-
-        VaadinSession session = new MockVaadinSession(service);
-        session.lock();
-        MockDeploymentConfiguration config = (MockDeploymentConfiguration) service
-                .getDeploymentConfiguration();
-        config.setProjectFolder(projectRootFolder);
-
-        VaadinServletRequest request = mock(VaadinServletRequest.class);
-        when(request.getService()).thenReturn(service);
-        when(request.getServletPath()).thenReturn("/");
-        VaadinResponse response = getMockResponse(null);
-
-        ByteArrayOutputStream stream = new ByteArrayOutputStream();
-        when(response.getOutputStream()).thenReturn(stream);
-
-        handler.synchronizedHandleRequest(session, request, response);
-
-        // no "export" chunk, expect "bundle" in result instead
-        String result = stream.toString(StandardCharsets.UTF_8.name());
-        assertTrue(result.contains("VAADIN/build/vaadin-bundle-1111.cache.js"));
-    }
-
     @Test
     void usageStatistics() throws IOException {
         TestWebComponentBootstrapHandler handler = new TestWebComponentBootstrapHandler();

@@ -133,10 +133,6 @@ public class InitParameters implements Serializable {
     /**
      * Configuration name for the frontend statistics json file to use to
      * determine template contents.
-     * <p>
-     * File needs to be available either for the ClassLoader as a resource, or
-     * as a static web resource. By default it returns the value in
-     * {@link Constants#STATISTICS_JSON_DEFAULT}
      *
      * @deprecated not read anywhere; it will be removed
      */
