@@ -80,6 +80,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ContentSecurityPolicyModeTest {
 
@@ -778,6 +779,7 @@ class ContentSecurityPolicyModeTest {
         MockUI initializedUi = new MockUI(setup.getSession());
         initializedUi.doInit(null, 1, "app");
         Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
                 LoggerFactory.class)) {
             loggerFactory
@@ -821,6 +823,7 @@ class ContentSecurityPolicyModeTest {
         MockUI other = new MockUI(setup.getSession());
         other.doInit(null, 2, "app");
         Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
         // The number of reports that are taken from a UI at most
         int limit = 100;
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
@@ -861,6 +864,7 @@ class ContentSecurityPolicyModeTest {
         MockUI initializedUi = new MockUI(setup.getSession());
         initializedUi.doInit(null, 1, "app");
         Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
                 LoggerFactory.class)) {
             loggerFactory

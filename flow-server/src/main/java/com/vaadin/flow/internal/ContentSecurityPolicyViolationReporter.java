@@ -27,10 +27,12 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.type.TypeReference;
 
@@ -131,6 +133,9 @@ public final class ContentSecurityPolicyViolationReporter {
     // The browser sends these values, so a long one is cut to keep the log
     // readable
     private static final int MAX_BROWSER_VALUE_LENGTH = 200;
+
+    private static final Pattern CONTROL_CHARACTERS = Pattern
+            .compile("\\p{Cntrl}");
 
     private ContentSecurityPolicyViolationReporter() {
         // Only static helpers
@@ -432,9 +437,11 @@ public final class ContentSecurityPolicyViolationReporter {
                     logged.add(report.key());
                 }
             }
-            LoggerFactory
-                    .getLogger(ContentSecurityPolicyViolationReporter.class)
-                    .warn(report.describe());
+            Logger logger = LoggerFactory
+                    .getLogger(ContentSecurityPolicyViolationReporter.class);
+            if (logger.isWarnEnabled()) {
+                logger.warn(report.describe());
+            }
         }
     }
 
@@ -463,9 +470,9 @@ public final class ContentSecurityPolicyViolationReporter {
             case "inline" ->
                 message.append(clean(effectiveDirective).startsWith("style")
                         ? "an inline style"
-                        : "inline JavaScript, such as a script without "
+                        : ("inline JavaScript, such as a script without "
                                 + "the nonce of the page or an event "
-                                + "handler attribute");
+                                + "handler attribute"));
             case "eval" -> message.append(
                     "compiling a string as JavaScript, such as with eval or "
                             + "new Function");
@@ -496,9 +503,9 @@ public final class ContentSecurityPolicyViolationReporter {
             if (value == null) {
                 return "";
             }
-            String clean = value.replaceAll("\\p{Cntrl}", " ");
-            return clean.length() > MAX_BROWSER_VALUE_LENGTH
-                    ? clean.substring(0, MAX_BROWSER_VALUE_LENGTH) + "..."
+            String clean = CONTROL_CHARACTERS.matcher(value).replaceAll(" ");
+            return (clean.length() > MAX_BROWSER_VALUE_LENGTH)
+                    ? (clean.substring(0, MAX_BROWSER_VALUE_LENGTH) + "...")
                     : clean;
         }
     }
