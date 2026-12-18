@@ -199,13 +199,25 @@ public class UIInternals implements Serializable {
          * @param expression
          *            the expression to invoke
          * @param parameters
-         *            a list of parameters to use when invoking the script
+         *            a list of parameters to use when invoking the script,
+         *            ending in the element to resolve the object from, which is
+         *            <code>null</code> when there is none
+         * @throws IllegalArgumentException
+         *             if there are no parameters
          */
         public JavaScriptInvocation(JsCall jsCall, JsFunction context,
                 String expression, Object... parameters) {
-            this(expression, parameters,
+            this(expression, requireElementParameter(parameters),
                     Objects.requireNonNull(jsCall, "jsCall"),
                     Objects.requireNonNull(context, "context"));
+        }
+
+        private static Object[] requireElementParameter(Object[] parameters) {
+            if (parameters.length == 0) {
+                throw new IllegalArgumentException(
+                        "An invocation with a context needs the element to resolve the context from as its last parameter, or null when there is none");
+            }
+            return parameters;
         }
 
         private JavaScriptInvocation(String expression, Object[] parameters,
