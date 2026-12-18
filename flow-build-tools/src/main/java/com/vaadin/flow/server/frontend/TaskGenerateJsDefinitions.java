@@ -1872,9 +1872,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * client logs that error. In an invocation, it decodes the snippet to a
      * function that throws the error when called, so the rest of the invocation
      * still decodes. In an event listener, the value of the snippet is
-     * <code>null</code> and the event is still sent. The names are given to a
-     * function around the one that is returned, which keeps the
-     * <code>this</code> and the <code>arguments</code> it is called with.
+     * <code>null</code>: event data is sent as <code>null</code>, and a filter
+     * does not pass. The names are given to a function around the one that is
+     * returned, which keeps the <code>this</code> and the
+     * <code>arguments</code> it is called with.
      */
     private static List<String> renderImportingSnippetBody(String expression,
             String functionParameters, List<String> importPaths,

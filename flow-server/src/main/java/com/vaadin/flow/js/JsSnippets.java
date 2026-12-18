@@ -92,8 +92,9 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * the module has to be loaded by then: it is loaded with the views that reach
  * the definition. A snippet passed to a call takes it when the browser receives
  * the snippet. A snippet used as {@link com.vaadin.flow.dom.DomEventData} or
- * {@link com.vaadin.flow.dom.DomEventFilter} takes it on each event, and its
- * value is <code>null</code> when the module is not loaded.
+ * {@link com.vaadin.flow.dom.DomEventFilter} takes it on each event. When the
+ * module is not loaded, an event data value is <code>null</code> and a filter
+ * does not pass.
  *
  * <pre>
  * &#64;JsDefinition
