@@ -17,15 +17,18 @@ package com.vaadin.flow.server;
 
 import java.io.Serializable;
 import java.util.Enumeration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.server.BuildTimeProperties.BuildValues;
 import com.vaadin.flow.server.startup.AbstractConfigurationFactory;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 
@@ -106,26 +109,77 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
             }
         }
 
-        readBuildInfo(initParameters);
+        Map<String, String> buildValues = readBuildInfo(initParameters);
+        if (buildValues == null) {
+            buildValues = getApplicationBuildValues(
+                    vaadinConfig.getVaadinContext());
+        }
+        Map<String, String> servletBuildValues = buildValues;
+        initParameters.putAll(BuildTimeProperties.check(buildValues,
+                name -> getServletRuntimeValue(systemPropertyBaseClass,
+                        vaadinConfig, name,
+                        servletBuildValues.containsKey(name))));
         return initParameters;
     }
 
-    private void readBuildInfo(Properties initParameters) {
+    /**
+     * Reads the build info file that the servlet parameters point to, and adds
+     * its parameters that the servlet parameters do not set.
+     *
+     * @return the build values of the properties that the runtime must not
+     *         change, or {@code null} if the servlet parameters point to no
+     *         build info file
+     */
+    private @Nullable Map<String, String> readBuildInfo(
+            Properties initParameters) {
         String json = getTokenFileContent(initParameters::getProperty);
-        // Read the json and set the appropriate system properties if not
-        // already set.
-        if (json != null) {
-            JsonNode buildInfo = JacksonUtils.readTree(json);
-            Map<String, String> properties = getConfigParametersUsingTokenData(
-                    buildInfo);
-            // only insert properties that haven't been defined
-            for (Map.Entry<String, String> entry : properties.entrySet()) {
-                if (!initParameters.containsKey(entry.getKey())) {
-                    initParameters.put(entry.getKey(), entry.getValue());
-                }
+        if (json == null) {
+            return null;
+        }
+        JsonNode buildInfo = JacksonUtils.readTree(json);
+        Map<String, String> properties = getConfigParametersUsingTokenData(
+                buildInfo);
+        // only insert properties that haven't been defined
+        for (Map.Entry<String, String> entry : properties.entrySet()) {
+            if (!initParameters.containsKey(entry.getKey())) {
+                initParameters.put(entry.getKey(), entry.getValue());
             }
         }
+        return BuildTimeProperties.getBuildValues(properties).values();
+    }
 
+    private static Map<String, String> getApplicationBuildValues(
+            VaadinContext context) {
+        // Creating the application configuration reads the build info file of
+        // the application and stores its build values in the context. A
+        // custom application configuration factory may not store them, and
+        // then the servlet parameters are used without a check.
+        ApplicationConfiguration.get(context);
+        BuildValues buildValues = context.getAttribute(BuildValues.class);
+        return buildValues == null ? Map.of() : buildValues.values();
+    }
+
+    private static @Nullable String getServletRuntimeValue(
+            Class<?> systemPropertyBaseClass, VaadinConfig vaadinConfig,
+            String name, boolean hasBuildValue) {
+        // System properties win over servlet parameters, as for other
+        // parameters
+        String value = PropertyDeploymentConfiguration
+                .getPackagePrefixedSystemProperty(systemPropertyBaseClass,
+                        name);
+        if (value == null && !hasBuildValue) {
+            // With a build value, the application configuration has already
+            // checked and reported this system property
+            value = System.getProperty(Constants.VAADIN_PREFIX + name);
+        }
+        if (value == null) {
+            value = vaadinConfig.getConfigParameter(name);
+        }
+        if (value == null) {
+            value = vaadinConfig
+                    .getConfigParameter(name.toLowerCase(Locale.ENGLISH));
+        }
+        return value;
     }
 
     private static void readUiFromEnclosingClass(

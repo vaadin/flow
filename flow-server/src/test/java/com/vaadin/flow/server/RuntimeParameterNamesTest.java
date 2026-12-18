@@ -50,6 +50,10 @@ class RuntimeParameterNamesTest {
         assertFalse(names.contains(InitParameters.SERVLET_PARAMETER_JSBUNDLE));
         assertFalse(names
                 .contains(InitParameters.SERVLET_PARAMETER_STATISTICS_JSON));
+        assertFalse(
+                names.contains(
+                        InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE),
+                "A property that the build decides must not be listed");
     }
 
     @Test

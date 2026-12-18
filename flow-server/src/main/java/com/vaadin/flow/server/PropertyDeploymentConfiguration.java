@@ -23,6 +23,8 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Properties;
 
+import org.jspecify.annotations.Nullable;
+
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.UnmodifiableProperties;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
@@ -87,6 +89,26 @@ public class PropertyDeploymentConfiguration
      */
     @Override
     protected String getSystemProperty(String parameterName) {
+        String val = getPackagePrefixedSystemProperty(systemPropertyBaseClass,
+                parameterName);
+        if (val != null) {
+            return val;
+        }
+        return super.getSystemProperty(parameterName);
+    }
+
+    /**
+     * Gets a system property named with the package of the given class as
+     * prefix, also in lower case.
+     *
+     * @param systemPropertyBaseClass
+     *            the class whose package is the prefix
+     * @param parameterName
+     *            the parameter name
+     * @return the system property value, or {@code null} if it is not set
+     */
+    static @Nullable String getPackagePrefixedSystemProperty(
+            Class<?> systemPropertyBaseClass, String parameterName) {
         String pkgName;
         final Package pkg = systemPropertyBaseClass.getPackage();
         if (pkg != null) {
@@ -111,14 +133,8 @@ public class PropertyDeploymentConfiguration
         }
 
         // Try lowercased system properties
-        val = System.getProperty(
+        return System.getProperty(
                 pkgName + parameterName.toLowerCase(Locale.ENGLISH));
-
-        if (val != null) {
-            return val;
-        }
-
-        return super.getSystemProperty(parameterName);
     }
 
     /**

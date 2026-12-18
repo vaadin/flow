@@ -16,7 +16,9 @@
 package com.vaadin.flow.spring;
 
 import java.util.Map;
+import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 
@@ -44,9 +46,7 @@ public class SpringApplicationConfigurationFactory
     @Override
     protected ApplicationConfigurationImpl doCreate(VaadinContext context,
             Map<String, String> properties) {
-        ApplicationContext appContext = SpringLookupInitializer
-                .getApplicationContext(context);
-        Environment env = appContext.getBean(Environment.class);
+        Environment env = getEnvironment(context);
         // Collect any vaadin.XZY properties from application.properties
         for (String name : RuntimeParameterNames.getAll()) {
             String value = SpringUtil.getVaadinProperty(env, name);
@@ -55,5 +55,29 @@ public class SpringApplicationConfigurationFactory
             }
         }
         return super.doCreate(context, properties);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Reads the {@code vaadin.}-prefixed property from the Spring
+     * {@link Environment} first, which also covers system properties,
+     * environment variables and relaxed names such as
+     * {@code vaadin.production-mode}.
+     */
+    @Override
+    protected @Nullable String getRuntimeValue(VaadinContext context,
+            String name) {
+        String value = SpringUtil.getVaadinProperty(getEnvironment(context),
+                name);
+        return value != null ? value : super.getRuntimeValue(context, name);
+    }
+
+    private static Environment getEnvironment(VaadinContext context) {
+        // The Spring context is set up before this factory runs
+        ApplicationContext appContext = Objects.requireNonNull(
+                SpringLookupInitializer.getApplicationContext(context),
+                "The Spring application context is not available");
+        return appContext.getBean(Environment.class);
     }
 }

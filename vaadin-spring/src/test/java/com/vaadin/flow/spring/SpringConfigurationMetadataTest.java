@@ -50,8 +50,6 @@ class SpringConfigurationMetadataTest {
             InitParameters.UI_PARAMETER,
             // Set by test tooling, not by applications
             InitParameters.BROWSERLESS,
-            // Decided by the build, which writes it to the token file
-            InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
             // Spring always provides a MenuAccessControl bean, which is used
             // instead
             InitParameters.MENU_ACCESS_CONTROL,

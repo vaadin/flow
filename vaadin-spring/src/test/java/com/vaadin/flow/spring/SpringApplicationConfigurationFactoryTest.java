@@ -35,6 +35,7 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.spring.SpringLookupInitializer.SpringApplicationContextInit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -141,5 +142,42 @@ class SpringApplicationConfigurationFactoryTest {
 
         assertEquals(Map.of(InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL,
                 "42"), props);
+    }
+
+    @Test
+    void getRuntimeValue_relaxedSpringProperty_isRead() {
+        StandardEnvironment springEnv = new StandardEnvironment();
+        springEnv.getPropertySources().addFirst(new MapPropertySource("app",
+                Map.of("vaadin.production-mode", "true")));
+        when(webAppContext.getBean(Environment.class)).thenReturn(springEnv);
+
+        assertEquals("true", factory.getRuntimeValue(context,
+                InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE));
+    }
+
+    @Test
+    void getRuntimeValue_notInSpringEnvironment_contextParameterIsRead() {
+        when(webAppContext.getBean(Environment.class))
+                .thenReturn(new StandardEnvironment());
+        when(servletContext.getInitParameter(
+                InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE))
+                .thenReturn("true");
+
+        assertEquals("true", factory.getRuntimeValue(context,
+                InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE));
+    }
+
+    @Test
+    void getRuntimeValue_noSpringApplicationContext_failsWithClearMessage() {
+        when(servletContext.getAttribute(
+                WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE))
+                .thenReturn(null);
+
+        NullPointerException exception = assertThrows(
+                NullPointerException.class,
+                () -> factory.getRuntimeValue(context,
+                        InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE));
+        assertEquals("The Spring application context is not available",
+                exception.getMessage());
     }
 }

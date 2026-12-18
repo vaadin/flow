@@ -37,6 +37,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.server.BuildTimeProperties.BuildValues;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.Mode;
@@ -53,9 +54,13 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DefaultApplicationConfigurationFactoryTest {
+
+    private static final String PRODUCTION_MODE_SYSTEM_PROPERTY = "vaadin."
+            + InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE;
 
     @TempDir
     Path temporaryFolder;
@@ -354,6 +359,55 @@ class DefaultApplicationConfigurationFactoryTest {
         when(context.getAttribute(Lookup.class)).thenReturn(lookup);
 
         return resourceProvider;
+    }
+
+    @Test
+    void create_systemPropertyDiffersFromBuildValue_buildValueIsUsed()
+            throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam(
+                "{ \"productionMode\": true }");
+
+        System.setProperty(PRODUCTION_MODE_SYSTEM_PROPERTY, "false");
+        try {
+            ApplicationConfiguration configuration = new DefaultApplicationConfigurationFactory()
+                    .create(context);
+
+            assertTrue(configuration.isProductionMode());
+        } finally {
+            System.clearProperty(PRODUCTION_MODE_SYSTEM_PROPERTY);
+        }
+        verify(context).setAttribute(BuildValues.class, new BuildValues(Map
+                .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true")));
+    }
+
+    @Test
+    void create_noBuildValue_systemPropertyIsUsed() throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam("{}");
+
+        System.setProperty(PRODUCTION_MODE_SYSTEM_PROPERTY, "true");
+        try {
+            ApplicationConfiguration configuration = new DefaultApplicationConfigurationFactory()
+                    .create(context);
+
+            assertTrue(configuration.isProductionMode());
+        } finally {
+            System.clearProperty(PRODUCTION_MODE_SYSTEM_PROPERTY);
+        }
+    }
+
+    @Test
+    void create_noBuildValue_overriddenRuntimeValueIsUsed() throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam("{}");
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory() {
+            @Override
+            protected String getRuntimeValue(VaadinContext context,
+                    String name) {
+                return InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE
+                        .equals(name) ? "true" : null;
+            }
+        };
+
+        assertTrue(factory.create(context).isProductionMode());
     }
 
     private VaadinContext mockTokenFileViaContextParam(String content)
