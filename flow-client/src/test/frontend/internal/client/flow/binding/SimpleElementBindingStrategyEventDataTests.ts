@@ -464,6 +464,14 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@missing': null });
   });
 
+  it('sends null for a snippet source that does not compile and still sends the event', () => {
+    bindWithClickSettings({ 'event.type': false, '@broken': { j: 'function ( {', d: false } });
+
+    element.click();
+
+    expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@broken': null });
+  });
+
   it('runs expressions and declared snippets of the same listener', () => {
     snippets()['fn-id'] = () => (event) => event.type;
     bindWithClickSettings({ 'event.type': false, '@type': { f: 'fn-id', d: false } });
