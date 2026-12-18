@@ -72,6 +72,9 @@ class AbstractConfigurationTest {
                     "Failed to determine project directory for dev mode"));
             assertTrue(exception.getMessage()
                     .contains(temporaryFolder.toFile().getAbsolutePath()));
+            assertTrue(exception.getMessage().contains(
+                    "'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'"));
+            assertTrue(exception.getMessage().contains("prepare-frontend"));
         });
     }
 
