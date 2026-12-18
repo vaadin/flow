@@ -212,7 +212,9 @@ blocked too, under a Content Security Policy without `unsafe-eval`, the
 client logs an error and the event is not sent, so the server never gets
 an event without the value. A declared snippet that is missing from the
 bundle, or whose imported module is not loaded, has no expression to
-fall back to, and the client sends `null` for it and logs an error once.
+fall back to, and the client sends `null` for it. It reports the error
+once with `Console.reportStacktrace`, so the error also shows in
+production mode, where `Console.error` logs nothing.
 `BundledEventData` decides for both the build and the server which values
 those are and what their ids are: property paths, including mapped ones
 such as `]event.target`, and the keys of a `@PrebuiltEventData` event stay
@@ -419,8 +421,9 @@ travels as a single-key wrapper object whose key is reserved:
   modules from `window.Vaadin.Flow.jsDefinitionModules` while it is
   decoded, so the declared expression gets the imported names without
   waiting for anything. A module that no loaded chunk registered is logged
-  to the console at that point, and the value decodes to a function that
-  throws the same error, as for a missing id.
+  with `Console.error` at that point, so only outside production mode, and
+  the value decodes to a function that throws the same error, as for a
+  missing id.
 
 `ClientJsonCodec.decodeWithTypeInfo` decodes these **recursively through
 objects and arrays**. So that user data can never be mistaken for one of

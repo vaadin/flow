@@ -1508,8 +1508,8 @@ function updateAttributeValue(
  *
  * If the bundle has no function for the snippet, or a module that the snippet
  * imports is not loaded, the value is null, so the event is still sent for the
- * other entries of the listener. The error goes to the console once per
- * function, not on every event.
+ * other entries of the listener. The error is reported as an uncaught error,
+ * also in production mode, once per function rather than on every event.
  *
  * A snippet can have a side effect, `preventDefault` or `stopPropagation`. Then
  * the method of the event is called only if the value is truthy. This way, the
@@ -1526,7 +1526,7 @@ function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Even
   // handler of the DOM event
   const declared = findDeclaredSnippet(functionId);
   if (declared === undefined) {
-    reportSnippetErrorOnce(functionId, describeMissingFunction(functionId));
+    reportSnippetErrorOnce(functionId, new Error(describeMissingFunction(functionId)));
     return null;
   }
 
@@ -1537,7 +1537,7 @@ function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Even
   try {
     snippet = declared(...captures) as EventExpression;
   } catch (error) {
-    reportSnippetErrorOnce(functionId, `${error}`);
+    reportSnippetErrorOnce(functionId, error);
     return null;
   }
   const value = snippet(event, element);
@@ -1553,16 +1553,22 @@ function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Even
 }
 
 /**
- * The ids of the declared snippets of event listeners whose error has gone to
- * the console, so that an event fired often, such as `mousemove`, does not log
+ * The ids of the declared snippets of event listeners whose error has been
+ * reported, so that an event fired often, such as `mousemove`, does not report
  * it on every event.
  */
 const reportedSnippetErrors = new Set<string>();
 
-function reportSnippetErrorOnce(functionId: string, message: string): void {
+/**
+ * Reports the error of a declared snippet of an event listener once per
+ * function. It is reported as an uncaught error, the way an error thrown by the
+ * JavaScript of the snippet is, so that it also reaches the browser console in
+ * production mode, where Console.error logs nothing.
+ */
+function reportSnippetErrorOnce(functionId: string, error: unknown): void {
   if (!reportedSnippetErrors.has(functionId)) {
     reportedSnippetErrors.add(functionId);
-    Console.error(message);
+    Console.reportStacktrace(error);
   }
 }
 
