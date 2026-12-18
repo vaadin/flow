@@ -98,8 +98,11 @@ public @interface DomEvent {
      * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT} mode. If
      * the bundle does not have the function, for example because the filter
      * changed after the bundle was built, the browser compiles the filter from
-     * a string, which such a policy does not allow. In production mode with the
-     * mode {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN} or
+     * a string, which such a policy does not allow. With the
+     * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF} mode, that
+     * happens without any message, so an event type that the bundle lacks only
+     * shows once the mode is changed. In production mode with the mode
+     * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN} or
      * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT}, adding a
      * listener for an event type whose filter or {@link EventData} values the
      * production bundle lacks throws an {@link IllegalStateException} instead.
