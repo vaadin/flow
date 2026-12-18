@@ -2209,8 +2209,17 @@ public class Element extends Node<Element> {
      *     void doSomething(String a, int b);
      * }
      *
-     * getElement().executeJs(MyConnector.class, connectorFunction)
-     *         .doSomething("foo", 42);
+     * &#64;JsDefinition
+     * public interface ConnectorContextJs extends JsSnippets {
+     *     &#64;JsExpression("return element.$connector;")
+     *     &#64;JsFunctionParameterNames("element")
+     *     JsFunction connector();
+     * }
+     *
+     * JsFunction connector = JsSnippets.of(ConnectorContextJs.class)
+     *         .connector();
+     * getElement().executeJs(MyConnector.class, connector).doSomething("foo",
+     *         42);
      * </pre>
      *
      * The object is resolved when each call runs, not when this method is
