@@ -1591,7 +1591,19 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
         Objects.requireNonNull(statsJson,
                 """
                         Frontend development bundle is expected to be in the project or on the classpath, but not found.
-                        Add 'com.vaadin:vaadin-dev' dependency to let Vaadin re-use the pre-compiled development bundle
+
+                        If you run a packaged application, such as a WAR or an executable JAR,
+                        it was packaged without the Vaadin production build.
+                        Without that build, Vaadin runs in development mode,
+                        which needs 'com.vaadin:vaadin-dev'.
+                        Keep 'vaadin-dev' out of the package and run the production build when packaging:
+
+                        Maven: add the 'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'
+                        Gradle: apply the 'com.vaadin' plugin and build with '-Pvaadin.productionMode=true'
+
+                        See https://vaadin.com/docs/latest/flow/production/production-build for more details.
+
+                        Otherwise, add 'com.vaadin:vaadin-dev' dependency to let Vaadin re-use the pre-compiled development bundle
                         or 'com.vaadin:vaadin-dev-server' for minimal working configuration.
 
                         Maven:
