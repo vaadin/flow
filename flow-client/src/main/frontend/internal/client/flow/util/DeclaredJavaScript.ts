@@ -101,13 +101,25 @@ const compiledSnippets = new Map<string, DeclaredFunction>();
  * when the Content Security Policy mode lets the browser compile a string. The
  * function takes the captures and returns the value of the snippet, as one
  * that {@link findDeclaredSnippet} finds does.
+ *
+ * A source that does not compile, such as one with a syntax error or one that
+ * a policy of the page refuses, gives a function whose value throws when it is
+ * called, as for a function that the bundle does not have. So it fails where
+ * the snippet runs, rather than in the decoding of everything else.
  */
 export function compileSnippetSource(source: string): DeclaredFunction {
   let snippet = compiledSnippets.get(source);
   if (snippet === undefined) {
-    // In strict mode, as the module of the bundle runs it
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- a @JsDefinition snippet that the bundle lacks, sent as a string like JsFunction.of
-    snippet = new Function(`'use strict'; return ${source};`)() as DeclaredFunction;
+    try {
+      // In strict mode, as the module of the bundle runs it
+      // eslint-disable-next-line @typescript-eslint/no-implied-eval -- a @JsDefinition snippet that the bundle lacks, sent as a string like JsFunction.of
+      snippet = new Function(`'use strict'; return ${source};`)() as DeclaredFunction;
+    } catch (exception) {
+      const message = `Could not compile the JavaScript of a snippet that the bundle does not have: ${String(exception)}. The JavaScript was:\n${source}`;
+      snippet = () => () => {
+        throw new Error(message);
+      };
+    }
     compiledSnippets.set(source, snippet);
   }
   return snippet;

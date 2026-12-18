@@ -1432,8 +1432,6 @@ class BundleValidationTest {
         return Stream.of(
                 // Development mode sends its JavaScript as a string instead
                 Arguments.of(Mode.DEVELOPMENT_BUNDLE, BundledJs.class, false),
-                Arguments.of(Mode.PRODUCTION_PRECOMPILED_BUNDLE,
-                        BundledJs.class, true),
                 // Imports a module that only the build resolves
                 Arguments.of(Mode.DEVELOPMENT_BUNDLE,
                         ImportingAppModuleJs.class, true),

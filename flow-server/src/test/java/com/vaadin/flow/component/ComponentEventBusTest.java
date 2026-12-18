@@ -873,7 +873,7 @@ class ComponentEventBusTest {
             ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                     .forClass(Supplier.class);
             // Event data and filters can always run as strings
-            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+            bundleUtils.verify(() -> BundleUtils.verifyJsFunctionsBundled(
                     eq(OffsetEvent.class), ids.capture(), eq(true)));
             assertEquals(
                     Set.of(BundledEventData.getFunctionId(OFFSET),
@@ -926,7 +926,7 @@ class ComponentEventBusTest {
 
             ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                     .forClass(Supplier.class);
-            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+            bundleUtils.verify(() -> BundleUtils.verifyJsFunctionsBundled(
                     eq(eventType), ids.capture(), eq(true)));
             assertEquals(Set.of(BundledEventData.getFunctionId(expression)),
                     Set.copyOf(ids.getValue().get()));
@@ -942,7 +942,7 @@ class ComponentEventBusTest {
             // As in production mode with a policy and a bundle that lacks
             // the event data
             bundleUtils
-                    .when(() -> BundleUtils.checkJsFunctionsBundled(
+                    .when(() -> BundleUtils.verifyJsFunctionsBundled(
                             eq(OffsetEvent.class), any(), eq(true)))
                     .thenThrow(refused);
 
@@ -966,7 +966,7 @@ class ComponentEventBusTest {
             });
 
             bundleUtils.verify(
-                    () -> BundleUtils.checkJsFunctionsBundled(
+                    () -> BundleUtils.verifyJsFunctionsBundled(
                             eq(PlainEvent.class), any(), anyBoolean()),
                     never());
         }

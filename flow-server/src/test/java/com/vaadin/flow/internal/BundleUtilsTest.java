@@ -254,7 +254,7 @@ class BundleUtilsTest {
     @ParameterizedTest
     @CsvSource({ "OFF, true, false, false", "OFF, false, true, false",
             "WARN, true, false, true", "STRICT, false, false, true" })
-    void checkJsFunctionsBundled_policyMode_throwsOrLogsAsTheModeRequires(
+    void verifyJsFunctionsBundled_policyMode_throwsOrLogsAsTheModeRequires(
             ContentSecurityPolicyMode mode, boolean runsWithoutBundle,
             boolean logged, boolean thrown) {
         Logger logger = mock(Logger.class);
@@ -269,7 +269,7 @@ class BundleUtilsTest {
         runCheck(logger, true, true, () -> {
             when(VaadinService.getCurrent().getDeploymentConfiguration()
                     .getContentSecurityPolicyMode()).thenReturn(mode);
-            Runnable check = () -> BundleUtils.checkJsFunctionsBundled(
+            Runnable check = () -> BundleUtils.verifyJsFunctionsBundled(
                     declaringType, () -> List.of("dead"), runsWithoutBundle);
             if (thrown) {
                 assertThrows(IllegalStateException.class, check::run);
@@ -307,7 +307,7 @@ class BundleUtilsTest {
                     () -> List.of("dead"));
             BundleUtils.requireJsFunctionsBundled(declaringType,
                     () -> List.of("dead"));
-            BundleUtils.checkJsFunctionsBundled(declaringType,
+            BundleUtils.verifyJsFunctionsBundled(declaringType,
                     () -> List.of("dead"), false);
         });
 
@@ -342,16 +342,20 @@ class BundleUtilsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "DEVELOPMENT_BUNDLE, f00d, false",
-            "DEVELOPMENT_BUNDLE, dead, true",
+    @CsvSource({ "DEVELOPMENT_BUNDLE, true, f00d, false",
+            "DEVELOPMENT_BUNDLE, true, dead, true",
+            // Nothing is known to be missing without the stats of a bundle
+            "DEVELOPMENT_BUNDLE, false, dead, false",
             // The development server serves every function
-            "DEVELOPMENT_FRONTEND_LIVERELOAD, dead, false" })
+            "DEVELOPMENT_FRONTEND_LIVERELOAD, true, dead, false" })
     void lacksJsFunction_developmentMode_answersFromTheDevelopmentBundle(
-            Mode mode, String functionId, boolean expected,
+            Mode mode, boolean bundleBuilt, String functionId, boolean expected,
             @TempDir File projectFolder) throws IOException {
         DeploymentConfiguration configuration = developmentConfiguration(mode,
                 projectFolder);
-        writeDevBundleStats(projectFolder, "f00d");
+        if (bundleBuilt) {
+            writeDevBundleStats(projectFolder, "f00d");
+        }
 
         assertEquals(expected,
                 BundleUtils.lacksJsFunction(functionId, configuration));

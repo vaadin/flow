@@ -85,10 +85,10 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link JsDefinitionImport}, and none of its methods may set
  * {@link JsExpression#requiresBundle()}. Otherwise every call of the interface
  * needs the bundle, and so does every call of an interface that extends
- * {@link JsModuleInvokers}. Development mode does not build a new development
- * bundle only for JavaScript that can be sent as a string, whatever the mode.
- * So adding or changing such a definition does not need one, but with another
- * mode than {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}
+ * {@link JsModuleInvokers}. Development mode does not rebuild the development
+ * bundle for JavaScript that can be sent as a string, whatever the Content
+ * Security Policy mode. So adding or changing such a definition does not need
+ * one, but with another mode than {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}
  * its calls run only with the frontend development server.
  * <p>
  * The browser does not transpile the string. A dynamic <code>import()</code> in
