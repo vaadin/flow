@@ -215,7 +215,7 @@ public class UIInternals implements Serializable {
         private static Object[] requireElementParameter(Object[] parameters) {
             if (parameters.length == 0) {
                 throw new IllegalArgumentException(
-                        "An invocation with a context needs the element to resolve the context from as its last parameter, or null when there is none");
+                        "The last parameter must be the element to resolve the object from, or null");
             }
             return parameters;
         }
