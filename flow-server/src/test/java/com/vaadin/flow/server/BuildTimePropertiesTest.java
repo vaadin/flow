@@ -18,21 +18,43 @@ package com.vaadin.flow.server;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.server.BuildTimeProperties.RuntimeOverride;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 class BuildTimePropertiesTest {
 
     private static final String NAME = "someProperty";
 
     @Test
-    void check_ignore_differentRuntimeValue_buildValueIsUsed() {
-        assertEquals(Map.of(NAME, "build"),
-                check(RuntimeOverride.IGNORE, "build", "runtime"));
+    void check_ignore_differentRuntimeValue_buildValueIsUsedAndErrorLogged() {
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BuildTimeProperties.class))
+                    .thenReturn(logger);
+
+            assertEquals(Map.of(NAME, "build"),
+                    check(RuntimeOverride.IGNORE, "build", "runtime"));
+            assertEquals(Map.of(NAME, "build"),
+                    check(RuntimeOverride.IGNORE, "build", "BUILD"));
+        }
+        verify(logger).error("The 'someProperty' property is set to "
+                + "'runtime' at runtime, but the application was built with "
+                + "'build'. Set it in the build configuration instead, and "
+                + "remove it from the runtime configuration. The runtime "
+                + "value is ignored.");
+        verifyNoMoreInteractions(logger);
     }
 
     @Test
@@ -79,12 +101,6 @@ class BuildTimePropertiesTest {
     void check_forbid_noRuntimeValue_buildValueIsUsed() {
         assertEquals(Map.of(NAME, "build"),
                 check(RuntimeOverride.FORBID, "build", null));
-    }
-
-    @Test
-    void productionMode_isDecidedByBuild() {
-        assertTrue(BuildTimeProperties.isDecidedByBuild(
-                InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE));
     }
 
     private static Map<String, String> check(RuntimeOverride override,

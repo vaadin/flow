@@ -172,4 +172,16 @@ class SpringApplicationConfigurationFactoryTest {
         assertEquals("true", factory.getRuntimeValue(context,
                 InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE));
     }
+
+    @Test
+    void getRuntimeValue_notInSpringEnvironment_contextParameterIsRead() {
+        when(webAppContext.getBean(Environment.class))
+                .thenReturn(new StandardEnvironment());
+        when(servletContext.getInitParameter(
+                InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE))
+                .thenReturn("true");
+
+        assertEquals("true", factory.getRuntimeValue(context,
+                InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE));
+    }
 }

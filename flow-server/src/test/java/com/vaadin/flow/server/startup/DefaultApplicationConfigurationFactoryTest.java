@@ -395,6 +395,21 @@ class DefaultApplicationConfigurationFactoryTest {
         }
     }
 
+    @Test
+    void create_noBuildValue_overriddenRuntimeValueIsUsed() throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam("{}");
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory() {
+            @Override
+            protected String getRuntimeValue(VaadinContext context,
+                    String name) {
+                return InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE
+                        .equals(name) ? "true" : null;
+            }
+        };
+
+        assertTrue(factory.create(context).isProductionMode());
+    }
+
     private VaadinContext mockTokenFileViaContextParam(String content)
             throws IOException {
         VaadinContext context = mock(VaadinContext.class);

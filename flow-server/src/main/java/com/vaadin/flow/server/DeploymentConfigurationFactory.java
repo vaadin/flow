@@ -114,8 +114,11 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
             buildValues = getApplicationBuildValues(
                     vaadinConfig.getVaadinContext());
         }
+        Map<String, String> servletBuildValues = buildValues;
         initParameters.putAll(BuildTimeProperties.check(buildValues,
-                name -> getServletRuntimeValue(vaadinConfig, name)));
+                name -> getServletRuntimeValue(systemPropertyBaseClass,
+                        vaadinConfig, name,
+                        servletBuildValues.containsKey(name))));
         return initParameters;
     }
 
@@ -148,17 +151,30 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
     private static Map<String, String> getApplicationBuildValues(
             VaadinContext context) {
         // Creating the application configuration reads the build info file of
-        // the application and stores its build values in the context
+        // the application and stores its build values in the context. A
+        // custom application configuration factory may not store them, and
+        // then the servlet parameters are used without a check.
         ApplicationConfiguration.get(context);
         BuildValues buildValues = context.getAttribute(BuildValues.class);
         return buildValues == null ? Map.of() : buildValues.values();
     }
 
     private static @Nullable String getServletRuntimeValue(
-            VaadinConfig vaadinConfig, String name) {
-        // System properties and context parameters are checked when the
-        // application configuration is created
-        String value = vaadinConfig.getConfigParameter(name);
+            Class<?> systemPropertyBaseClass, VaadinConfig vaadinConfig,
+            String name, boolean hasBuildValue) {
+        // System properties win over servlet parameters, as for other
+        // parameters
+        String value = PropertyDeploymentConfiguration
+                .getPackagePrefixedSystemProperty(systemPropertyBaseClass,
+                        name);
+        if (value == null && !hasBuildValue) {
+            // With a build value, the application configuration has already
+            // checked and reported this system property
+            value = System.getProperty(Constants.VAADIN_PREFIX + name);
+        }
+        if (value == null) {
+            value = vaadinConfig.getConfigParameter(name);
+        }
         if (value == null) {
             value = vaadinConfig
                     .getConfigParameter(name.toLowerCase(Locale.ENGLISH));

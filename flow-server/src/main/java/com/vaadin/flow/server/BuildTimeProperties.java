@@ -34,9 +34,9 @@ import org.slf4j.LoggerFactory;
  * no effect. Runtime configuration parameters are in {@link InitParameters}.
  * <p>
  * Some {@link InitParameters} are decided by the build, which writes them to
- * the build info file, and the runtime must use the value from the build. For
- * them, {@link #check(Map, Function)} decides what happens to a value that is
- * also set at runtime, see {@link RuntimeOverride}.
+ * the build info file, and the runtime must use the value from the build.
+ * {@link #check(Map, Function)} handles a runtime value of such a property.
+ * {@link RuntimeOverride} lists the rules.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  *
@@ -96,8 +96,9 @@ public final class BuildTimeProperties implements Serializable {
         REJECT,
         /**
          * Any runtime value stops the startup, also when there is no build
-         * value or when it is the same as the build value. For properties that
-         * could be set at runtime before.
+         * value or when it is the same as the build value. Use it for a
+         * property whose runtime value most likely comes from an outdated
+         * configuration.
          */
         FORBID
     }
@@ -227,7 +228,7 @@ public final class BuildTimeProperties implements Serializable {
                     throw new IllegalStateException(message);
                 }
                 LoggerFactory.getLogger(BuildTimeProperties.class)
-                        .error("{} The runtime value is ignored.", message);
+                        .error(message + " The runtime value is ignored.");
             }
             result.put(name, buildValue);
         });

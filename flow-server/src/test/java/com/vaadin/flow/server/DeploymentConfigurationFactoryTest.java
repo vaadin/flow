@@ -220,6 +220,42 @@ class DeploymentConfigurationFactoryTest {
     }
 
     @Test
+    void servletConfigParameter_differsFromOwnTokenFile_buildValueIsUsed()
+            throws Exception {
+        FileUtils.writeLines(tokenFile,
+                Arrays.asList("{", "\"productionMode\": true", "}"));
+        Map<String, String> servletConfigParams = new HashMap<>(
+                defaultServletParams);
+        servletConfigParams.put(SERVLET_PARAMETER_PRODUCTION_MODE, "false");
+
+        DeploymentConfiguration config = new DeploymentConfigurationFactory()
+                .createDeploymentConfiguration(NoSettings.class,
+                        createVaadinConfigMock(servletConfigParams,
+                                emptyMap()));
+
+        assertTrue(config.isProductionMode());
+    }
+
+    @Test
+    void servletConfigParameter_noBuildValue_systemPropertyWins()
+            throws Exception {
+        System.setProperty("vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE,
+                "true");
+        try {
+            DeploymentConfiguration config = new DeploymentConfigurationFactory()
+                    .createDeploymentConfiguration(NoSettings.class,
+                            createVaadinConfigMock(
+                                    Map.of(SERVLET_PARAMETER_PRODUCTION_MODE,
+                                            "false"),
+                                    emptyMap()));
+
+            assertTrue(config.isProductionMode());
+        } finally {
+            System.clearProperty("vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE);
+        }
+    }
+
+    @Test
     void servletConfigParameters_nullValues_ignored() throws Exception {
         Class<NoSettings> servlet = NoSettings.class;
 
