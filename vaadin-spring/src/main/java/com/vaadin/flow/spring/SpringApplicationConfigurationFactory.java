@@ -16,6 +16,7 @@
 package com.vaadin.flow.spring;
 
 import java.util.Map;
+import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationContext;
@@ -69,9 +70,13 @@ public class SpringApplicationConfigurationFactory
     @Override
     protected @Nullable String getRuntimeValue(VaadinContext context,
             String name) {
-        Environment env = SpringLookupInitializer.getApplicationContext(context)
-                .getBean(Environment.class);
-        String value = SpringUtil.getVaadinProperty(env, name);
+        // The factory runs after the Spring context has been set up, as
+        // doCreate also relies on
+        ApplicationContext appContext = Objects.requireNonNull(
+                SpringLookupInitializer.getApplicationContext(context),
+                "The Spring application context is not available");
+        String value = SpringUtil
+                .getVaadinProperty(appContext.getBean(Environment.class), name);
         return value != null ? value : super.getRuntimeValue(context, name);
     }
 }
