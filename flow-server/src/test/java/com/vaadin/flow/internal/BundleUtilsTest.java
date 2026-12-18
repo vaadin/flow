@@ -342,16 +342,20 @@ class BundleUtilsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "DEVELOPMENT_BUNDLE, f00d, false",
-            "DEVELOPMENT_BUNDLE, dead, true",
+    @CsvSource({ "DEVELOPMENT_BUNDLE, true, f00d, false",
+            "DEVELOPMENT_BUNDLE, true, dead, true",
+            // Nothing is known to be missing without the stats of a bundle
+            "DEVELOPMENT_BUNDLE, false, dead, false",
             // The development server serves every function
-            "DEVELOPMENT_FRONTEND_LIVERELOAD, dead, false" })
+            "DEVELOPMENT_FRONTEND_LIVERELOAD, true, dead, false" })
     void lacksJsFunction_developmentMode_answersFromTheDevelopmentBundle(
-            Mode mode, String functionId, boolean expected,
+            Mode mode, boolean bundleBuilt, String functionId, boolean expected,
             @TempDir File projectFolder) throws IOException {
         DeploymentConfiguration configuration = developmentConfiguration(mode,
                 projectFolder);
-        writeDevBundleStats(projectFolder, "f00d");
+        if (bundleBuilt) {
+            writeDevBundleStats(projectFolder, "f00d");
+        }
 
         assertEquals(expected,
                 BundleUtils.lacksJsFunction(functionId, configuration));

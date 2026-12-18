@@ -84,13 +84,14 @@ import com.vaadin.flow.dom.JsFunction;
  * interfaces that declare its methods, inherited ones included, may have a
  * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
  * bundle, and so does every call of an interface that extends
- * {@link JsModuleInvokers}. Development mode does not build a new development
- * bundle only for JavaScript that can be sent as a string, whatever the mode.
- * So adding or changing such a definition does not need one, but with another
- * mode than {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}
- * its calls run only with the frontend development server. The browser does not
- * transpile the string. A dynamic <code>import()</code> in it must use a URL
- * the browser can load, such as an absolute path, marked with
+ * {@link JsModuleInvokers}. Development mode does not rebuild the development
+ * bundle for JavaScript that can be sent as a string, whatever the Content
+ * Security Policy mode. So adding or changing such a definition does not need
+ * one, but with another mode than
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} its calls
+ * run only with the frontend development server. The browser does not transpile
+ * the string. A dynamic <code>import()</code> in it must use a URL the browser
+ * can load, such as an absolute path, marked with
  * <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves it alone
  * when the definition is bundled:
  * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. A

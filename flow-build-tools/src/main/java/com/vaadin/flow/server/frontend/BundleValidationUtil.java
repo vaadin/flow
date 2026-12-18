@@ -1115,7 +1115,8 @@ public final class BundleValidationUtil {
      * same generated file.
      * <p>
      * In development mode, a bundle that lacks a function is still accepted
-     * when the server can send its JavaScript as a string instead, see
+     * when the server can send its JavaScript as a string instead, which it
+     * does when the Content Security Policy mode is off, see
      * {@link TaskGenerateJsDefinitions.Rendered#requiringBundle()}. That does
      * not depend on the Content Security Policy mode, so that the outcome is
      * the same however the application is started.
@@ -1160,7 +1161,7 @@ public final class BundleValidationUtil {
             });
             if (!sentAsStrings.isEmpty()) {
                 getLogger().info(
-                        "The bundle does not carry JavaScript declared by {}, which is sent to the browser as a string instead",
+                        "The bundle does not carry JavaScript declared by {}, which is sent to the browser as a string when the Content Security Policy mode is off",
                         String.join(", ", sentAsStrings));
             }
             if (!missingFrom.isEmpty()) {
