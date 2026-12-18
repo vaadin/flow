@@ -1350,6 +1350,12 @@ class JsDefinitionProxyTest {
         void log();
     }
 
+    @JsDefinition
+    interface TranspiledJs extends JsInvokers {
+        @JsExpression(value = "this.value = $0 ?? 'none';", requiresBundle = true)
+        void setValue(String value);
+    }
+
     static Stream<Arguments> sentAsExpression() {
         return Stream.of(
                 Arguments.of(GreeterJs.class, "showGreeting",
@@ -1373,6 +1379,9 @@ class JsDefinitionProxyTest {
                         ContentSecurityPolicyMode.OFF, false, false),
                 // Calls what only the bundle imports
                 Arguments.of(ModuleChildJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                // Declared to need what the build does with it
+                Arguments.of(TranspiledJs.class, "setValue",
                         ContentSecurityPolicyMode.OFF, false, false));
     }
 

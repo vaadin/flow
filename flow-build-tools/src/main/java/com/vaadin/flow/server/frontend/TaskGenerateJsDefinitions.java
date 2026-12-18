@@ -221,6 +221,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final Pattern DYNAMIC_IMPORT = Pattern.compile(
             "(?<![\\w$.])import\\s*\\(\\s*(['\"`])[^'\"`]*\\1(?=\\s*[),])");
 
+    // The scheme of an absolute URL, which the browser resolves on its own
+    private static final Pattern URL_SCHEME = Pattern
+            .compile("[a-zA-Z][a-zA-Z\\d+.-]*:");
+
     // A name as nameOf renders it, with the interface it names in the group
     private static final Pattern DEFINITION_NAME = Pattern.compile(
             "^window\\.Vaadin\\.Flow\\.jsDefinitionNames\\[\"[^\"]*\"\\] = \"([^\"/]+)\\.[^.\"/]+/\\d+\";$",
@@ -1246,7 +1250,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * The JavaScript definitions of the given ones that declare JavaScript that
      * only works from the bundle, which the server never sends as a string, see
      * {@link Rendered#requiringBundle()}. That is the case for a definition
-     * that can not run without the bundle at all.
+     * that can not run without the bundle at all, and for one with a dynamic
+     * import of a literal path that only the build resolves, see
+     * {@link #hasImportOnlyTheBuildResolves(String)}.
      *
      * @param definitions
      *            the JavaScript definitions to check, not <code>null</code>
@@ -1735,7 +1741,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                         "window.Vaadin.Flow.jsDefinitionNames[%s] = %s;",
                         functionId, quote(nameOf(definition, method))));
             }
-            boolean requiresBundle = !runsWithoutBundle;
+            boolean requiresBundle = !runsWithoutBundle
+                    || hasImportOnlyTheBuildResolves(declared);
             functions.add(new RenderedFunction(rawId, definition.getName(),
                     withNames ? nameOf(definition, method) : null,
                     String.join(System.lineSeparator(), function), importPaths,
@@ -1775,6 +1782,31 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * @return the imports, in the order of the JavaScript
      */
     static List<DynamicImport> findDynamicImports(String expression) {
+        return findLiteralDynamicImports(expression).stream()
+                .filter(dynamicImport -> dynamicImport.path().startsWith("./"))
+                .toList();
+    }
+
+    /**
+     * Tells whether the given JavaScript has a dynamic import of a literal path
+     * that only the build resolves, which fails in the browser when the
+     * JavaScript is sent as a string. That is every path but a URL, such as a
+     * <code>./</code> path or the name of an npm package.
+     *
+     * @param expression
+     *            the JavaScript, not <code>null</code>
+     * @return <code>true</code> if the JavaScript has such an import
+     */
+    static boolean hasImportOnlyTheBuildResolves(String expression) {
+        return findLiteralDynamicImports(expression).stream()
+                .map(DynamicImport::path).anyMatch(path -> !path.startsWith("/")
+                        && !URL_SCHEME.matcher(path).lookingAt());
+    }
+
+    // The dynamic imports whose module is a literal path, in the order of the
+    // JavaScript, leaving out those in a comment or a string
+    private static List<DynamicImport> findLiteralDynamicImports(
+            String expression) {
         String code = StringUtil.blankCommentsAndStrings(expression);
         List<DynamicImport> imports = new ArrayList<>();
         Matcher matcher = DYNAMIC_IMPORT.matcher(code);
@@ -1782,8 +1814,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             int start = matcher.start(1);
             int end = matcher.end();
             String path = expression.substring(start + 1, end - 1);
-            if (path.startsWith("./") && path.indexOf('\\') < 0
-                    && path.indexOf('\n') < 0 && !path.contains("${")) {
+            if (path.indexOf('\\') < 0 && path.indexOf('\n') < 0
+                    && !path.contains("${")) {
                 imports.add(new DynamicImport(path, start, end));
             }
         }

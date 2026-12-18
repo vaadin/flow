@@ -336,11 +336,20 @@ class JsDefinitionHotswapperTest {
     void fileDoesNotCarryTheDeclarations_onlyWhatNeedsTheBundleReported() {
         hotswapper.everyDefinitionNeedsTheBundle = false;
 
-        classesChanged(GreeterJs.class, ImportingGreeterJs.class);
+        classesChanged(GreeterJs.class, ImportingGreeterJs.class,
+                DynamicImportGreeterJs.class);
 
-        assertEquals(List.of(ImportingGreeterJs.class.getName()),
-                hotswapper.reported,
-                "only the build resolves what the second imports, while the server sends the JavaScript of the first as a string");
+        assertEquals(
+                Set.of(ImportingGreeterJs.class.getName(),
+                        DynamicImportGreeterJs.class.getName()),
+                Set.copyOf(hotswapper.reported),
+                "only the build resolves what these import, while the server sends the JavaScript of the other as a string");
+    }
+
+    @JsDefinition
+    interface DynamicImportGreeterJs extends JsInvokers {
+        @JsExpression("import('./greeting.js').then(module => module.greet(this))")
+        void greet();
     }
 
     @Test
