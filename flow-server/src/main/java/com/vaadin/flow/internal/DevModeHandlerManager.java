@@ -37,12 +37,13 @@ import com.vaadin.flow.server.startup.VaadinInitializerException;
 public interface DevModeHandlerManager {
 
     /**
-     * Message for when the application runs in development mode but
-     * {@code com.vaadin:vaadin-dev} is not available. It names the missing
-     * production build as the likely cause for packaged applications.
+     * Message for when the application runs in development mode but the
+     * development tooling from {@code com.vaadin:vaadin-dev} is not available.
+     * It names the missing production build as the likely cause for packaged
+     * applications.
      */
     String DEV_MODE_NOT_AVAILABLE_MESSAGE = """
-            Vaadin is running in development mode, but 'com.vaadin:vaadin-dev' is not available.
+            Vaadin is running in development mode, which needs 'com.vaadin:vaadin-dev'.
 
             If you run a packaged application, such as a WAR or an executable JAR,
             it was packaged without the Vaadin production build.

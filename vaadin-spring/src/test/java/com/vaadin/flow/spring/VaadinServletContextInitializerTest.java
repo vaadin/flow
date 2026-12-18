@@ -191,6 +191,7 @@ class VaadinServletContextInitializerTest {
                         .onStartup(servletContext));
         assertThat(exception.getCause()).hasMessageContainingAll(
                 "'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'",
+                "-Pvaadin.productionMode=true",
                 "add the 'com.vaadin:vaadin-dev' dependency");
     }
 
