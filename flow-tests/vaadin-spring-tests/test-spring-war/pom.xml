@@ -148,28 +148,25 @@
           </execution>
         </executions>
       </plugin>
+      <!-- Spring Framework 7.1 needs Servlet 6.1: run this WAR on Jetty ee11
+           instead of the ee10 plugin inherited from vaadin-spring-tests -->
       <plugin>
-        <groupId>org.eclipse.jetty.ee11</groupId>
-        <artifactId>jetty-ee11-maven-plugin</artifactId>
-        <version>${jetty.version}</version>
+        <groupId>org.eclipse.jetty.ee10</groupId>
+        <artifactId>jetty-ee10-maven-plugin</artifactId>
         <executions>
-          <!-- start and stop jetty (running our app) when running
-                        integration tests -->
           <execution>
             <id>start-jetty</id>
-            <goals>
-              <goal>start</goal>
-            </goals>
-            <phase>pre-integration-test</phase>
+            <phase>none</phase>
           </execution>
           <execution>
             <id>stop-jetty</id>
-            <goals>
-              <goal>stop</goal>
-            </goals>
-            <phase>post-integration-test</phase>
+            <phase>none</phase>
           </execution>
         </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.eclipse.jetty.ee11</groupId>
+        <artifactId>jetty-ee11-maven-plugin</artifactId>
       </plugin>
 
       <plugin>
