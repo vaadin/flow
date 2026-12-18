@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 
+import com.vaadin.flow.server.RuntimeParameterNames;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.startup.DefaultApplicationConfigurationFactory;
 
@@ -42,14 +43,13 @@ public class SpringApplicationConfigurationFactory
     }
 
     @Override
-    @SuppressWarnings("removal")
     protected ApplicationConfigurationImpl doCreate(VaadinContext context,
             Map<String, String> properties) {
         ApplicationContext appContext = SpringLookupInitializer
                 .getApplicationContext(context);
         Environment env = appContext.getBean(Environment.class);
         // Collect any vaadin.XZY properties from application.properties
-        for (String name : SpringServlet.PROPERTY_NAMES) {
+        for (String name : RuntimeParameterNames.getAll()) {
             String value = SpringUtil.getVaadinProperty(env, name);
             if (value != null) {
                 properties.put(name, value);

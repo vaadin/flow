@@ -21,6 +21,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RuntimeParameterNamesTest {
@@ -53,5 +54,13 @@ class RuntimeParameterNamesTest {
                 names.contains(
                         InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE),
                 "A property that the build decides must not be listed");
+    }
+
+    @Test
+    void getAll_isUnmodifiable() {
+        List<String> names = RuntimeParameterNames.getAll();
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> names.add("custom"));
     }
 }

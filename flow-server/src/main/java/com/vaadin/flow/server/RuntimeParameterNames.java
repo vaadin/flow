@@ -20,6 +20,7 @@ import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.jspecify.annotations.NullMarked;
 
@@ -60,7 +61,7 @@ public final class RuntimeParameterNames implements Serializable {
             .map(RuntimeParameterNames::getValue)
             .filter(name -> !NOT_READ_AT_RUNTIME.contains(name)
                     && !BuildTimeProperties.isDecidedByBuild(name))
-            .toList();
+            .collect(Collectors.toUnmodifiableList());
 
     private RuntimeParameterNames() {
         // Only static members
