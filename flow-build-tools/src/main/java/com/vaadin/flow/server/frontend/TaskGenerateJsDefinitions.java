@@ -101,14 +101,15 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * registered by the chunks of the views that reach the definition, the same way
  * as a {@code @JsModule} of a class that those views reach, see
  * {@link AbstractUpdateImports}. The functions take them from that registry
- * without waiting, and fail when a module is not there. A snippet already fails
- * when the client decodes it. A definition that does not pass
- * {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an error
- * in the log. A method whose imports name a file of the project or of a jar
- * that can not be found stops the build, as a missing {@code @JsModule} file
- * does, see {@link FrontendModuleResolver#findUnresolvableReason(String)}: it
- * is looked for before the frontend build runs, which would stop on it too but
- * without saying which interface declared the import. A dynamic import of a
+ * without waiting, and fail when a module is not there. A snippet takes them
+ * when the client decodes it, which logs a missing module then and decodes the
+ * snippet to a function that throws the same error. A definition that does not
+ * pass {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an
+ * error in the log. A method whose imports name a file of the project or of a
+ * jar that can not be found stops the build, as a missing {@code @JsModule}
+ * file does, see {@link FrontendModuleResolver#findUnresolvableReason(String)}:
+ * it is looked for before the frontend build runs, which would stop on it too
+ * but without saying which interface declared the import. A dynamic import of a
  * literal {@code ./} path in the JavaScript of a method is resolved and checked
  * the same way. Otherwise it would resolve against the folder of the generated
  * file.
@@ -1865,11 +1866,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     /**
      * Renders the body of a snippet function whose JavaScript gets names from
      * modules: it takes the modules from the {@link #MODULE_REGISTRY registry}
-     * when the client decodes the snippet, so a module that is not registered
-     * fails the decoding rather than a later call of the function it returns.
-     * The names are given to a function around the one that is returned, which
-     * keeps the <code>this</code> and the <code>arguments</code> it is called
-     * with.
+     * when the client decodes the snippet. For a module that is not registered,
+     * the function throws while the client decodes the snippet. The client logs
+     * that error and decodes the snippet to a function that throws it when
+     * called, so the rest of the invocation still decodes. The names are given
+     * to a function around the one that is returned, which keeps the
+     * <code>this</code> and the <code>arguments</code> it is called with.
      */
     private static List<String> renderImportingSnippetBody(String expression,
             String functionParameters, List<String> importPaths,
