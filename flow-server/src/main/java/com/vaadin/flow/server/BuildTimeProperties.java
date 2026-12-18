@@ -19,10 +19,11 @@ package com.vaadin.flow.server;
  * Names of the properties that configure how the Maven and Gradle plugins build
  * the application.
  * <p>
- * Pass them as {@code -D} system properties to the build. The Maven plugin also
- * has a parameter with a different name for each of them. They have no effect
- * when set at runtime. Runtime configuration parameters are in
- * {@link InitParameters}.
+ * Each constant is the name of a {@code -D} system property for the build. The
+ * documentation of each constant says which plugins read it. Each setting also
+ * has a plugin parameter, named in the documentation of the constant. The
+ * properties have no effect when set at runtime. Runtime configuration
+ * parameters are in {@link InitParameters}.
  *
  * @author Vaadin Ltd
  */
@@ -31,17 +32,27 @@ public final class BuildTimeProperties {
     /**
      * Property name for enabling a CI build for npm or pnpm. The install then
      * uses the existing lock file without updating it.
+     * <p>
+     * Read by the Maven and Gradle plugins. The plugin parameter is
+     * {@code ciBuild}.
      */
     public static final String CI_BUILD = "vaadin.ci.build";
 
     /**
      * Property name for skipping the rebuild of the development bundle.
+     * <p>
+     * Read by the Maven plugin, where the parameter is
+     * {@code skipDevBundleRebuild}. The Gradle plugin has only the
+     * {@code skipDevBundleBuild} parameter and ignores this system property.
      */
     public static final String SKIP_DEV_BUNDLE_REBUILD = "vaadin.skip.dev.bundle";
 
     /**
      * Property name for forcing a build of the production bundle, even when a
      * default production bundle could be used.
+     * <p>
+     * Read by the Maven and Gradle plugins. The plugin parameter is
+     * {@code forceProductionBuild}.
      */
     public static final String FORCE_PRODUCTION_BUILD = "vaadin.force.production.build";
 
@@ -49,13 +60,19 @@ public final class BuildTimeProperties {
      * Property name for building the application with a commercial banner,
      * shown when commercial components are used without a valid license key.
      * <p>
-     * The build plugins read it with the {@code vaadin.} prefix.
+     * The Maven and Gradle plugins read the system property with the
+     * {@code vaadin.} prefix, as {@code vaadin.commercialWithBanner}. The
+     * plugin parameter is {@code commercialWithBanner}.
      */
     public static final String COMMERCIAL_WITH_BANNER = "commercialWithBanner";
 
     /**
      * Property name for cleaning the generated frontend files after the
      * frontend build.
+     * <p>
+     * Read by the Maven plugin, where the parameter is
+     * {@code cleanFrontendFiles}. The Gradle plugin has only the
+     * {@code cleanFrontendFiles} parameter and ignores this system property.
      */
     public static final String CLEAN_BUILD_FRONTEND_FILES = "vaadin.clean.build.frontend.files";
 
