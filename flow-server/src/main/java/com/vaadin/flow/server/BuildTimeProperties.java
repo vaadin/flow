@@ -15,6 +15,8 @@
  */
 package com.vaadin.flow.server;
 
+import java.io.Serializable;
+
 /**
  * Names of the properties that configure how the Maven and Gradle plugins build
  * the application.
@@ -27,7 +29,7 @@ package com.vaadin.flow.server;
  *
  * @author Vaadin Ltd
  */
-public final class BuildTimeProperties {
+public final class BuildTimeProperties implements Serializable {
 
     /**
      * Property name for enabling a CI build for npm or pnpm. The install then
