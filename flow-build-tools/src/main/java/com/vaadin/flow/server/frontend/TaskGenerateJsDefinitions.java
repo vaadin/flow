@@ -44,7 +44,6 @@ import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -1646,16 +1645,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         for (Method method : methods) {
             String rawId = JsStringFallbacks.functionId(definition, method);
             String functionId = quote(rawId);
-            // The parameters of the generated function are the arguments of the
-            // call, referenced as $0, $1, ... by the declared expression. The
-            // last parameter of a variadic method collects the arguments that
-            // follow the fixed ones into an array, as it does in Java.
-            String parameters = IntStream.range(0, method.getParameterCount())
-                    .mapToObj(index -> isRestParameter(method, index)
-                            ? "...$" + index
-                            : "$" + index)
-                    .reduce((first, second) -> first + ", " + second)
-                    .orElse("");
+            String parameters = JsDefinitionProxy.renderParameters(
+                    method.getParameterCount(), method.isVarArgs());
             String declared = JsCall.declaredExpression(method);
             List<DynamicImport> fileImports = findDynamicImports(declared);
             String expression = resolveDynamicImports(declared, fileImports,
@@ -1893,10 +1884,6 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static String nameOf(Class<?> definition, Method method) {
         return definition.getName() + "." + method.getName() + "/"
                 + method.getParameterCount();
-    }
-
-    private static boolean isRestParameter(Method method, int index) {
-        return method.isVarArgs() && index == method.getParameterCount() - 1;
     }
 
     /**

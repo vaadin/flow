@@ -268,9 +268,12 @@ string in `flow-client`, because a Content Security Policy without
 `unsafe-eval` blocks both. The forbiddenapis signatures in
 `forbidden-apis/string-javascript.txt` report the server APIs, and the ESLint
 rules `no-eval` and `@typescript-eslint/no-implied-eval` report `eval` and
-`new Function`. Only the code that keeps a string API working suppresses them,
-with `@SuppressForbidden` or an inline disable comment that names that API. A
-new API that takes JavaScript as a string gets a signature in the same file.
+`new Function`. Only two kinds of code suppress them, with
+`@SuppressForbidden` or an inline disable comment that names the reason: code
+that keeps a string API working, and code that sends or runs declared
+JavaScript that the bundle lacks while the Content Security Policy mode is
+`off`. A new API that takes JavaScript as a string gets a signature in the
+same file.
 
 Never build JSON by string concatenation. Use Jackson for construction.
 

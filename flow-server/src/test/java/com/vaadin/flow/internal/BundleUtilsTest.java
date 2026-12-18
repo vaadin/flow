@@ -254,7 +254,7 @@ class BundleUtilsTest {
     @ParameterizedTest
     @CsvSource({ "OFF, true, false, false", "OFF, false, true, false",
             "WARN, true, false, true", "STRICT, false, false, true" })
-    void checkJsFunctionsBundled_policyMode_throwsOrLogsAsTheModeRequires(
+    void verifyJsFunctionsBundled_policyMode_throwsOrLogsAsTheModeRequires(
             ContentSecurityPolicyMode mode, boolean runsWithoutBundle,
             boolean logged, boolean thrown) {
         Logger logger = mock(Logger.class);
@@ -269,7 +269,7 @@ class BundleUtilsTest {
         runCheck(logger, true, true, () -> {
             when(VaadinService.getCurrent().getDeploymentConfiguration()
                     .getContentSecurityPolicyMode()).thenReturn(mode);
-            Runnable check = () -> BundleUtils.checkJsFunctionsBundled(
+            Runnable check = () -> BundleUtils.verifyJsFunctionsBundled(
                     declaringType, () -> List.of("dead"), runsWithoutBundle);
             if (thrown) {
                 assertThrows(IllegalStateException.class, check::run);
@@ -307,7 +307,7 @@ class BundleUtilsTest {
                     () -> List.of("dead"));
             BundleUtils.requireJsFunctionsBundled(declaringType,
                     () -> List.of("dead"));
-            BundleUtils.checkJsFunctionsBundled(declaringType,
+            BundleUtils.verifyJsFunctionsBundled(declaringType,
                     () -> List.of("dead"), false);
         });
 

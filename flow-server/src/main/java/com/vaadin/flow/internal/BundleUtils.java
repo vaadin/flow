@@ -292,7 +292,7 @@ public final class BundleUtils {
      *             {@link ContentSecurityPolicyMode#STRICT STRICT}, if the
      *             bundle lacks a function that the class declares
      */
-    public static void checkJsFunctionsBundled(Class<?> declaringType,
+    public static void verifyJsFunctionsBundled(Class<?> declaringType,
             Supplier<Collection<String>> functionIds,
             boolean runsWithoutBundle) {
         DeploymentConfiguration configuration = getCurrentConfiguration();

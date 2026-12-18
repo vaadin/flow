@@ -591,10 +591,10 @@ public class ElementListenersTest
         ObjectNode settings;
         try (MockedStatic<JsDefinitionProxy> proxy = mockStatic(
                 JsDefinitionProxy.class, CALLS_REAL_METHODS)) {
-            proxy.when(() -> JsDefinitionProxy.isSentWithoutBundle(
-                    BundledEventData.getFunctionId(expression)))
-                    .thenReturn(true);
-            proxy.when(() -> JsDefinitionProxy.isSentAsExpression(any()))
+            // As in production mode without a policy, with a bundle that
+            // lacks both, while the real check tells whether the snippet can
+            // run without the bundle
+            proxy.when(() -> JsDefinitionProxy.isSentWithoutBundle(anyString()))
                     .thenReturn(true);
             settings = eventSettings(ns, "foo");
         }
