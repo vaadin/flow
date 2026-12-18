@@ -813,13 +813,15 @@ class ContentSecurityPolicyModeTest {
     }
 
     @Test
-    void warn_browserReports_stopLoggingAtTheLimit() {
+    void warn_browserReportsFromOneUi_stopLoggingAtTheLimitOfTheUi() {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
-        MockUI initializedUi = new MockUI(setup.getSession());
-        initializedUi.doInit(null, 1, "app");
+        MockUI flooding = new MockUI(setup.getSession());
+        flooding.doInit(null, 1, "app");
+        MockUI other = new MockUI(setup.getSession());
+        other.doInit(null, 2, "app");
         Logger logger = mock(Logger.class);
-        // The number of different reports that are logged at most
+        // The number of reports that are taken from a UI at most
         int limit = 100;
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
                 LoggerFactory.class)) {
@@ -834,15 +836,74 @@ class ContentSecurityPolicyModeTest {
                         "https://images.example.org/" + i + ".png",
                         "https://example.com/view.js", ""));
             }
-            fireBrowserReports(initializedUi, reports);
+            fireBrowserReports(flooding, reports);
+            // A client that sends more does not keep other pages from being
+            // logged
+            fireBrowserReports(other,
+                    JacksonUtils.createArrayNode()
+                            .add(createBrowserReport("script-src", "eval",
+                                    "https://example.com/app.js", "")));
         }
 
         ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
-        verify(logger, times(limit)).warn(messages.capture());
-        assertFalse(messages.getAllValues().get(limit - 2)
-                .contains("further ones are not logged"));
+        verify(logger, times(limit + 1)).warn(messages.capture());
         assertTrue(messages.getAllValues().get(limit - 1)
-                .contains("further ones are not logged"));
+                .contains("/" + (limit - 1) + ".png"));
+        assertTrue(messages.getAllValues().get(limit).contains("eval"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("browserReportMessages")
+    void warn_browserReport_messageDescribesIt(ObjectNode report,
+            List<String> expected, List<String> unexpected) {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        MockUI initializedUi = new MockUI(setup.getSession());
+        initializedUi.doInit(null, 1, "app");
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            fireBrowserReports(initializedUi,
+                    JacksonUtils.createArrayNode().add(report));
+        }
+
+        ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+        verify(logger).warn(message.capture());
+        for (String part : expected) {
+            assertTrue(message.getValue().contains(part), message.getValue());
+        }
+        for (String part : unexpected) {
+            assertFalse(message.getValue().contains(part), message.getValue());
+        }
+    }
+
+    static Stream<Arguments> browserReportMessages() {
+        ObjectNode withoutSource = JacksonUtils.createObjectNode();
+        withoutSource.put("effectiveDirective", "font-src");
+        withoutSource.put("blockedURI", "https://fonts.example.org/a.woff2");
+        return Stream.of(
+                Arguments.of(createBrowserReport("script-src-elem", "inline",
+                        "https://example.com/", ""),
+                        List.of("inline JavaScript"), List.of("inline style")),
+                Arguments.of(
+                        createBrowserReport("style-src-attr", "inline",
+                                "https://example.com/", ""),
+                        List.of("an inline style"),
+                        List.of("inline JavaScript")),
+                Arguments.of(
+                        createBrowserReport("script-src", "eval",
+                                "https://example.com/app.js", "x".repeat(300)),
+                        List.of("\"" + "x".repeat(200) + "...\""),
+                        List.of("x".repeat(201))),
+                Arguments.of(withoutSource,
+                        List.of("\"font-src\"",
+                                "\"https://fonts.example.org/a.woff2\"."),
+                        List.of(", in ", "It begins with")));
     }
 
     private static ObjectNode createBrowserReport(String directive,

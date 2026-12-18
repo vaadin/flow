@@ -15,10 +15,10 @@
  */
 
 /*
- * Forwards the Content Security Policy violations that the browser reports to
- * the server, which logs them when the policy is report-only. The listener is
- * added when this module loads, before the UI connects, so that violations
- * while the page loads are kept and sent once the UI can receive them.
+ * Forwards the violations of a report-only Content Security Policy that the
+ * browser reports to the server, which logs them. The listener is added when
+ * this module loads, before the UI connects, so that the violations from then
+ * on are kept and sent once the UI can receive them.
  */
 
 interface ContentSecurityPolicyViolation {
@@ -61,6 +61,11 @@ function scheduleFlush(): void {
 }
 
 document.addEventListener('securitypolicyviolation', (event) => {
+  // What an enforced policy blocks is not something to try out before
+  // enforcing it, and it is not necessarily a policy Vaadin sends
+  if (event.disposition !== 'report') {
+    return;
+  }
   const key = [event.effectiveDirective, event.blockedURI, event.sourceFile, event.lineNumber, event.columnNumber].join(
     '\n'
   );

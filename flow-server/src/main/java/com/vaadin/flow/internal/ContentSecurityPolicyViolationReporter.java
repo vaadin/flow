@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -114,21 +115,22 @@ public final class ContentSecurityPolicyViolationReporter {
     private static final TypeReference<List<BrowserReport>> BROWSER_REPORTS_TYPE = new TypeReference<>() {
     };
 
-    // What the browsers have reported, for each service. The browser sends
-    // what it reports, so a client could otherwise grow it without bound
+    // What has been logged of what the browsers reported, for each service,
+    // so that a violation that every page load reports is logged once
     private static final Map<VaadinService, Set<String>> loggedBrowserReports = Collections
             .synchronizedMap(new WeakHashMap<>());
 
-    private static final int MAX_LOGGED_BROWSER_REPORTS = 100;
+    // The client sends the reports, so the set starts over rather than grow
+    // without bound
+    private static final int MAX_REMEMBERED_BROWSER_REPORTS = 1000;
+
+    // Flow's client code sends at most this many from a page. A client that
+    // sends more must not flood the log
+    private static final int MAX_BROWSER_REPORTS_PER_UI = 100;
 
     // The browser sends these values, so a long one is cut to keep the log
     // readable
     private static final int MAX_BROWSER_VALUE_LENGTH = 200;
-
-    private static final String NO_MORE_BROWSER_REPORTS = """
-            %d different violations reported by browsers have now been \
-            logged, so further ones are not logged."""
-            .formatted(MAX_LOGGED_BROWSER_REPORTS);
 
     private ContentSecurityPolicyViolationReporter() {
         // Only static helpers
@@ -373,11 +375,12 @@ public final class ContentSecurityPolicyViolationReporter {
      * <p>
      * The browser reports what the policy would block, such as an inline script
      * without the nonce, a string compiled as JavaScript or a resource from
-     * another origin. Flow's client code sends the reports once the UI is
-     * connected, including the ones from before, while the page loaded. A
-     * report is logged as a warning once for each service. It names the
-     * directive, what the browser blocked and where, but it has no Java stack
-     * trace. At most 100 different reports are logged for each service.
+     * another origin. Flow's client code collects the reports from when it
+     * loads, and sends them once the UI is connected. Each report is logged as
+     * a warning that names the directive, what the browser blocked and where,
+     * but has no Java stack trace. A report that the service has already logged
+     * is not logged again, unless it has logged 1000 different ones since. At
+     * most 100 reports are taken from a UI.
      *
      * @param ui
      *            the UI whose page reports the violations, not
@@ -390,12 +393,12 @@ public final class ContentSecurityPolicyViolationReporter {
         if (configuration == null || !isReportOnly(configuration)) {
             return;
         }
+        AtomicInteger received = new AtomicInteger();
         // The listener is kept in the UI, so it gets the service of the
         // request rather than capturing it
-        ui.getElement()
-                .addEventListener(BROWSER_REPORTS_EVENT,
-                        event -> logBrowserReports(VaadinService.getCurrent(),
-                                event.getEventDetail(BROWSER_REPORTS_TYPE)))
+        ui.getElement().addEventListener(BROWSER_REPORTS_EVENT,
+                event -> logBrowserReports(VaadinService.getCurrent(), received,
+                        event.getEventDetail(BROWSER_REPORTS_TYPE)))
                 .addEventDetail().allowInert();
     }
 
@@ -410,26 +413,28 @@ public final class ContentSecurityPolicyViolationReporter {
     }
 
     private static void logBrowserReports(@Nullable VaadinService service,
-            @Nullable List<BrowserReport> reports) {
+            AtomicInteger received, @Nullable List<BrowserReport> reports) {
         if (service == null || reports == null) {
             return;
         }
         Set<String> logged = loggedBrowserReports.computeIfAbsent(service,
                 k -> new HashSet<>());
         for (BrowserReport report : reports) {
-            String message = report.describe();
+            if (received.getAndIncrement() >= MAX_BROWSER_REPORTS_PER_UI) {
+                return;
+            }
             synchronized (logged) {
-                if (logged.size() >= MAX_LOGGED_BROWSER_REPORTS
-                        || !logged.add(report.key())) {
+                if (!logged.add(report.key())) {
                     continue;
                 }
-                if (logged.size() == MAX_LOGGED_BROWSER_REPORTS) {
-                    message += "\n" + NO_MORE_BROWSER_REPORTS;
+                if (logged.size() > MAX_REMEMBERED_BROWSER_REPORTS) {
+                    logged.clear();
+                    logged.add(report.key());
                 }
             }
             LoggerFactory
                     .getLogger(ContentSecurityPolicyViolationReporter.class)
-                    .warn(message);
+                    .warn(report.describe());
         }
     }
 

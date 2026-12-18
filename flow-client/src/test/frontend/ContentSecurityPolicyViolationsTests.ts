@@ -2,12 +2,16 @@ import { expect } from '@open-wc/testing';
 
 import { startSendingContentSecurityPolicyViolations } from '../../main/frontend/ContentSecurityPolicyViolations';
 
-function reportViolation(blockedURI: string, sample: string): void {
+function reportViolation(
+  blockedURI: string,
+  sample: string,
+  disposition: SecurityPolicyViolationEventDisposition = 'report'
+): void {
   document.dispatchEvent(
     new SecurityPolicyViolationEvent('securitypolicyviolation', {
       blockedURI,
       columnNumber: 7,
-      disposition: 'report',
+      disposition,
       documentURI: 'https://example.com/',
       effectiveDirective: 'script-src',
       lineNumber: 12,
@@ -59,12 +63,31 @@ describe('ContentSecurityPolicyViolations', () => {
         }
       ]);
 
+      // Blocked by an enforced policy, which is not one to try out
+      reportViolation('https://other.example.org/lib.js', '', 'enforce');
       reportViolation('https://cdn.example.org/lib.js', '');
       await waitForFlush();
       expect(received).to.have.length(2);
       expect(received[1].map((violation: any) => violation.blockedURI)).to.deep.equal([
         'https://cdn.example.org/lib.js'
       ]);
+    } finally {
+      document.body.removeEventListener('vaadin-content-security-policy-violations', listener);
+    }
+  });
+
+  it('sends at most 100 different violations from a page', async () => {
+    const received: any[] = [];
+    const listener = (event: Event) => received.push(...(event as CustomEvent).detail);
+    document.body.addEventListener('vaadin-content-security-policy-violations', listener);
+    try {
+      startSendingContentSecurityPolicyViolations();
+      for (let i = 0; i < 120; i++) {
+        reportViolation(`https://cdn.example.org/${i}.js`, '');
+      }
+      await waitForFlush();
+      // The case above has sent 3 of them
+      expect(received).to.have.length(97);
     } finally {
       document.body.removeEventListener('vaadin-content-security-policy-violations', listener);
     }

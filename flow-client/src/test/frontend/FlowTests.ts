@@ -197,6 +197,35 @@ describe('Flow', () => {
       });
   });
 
+  it('should send the CSP violations from before the client connected once it has', async () => {
+    stubServerRemoteFunction('foobar-1111111');
+    mockInitResponse('foobar-1111111');
+    const received: any[] = [];
+    const listener = (event: Event) => received.push(...(event as CustomEvent).detail);
+    document.body.addEventListener('vaadin-content-security-policy-violations', listener);
+    const waitForFlush = () => new Promise((resolve) => setTimeout(resolve, 10));
+    try {
+      document.dispatchEvent(
+        new SecurityPolicyViolationEvent('securitypolicyviolation', {
+          blockedURI: 'https://cdn.example.org/lib.js',
+          disposition: 'report',
+          effectiveDirective: 'script-src',
+          originalPolicy: "script-src 'nonce-abc'",
+          statusCode: 200,
+          violatedDirective: 'script-src'
+        })
+      );
+      await waitForFlush();
+      expect(received).to.be.empty;
+
+      await new Flow().serverSideRoutes[0].action({ pathname: 'Foo/Bar.baz', search: '' });
+      await waitForFlush();
+      expect(received.map((violation) => violation.blockedURI)).to.deep.equal(['https://cdn.example.org/lib.js']);
+    } finally {
+      document.body.removeEventListener('vaadin-content-security-policy-violations', listener);
+    }
+  });
+
   it('should connect client and server on route action', async () => {
     stubServerRemoteFunction('foobar-1111111');
     mockInitResponse('foobar-1111111');
