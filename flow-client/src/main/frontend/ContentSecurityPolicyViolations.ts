@@ -34,62 +34,82 @@ interface ContentSecurityPolicyViolation {
 // loop, must not flood the server
 const MAX_VIOLATIONS = 100;
 
-const reportedViolations = new Set<string>();
-let pendingViolations: ContentSecurityPolicyViolation[] = [];
-let sending = false;
-let flushScheduled = false;
-
-// Dispatch on document.body so the server-side listener on the UI element,
-// which is body, receives the violations
-function flushViolations(): void {
-  flushScheduled = false;
-  if (pendingViolations.length === 0) {
-    return;
-  }
-  const violations = pendingViolations;
-  pendingViolations = [];
-  document.body.dispatchEvent(new CustomEvent('vaadin-content-security-policy-violations', { detail: violations }));
-}
-
-function scheduleFlush(): void {
-  // Violations that happen together, e.g. while a view loads, go to the
-  // server as one event
-  if (sending && !flushScheduled) {
-    flushScheduled = true;
-    setTimeout(flushViolations);
-  }
-}
-
-document.addEventListener('securitypolicyviolation', (event) => {
-  // What an enforced policy blocks is not something to try out before
-  // enforcing it, and it is not necessarily a policy Vaadin sends
-  if (event.disposition !== 'report') {
-    return;
-  }
-  const key = [event.effectiveDirective, event.blockedURI, event.sourceFile, event.lineNumber, event.columnNumber].join(
-    '\n'
-  );
-  if (reportedViolations.size >= MAX_VIOLATIONS || reportedViolations.has(key)) {
-    return;
-  }
-  reportedViolations.add(key);
-  pendingViolations.push({
-    effectiveDirective: event.effectiveDirective,
-    blockedURI: event.blockedURI,
-    sourceFile: event.sourceFile,
-    lineNumber: event.lineNumber,
-    columnNumber: event.columnNumber,
-    sample: event.sample
-  });
-  scheduleFlush();
-});
-
 /**
- * Starts sending the violations to the server, beginning with the ones that
- * the browser reported before. Called once the UI is connected and listens
- * for them.
+ * Collects the violations of a report-only policy and sends them to the
+ * server-side listener on the UI element once sending has started.
  */
-export function startSendingContentSecurityPolicyViolations(): void {
-  sending = true;
-  scheduleFlush();
+export class ContentSecurityPolicyViolationSender {
+  private readonly reportedViolations = new Set<string>();
+  private pendingViolations: ContentSecurityPolicyViolation[] = [];
+  private sending = false;
+  private flushScheduled = false;
+
+  /**
+   * Keeps a violation to send, unless it is a duplicate, comes from an
+   * enforced policy or the page has already reported the maximum.
+   */
+  collectViolation(event: SecurityPolicyViolationEvent): void {
+    // What an enforced policy blocks is not something to try out before
+    // enforcing it, and it is not necessarily a policy Vaadin sends
+    if (event.disposition !== 'report') {
+      return;
+    }
+    const key = [
+      event.effectiveDirective,
+      event.blockedURI,
+      event.sourceFile,
+      event.lineNumber,
+      event.columnNumber
+    ].join('\n');
+    if (this.reportedViolations.size >= MAX_VIOLATIONS || this.reportedViolations.has(key)) {
+      return;
+    }
+    this.reportedViolations.add(key);
+    this.pendingViolations.push({
+      effectiveDirective: event.effectiveDirective,
+      blockedURI: event.blockedURI,
+      sourceFile: event.sourceFile,
+      lineNumber: event.lineNumber,
+      columnNumber: event.columnNumber,
+      sample: event.sample
+    });
+    this.scheduleFlush();
+  }
+
+  /**
+   * Starts sending the violations to the server, beginning with the ones
+   * collected before. Called once the UI is connected and listens for them.
+   */
+  startSending(): void {
+    this.sending = true;
+    this.scheduleFlush();
+  }
+
+  private scheduleFlush(): void {
+    // Violations that happen together, e.g. while a view loads, go to the
+    // server as one event
+    if (this.sending && !this.flushScheduled) {
+      this.flushScheduled = true;
+      setTimeout(() => this.flushViolations());
+    }
+  }
+
+  // Dispatch on document.body so the server-side listener on the UI element,
+  // which is body, receives the violations
+  private flushViolations(): void {
+    this.flushScheduled = false;
+    if (this.pendingViolations.length === 0) {
+      return;
+    }
+    const violations = this.pendingViolations;
+    this.pendingViolations = [];
+    document.body.dispatchEvent(new CustomEvent('vaadin-content-security-policy-violations', { detail: violations }));
+  }
 }
+
+/** The sender of the page, which Flow starts once the UI is connected. */
+export const contentSecurityPolicyViolationSender = new ContentSecurityPolicyViolationSender();
+
+document.addEventListener('securitypolicyviolation', (event) =>
+  contentSecurityPolicyViolationSender.collectViolation(event)
+);
