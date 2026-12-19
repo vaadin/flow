@@ -54,6 +54,7 @@ import com.vaadin.base.devserver.PublicResourcesLiveUpdater;
 import com.vaadin.base.devserver.ThemeLiveUpdater;
 import com.vaadin.base.devserver.ViteHandler;
 import com.vaadin.base.devserver.hotswap.Hotswapper;
+import com.vaadin.base.devserver.hotswap.impl.FrontendImportsHotswapper;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentEvent;
 import com.vaadin.flow.component.DomEvent;
@@ -358,6 +359,10 @@ final class DevLoopRedefiner {
         hotswapper.onHotswap(requested.toArray(new String[0]), Boolean.TRUE);
         long hotswapMs = (System.nanoTime() - hotswapStart) / 1_000_000;
 
+        Set<String> unregisteredImports = unregisteredImports(
+                DevLoopRegistration.service(), requested, loaded,
+                Thread.currentThread().getContextClassLoader());
+
         boolean completed = observer != null && observer.isCompleted();
         boolean pageReload = observer != null
                 && observer.isPageReloadRequired();
@@ -367,8 +372,10 @@ final class DevLoopRedefiner {
         // per apply, so this counts applied changes rather than classes.
         DevLoopStatistics.changeApplied();
 
-        return reply(inspected, new Applied(structural, proxied, frontend,
-                hierarchy, completed, pageReload, redefineMs, hotswapMs));
+        return reply(inspected,
+                new Applied(structural, proxied, frontend, hierarchy,
+                        unregisteredImports, completed, pageReload, redefineMs,
+                        hotswapMs));
     }
 
     /**
@@ -382,6 +389,9 @@ final class DevLoopRedefiner {
      *            redefined types whose build-time imports changed
      * @param hierarchy
      *            redefined types that now extend or implement something else
+     * @param unregisteredImports
+     *            requested types, by binary name, that declare a frontend
+     *            import the application did not load when it started
      * @param completed
      *            whether Flow's refresh ran to the end
      * @param pageReload
@@ -392,7 +402,8 @@ final class DevLoopRedefiner {
      *            how long {@code onHotswap} took
      */
     record Applied(Set<String> structural, Set<String> proxied,
-            Set<String> frontend, Set<String> hierarchy, boolean completed,
+            Set<String> frontend, Set<String> hierarchy,
+            Set<String> unregisteredImports, boolean completed,
             boolean pageReload, long redefineMs, long hotswapMs) {
     }
 
@@ -427,7 +438,68 @@ final class DevLoopRedefiner {
                 // Last rather than in among the others, so adding it left every
                 // field a daemon already reads exactly where it was.
                 + " stereotypes=" + join(inspected.stereotypes())
-                + " hierarchy=" + join(applied.hierarchy());
+                + " hierarchy=" + join(applied.hierarchy())
+                + " unregisteredImports=" + join(applied.unregisteredImports());
+    }
+
+    /**
+     * The requested classes that declare a frontend import the application did
+     * not load when it started, by binary name.
+     * <p>
+     * The comparison above only sees a class that was loaded before the
+     * redefine, so it misses a class the change-set adds, which has no "before"
+     * to compare with. This asks the generated imports instead, which answers
+     * for a new class as well. Every requested class is checked, not only the
+     * new ones, for the same reason as a stereotype: whether the application
+     * ever had the class is the daemon's question, and a class the application
+     * had since startup had its imports loaded then.
+     * <p>
+     * When this cannot tell, it reports rather than claim a change live that
+     * may not be. A class that does not load is reported. Without a service, or
+     * when the check fails, every requested class is reported.
+     * <p>
+     * Asked after the refresh, which loads a class the change-set adds.
+     *
+     * @param service
+     *            the service of the application, or <code>null</code> when none
+     *            is registered
+     * @param requested
+     *            the requested binary names
+     * @param loaded
+     *            the loaded copies of them, by binary name
+     * @param loader
+     *            what loads a requested class that has no loaded copy
+     * @return the binary names of the classes to report
+     */
+    static Set<String> unregisteredImports(VaadinService service,
+            List<String> requested, Map<String, List<Class<?>>> loaded,
+            ClassLoader loader) {
+        if (service == null) {
+            return new LinkedHashSet<>(requested);
+        }
+        Set<String> names = new LinkedHashSet<>();
+        List<Class<?>> classes = new ArrayList<>();
+        for (String name : requested) {
+            List<Class<?>> copies = loaded.getOrDefault(name, List.of());
+            if (!copies.isEmpty()) {
+                classes.add(copies.get(0));
+                continue;
+            }
+            try {
+                classes.add(Class.forName(name, false, loader));
+            } catch (ClassNotFoundException | LinkageError e) {
+                LOGGER.debug("Cannot load {} to check its imports", name, e);
+                names.add(name);
+            }
+        }
+        try {
+            FrontendImportsHotswapper.findUnregisteredImports(service, classes)
+                    .forEach(type -> names.add(type.getName()));
+        } catch (RuntimeException e) {
+            LOGGER.debug("Could not check the frontend imports", e);
+            classes.forEach(type -> names.add(type.getName()));
+        }
+        return names;
     }
 
     /**
