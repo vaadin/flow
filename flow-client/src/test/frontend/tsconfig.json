@@ -13,6 +13,7 @@
     "ConnectionStateTests.ts",
     "ConnectionIndicatorTests.ts",
     "ShortcutTests.ts",
-    "FlowRouterModeTests.ts"
+    "FlowRouterModeTests.ts",
+    "BrowserTabIdentifierTests.ts"
   ]
 }
