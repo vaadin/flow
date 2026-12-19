@@ -32,9 +32,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.vaadin.cdi.DeploymentValidator.BeanInfo;
+import com.vaadin.cdi.annotation.NormalBrowserTabScoped;
 import com.vaadin.cdi.annotation.NormalRouteScoped;
 import com.vaadin.cdi.annotation.NormalUIScoped;
 import com.vaadin.cdi.annotation.VaadinServiceEnabled;
+import com.vaadin.cdi.context.BrowserTabScopedContext;
 import com.vaadin.cdi.context.ContextWrapper;
 import com.vaadin.cdi.context.RouteScopedContext;
 import com.vaadin.cdi.context.UIScopedContext;
@@ -80,6 +82,8 @@ public class VaadinExtension implements Extension {
         addContext(afterBeanDiscovery, uiScopedContext, NormalUIScoped.class);
         addContext(afterBeanDiscovery, routeScopedContext,
                 NormalRouteScoped.class);
+        addContext(afterBeanDiscovery, new BrowserTabScopedContext(beanManager),
+                NormalBrowserTabScoped.class);
     }
 
     // Validate annotated executor

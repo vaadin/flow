@@ -39,6 +39,7 @@ import com.vaadin.flow.router.LocationUtil;
 import com.vaadin.flow.router.QueryParameters;
 import com.vaadin.flow.server.AppShellRegistry;
 import com.vaadin.flow.server.BootstrapHandler;
+import com.vaadin.flow.server.BrowserTab;
 import com.vaadin.flow.server.HandlerHelper;
 import com.vaadin.flow.server.HandlerHelper.RequestType;
 import com.vaadin.flow.server.VaadinRequest;
@@ -281,6 +282,15 @@ public class JavaScriptBootstrapHandler extends BootstrapHandler {
 
         BootstrapContext context = createAndInitUI(UI.class, request, response,
                 session);
+        UI ui = context.getUI();
+        if (ui.getInternals().getExtendedClientDetails()
+                .getWindowName() == null) {
+            // A page request with eager server load carries no browser
+            // details, so the UI only has a temporary browser tab until the
+            // browser reports its window name
+            ui.getPage().getExtendedClientDetails()
+                    .refresh(details -> BrowserTab.get(ui));
+        }
 
         ObjectNode initial = JacksonUtils.createObjectNode();
 

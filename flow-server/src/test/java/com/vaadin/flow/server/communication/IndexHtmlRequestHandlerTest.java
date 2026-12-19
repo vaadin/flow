@@ -32,12 +32,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 import org.jsoup.Jsoup;
 import org.jsoup.internal.StringUtil;
@@ -58,10 +60,12 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.experimental.Feature;
 import com.vaadin.experimental.FeatureFlags;
+import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.component.page.ColorScheme;
@@ -71,9 +75,11 @@ import com.vaadin.flow.internal.ContentSecurityPolicyNonceProvider;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.UsageStatistics;
 import com.vaadin.flow.internal.menu.MenuRegistry;
+import com.vaadin.flow.internal.nodefeature.ReturnChannelMap;
 import com.vaadin.flow.router.QueryParameters;
 import com.vaadin.flow.server.AppShellRegistry;
 import com.vaadin.flow.server.BootstrapHandler;
+import com.vaadin.flow.server.BrowserTab;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.HandlerHelper;
@@ -839,6 +845,50 @@ public class IndexHtmlRequestHandlerTest {
         Element initialUidlScript = findScript(scripts,
                 INITIAL_UIDL_SEARCH_STRING);
         assertEquals("", initialUidlScript.attr("initial"));
+    }
+
+    @Test
+    public void eagerServerLoad_reportedWindowName_namesBrowserTab()
+            throws IOException {
+        deploymentConfiguration.setEagerServerLoad(true);
+
+        indexHtmlRequestHandler.synchronizedHandleRequest(session,
+                createVaadinRequest("/"), response);
+
+        // The page request has no window name, so the UI starts with a
+        // temporary browser tab and asks the browser for the window name
+        UI ui = UI.getCurrent();
+        BrowserTab tab = ComponentUtil.getData(ui, BrowserTab.class);
+        assertNotNull(tab);
+        String script = Jsoup
+                .parse(responseOutput.toString(StandardCharsets.UTF_8)).head()
+                .getElementsByTag("script").stream()
+                .filter(element -> element.data()
+                        .contains(INITIAL_UIDL_SEARCH_STRING))
+                .findFirst().orElseThrow().data().replace("\\x3C", "<");
+        JsonNode execute = JacksonUtils
+                .readTree(script.substring(
+                        script.indexOf(INITIAL_UIDL_SEARCH_STRING)
+                                + INITIAL_UIDL_SEARCH_STRING.length(),
+                        script.lastIndexOf('}') + 1))
+                .at("/initial/appConfig/uidl/execute");
+        JsonNode returnChannel = StreamSupport
+                .stream(execute.spliterator(), false)
+                .flatMap(invocation -> StreamSupport
+                        .stream(invocation.spliterator(), false))
+                .map(argument -> argument.get("@v-return"))
+                .filter(Objects::nonNull).findFirst().orElseThrow();
+
+        ObjectNode details = JacksonUtils.createObjectNode();
+        details.put("v-sw", "1");
+        details.put("v-wn", "tab-a");
+        ui.getInternals().getStateTree()
+                .getNodeById(returnChannel.get(0).asInt())
+                .getFeature(ReturnChannelMap.class)
+                .get(returnChannel.get(1).asInt())
+                .invoke(JacksonUtils.createArrayNode().add(details));
+
+        assertEquals("tab-a", tab.getId());
     }
 
     @Test

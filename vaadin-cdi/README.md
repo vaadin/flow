@@ -69,6 +69,17 @@ Until owner remains in the route, all beans owned by it remain in the scope.
 Same as before, for vaadin components use `@RouteScoped`, it is a pseudo scope.
 For other beans you can use `@NormalRouteScoped`, it is a normal scope.
  
+#### BrowserTabScoped, NormalBrowserTabScoped
+
+[@BrowserTabScoped](src/main/java/com/vaadin/cdi/annotation/BrowserTabScoped.java) binds beans to the `BrowserTab` of the current UI.
+All UIs loaded in the same browser tab share the beans, so they survive a reload and navigation to another URL of the application in that tab.
+The beans are destroyed with the browser tab, some time after the tab was closed or when the session ends.
+`@PreDestroy` methods must therefore not rely on the current UI.
+With eager server load, beans used while the first view of a page is built belong to a temporary browser tab, which is destroyed after the page has loaded if the tab already had one.
+
+Same as before, for vaadin components use `@BrowserTabScoped`, it is a pseudo scope.
+For other beans you can use `@NormalBrowserTabScoped`, it is a normal scope.
+
 ### Services
 
 Some Vaadin service interfaces can be implemented as a CDI bean.
