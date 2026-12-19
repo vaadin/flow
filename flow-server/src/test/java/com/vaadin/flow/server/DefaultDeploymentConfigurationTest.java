@@ -334,6 +334,66 @@ class DefaultDeploymentConfigurationTest {
     }
 
     @Test
+    void closeSessionsWhenUIsClosed_defaultsToNeverAfter60Seconds() {
+        DefaultDeploymentConfiguration config = createDeploymentConfig(
+                new Properties());
+
+        assertEquals(SessionCloseTrigger.NEVER,
+                config.getCloseSessionsWhenUIsClosed());
+        assertEquals(60, config.getCloseSessionsWhenUIsClosedDelay());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "never,NEVER", "heartbeat-timeout,HEARTBEAT_TIMEOUT",
+            "always,ALWAYS" })
+    void closeSessionsWhenUIsClosed_configurableViaPropertyParameter(
+            String value, SessionCloseTrigger expected) {
+        Properties init = new Properties();
+        init.put("closeSessionsWhenUIsClosed", value);
+        init.put("closeSessionsWhenUIsClosedDelay", "30");
+        DefaultDeploymentConfiguration config = createDeploymentConfig(init);
+
+        assertEquals(expected, config.getCloseSessionsWhenUIsClosed());
+        assertEquals(30, config.getCloseSessionsWhenUIsClosedDelay());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "heartbeat-timeout,0,true", "heartbeat-timeout,-1,true",
+            "always,0,true", "heartbeat-timeout,300,false", "never,-1,false" })
+    void closeSessionsWhenUIsClosed_heartbeatsDisabled_warns(String trigger,
+            String heartbeatInterval, boolean warned) {
+        Properties init = new Properties();
+        init.put("closeSessionsWhenUIsClosed", trigger);
+        init.put(InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL,
+                heartbeatInterval);
+        DefaultDeploymentConfiguration config = createDeploymentConfig(init);
+
+        assertEquals(warned, config.getWarnings().contains(
+                DefaultDeploymentConfiguration.WARNING_CLOSE_SESSIONS_WHEN_UIS_CLOSED_WITHOUT_HEARTBEAT));
+    }
+
+    @Test
+    void closeSessionsWhenUIsClosed_unrecognizedValues_defaultsUsed() {
+        Properties init = new Properties();
+        init.put("closeSessionsWhenUIsClosed", "sometimes");
+        init.put("closeSessionsWhenUIsClosedDelay", "soon");
+        DefaultDeploymentConfiguration config = createDeploymentConfig(init);
+
+        assertEquals(SessionCloseTrigger.NEVER,
+                config.getCloseSessionsWhenUIsClosed());
+        assertEquals(60, config.getCloseSessionsWhenUIsClosedDelay());
+    }
+
+    @Test
+    void closeSessionsWhenUIsClosedDelay_belowMinimum_raisedToMinimum() {
+        Properties init = new Properties();
+        init.put("closeSessionsWhenUIsClosedDelay", "1");
+        DefaultDeploymentConfiguration config = createDeploymentConfig(init);
+
+        assertEquals(5, config.getCloseSessionsWhenUIsClosedDelay());
+    }
+
+    @Test
     void checkLockStrategy_unrecognizedValue_fallsBackToAssert() {
         Properties init = new Properties();
         init.put(InitParameters.SERVLET_PARAMETER_SESSION_LOCK_CHECK_STRATEGY,
