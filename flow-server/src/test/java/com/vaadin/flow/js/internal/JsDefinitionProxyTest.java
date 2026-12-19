@@ -1508,6 +1508,10 @@ class JsDefinitionProxyTest {
                 Arguments.of("call argument", function.getDeclaredCall(),
                         (Runnable) () -> new Element("div").executeJs("$0",
                                 function)),
+                Arguments.of("context function", function.getDeclaredCall(),
+                        (Runnable) () -> new Element("div")
+                                .executeJs(GreeterJs.class, function)
+                                .showGreeting("Hello")),
                 Arguments.of("in a list",
                         JsDefinitionProxy.findDeclaredCall(snippet),
                         (Runnable) () -> new Element("div").executeJs("$0",

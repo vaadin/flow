@@ -15,16 +15,25 @@
  */
 package com.vaadin.flow.component;
 
+import java.util.List;
+
 import org.apache.commons.lang3.SerializationUtils;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.component.internal.UIInternals;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.internal.JsFunctions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class JavaScriptInvocationTest {
     @Test
@@ -42,5 +51,23 @@ class JavaScriptInvocationTest {
         assertEquals("string", deserialized.getParameters().get(0));
         assertEquals("jsonString",
                 ((JsonNode) deserialized.getParameters().get(1)).asString());
+    }
+
+    @Test
+    void contextWithoutParameters_throws() {
+        JsCall call = new JsCall(TestJs.class, "reset", List.of());
+        JsFunction context = JsFunctions.elementProperty("$connector");
+        String expression = call.getExpression();
+
+        // Without the element to resolve the context from, the invocation
+        // could not be sent
+        assertThrows(IllegalArgumentException.class,
+                () -> new JavaScriptInvocation(call, context, expression));
+    }
+
+    @JsDefinition
+    interface TestJs extends JsInvokers {
+        @JsExpression("this.reset()")
+        void reset();
     }
 }
