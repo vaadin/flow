@@ -77,6 +77,12 @@ public class VaadinServlet extends HttpServlet {
     /**
      * Called by the servlet container to indicate to a servlet that the servlet
      * is being placed into service.
+     * <p>
+     * Subclasses that override this method must call
+     * {@code super.init(servletConfig)}. This method creates the Vaadin
+     * service, and the first Vaadin servlet initialized in a servlet context
+     * stores itself in that context. Other code, such as Spring Security
+     * request matching, finds the Vaadin service through that stored servlet.
      *
      * @param servletConfig
      *            the object containing the servlet's configuration and
@@ -145,6 +151,12 @@ public class VaadinServlet extends HttpServlet {
 
             detectFrontendMapping();
             servletInitialized();
+
+            // Integrations that only have the servlet context, such as the
+            // Spring Security request checks, find the service through this
+            // attribute. The first servlet initialized in a context is kept:
+            // the check and the store run under the servlet context lock.
+            vaadinServletContext.getAttribute(VaadinServlet.class, () -> this);
         } finally {
             CurrentInstance.clearAll();
         }
@@ -625,10 +637,13 @@ public class VaadinServlet extends HttpServlet {
         return u;
     }
 
-    /*
-     * (non-Javadoc)
-     *
-     * @see jakarta.servlet.GenericServlet#destroy()
+    /**
+     * Called by the servlet container to indicate to a servlet that the servlet
+     * is being taken out of service.
+     * <p>
+     * Subclasses that override this method must call {@code super.destroy()}.
+     * This method destroys the Vaadin service, and removes this servlet from
+     * the servlet context if {@link #init(ServletConfig)} stored it there.
      */
     @Override
     public void destroy() {
@@ -638,7 +653,26 @@ public class VaadinServlet extends HttpServlet {
                 getService().destroy();
             }
         } finally {
-            isServletInitialized = false;
+            try {
+                unregisterFromContext();
+            } finally {
+                isServletInitialized = false;
+            }
+        }
+    }
+
+    private void unregisterFromContext() {
+        // A servlet that was never initialized has no servlet context
+        if (!isServletInitialized) {
+            return;
+        }
+        // The get and the remove need not be one atomic step: other servlets
+        // only store the attribute when it is empty, so while it holds this
+        // servlet no other servlet can replace or remove it in between.
+        VaadinServletContext vaadinContext = new VaadinServletContext(
+                getServletContext());
+        if (vaadinContext.getAttribute(VaadinServlet.class) == this) {
+            vaadinContext.removeAttribute(VaadinServlet.class);
         }
     }
 
