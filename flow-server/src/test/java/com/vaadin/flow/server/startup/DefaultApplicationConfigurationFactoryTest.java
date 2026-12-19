@@ -29,6 +29,8 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import com.vaadin.experimental.CoreFeatureFlagProvider;
@@ -56,6 +58,11 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 class DefaultApplicationConfigurationFactoryTest {
+
+    // A version the token file check accepts, so that a test only fails on
+    // the rule under test
+    private static final String USABLE_NODE_VERSION = "v"
+            + FrontendUtils.MINIMUM_SUPPORTED_NODE_VERSION.getFullVersion();
 
     @TempDir
     Path temporaryFolder;
@@ -119,16 +126,19 @@ class DefaultApplicationConfigurationFactoryTest {
         assertFalse(configuration.isProductionMode());
     }
 
-    @Test
-    void create_tokenFileIsReadFromClassloader_externalStatsUrlIsReadFromTokenFile_predefinedContext()
-            throws IOException {
+    // A file that names no project folder is not from a development build,
+    // so it is read from a jar too
+    @ParameterizedTest
+    @ValueSource(strings = { "classes/", "application.jar!/" })
+    void create_tokenFileIsReadFromClassloader_externalStatsUrlIsReadFromTokenFile_predefinedContext(
+            String pathPrefix) throws IOException {
         VaadinContext context = mock(VaadinContext.class);
         VaadinConfig config = mock(VaadinConfig.class);
 
         ResourceProvider resourceProvider = mockResourceProvider(config,
                 context);
 
-        mockClassPathTokenFile(resourceProvider,
+        mockClassPathTokenFile(resourceProvider, pathPrefix,
                 "{ \"externalStatsUrl\": \"http://my.server/static/stats.json\"}");
 
         DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
@@ -189,6 +199,322 @@ class DefaultApplicationConfigurationFactoryTest {
     }
 
     @Test
+    void create_developmentModeTokenFileInsideJarForProjectNotOnThisMachine_tokenFileIsIgnored()
+            throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        // A token file written by prepare-frontend and packaged into a
+        // dependency by mistake: it points to a project folder of the machine
+        // that built the dependency, which is not on this machine, and carries
+        // the Node version used there.
+        String npmFolder = new File(temporaryFolder.toFile(), "other-project")
+                .getAbsolutePath().replace("\\", "\\\\");
+        mockJarTokenFile(resourceProvider, "addon.jar",
+                "{ \"productionMode\": false, \"npmFolder\": \"" + npmFolder
+                        + "\", \"node.version\": \"" + USABLE_NODE_VERSION
+                        + "\" }");
+
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+        ApplicationConfiguration configuration = factory.create(context);
+
+        assertNull(
+                configuration.getStringProperty(InitParameters.NODE_VERSION,
+                        null),
+                "Node version should not be read from a development mode token file inside a jar");
+        assertNull(
+                configuration.getStringProperty(FrontendUtils.PROJECT_BASEDIR,
+                        null),
+                "Project folder should not be read from a development mode token file inside a jar");
+        assertFalse(configuration.isProductionMode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void create_developmentModeTokenFileInsideJarForThisProject_tokenFileIsUsed(
+            boolean projectFolderKnown) throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        // An application packaged into a jar in development mode and run on
+        // the machine it was built on, from the jar its build wrote, while
+        // the working directory is another project
+        File projectFolder = Files
+                .createDirectory(temporaryFolder.resolve("application"))
+                .toFile();
+        File otherProject = Files
+                .createDirectory(temporaryFolder.resolve("other-project"))
+                .toFile();
+        mockJarTokenFile(resourceProvider, jarInOutputFolder(projectFolder),
+                developmentModeTokenFile(projectFolder, USABLE_NODE_VERSION));
+
+        ApplicationConfiguration configuration = factoryRunningFrom(
+                projectFolderKnown ? projectFolder : null, otherProject)
+                .create(context);
+
+        assertEquals(USABLE_NODE_VERSION,
+                configuration.getStringProperty(InitParameters.NODE_VERSION,
+                        null),
+                "A development mode token file of this project should be used");
+        assertEquals(projectFolder.getAbsolutePath(), configuration
+                .getStringProperty(FrontendUtils.PROJECT_BASEDIR, null));
+        assertFalse(configuration.isProductionMode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void create_developmentModeTokenFileInsideJarStartedFromWorkingDirectory_projectInsideItIsUsed(
+            boolean projectInsideWorkingDirectory) throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        // A multi-module build started from its root with java -jar: the
+        // class path tells nothing, the working directory is the root
+        File root = Files.createDirectory(temporaryFolder.resolve("root"))
+                .toFile();
+        File project = Files.createDirectories(
+                projectInsideWorkingDirectory ? root.toPath().resolve("app")
+                        : temporaryFolder.resolve("addon"))
+                .toFile();
+        mockJarTokenFile(resourceProvider, "application.jar",
+                developmentModeTokenFile(project, USABLE_NODE_VERSION));
+
+        ApplicationConfiguration configuration = factoryRunningFrom(null, root)
+                .create(context);
+
+        assertEquals(projectInsideWorkingDirectory ? USABLE_NODE_VERSION : null,
+                configuration.getStringProperty(InitParameters.NODE_VERSION,
+                        null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void create_developmentModeTokenFileInsideJar_workingDirectoryIsUsedOnlyWhenItIsAProject(
+            boolean workingDirectoryIsProject) throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        File workingDirectory = Files
+                .createDirectory(temporaryFolder.resolve("application"))
+                .toFile();
+        if (workingDirectoryIsProject) {
+            Files.createFile(workingDirectory.toPath().resolve("pom.xml"));
+        }
+        // A module of the build started from the working directory, read
+        // from the local repository rather than from its output folder
+        File moduleFolder = Files
+                .createDirectory(workingDirectory.toPath().resolve("module"))
+                .toFile();
+        mockJarTokenFile(resourceProvider,
+                temporaryFolder.resolve("repository/module.jar").toUri()
+                        .toString(),
+                developmentModeTokenFile(moduleFolder, USABLE_NODE_VERSION));
+
+        // The real lookups: nothing on the test class path is the output
+        // folder of a project, so the working directory decides
+        String userDir = System.getProperty("user.dir");
+        ApplicationConfiguration configuration;
+        try {
+            System.setProperty("user.dir", workingDirectory.getAbsolutePath());
+            configuration = new DefaultApplicationConfigurationFactory()
+                    .create(context);
+        } finally {
+            System.setProperty("user.dir", userDir);
+        }
+
+        assertEquals(workingDirectoryIsProject ? USABLE_NODE_VERSION : null,
+                configuration.getStringProperty(InitParameters.NODE_VERSION,
+                        null),
+                "The working directory should tell the project only when it is a project");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void create_developmentModeTokenFileInsideJarOfDependencyBuiltOnThisMachine_tokenFileIsIgnored(
+            boolean projectFolderKnown) throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        // An add-on built on this machine packages the token file of its own
+        // project, which is still there, and is read from the local
+        // repository by an application run from its project or, when
+        // packaged, from anywhere else
+        File addonFolder = Files
+                .createDirectory(temporaryFolder.resolve("addon")).toFile();
+        File applicationFolder = Files
+                .createDirectory(temporaryFolder.resolve("application"))
+                .toFile();
+        String addonJar = temporaryFolder
+                .resolve("repository/addon/1.0/addon-1.0.jar").toUri()
+                .toString();
+        mockJarTokenFile(resourceProvider, addonJar,
+                developmentModeTokenFile(addonFolder, USABLE_NODE_VERSION));
+
+        ApplicationConfiguration configuration = factoryRunningFrom(
+                projectFolderKnown ? applicationFolder : null).create(context);
+
+        assertNull(
+                configuration.getStringProperty(InitParameters.NODE_VERSION,
+                        null),
+                "Node version of another project should not be used");
+        assertNull(
+                configuration.getStringProperty(FrontendUtils.PROJECT_BASEDIR,
+                        null),
+                "Project folder of another project should not be used");
+    }
+
+    @Test
+    void create_productionModeTokenFileInsideJar_tokenFileIsUsed()
+            throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        // A packaged application, where the token file of the application
+        // itself is inside a jar
+        mockJarTokenFile(resourceProvider, "application.jar",
+                "{ \"productionMode\": true, \"externalStatsFile\": true }");
+
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+        ApplicationConfiguration configuration = factory.create(context);
+
+        assertTrue(configuration.isProductionMode());
+        assertTrue(configuration
+                .getBooleanProperty(Constants.EXTERNAL_STATS_FILE, false));
+    }
+
+    @Test
+    void create_developmentModeTokenFileInsideJarIsFoundFirst_productionModeOneIsUsed()
+            throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        String addonFolder = temporaryFolder.resolve("addon").toAbsolutePath()
+                .toString().replace("\\", "\\\\");
+        mockClassPathTokenFiles(resourceProvider, mockTokenFileUrl(
+                "addon.jar!/",
+                "{ \"productionMode\": false, \"npmFolder\": \"" + addonFolder
+                        + "\", \"externalStatsUrl\": \"http://addon/stats.json\" }"),
+                mockTokenFileUrl("application.jar!/",
+                        "{ \"productionMode\": true, \"externalStatsUrl\": \"http://application/stats.json\" }"));
+
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+        ApplicationConfiguration configuration = factory.create(context);
+
+        assertEquals("http://application/stats.json",
+                configuration.getStringProperty(Constants.EXTERNAL_STATS_URL,
+                        null),
+                "A development mode token file should be skipped for a production mode one");
+        assertTrue(configuration.isProductionMode());
+    }
+
+    @Test
+    void create_packagedApplicationWithNestedJars_tokenFileOfTheApplicationIsUsed()
+            throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        // The jar of flow-server is inside the jar of the application, so
+        // the application is packaged
+        when(resourceProvider
+                .getApplicationResource(FrontendUtils.VITE_GENERATED_CONFIG))
+                .thenReturn(new URL("file", "", -1,
+                        "/opt/app.jar!/BOOT-INF/lib/flow-server.jar!/"
+                                + FrontendUtils.VITE_GENERATED_CONFIG));
+
+        mockClassPathTokenFiles(resourceProvider, mockTokenFileUrl(
+                "/opt/app.jar!/BOOT-INF/lib/addon.jar!/",
+                "{ \"externalStatsUrl\": \"http://addon/stats.json\" }"),
+                mockTokenFileUrl("/opt/app.jar!/",
+                        "{ \"externalStatsUrl\": \"http://application/stats.json\" }"));
+
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+        ApplicationConfiguration configuration = factory.create(context);
+
+        assertEquals("http://application/stats.json",
+                configuration.getStringProperty(Constants.EXTERNAL_STATS_URL,
+                        null),
+                "The token file of the application should be used instead of the one of a dependency");
+    }
+
+    @Test
+    void create_packagedApplicationWithIgnoredTokenFile_tokenFileOfDependencyIsNotUsed()
+            throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        when(resourceProvider
+                .getApplicationResource(FrontendUtils.VITE_GENERATED_CONFIG))
+                .thenReturn(new URL("file", "", -1,
+                        "/opt/app.jar!/BOOT-INF/lib/flow-server.jar!/"
+                                + FrontendUtils.VITE_GENERATED_CONFIG));
+
+        // The file of the application is from a development build whose
+        // project is not on this machine, so it is ignored
+        String missingProject = temporaryFolder.resolve("missing")
+                .toAbsolutePath().toString().replace("\\", "\\\\");
+        mockClassPathTokenFiles(resourceProvider, mockTokenFileUrl(
+                "/opt/app.jar!/BOOT-INF/lib/addon.jar!/",
+                "{ \"productionMode\": true, \"externalStatsUrl\": \"http://addon/stats.json\" }"),
+                mockTokenFileUrl("/opt/app.jar!/",
+                        "{ \"productionMode\": false, \"npmFolder\": \""
+                                + missingProject + "\" }"));
+
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+        ApplicationConfiguration configuration = factory.create(context);
+
+        assertNull(
+                configuration.getStringProperty(Constants.EXTERNAL_STATS_URL,
+                        null),
+                "The token file of a dependency should not take the place of the ignored one of the application");
+        assertFalse(configuration.isProductionMode());
+    }
+
+    @Test
+    void create_packagedApplicationWithoutTokenFile_tokenFileOfDependencyIsUsed()
+            throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        when(resourceProvider
+                .getApplicationResource(FrontendUtils.VITE_GENERATED_CONFIG))
+                .thenReturn(new URL("file", "", -1,
+                        "/opt/app.jar!/BOOT-INF/lib/flow-server.jar!/"
+                                + FrontendUtils.VITE_GENERATED_CONFIG));
+
+        // Only a nested jar has a token file, so it is the best there is
+        mockClassPathTokenFiles(resourceProvider, mockTokenFileUrl(
+                "/opt/app.jar!/BOOT-INF/lib/addon.jar!/",
+                "{ \"productionMode\": true, \"externalStatsUrl\": \"http://addon/stats.json\" }"));
+
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+        ApplicationConfiguration configuration = factory.create(context);
+
+        assertEquals("http://addon/stats.json", configuration
+                .getStringProperty(Constants.EXTERNAL_STATS_URL, null));
+        assertTrue(configuration.isProductionMode());
+    }
+
+    @Test
     void create_nestedJarsOfSpringBoot_tokenFileOfTheApplicationIsUsed()
             throws IOException {
         VaadinContext context = mock(VaadinContext.class);
@@ -217,6 +543,24 @@ class DefaultApplicationConfigurationFactoryTest {
                 configuration.getStringProperty(Constants.EXTERNAL_STATS_URL,
                         null),
                 "The token file of the application should be used instead of the one of a dependency");
+    }
+
+    @Test
+    void create_unparseableTokenFileInsideJar_tokenFileIsIgnored()
+            throws IOException {
+        VaadinContext context = mock(VaadinContext.class);
+        VaadinConfig config = mock(VaadinConfig.class);
+        ResourceProvider resourceProvider = mockResourceProvider(config,
+                context);
+
+        mockJarTokenFile(resourceProvider, "addon.jar", "not json at all");
+
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+        ApplicationConfiguration configuration = factory.create(context);
+
+        assertFalse(configuration.isProductionMode());
+        assertFalse(Collections.list(configuration.getPropertyNames())
+                .contains(Constants.EXTERNAL_STATS_URL));
     }
 
     @Test
@@ -299,10 +643,54 @@ class DefaultApplicationConfigurationFactoryTest {
         }
     }
 
+    private static String developmentModeTokenFile(File projectFolder,
+            String nodeVersion) {
+        return "{ \"productionMode\": false, \"npmFolder\": \""
+                + projectFolder.getAbsolutePath().replace("\\", "\\\\")
+                + "\", \"node.version\": \"" + nodeVersion + "\" }";
+    }
+
+    private static String jarInOutputFolder(File projectFolder) {
+        return new File(projectFolder, "target/application.jar").toURI()
+                .toString();
+    }
+
+    private static DefaultApplicationConfigurationFactory factoryRunningFrom(
+            File classpathProjectFolder) {
+        return factoryRunningFrom(classpathProjectFolder, null);
+    }
+
+    private static DefaultApplicationConfigurationFactory factoryRunningFrom(
+            File classpathProjectFolder, File workingDirectoryProjectFolder) {
+        return new DefaultApplicationConfigurationFactory() {
+            @Override
+            File getClasspathProjectFolder() {
+                return classpathProjectFolder;
+            }
+
+            @Override
+            File getWorkingDirectoryProjectFolder() {
+                return workingDirectoryProjectFolder;
+            }
+        };
+    }
+
     private void mockClassPathTokenFile(ResourceProvider resourceProvider,
             String content) throws IOException, MalformedURLException {
-        mockClassPathTokenFiles(resourceProvider,
-                mockTokenFileUrl("foo.jar!/", content));
+        mockClassPathTokenFile(resourceProvider, "foo.jar!/", content);
+    }
+
+    private void mockJarTokenFile(ResourceProvider resourceProvider,
+            String jarName, String content) throws IOException {
+        mockClassPathTokenFile(resourceProvider, jarName + "!/", content);
+    }
+
+    private void mockClassPathTokenFile(ResourceProvider resourceProvider,
+            String pathPrefix, String content) throws IOException {
+        when(resourceProvider
+                .getApplicationResources(VAADIN_SERVLET_RESOURCES + TOKEN_FILE))
+                .thenReturn(Collections
+                        .singletonList(mockTokenFileUrl(pathPrefix, content)));
     }
 
     private void mockClassPathTokenFiles(ResourceProvider resourceProvider,
