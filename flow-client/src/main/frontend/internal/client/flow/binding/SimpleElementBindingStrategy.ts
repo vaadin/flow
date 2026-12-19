@@ -72,7 +72,7 @@ import type { BindingStrategy } from './BindingStrategy';
 import { Debouncer } from './Debouncer';
 import { bindServerEventHandlerNames } from './ServerEventHandlerBinder';
 import { Console } from '../../Console';
-import { decodeCopyWithTypeInfo, evaluateDeclaredSnippet } from '../util/ClientJsonCodec';
+import { decodeCopyWithTypeInfo } from '../util/ClientJsonCodec';
 import { describeMissingFunction, findDeclaredSnippet } from '../util/DeclaredJavaScript';
 import { createPropertyPathExpression } from '../util/PropertyPathExpression';
 
@@ -1506,9 +1506,10 @@ function updateAttributeValue(
  * sent. If the server has removed that node since, the function gets null for
  * it, and the event is still sent.
  *
- * If the bundle has no function for the snippet, the error goes to the console
- * and the value is null, so the event is still sent for the other entries of
- * the listener.
+ * If the bundle has no function for the snippet, or a module that the snippet
+ * imports is not loaded, the value is null, so the event is still sent for the
+ * other entries of the listener. The error is reported as an uncaught error,
+ * also in production mode, once per function rather than on every event.
  *
  * A snippet can have a side effect, `preventDefault` or `stopPropagation`. Then
  * the method of the event is called only if the value is truthy. This way, the
@@ -1520,19 +1521,26 @@ function updateAttributeValue(
  */
 function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Event, element: Element): unknown {
   const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION];
-  if (findDeclaredSnippet(functionId) === undefined) {
-    // Checked here, because the value that evaluateDeclaredSnippet returns
-    // for a missing function throws when it is called, inside the handler
-    // of the DOM event
-    Console.error(describeMissingFunction(functionId));
+  // Evaluated here rather than with evaluateDeclaredSnippet, whose value for
+  // a missing function or module throws when it is called, inside the
+  // handler of the DOM event
+  const declared = findDeclaredSnippet(functionId);
+  if (declared === undefined) {
+    reportSnippetErrorOnce(functionId, new Error(describeMissingFunction(functionId)));
     return null;
   }
 
   const captures = (settings[JsonConstants.EVENT_SETTINGS_CAPTURES] ?? []).map((capture) =>
     decodeCopyWithTypeInfo(tree, capture)
   );
-  const snippet = evaluateDeclaredSnippet(functionId, captures);
-  const value = (snippet as EventExpression)(event, element);
+  let snippet: EventExpression;
+  try {
+    snippet = declared(...captures) as EventExpression;
+  } catch (error) {
+    reportSnippetErrorOnce(functionId, error);
+    return null;
+  }
+  const value = snippet(event, element);
 
   const sideEffect = settings[JsonConstants.EVENT_SETTINGS_SIDE_EFFECT];
   if (value && (sideEffect === 'preventDefault' || sideEffect === 'stopPropagation')) {
@@ -1542,6 +1550,26 @@ function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Even
     return getClosestStateNodeIdToDomNode(tree, value, functionId);
   }
   return value;
+}
+
+/**
+ * The ids of the declared snippets of event listeners whose error has been
+ * reported, so that an event fired often, such as `mousemove`, does not report
+ * it on every event.
+ */
+const reportedSnippetErrors = new Set<string>();
+
+/**
+ * Reports the error of a declared snippet of an event listener once per
+ * function. It is reported as an uncaught error, like an error thrown by the
+ * JavaScript of the snippet. So it also reaches the browser console in
+ * production mode, where Console.error logs nothing.
+ */
+function reportSnippetErrorOnce(functionId: string, error: unknown): void {
+  if (!reportedSnippetErrors.has(functionId)) {
+    reportedSnippetErrors.add(functionId);
+    Console.reportStacktrace(error);
+  }
 }
 
 /**

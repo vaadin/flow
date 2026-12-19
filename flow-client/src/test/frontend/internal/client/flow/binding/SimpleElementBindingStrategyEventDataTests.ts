@@ -1,4 +1,5 @@
 import { expect } from '@open-wc/testing';
+import sinon from 'sinon';
 import { Reactive } from '../../../../../../main/frontend/internal/client/flow/reactive/Reactive';
 import { type CollectingTree, makeCollectingTree } from '../bindingTestHelpers';
 import { NodeFeatures } from '../../../../../../main/frontend/internal/flow/internal/nodefeature/NodeFeatures';
@@ -6,6 +7,7 @@ import { NodeProperties } from '../../../../../../main/frontend/internal/flow/in
 import { StateNode } from '../../../../../../main/frontend/internal/client/flow/StateNode';
 import { bind } from '../../../../../../main/frontend/internal/client/flow/binding/Binder';
 import { JsonConstants } from '../../../../../../main/frontend/internal/flow/shared/JsonConstants';
+import { Console } from '../../../../../../main/frontend/internal/client/Console';
 
 // com.vaadin.flow.shared.JsonConstants.MAP_STATE_NODE_EVENT_DATA
 const MAP_STATE_NODE_EVENT_DATA = ']';
@@ -77,6 +79,23 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
       .getProperty('click')
       .setValue(value as unknown as string);
     Reactive.flush();
+  }
+
+  // Clicks the element the given number of times in production mode, where
+  // Console.error logs nothing, and returns the values that were reported
+  // through Console.reportStacktrace meanwhile.
+  function clickCollectingReportedErrors(times: number): unknown[] {
+    const reportStacktrace = sinon.stub(Console, 'reportStacktrace');
+    Console.setProductionMode(true);
+    try {
+      for (let i = 0; i < times; i++) {
+        element.click();
+      }
+    } finally {
+      Console.setProductionMode(false);
+      reportStacktrace.restore();
+    }
+    return reportStacktrace.args.map(([error]) => error);
   }
 
   // Adds a bound child element, so that the DOM subtree has more than one node
@@ -445,12 +464,41 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     expect(harness.collectedEventData[0]).to.deep.equal({ '@first': true, '@second': false });
   });
 
-  it('sends null for a declared snippet missing from the bundle and still sends the event', () => {
+  it('sends null for a declared snippet missing from the bundle and still sends the event, reporting once', () => {
     bindWithClickSettings({ 'event.type': false, '@missing': { f: 'missing-fn-id', d: false } });
+    const errors = clickCollectingReportedErrors(2);
 
-    element.click();
+    expect(errors).to.have.length(1);
+    expect(errors[0]).to.be.instanceOf(Error);
+    expect((errors[0] as Error).message).to.contain('No JavaScript in the bundle for missing-fn-id');
+    expect(harness.collectedEventData).to.deep.equal([
+      { 'event.type': 'click', '@missing': null },
+      { 'event.type': 'click', '@missing': null }
+    ]);
+  });
 
-    expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@missing': null });
+  it('sends null for a declared snippet whose module is not loaded and still sends the event, reporting once per snippet', () => {
+    // As the bundle generates a snippet that imports a module no chunk registered
+    const formatError = new Error('./format.js is not loaded');
+    const otherError = new Error('./other.js is not loaded');
+    snippets()['unloaded-module-fn-id'] = () => {
+      throw formatError;
+    };
+    snippets()['other-unloaded-module-fn-id'] = () => {
+      throw otherError;
+    };
+    bindWithClickSettings({
+      'event.type': false,
+      '@format': { f: 'unloaded-module-fn-id', d: false },
+      '@other': { f: 'other-unloaded-module-fn-id', d: false }
+    });
+    const errors = clickCollectingReportedErrors(2);
+
+    expect(errors).to.have.ordered.members([formatError, otherError]);
+    expect(harness.collectedEventData).to.deep.equal([
+      { 'event.type': 'click', '@format': null, '@other': null },
+      { 'event.type': 'click', '@format': null, '@other': null }
+    ]);
   });
 
   it('runs expressions and declared snippets of the same listener', () => {
