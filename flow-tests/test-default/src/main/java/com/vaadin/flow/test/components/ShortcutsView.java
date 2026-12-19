@@ -18,10 +18,12 @@ package com.vaadin.flow.test.components;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.Key;
 import com.vaadin.flow.component.KeyModifier;
 import com.vaadin.flow.component.ShortcutRegistration;
 import com.vaadin.flow.component.Shortcuts;
+import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Input;
@@ -169,16 +171,15 @@ public class ShortcutsView extends Div {
 
                 }, Key.KEY_G, KeyModifier.ALT);
 
-        // clickShortcutAllowsKeyDefaults
+        // clickShortcutAllowsKeyDefaults: the inputs send their value only on
+        // change, which the browser fires for an Enter it is allowed to handle
         Div wrapper1 = new Div();
         Div wrapper2 = new Div();
-        final Input clickInput1 = new Input();
-        clickInput1.setType("text");
-        clickInput1.setId("click-input-1");
+        final ChangeSyncedInput clickInput1 = new ChangeSyncedInput(
+                "click-input-1");
 
-        final Input clickInput2 = new Input();
-        clickInput2.setType("text");
-        clickInput2.setId("click-input-2");
+        final ChangeSyncedInput clickInput2 = new ChangeSyncedInput(
+                "click-input-2");
 
         NativeButton clickButton1 = new NativeButton("CB1",
                 event -> actual.setValue("click: " + clickInput1.getValue()));
@@ -198,13 +199,11 @@ public class ShortcutsView extends Div {
 
         // clickShortcutWithMultipleListenOnAllowsKeyDefaults
         Div wrapper3 = new Div();
-        final Input clickInput3 = new Input();
-        clickInput3.setType("text");
-        clickInput3.setId("click-input-3");
+        final ChangeSyncedInput clickInput3 = new ChangeSyncedInput(
+                "click-input-3");
 
-        final Input clickInput4 = new Input();
-        clickInput4.setType("text");
-        clickInput4.setId("click-input-4");
+        final ChangeSyncedInput clickInput4 = new ChangeSyncedInput(
+                "click-input-4");
 
         NativeButton clickButton3 = new NativeButton("CB3",
                 event -> actual.setValue("click3: " + clickInput3.getValue()
@@ -216,17 +215,14 @@ public class ShortcutsView extends Div {
         add(wrapper3);
 
         Div wrapper4 = new Div();
-        final Input clickInput5 = new Input();
-        clickInput5.setType("text");
-        clickInput5.setId("click-input-5");
+        final ChangeSyncedInput clickInput5 = new ChangeSyncedInput(
+                "click-input-5");
 
-        final Input clickInput6 = new Input();
-        clickInput6.setType("text");
-        clickInput6.setId("click-input-6");
+        final ChangeSyncedInput clickInput6 = new ChangeSyncedInput(
+                "click-input-6");
 
-        final Input clickInput7 = new Input();
-        clickInput7.setType("text");
-        clickInput7.setId("click-input-7");
+        final ChangeSyncedInput clickInput7 = new ChangeSyncedInput(
+                "click-input-7");
 
         NativeButton clickButton4 = new NativeButton("CB4",
                 event -> actual.setValue("click4: " + clickInput5.getValue()
@@ -280,5 +276,24 @@ public class ShortcutsView extends Div {
                 () -> actual.setValue("" + oCounter.get() + oShiftCounter.get()
                         + oAltCounter.incrementAndGet()),
                 Key.KEY_O, KeyModifier.ALT);
+    }
+
+    /**
+     * A text input that sends its value only on the {@code change} event and,
+     * unlike {@link Input}, not before a keyboard shortcut.
+     */
+    @Tag(Tag.INPUT)
+    private static class ChangeSyncedInput extends Component {
+
+        ChangeSyncedInput(String id) {
+            setId(id);
+            getElement().setAttribute("type", "text");
+            getElement().addPropertyChangeListener("value", "change", event -> {
+            });
+        }
+
+        String getValue() {
+            return getElement().getProperty("value", "");
+        }
     }
 }
