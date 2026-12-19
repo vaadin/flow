@@ -55,6 +55,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.PwaConfiguration;
@@ -646,8 +647,8 @@ class BuildFrontendUtilTest {
                     "Exception should list all commercial products but "
                             + product + " is missing"));
             assertTrue(
-                    exception.getMessage()
-                            .contains(InitParameters.COMMERCIAL_WITH_BANNER),
+                    exception.getMessage().contains(
+                            BuildTimeProperties.COMMERCIAL_WITH_BANNER),
                     "Expected exception message to suggest usage of commercial banner build");
             assertFalse(adapter.frontendOutputDirectory().exists(),
                     "Expected output directory to be deleted but was not");
@@ -731,7 +732,9 @@ class BuildFrontendUtilTest {
             assertTrue(message.contains("provided"),
                     "Expected message to mention provided scope for add-on authors but was: "
                             + message);
-            assertTrue(message.contains(InitParameters.COMMERCIAL_WITH_BANNER),
+            assertTrue(
+                    message.contains(
+                            BuildTimeProperties.COMMERCIAL_WITH_BANNER),
                     "Expected message to still suggest the commercial banner build but was: "
                             + message);
             assertFalse(adapter.frontendOutputDirectory().exists(),

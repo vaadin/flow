@@ -47,6 +47,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
@@ -841,7 +842,7 @@ public class BuildFrontendUtil {
                             the '%2$s' property of the Maven or Gradle plugin
                             or run the build with the '-Dvaadin.%2$s' system parameter
                             """,
-                    productsList, InitParameters.COMMERCIAL_WITH_BANNER);
+                    productsList, BuildTimeProperties.COMMERCIAL_WITH_BANNER);
         }
         return String.format(
                 """
@@ -882,7 +883,7 @@ public class BuildFrontendUtil {
                            Please also report the issue to the add-on author — add-ons should declare 'com.vaadin:vaadin' with 'provided' scope
                            in Maven or 'compileOnly' in Gradle so it is never leaked transitively to consumers.
                         """,
-                productsList, InitParameters.COMMERCIAL_WITH_BANNER);
+                productsList, BuildTimeProperties.COMMERCIAL_WITH_BANNER);
     }
 
     private static void invalidateOutput(Product component, File outputFolder) {
@@ -1052,7 +1053,7 @@ public class BuildFrontendUtil {
             buildInfo.remove(FRONTEND_EXTRA_EXTENSIONS);
             buildInfo.remove(InitParameters.SERVLET_PARAMETER_ENABLE_PNPM);
             buildInfo.remove(InitParameters.SERVLET_PARAMETER_ENABLE_BUN);
-            buildInfo.remove(InitParameters.CI_BUILD);
+            buildInfo.remove(BuildTimeProperties.CI_BUILD);
             buildInfo.remove(InitParameters.REQUIRE_HOME_NODE_EXECUTABLE);
             buildInfo.remove(InitParameters.NODE_FOLDER);
             buildInfo.remove(

@@ -19,6 +19,7 @@ import java.io.File
 import java.io.Serializable
 import javax.inject.Inject
 import com.vaadin.flow.internal.StringUtil
+import com.vaadin.flow.server.BuildTimeProperties
 import com.vaadin.flow.server.Constants
 import com.vaadin.flow.server.InitParameters
 import com.vaadin.flow.server.frontend.FrontendTools
@@ -652,7 +653,7 @@ public class PluginEffectiveConfiguration(
 
     public val ciBuild: Provider<Boolean> = extension.ciBuild
         .convention(false)
-        .overrideWithSystemPropertyFlag(project, InitParameters.CI_BUILD)
+        .overrideWithSystemPropertyFlag(project, BuildTimeProperties.CI_BUILD)
 
     public val skipDevBundleBuild: Property<Boolean> =
         extension.skipDevBundleBuild
@@ -663,7 +664,7 @@ public class PluginEffectiveConfiguration(
             .convention(false)
             .overrideWithSystemPropertyFlag(
                 project,
-                InitParameters.FORCE_PRODUCTION_BUILD
+                BuildTimeProperties.FORCE_PRODUCTION_BUILD
             )
 
     public val reuseProductionBundle: Provider<Boolean> =
@@ -733,7 +734,7 @@ public class PluginEffectiveConfiguration(
         extension.commercialWithBanner.convention(false)
             .overrideWithSystemPropertyFlag(
                 project,
-                "vaadin.${InitParameters.COMMERCIAL_WITH_BANNER}"
+                "vaadin.${BuildTimeProperties.COMMERCIAL_WITH_BANNER}"
             )
 
     public val toolsSettings: Provider<FrontendToolsSettings> = npmFolder.map {
