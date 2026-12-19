@@ -426,8 +426,34 @@ codec itself: the wrapper keys above, and any other `@v-` key is rejected
 outright. The codec tells its own node references apart from user data by
 type, not by key: while encoding, `JacksonUtils.NodeSerializer` writes a
 node as an embedded `NodeReference` that only the codec turns into
-`@v-node`. A new wrapper type has to be added to both codecs at once,
-under a new `@v-` key.
+`@v-node`. Declared snippets follow the same rule: a `JsSnippet` or
+`JsFunction` that server code puts into a JSON parameter with `putPOJO`,
+or into a map, a list or a bean, is written as an unescaped `@v-fn` with
+its id and captures, so a library configuration can carry functions at
+nested paths. While encoding, `JacksonUtils.SnippetSerializer` writes a
+snippet as an embedded POJO, as for a node. Only a snippet declared by a
+`@JsDefinition` qualifies, and any other snippet in such a place, such as
+a `JsFunction` with a body, fails to encode. Parsing JSON text never
+creates a POJO, so data can not produce this marker. This applies only to
+parameters of JavaScript calls, not to property values. Elsewhere, such
+as in the JSON text of a tree, Jackson writes a function or a declared
+snippet as the JSON the client gets for it, as data. The session can be
+serialized while such a tree is still kept on the server: by a call that
+waits for its response or for a detached element to be attached, by an
+initializer that runs again on each attach, or by a snippet that either of
+them holds. Java serialization writes a JSON tree as JSON text, which
+would turn the snippet into `{}`, or fail for a POJO such as an element.
+So the three holders of call arguments, `JavaScriptInvocation` for its
+parameters, `JsCall` for its arguments and `JsFunction` for its captures,
+write them with `JacksonCodec.toSerializableArguments`: a JSON argument
+that holds a snippet, an element or a component becomes plain Java maps
+and lists that keep those objects, also inside the array of a variadic
+call such as `callJsFunction`, and is turned back into a tree when read.
+Any other POJO in it is written as JSON text, as before, since it can hold
+values that Java serialization can not write. This covers an argument
+itself, not a JSON tree inside a `Map` or a bean, where Java
+serialization still writes the tree as JSON text. A new wrapper type has
+to be added to both codecs at once, under a new `@v-` key.
 
 ### Client side
 

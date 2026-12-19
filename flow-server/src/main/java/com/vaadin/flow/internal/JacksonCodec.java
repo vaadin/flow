@@ -16,10 +16,16 @@
 package com.vaadin.flow.internal;
 
 import java.io.Serializable;
+import java.lang.reflect.Array;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
+import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.SerializableString;
 import tools.jackson.core.type.TypeReference;
@@ -37,6 +43,7 @@ import tools.jackson.databind.util.RawValue;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.dom.Node;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsSnippet;
@@ -81,10 +88,10 @@ public class JacksonCodec {
 
     /**
      * Serialization attribute that makes {@link JacksonUtils.NodeSerializer}
-     * write an attached node into the JSON tree as a {@link NodeReference}
-     * instead of its wire format, so that
-     * {@link #prefixUserKeys(JsonNode, boolean)} can tell it apart from user
-     * data.
+     * write an attached node into the JSON tree as a {@link NodeReference}, and
+     * {@link JacksonUtils.SnippetSerializer} write a snippet as itself, instead
+     * of their wire format, so that {@link #prefixUserKeys(JsonNode, boolean)}
+     * can tell it apart from user data.
      */
     static final Object NODE_REFERENCES = new Object();
 
@@ -111,7 +118,10 @@ public class JacksonCodec {
      * by Jackson serialization with custom serializers for {@link Component}
      * and Node types. Object keys of user data that start with {@code @} are
      * prefixed with another {@code @} so that they cannot be confused with the
-     * internal data types.
+     * internal data types. A declared {@link JsSnippet} held in a
+     * {@link POJONode} of a JSON tree is encoded as a function, the same as a
+     * snippet given as the value itself; any other snippet in a JSON tree is
+     * refused.
      * <p>
      * The given value is never modified. When it is a {@link JsonNode}, its
      * objects and arrays are always copied, so the returned JSON never is or
@@ -227,13 +237,21 @@ public class JacksonCodec {
      * value ({@link ObjectNode#putRawValue} or a property annotated with
      * {@code @JsonRawValue}), or is a node reference written because of
      * {@link #NODE_REFERENCES}.
+     * <p>
+     * A snippet declared by a {@code JsDefinition} is written as a function
+     * marker, so that a configuration built as a JSON tree can carry functions
+     * at nested paths. This is safe because only server code can put a POJO
+     * into a JSON tree, and parsing JSON text never creates one. Only declared
+     * snippets qualify: they name a function of the bundle, so a function body
+     * never reaches the client this way.
      *
      * @param node
      *            the POJO node
      * @return the JSON to send instead of the POJO
      * @throws IllegalArgumentException
-     *             if a raw value is not valid JSON, or the POJO can not be
-     *             turned into JSON
+     *             if a raw value is not valid JSON, the POJO is a snippet that
+     *             is not declared by a {@code JsDefinition}, or the POJO can
+     *             not be turned into JSON
      */
     private static JsonNode prefixPojoKeys(POJONode node) {
         Object pojo = node.getPojo();
@@ -244,6 +262,15 @@ public class JacksonCodec {
             ObjectNode obj = mapper.createObjectNode();
             obj.put("@v-node", reference.nodeId());
             return obj;
+        } else if (pojo instanceof JsSnippet snippet) {
+            JsCall declaredCall = JsDefinitionProxy.findDeclaredCall(snippet);
+            if (declaredCall == null) {
+                throw new IllegalArgumentException(
+                        "Only a snippet declared by a JsDefinition can be put "
+                                + "into a JSON parameter, got "
+                                + pojo.getClass().getName());
+            }
+            return encodeDeclaredSnippet(declaredCall);
         } else if (pojo instanceof RawValue raw) {
             JsonNode parsed;
             try {
@@ -548,6 +575,161 @@ public class JacksonCodec {
         Objects.requireNonNull(typeReference, "Type reference cannot be null");
         return decodeAs(json, JacksonUtils.getMapper().getTypeFactory()
                 .constructType(typeReference));
+    }
+
+    /*
+     * Java serialization writes a JSON tree as JSON text, which turns a Java
+     * object that server code put into it with putPOJO, such as a declared
+     * snippet, into plain data. The arguments of a JavaScript call can be kept
+     * in the session, by a call that waits for its element, an initializer that
+     * runs again on each attach, or a snippet held by either, so they are
+     * written with these methods: a JSON argument with such an object becomes
+     * nested maps and lists, which keep the object, and is turned back into a
+     * tree when read.
+     */
+
+    /**
+     * A JSON argument as nested maps, lists, value nodes and
+     * {@link SerializedPojo} values.
+     */
+    private record SerializedTree(Object value) implements Serializable {
+    }
+
+    private record SerializedPojo(Serializable value) implements Serializable {
+    }
+
+    private record SerializedArray(Class<?> componentType,
+            List<@Nullable Object> items) implements Serializable {
+    }
+
+    /**
+     * Converts the arguments of a JavaScript call to values that Java
+     * serialization writes without losing the Java objects in a JSON argument,
+     * also inside the array of a variadic call. Use
+     * {@link #fromSerializableArguments(List)} to convert them back.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param arguments
+     *            the arguments of the call, not <code>null</code>
+     * @return a serializable copy of the arguments
+     */
+    public static List<@Nullable Object> toSerializableArguments(
+            List<? extends @Nullable Object> arguments) {
+        ArrayList<@Nullable Object> serialized = new ArrayList<>(
+                arguments.size());
+        for (Object argument : arguments) {
+            serialized.add(toSerializableArgument(argument));
+        }
+        return serialized;
+    }
+
+    /**
+     * Converts arguments written with {@link #toSerializableArguments(List)}
+     * back to the arguments of the call.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param arguments
+     *            the arguments as read, not <code>null</code>
+     * @return the arguments of the call
+     */
+    public static List<@Nullable Object> fromSerializableArguments(
+            List<? extends @Nullable Object> arguments) {
+        ArrayList<@Nullable Object> deserialized = new ArrayList<>(
+                arguments.size());
+        for (Object argument : arguments) {
+            deserialized.add(fromSerializableArgument(argument));
+        }
+        return deserialized;
+    }
+
+    private static @Nullable Object toSerializableArgument(
+            @Nullable Object argument) {
+        if (!needsConversion(argument)) {
+            // Kept as it is, so that Java serialization keeps it the same
+            // object as where else it is referenced, such as an array that the
+            // caller changes later
+            return argument;
+        } else if (argument instanceof Object[] array) {
+            return new SerializedArray(array.getClass().getComponentType(),
+                    toSerializableArguments(Arrays.asList(array)));
+        }
+        return new SerializedTree(toPlain((JsonNode) argument));
+    }
+
+    private static @Nullable Object fromSerializableArgument(
+            @Nullable Object argument) {
+        if (argument instanceof SerializedTree(Object value)) {
+            return toTree(value);
+        } else if (argument instanceof SerializedArray(var componentType, var arrayItems)) {
+            Object[] items = (Object[]) Array.newInstance(componentType,
+                    arrayItems.size());
+            for (int i = 0; i < items.length; i++) {
+                items[i] = fromSerializableArgument(arrayItems.get(i));
+            }
+            return items;
+        }
+        return argument;
+    }
+
+    private static boolean needsConversion(@Nullable Object argument) {
+        if (argument instanceof JsonNode json) {
+            return hasKeptPojo(json);
+        } else if (argument instanceof Object[] array) {
+            return Arrays.stream(array).anyMatch(JacksonCodec::needsConversion);
+        }
+        return false;
+    }
+
+    private static boolean hasKeptPojo(JsonNode node) {
+        return node instanceof POJONode pojo ? isKept(pojo.getPojo())
+                : node.valueStream().anyMatch(JacksonCodec::hasKeptPojo);
+    }
+
+    /**
+     * Checks whether a POJO in a JSON argument is kept as the Java object when
+     * written: a snippet, which is sent as a function, and an element or
+     * component, which is sent as a reference to its DOM node. Any other POJO
+     * is written as JSON text, as Java serialization does for a JSON tree,
+     * since it may hold values that Java serialization can not write.
+     */
+    private static boolean isKept(@Nullable Object pojo) {
+        return (pojo instanceof JsSnippet || pojo instanceof Node<?>
+                || pojo instanceof Component) && pojo instanceof Serializable;
+    }
+
+    private static Object toPlain(JsonNode node) {
+        if (node instanceof ObjectNode object) {
+            Map<String, Object> properties = new LinkedHashMap<>();
+            object.properties().forEach(property -> properties
+                    .put(property.getKey(), toPlain(property.getValue())));
+            return properties;
+        } else if (node instanceof ArrayNode array) {
+            return array.valueStream().map(JacksonCodec::toPlain)
+                    .collect(Collectors.toCollection(ArrayList::new));
+        } else if (node instanceof POJONode pojo && isKept(pojo.getPojo())) {
+            return new SerializedPojo((Serializable) pojo.getPojo());
+        }
+        // Any other value, including any other POJO, which Java serialization
+        // writes as before
+        return node;
+    }
+
+    private static JsonNode toTree(Object plain) {
+        if (plain instanceof Map<?, ?> properties) {
+            ObjectNode object = JacksonUtils.createObjectNode();
+            properties.forEach(
+                    (key, value) -> object.set((String) key, toTree(value)));
+            return object;
+        } else if (plain instanceof List<?> items) {
+            ArrayNode array = JacksonUtils.createArrayNode();
+            items.forEach(item -> array.add(toTree(item)));
+            return array;
+        } else if (plain instanceof SerializedPojo(Serializable value)) {
+            return JacksonUtils.getMapper().getNodeFactory().pojoNode(value);
+        }
+        return (JsonNode) plain;
     }
 
 }

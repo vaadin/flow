@@ -15,12 +15,16 @@
  */
 package com.vaadin.flow.dom;
 
+import java.io.Serial;
+import java.io.Serializable;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
+import com.fasterxml.jackson.annotation.JsonValue;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.internal.JacksonCodec;
@@ -207,6 +211,19 @@ public final class JsFunction implements JsSnippet {
     }
 
     /**
+     * Gets the JSON that Jackson writes for this function, such as in the JSON
+     * text of a tree that holds it: the function as the client gets it. Not the
+     * properties of the function, since a declared function has no body to
+     * read.
+     *
+     * @return the function as the client gets it
+     */
+    @JsonValue
+    private JsonNode toJson() {
+        return JacksonCodec.encodeWithTypeInfo(this);
+    }
+
+    /**
      * Returns a copy of this function that declares the given names as
      * positional runtime arguments. The materialised function accepts these
      * arguments at call time, and the body references them by name.
@@ -335,5 +352,31 @@ public final class JsFunction implements JsSnippet {
 
     private @Nullable String getFunctionId() {
         return declaredCall == null ? null : declaredCall.getFunctionId();
+    }
+
+    /**
+     * Writes the function so that a JSON capture keeps the Java objects that
+     * server code put into it, such as a declared snippet, since a function can
+     * be kept in the session by an initializer or a call that waits.
+     *
+     * @return the serialized form of the function
+     */
+    @Serial
+    private Object writeReplace() {
+        return new SerializedFunction(body, declaredCall,
+                JacksonCodec.toSerializableArguments(captures), argumentNames);
+    }
+
+    private record SerializedFunction(@Nullable String body,
+            @Nullable JsCall declaredCall, List<@Nullable Object> captures,
+            List<String> argumentNames) implements Serializable {
+
+        @Serial
+        private Object readResolve() {
+            return new JsFunction(body, declaredCall,
+                    Collections.unmodifiableList(
+                            JacksonCodec.fromSerializableArguments(captures)),
+                    argumentNames);
+        }
     }
 }
