@@ -27,11 +27,15 @@ import java.util.Set;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonRawValue;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JacksonSerializable;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.NumericNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -346,6 +350,28 @@ class JacksonCodecTest {
     }
 
     @Test
+    void encodeWithTypeInfo_jsonWithSerializableRawValue_keysPrefixed() {
+        ObjectNode json = objectMapper.createObjectNode();
+        json.putRawValue("raw",
+                new RawValue(new WritesJson("{\"@v-node\":1}")));
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(json);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.putObject("raw").put("@@v-node", 1);
+        assertJsonEquals(expected, encoded);
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsonWithPojoWrittenAsItself_throws() {
+        ObjectNode json = objectMapper.createObjectNode();
+        json.putPOJO("pojo", new WritesItself());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.encodeWithTypeInfo(json));
+    }
+
+    @Test
     void encodeWithTypeInfo_mapWithDetachedElement_elementNull() {
         Map<String, Object> map = new HashMap<>();
         map.put("@element", ElementFactory.createDiv());
@@ -360,6 +386,38 @@ class JacksonCodecTest {
         @JsonProperty("@v-node")
         public int node = 7;
         public String name = "bean";
+    }
+
+    private static class WritesJson extends JacksonSerializable.Base {
+        private final String json;
+
+        private WritesJson(String json) {
+            this.json = json;
+        }
+
+        @Override
+        public void serialize(JsonGenerator gen, SerializationContext ctxt) {
+            gen.writeRawValue(json);
+        }
+
+        @Override
+        public void serializeWithType(JsonGenerator gen,
+                SerializationContext ctxt, TypeSerializer typeSer) {
+            serialize(gen, ctxt);
+        }
+    }
+
+    private static class WritesItself extends JacksonSerializable.Base {
+        @Override
+        public void serialize(JsonGenerator gen, SerializationContext ctxt) {
+            gen.writeEmbeddedObject(this);
+        }
+
+        @Override
+        public void serializeWithType(JsonGenerator gen,
+                SerializationContext ctxt, TypeSerializer typeSer) {
+            serialize(gen, ctxt);
+        }
     }
 
     public static class BeanWithRawJson {
