@@ -90,6 +90,22 @@ public interface PluginAdapterBuild extends PluginAdapterBase {
     boolean forceProductionBuild();
 
     /**
+     * Setting this to {@code true} makes the production build use the
+     * production bundle it already has, the pre-compiled one or the one of the
+     * project, and never build one. The build fails when the application needs
+     * a new bundle for anything other than JavaScript of {@code @JsDefinition}
+     * interfaces, event data and event filters that can be sent to the browser
+     * as a string. The application then does not start with a Content Security
+     * Policy mode other than {@code off}.
+     *
+     * @return {@code true} to never build a production bundle, {@code false} by
+     *         default
+     */
+    default boolean reuseProductionBundle() {
+        return false;
+    }
+
+    /**
      * Setting this to {@code false} will skip compression of the bundle.
      * {@code true} by default.
      *

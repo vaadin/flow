@@ -389,6 +389,31 @@ class DefaultDeploymentConfigurationTest {
         assertEquals(expected, config.getContentSecurityPolicyMode());
     }
 
+    @ParameterizedTest
+    @CsvSource({ "true, warn, true", "true, strict, true", "true, off, false",
+            // Development mode does not run what the build reused
+            "false, strict, false" })
+    void contentSecurityPolicyMode_builtToReuseTheBundle_refusedUnlessOff(
+            boolean productionMode, String mode, boolean refused) {
+        Properties init = new Properties();
+        init.put(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
+                String.valueOf(productionMode));
+        init.put(InitParameters.CONTENT_SECURITY_POLICY, mode);
+        init.put(InitParameters.REUSE_PRODUCTION_BUNDLE, "true");
+
+        if (refused) {
+            IllegalStateException exception = assertThrows(
+                    IllegalStateException.class,
+                    () -> createDeploymentConfig(init));
+            assertTrue(exception.getMessage()
+                    .contains(InitParameters.REUSE_PRODUCTION_BUNDLE)
+                    && exception.getMessage().contains("'" + mode + "'"),
+                    exception.getMessage());
+        } else {
+            createDeploymentConfig(init);
+        }
+    }
+
     @Test
     void contentSecurityPolicyMode_unrecognizedValue_throws() {
         Properties init = new Properties();

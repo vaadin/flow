@@ -341,7 +341,9 @@ public class ComponentEventBus implements Serializable {
                             .concat(bundledEventData.stream(),
                                     bundledFilter ? Stream.of(filter)
                                             : Stream.empty())
-                            .map(BundledEventData::getFunctionId).toList());
+                            .map(BundledEventData::getFunctionId).toList(),
+                    // Event data and filters get no imports
+                    true);
         }
         if (bundledFilter) {
             ElementListenerMap.setBundledFilter(registration, filter);

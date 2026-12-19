@@ -183,6 +183,12 @@ public class AbstractConfigurationFactory implements Serializable {
             params.put(REACT_ENABLE,
                     String.valueOf(buildInfo.get(REACT_ENABLE).booleanValue()));
         }
+        if (buildInfo.has(InitParameters.REUSE_PRODUCTION_BUNDLE)) {
+            params.put(InitParameters.REUSE_PRODUCTION_BUNDLE,
+                    String.valueOf(buildInfo
+                            .get(InitParameters.REUSE_PRODUCTION_BUNDLE)
+                            .booleanValue()));
+        }
         if (buildInfo.has(APPLICATION_IDENTIFIER)) {
             params.put(APPLICATION_IDENTIFIER,
                     buildInfo.get(APPLICATION_IDENTIFIER).asString());

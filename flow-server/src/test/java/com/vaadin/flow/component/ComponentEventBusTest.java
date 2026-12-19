@@ -60,6 +60,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.anyString;
@@ -870,8 +871,9 @@ class ComponentEventBusTest {
 
             ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                     .forClass(Supplier.class);
+            // Event data and filters can always run as strings
             bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
-                    eq(OffsetEvent.class), ids.capture()));
+                    eq(OffsetEvent.class), ids.capture(), eq(true)));
             assertEquals(
                     Set.of(BundledEventData.getFunctionId(OFFSET),
                             BundledEventData.getFunctionId(PATH_TARGET),
@@ -923,8 +925,8 @@ class ComponentEventBusTest {
 
             ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                     .forClass(Supplier.class);
-            bundleUtils.verify(() -> BundleUtils
-                    .checkJsFunctionsBundled(eq(eventType), ids.capture()));
+            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+                    eq(eventType), ids.capture(), eq(true)));
             assertEquals(Set.of(BundledEventData.getFunctionId(expression)),
                     Set.copyOf(ids.getValue().get()));
         }
@@ -937,8 +939,9 @@ class ComponentEventBusTest {
             new TestComponent().addListener(PlainEvent.class, event -> {
             });
 
-            bundleUtils.verify(() -> BundleUtils
-                    .checkJsFunctionsBundled(eq(PlainEvent.class), any()),
+            bundleUtils.verify(
+                    () -> BundleUtils.checkJsFunctionsBundled(
+                            eq(PlainEvent.class), any(), anyBoolean()),
                     never());
         }
     }

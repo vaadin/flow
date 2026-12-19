@@ -409,12 +409,7 @@ function invokeJavaScript(
     'Expected one more entry in parameterNamesAndCode than there are parameters'
   );
 
-  try {
-    // The last entry is the expression; the rest are parameter names.
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the string executeJs, remove with it
-    const fn = new Function(...parameterNamesAndCode) as (this: object, ...args: unknown[]) => unknown;
-    fn.apply(context, parameters);
-  } catch (exception) {
+  const reportError = (exception: unknown): void => {
     // Reported through the ported Console, which rethrows asynchronously and so
     // is not subject to the production-mode log suppression - keeping the stack
     // that a logged message alone would lose.
@@ -425,5 +420,22 @@ function invokeJavaScript(
       // Java brackets the snippets then strips the brackets, netting the join.
       Console.error(`The error has occurred in the JS code: '${parameterNamesAndCode.join(', ')}'`);
     }
+  };
+  try {
+    // The last entry is the expression; the rest are parameter names.
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the string executeJs, remove with it
+    const fn = new Function(...parameterNamesAndCode) as (this: object, ...args: unknown[]) => unknown;
+    const result = fn.apply(context, parameters);
+    // When the code returns a promise, an error rejects it instead of
+    // throwing. The server wraps an Element.executeJs string, and declared
+    // JavaScript the bundle lacks, in a returned async function. Any other
+    // string may also return a promise itself. A subscribed call is wrapped
+    // so that it handles the rejection and returns nothing, so what is left
+    // would otherwise go unreported.
+    if (result instanceof Promise) {
+      result.catch(reportError);
+    }
+  } catch (exception) {
+    reportError(exception);
   }
 }

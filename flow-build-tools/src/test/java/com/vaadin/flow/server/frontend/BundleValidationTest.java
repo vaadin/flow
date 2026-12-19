@@ -1425,6 +1425,70 @@ class BundleValidationTest {
                 Mockito.eq(MissingModuleJs.class.getName()));
     }
 
+    static Stream<Arguments> unbundledDefinitions() {
+        // Whether strings are allowed, the missing definition and whether the
+        // bundle is rebuilt for it
+        return modes().flatMap(mode -> Stream.of(
+                Arguments.of(mode, false, BundledJs.class, true),
+                Arguments.of(mode, true, BundledJs.class, false),
+                // Imports a module that only the build resolves
+                Arguments.of(mode, true, ImportingAppModuleJs.class, true),
+                Arguments.of(mode, true, DynamicImportJs.class, true),
+                Arguments.of(mode, true, PackageImportJs.class, true),
+                // The browser loads a URL on its own
+                Arguments.of(mode, true, UrlImportJs.class, false),
+                Arguments.of(mode, true, TranspiledJs.class, true)));
+    }
+
+    @Test
+    void productionBuildReusingTheBundle_rebuildOnlyForWhatCannotRunAsString()
+            throws IOException {
+        setupMode(Mode.PRODUCTION_PRECOMPILED_BUNDLE);
+        options.withReuseProductionBundle(true);
+        createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
+        createProjectFrontendFileStub();
+        doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
+        ObjectNode stats = getBasicStats();
+        ((ArrayNode) stats.get(BUNDLE_IMPORTS))
+                .add("Frontend/views/lit-view.ts");
+        ((ObjectNode) stats.get(FRONTEND_HASHES)).put("views/lit-view.ts",
+                BundleValidationUtil.calculateHash("Some codes"));
+        stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        setupFrontendUtilsMock(stats);
+
+        doReturn(Set.of(BundledJs.class)).when(finder)
+                .getAnnotatedClasses(JsDefinition.class);
+        assertFalse(BundleValidationUtil.needsBuild(options, depScanner, mode));
+        doReturn(Set.of(TranspiledJs.class)).when(finder)
+                .getAnnotatedClasses(JsDefinition.class);
+        assertTrue(BundleValidationUtil.needsBuild(options, depScanner, mode));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unbundledDefinitions")
+    void definitionMissingFromBundle_rebuiltUnlessItCanRunAsString(Mode mode,
+            boolean unbundledAllowed, Class<?> definition,
+            boolean expectedNeedsBuild) throws IOException {
+        setupMode(mode);
+        options.withUnbundledJsDefinitionsAllowed(unbundledAllowed);
+        createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
+        createProjectFrontendFileStub();
+        doReturn(Set.of(definition)).when(finder)
+                .getAnnotatedClasses(JsDefinition.class);
+        doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
+        ObjectNode stats = getBasicStats();
+        ((ArrayNode) stats.get(BUNDLE_IMPORTS))
+                .add("Frontend/views/lit-view.ts");
+        ((ObjectNode) stats.get(FRONTEND_HASHES)).put("views/lit-view.ts",
+                BundleValidationUtil.calculateHash("Some codes"));
+        stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY);
+        setupFrontendUtilsMock(stats);
+
+        assertEquals(expectedNeedsBuild,
+                BundleValidationUtil.needsBuild(options, depScanner, mode));
+    }
+
     static Stream<Arguments> reachedDefinitions() {
         // The bundle carries the function of AlsoBundledJs only, so it is
         // rebuilt only when BundledJs is reached
@@ -3473,6 +3537,30 @@ class BundleValidationTest {
     interface BundledJs extends JsInvokers {
         @JsExpression("this.focus()")
         void focus();
+    }
+
+    @JsDefinition
+    interface DynamicImportJs extends JsInvokers {
+        @JsExpression("import('./views/lit-view.ts').then(view => view.render(this))")
+        void render();
+    }
+
+    @JsDefinition
+    interface PackageImportJs extends JsInvokers {
+        @JsExpression("import('lit').then(lit => lit.render(null, this))")
+        void render();
+    }
+
+    @JsDefinition
+    interface UrlImportJs extends JsInvokers {
+        @JsExpression("import('/VAADIN/static/a.js').then(a => a.render(this))")
+        void render();
+    }
+
+    @JsDefinition
+    interface TranspiledJs extends JsInvokers {
+        @JsExpression(value = "this.value = $0 ?? 'none'", requiresBundle = true)
+        void setValue(String value);
     }
 
     @JsDefinition

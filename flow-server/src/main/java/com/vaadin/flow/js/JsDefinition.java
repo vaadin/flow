@@ -68,26 +68,41 @@ import com.vaadin.flow.dom.JsFunction;
  * interface that extends {@link JsInvokers} or {@link JsModuleInvokers}, it is
  * thrown when an implementation is got, such as through
  * {@link Element#executeJs(Class)}. For one that extends {@link JsSnippets}, it
- * is thrown where a snippet is used, as described for {@link JsSnippets}. In
- * the {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} mode,
- * the calls that can be sent as strings, as described next, still run. For any
- * other definition, the server logs the same message as an error once, and its
- * calls fail in the browser.
+ * is thrown where a snippet is used, as described for {@link JsSnippets}.
  * <p>
- * In production mode with the Content Security Policy mode
- * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, some calls
- * still work when the bundle lacks their JavaScript. Their JavaScript is then
- * sent as a string, as {@link Element#executeJs(String, Object...)} sends one.
- * This applies to an interface that extends {@link JsInvokers}. None of the
- * interfaces that declare its methods, inherited ones included, may have a
- * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
- * bundle. The browser does not transpile the string. A dynamic
- * <code>import()</code> in it must use a URL the browser can load, such as an
- * absolute path, marked with <code>/* &#64;vite-ignore *&#47;</code> so that
- * the build leaves it alone when the definition is bundled:
- * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. A
- * <code>./</code> path or a package name fails, since only the build resolves
- * those.
+ * With the Content Security Policy mode
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, most
+ * definitions still work when the bundle lacks their JavaScript: in production
+ * mode, and in development mode without the frontend development server. Their
+ * JavaScript is then sent as a string, as
+ * {@link Element#executeJs(String, Object...)} or
+ * {@link JsFunction#of(String, Object...)} sends one. So in development mode,
+ * adding or changing such a definition does not need a new development bundle.
+ * <p>
+ * This applies to an interface that extends {@link JsInvokers} or
+ * {@link JsSnippets}. None of the interfaces that declare its methods,
+ * inherited ones included, may have a {@link JsDefinitionImport}, and none of
+ * its methods may set {@link JsExpression#requiresBundle()}. Otherwise every
+ * call of the interface needs the bundle, and so does every call of an
+ * interface that extends {@link JsModuleInvokers}. When the production bundle
+ * lacks such a definition, the server logs an error that names it. It logs the
+ * error only once, and the calls of the definition fail in the browser.
+ * <p>
+ * The browser does not transpile the string. A dynamic <code>import()</code> in
+ * it must use a URL the browser can load, such as an absolute path. Mark it
+ * with <code>/* &#64;vite-ignore *&#47;</code>, so that the build leaves it
+ * alone when the definition is bundled:
+ * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. Only the
+ * build resolves another path, such as a <code>./</code> path or a package
+ * name. The build finds such a literal path and then requires the bundle for
+ * the method.
+ * <p>
+ * A production build still puts every definition it reaches into the bundle, so
+ * the application works with every Content Security Policy mode. The
+ * <code>reuseProductionBundle</code> setting of the Maven and Gradle plugins
+ * makes it reuse the bundle it has instead, and send what the bundle lacks as
+ * strings. Such an application does not start with another mode than
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}.
  * <p>
  * The annotation, rather than the marker interface, is what the interface is
  * found by, since a servlet container is not required to report the interfaces
