@@ -20,6 +20,7 @@ import com.vaadin.flow.plugin.base.BuildFrontendUtil
 import com.vaadin.flow.server.Constants
 import com.vaadin.flow.server.frontend.BundleValidationUtil
 import com.vaadin.flow.server.frontend.FrontendBuildUtils
+import com.vaadin.flow.server.frontend.NodeTasks
 import com.vaadin.flow.server.frontend.Options
 import com.vaadin.flow.server.frontend.TaskCleanFrontendFiles
 import com.vaadin.flow.server.frontend.scanner.FrontendDependenciesScanner
@@ -281,13 +282,17 @@ public abstract class VaadinBuildFrontendTask : DefaultTask() {
                     reactEnabled, true
                 )
 
-            BuildFrontendUtil.runNodeUpdater(adapter.get(), frontendDependencies)
+            // A dev server starting meanwhile would regenerate the frontend files
+            // for development mode while the bundle is built from them
+            NodeTasks.acquireProjectLock(config.npmFolder.get()).use {
+                BuildFrontendUtil.runNodeUpdater(adapter.get(), frontendDependencies)
 
-            if (adapter.get().generateBundle() && BundleValidationUtil.needsBundleBuild
-                    (adapter.get().servletResourceOutputDirectory())) {
-                BuildFrontendUtil.runFrontendBuild(adapter.get())
-                if (cleanFrontendFiles()) {
-                    cleanTask.execute()
+                if (adapter.get().generateBundle() && BundleValidationUtil.needsBundleBuild
+                        (adapter.get().servletResourceOutputDirectory())) {
+                    BuildFrontendUtil.runFrontendBuild(adapter.get())
+                    if (cleanFrontendFiles()) {
+                        cleanTask.execute()
+                    }
                 }
             }
             LicenseChecker.setStrictOffline(true)

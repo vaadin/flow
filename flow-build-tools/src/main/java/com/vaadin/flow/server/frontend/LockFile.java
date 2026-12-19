@@ -30,6 +30,8 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,6 +46,10 @@ import com.vaadin.flow.server.frontend.NodeTasks.NodeTasksLockInfo;
  * <p>
  * A lock left behind by a process that no longer runs, or by an earlier process
  * that had the same pid, is taken over.
+ * <p>
+ * The thread holding a lock can take it again through another instance for the
+ * same file, without waiting. The lock stays held until the instance that took
+ * it first releases it.
  */
 class LockFile implements Serializable {
 
@@ -60,10 +66,21 @@ class LockFile implements Serializable {
     private static final Duration UNREADABLE_GRACE_PERIOD = Duration
             .ofSeconds(5);
 
+    /**
+     * The thread holding each lock that this process holds, by lock file.
+     */
+    private static final Map<Path, Thread> HOLDING_THREADS = new ConcurrentHashMap<>();
+
     private final File file;
     private final String holderName;
 
     private boolean held;
+
+    /**
+     * Whether this instance holds the lock only because the same thread already
+     * held it through another instance.
+     */
+    private boolean reentered;
 
     /**
      * Creates a lock held through the given file.
@@ -139,9 +156,15 @@ class LockFile implements Serializable {
     }
 
     private Attempt attemptToTake() {
+        if (HOLDING_THREADS.get(key()) == Thread.currentThread()) {
+            held = true;
+            reentered = true;
+            return new Attempt(AttemptState.TAKEN);
+        }
         try {
             writeLockFile();
             held = true;
+            HOLDING_THREADS.put(key(), Thread.currentThread());
             return new Attempt(AttemptState.TAKEN);
         } catch (FileAlreadyExistsException e) {
             // Held by someone else, see below whether it is abandoned
@@ -184,13 +207,19 @@ class LockFile implements Serializable {
 
     /**
      * Releases the lock, provided that it was taken through this instance and
-     * this process still holds it.
+     * this process still holds it. An instance that took the lock while the
+     * same thread already held it leaves it held.
      */
     void release() {
         if (!held) {
             return;
         }
         held = false;
+        if (reentered) {
+            reentered = false;
+            return;
+        }
+        HOLDING_THREADS.remove(key());
         if (!Files.exists(path())) {
             getLogger().warn("Somebody else has removed the lock file ({})",
                     path().toAbsolutePath());
@@ -371,6 +400,10 @@ class LockFile implements Serializable {
 
     private Path path() {
         return file.toPath();
+    }
+
+    private Path key() {
+        return path().toAbsolutePath().normalize();
     }
 
     private static Logger getLogger() {
