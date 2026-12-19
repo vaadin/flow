@@ -111,6 +111,17 @@ class WebIconsRequestMatcherTest {
 
     @ParameterizedTest
     @ValueSource(strings = { "/*", "/ui/*" })
+    void customPWAIconWithLeadingSlash_iconAndVariants_matched(
+            String urlMapping) {
+        shellRegistry.reset();
+        shellRegistry.setShell(LeadingSlashIcon.class);
+        assertAbsolutePathRequestMatching("/my/slash/icon.png", urlMapping);
+        HandlerHelper.getIconVariants("my/slash/icon.png").forEach(
+                iconPath -> assertRequestMatching(iconPath, urlMapping));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/*", "/ui/*" })
     void customPWAIcon_defaultIcon_notMatched(String urlMapping) {
         assertRequestNotMatching("/" + PwaConfiguration.DEFAULT_ICON,
                 urlMapping);
@@ -170,6 +181,10 @@ class WebIconsRequestMatcherTest {
             request.setServletPath(urlMapping.replaceFirst("/\\*?$", ""));
         }
         return request;
+    }
+
+    @PWA(name = "app", shortName = "app", iconPath = "/my/slash/icon.png")
+    public static class LeadingSlashIcon implements AppShellConfigurator {
     }
 
     @PWA(name = "app", shortName = "app", iconPath = CustomIcons.ICON_PATH)
