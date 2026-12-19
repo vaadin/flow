@@ -32,6 +32,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.component.ClickNotifier;
 import com.vaadin.flow.component.Component;
@@ -54,6 +56,7 @@ import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.internal.CurrentInstance;
+import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
 import com.vaadin.flow.js.FlowCodeReport;
 import com.vaadin.flow.js.JsDefinition;
@@ -77,6 +80,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ContentSecurityPolicyModeTest {
 
@@ -762,6 +766,169 @@ class ContentSecurityPolicyModeTest {
                 .contains("further ones from it are not logged"));
         assertTrue(messages.getAllValues().get(limit - 1)
                 .contains("further ones from it are not logged"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "WARN, false, true", "WARN, true, true", "STRICT, false, true",
+            "STRICT, true, false", "OFF, false, false" })
+    void browserReports_loggedOncePerViolationOnlyWhenPolicyIsReportOnly(
+            ContentSecurityPolicyMode mode, boolean productionMode,
+            boolean logged) {
+        setup.getDeploymentConfiguration().setContentSecurityPolicyMode(mode);
+        setup.getDeploymentConfiguration().setProductionMode(productionMode);
+        MockUI initializedUi = new MockUI(setup.getSession());
+        initializedUi.doInit(null, 1, "app");
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            ArrayNode reports = JacksonUtils.createArrayNode();
+            reports.add(createBrowserReport("script-src", "eval",
+                    "https://example.com/app.js", "eval('1')\nFAKE ENTRY"));
+            reports.add(createBrowserReport("img-src",
+                    "https://images.example.org/a.png",
+                    "https://example.com/view.js", ""));
+            // Reported again, e.g. by the next page load
+            reports.add(createBrowserReport("script-src", "eval",
+                    "https://example.com/app.js", "eval('2')"));
+            fireBrowserReports(initializedUi, reports);
+        }
+
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        verify(logger, times(logged ? 2 : 0)).warn(messages.capture());
+        if (logged) {
+            String eval = messages.getAllValues().get(0);
+            assertTrue(eval.contains("\"script-src\""), eval);
+            assertTrue(eval.contains("eval or new Function"), eval);
+            assertTrue(eval.contains("https://example.com/app.js:12:7"), eval);
+            assertTrue(eval.contains("eval('1') FAKE ENTRY"), eval);
+            String image = messages.getAllValues().get(1);
+            assertTrue(image.contains("\"img-src\""), image);
+            assertTrue(image.contains("\"https://images.example.org/a.png\""),
+                    image);
+        }
+    }
+
+    @Test
+    void warn_browserReportsFromOneUi_stopLoggingAtTheLimitOfTheUi() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        MockUI flooding = new MockUI(setup.getSession());
+        flooding.doInit(null, 1, "app");
+        MockUI other = new MockUI(setup.getSession());
+        other.doInit(null, 2, "app");
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        // The number of reports that are taken from a UI at most
+        int limit = 100;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            ArrayNode reports = JacksonUtils.createArrayNode();
+            for (int i = 0; i < limit + 5; i++) {
+                reports.add(createBrowserReport("img-src",
+                        "https://images.example.org/" + i + ".png",
+                        "https://example.com/view.js", ""));
+            }
+            fireBrowserReports(flooding, reports);
+            // A client that sends more does not keep other pages from being
+            // logged
+            fireBrowserReports(other,
+                    JacksonUtils.createArrayNode()
+                            .add(createBrowserReport("script-src", "eval",
+                                    "https://example.com/app.js", "")));
+        }
+
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        verify(logger, times(limit + 1)).warn(messages.capture());
+        assertTrue(messages.getAllValues().get(limit - 1)
+                .contains("/" + (limit - 1) + ".png"));
+        assertTrue(messages.getAllValues().get(limit).contains("eval"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("browserReportMessages")
+    void warn_browserReport_messageDescribesIt(ObjectNode report,
+            List<String> expected, List<String> unexpected) {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        MockUI initializedUi = new MockUI(setup.getSession());
+        initializedUi.doInit(null, 1, "app");
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            fireBrowserReports(initializedUi,
+                    JacksonUtils.createArrayNode().add(report));
+        }
+
+        ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+        verify(logger).warn(message.capture());
+        for (String part : expected) {
+            assertTrue(message.getValue().contains(part), message.getValue());
+        }
+        for (String part : unexpected) {
+            assertFalse(message.getValue().contains(part), message.getValue());
+        }
+    }
+
+    static Stream<Arguments> browserReportMessages() {
+        ObjectNode withoutSource = JacksonUtils.createObjectNode();
+        withoutSource.put("effectiveDirective", "font-src");
+        withoutSource.put("blockedURI", "https://fonts.example.org/a.woff2");
+        return Stream.of(
+                Arguments.of(createBrowserReport("script-src-elem", "inline",
+                        "https://example.com/", ""),
+                        List.of("inline JavaScript"), List.of("inline style")),
+                Arguments.of(
+                        createBrowserReport("style-src-attr", "inline",
+                                "https://example.com/", ""),
+                        List.of("an inline style"),
+                        List.of("inline JavaScript")),
+                Arguments.of(
+                        createBrowserReport("script-src", "eval",
+                                "https://example.com/app.js", "x".repeat(300)),
+                        List.of("\"" + "x".repeat(200) + "...\""),
+                        List.of("x".repeat(201))),
+                Arguments.of(withoutSource,
+                        List.of("\"font-src\"",
+                                "\"https://fonts.example.org/a.woff2\"."),
+                        List.of(", in ", "It begins with")));
+    }
+
+    private static ObjectNode createBrowserReport(String directive,
+            String blockedUri, String sourceFile, String sample) {
+        ObjectNode report = JacksonUtils.createObjectNode();
+        report.put("effectiveDirective", directive);
+        report.put("blockedURI", blockedUri);
+        report.put("sourceFile", sourceFile);
+        report.put("lineNumber", 12);
+        report.put("columnNumber", 7);
+        report.put("sample", sample);
+        return report;
+    }
+
+    private static void fireBrowserReports(UI ui, ArrayNode reports) {
+        ObjectNode eventData = JacksonUtils.createObjectNode();
+        eventData.set("event.detail", reports);
+        ui.getElement().getNode().getFeature(ElementListenerMap.class)
+                .fireEvent(new com.vaadin.flow.dom.DomEvent(ui.getElement(),
+                        "vaadin-content-security-policy-violations",
+                        eventData));
     }
 
     private static void reportFromComponent(String detail) {

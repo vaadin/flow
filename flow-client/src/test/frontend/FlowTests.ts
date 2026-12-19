@@ -2,6 +2,7 @@ import { expect } from '@open-wc/testing';
 
 // API to test
 import { ConnectionState, ConnectionStateStore } from '../../main/frontend/ConnectionState';
+import { contentSecurityPolicyViolationSender } from '../../main/frontend/ContentSecurityPolicyViolations';
 import { Flow, type NavigationParameters } from '../../main/frontend/Flow';
 // Intern does not serve webpack chunks, adding deps here in order to
 // produce one chunk, because dynamic imports in Flow.ts  will not work.
@@ -195,6 +196,21 @@ describe('Flow', () => {
       .catch((error) => {
         expect(error.toString()).to.match(/500/);
       });
+  });
+
+  it('should start sending CSP violations once the client has connected', async () => {
+    stubServerRemoteFunction('foobar-1111111');
+    mockInitResponse('foobar-1111111');
+    // Whether the UI could receive the violations when sending started
+    const connectedAtStart: boolean[] = [];
+    sinon.stub(contentSecurityPolicyViolationSender, 'startSending').callsFake(() => {
+      const client = $wnd.Vaadin.Flow.clients.foobar;
+      connectedAtStart.push(client !== undefined && !client.isActive());
+    });
+
+    await new Flow().serverSideRoutes[0].action({ pathname: 'Foo/Bar.baz', search: '' });
+
+    expect(connectedAtStart).to.deep.equal([true]);
   });
 
   it('should connect client and server on route action', async () => {

@@ -51,6 +51,7 @@ import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableRunnable;
 import com.vaadin.flow.i18n.I18NProvider;
 import com.vaadin.flow.i18n.LocaleChangeEvent;
+import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.ExecutionContext;
 import com.vaadin.flow.internal.StateNode;
@@ -321,6 +322,9 @@ public class UI extends Component
                     this::browserNavigate);
             getEventBus().addListener(BrowserRefreshEvent.class,
                     this::browserRefresh);
+
+            ContentSecurityPolicyViolationReporter
+                    .listenForBrowserReports(this);
 
         }
 
