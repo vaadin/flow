@@ -297,6 +297,57 @@ class VaadinServiceTest {
     }
 
     @Test
+    void requestEnd_listenerThrowsError_threadLocalsCleared() {
+        MockVaadinServletService service = new MockVaadinServletService();
+        // Only exceptions are caught and logged by the event bus
+        service.getEventBus().addListener(RequestEndedEvent.class, event -> {
+            throw new AssertionError("BOOM");
+        });
+        Map<String, Object> attributes = new HashMap<>();
+        VaadinRequest request = mock(VaadinRequest.class);
+        when(request.getAttribute(anyString()))
+                .then(i -> attributes.get(i.getArgument(0, String.class)));
+        doAnswer(i -> attributes.put(i.getArgument(0, String.class),
+                i.getArgument(1))).when(request)
+                .setAttribute(anyString(), any());
+        VaadinResponse response = mock(VaadinResponse.class);
+        service.requestStart(request, response);
+        VaadinSession.setCurrent(mock(VaadinSession.class));
+
+        assertThrows(AssertionError.class,
+                () -> service.requestEnd(request, response, null));
+
+        assertNull(VaadinService.getCurrent(), "VaadinService.current");
+        assertNull(VaadinSession.getCurrent(), "VaadinSession.current");
+        assertNull(VaadinRequest.getCurrent(), "VaadinRequest.current");
+        assertNull(VaadinResponse.getCurrent(), "VaadinResponse.current");
+    }
+
+    @Test
+    void requestStart_interceptorThrowsCheckedException_threadLocalsCleared() {
+        IOException failure = new IOException("BOOM");
+        VaadinRequestInterceptor interceptor = mock(
+                VaadinRequestInterceptor.class);
+        // A checked exception is not declared, but can still be thrown
+        doAnswer(i -> {
+            throw failure;
+        }).when(interceptor).requestStart(any(), any());
+        MockVaadinServletService service = new MockVaadinServletService();
+        service.init(new MockInstantiator(
+                event -> event.addVaadinRequestInterceptor(interceptor)));
+        VaadinRequest request = mock(VaadinRequest.class);
+        VaadinResponse response = mock(VaadinResponse.class);
+
+        Throwable thrown = assertThrows(Throwable.class,
+                () -> service.requestStart(request, response));
+
+        assertSame(failure, thrown);
+        assertNull(VaadinService.getCurrent(), "VaadinService.current");
+        assertNull(VaadinRequest.getCurrent(), "VaadinRequest.current");
+        assertNull(VaadinResponse.getCurrent(), "VaadinResponse.current");
+    }
+
+    @Test
     void init_sessionlessHandlerAddedByInitListener_runsBeforeBuiltInOnes() {
         SessionlessRequestHandler builtIn1 = mock(
                 SessionlessRequestHandler.class);
