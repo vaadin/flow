@@ -81,10 +81,15 @@ import com.vaadin.flow.dom.JsFunction;
  * This applies to an interface that extends {@link JsInvokers}. None of the
  * interfaces that declare its methods, inherited ones included, may have a
  * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
- * bundle. The browser does not transpile the string. A dynamic
- * <code>import()</code> in it must use a URL the browser can load, such as an
- * absolute path, marked with <code>/* &#64;vite-ignore *&#47;</code> so that
- * the build leaves it alone when the definition is bundled:
+ * bundle. A call that runs on an object resolved in the browser always needs
+ * the bundle. That is a call through
+ * {@link Element#executeJs(Class, JsFunction)},
+ * {@link com.vaadin.flow.component.page.Page#executeJs(Class, JsFunction)} or
+ * {@link Element#initializeConnector(Class)}. The browser does not transpile
+ * the string. A dynamic <code>import()</code> in it must use a URL the browser
+ * can load, such as an absolute path, marked with
+ * <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves it alone
+ * when the definition is bundled:
  * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. A
  * <code>./</code> path or a package name fails, since only the build resolves
  * those.
@@ -111,10 +116,16 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link PendingJavaScriptResult}. For an implementation obtained from
  * {@link Element#executeJs(Class)}, <code>this</code> is the element; one
  * obtained from {@link Page#executeJs(Class)} runs on nothing in particular.
+ * With {@link Element#executeJs(Class, com.vaadin.flow.dom.JsFunction)} or
+ * {@link Page#executeJs(Class, com.vaadin.flow.dom.JsFunction)},
+ * <code>this</code> is the object that the given function resolves. An
+ * interface annotated with {@link JsConnectorModule} is obtained from
+ * {@link Element#initializeConnector(Class)} instead, and <code>this</code> is
+ * the connector that it creates on the element.
  * <p>
  * A method of a {@link JsInvokers} interface that is not annotated with
- * {@link JsExpression} calls the method of the same name on the element, with
- * the arguments of the call, so <code>void showPopover();</code> runs
+ * {@link JsExpression} calls the method of the same name on <code>this</code>,
+ * with the arguments of the call, so <code>void showPopover();</code> runs
  * <code>return this.showPopover();</code>. See {@link JsExpression} for where
  * that applies.
  * <p>
@@ -190,6 +201,7 @@ import com.vaadin.flow.dom.JsFunction;
  * @see JsSnippets
  * @see JsExpression
  * @see JsDefinitionImport
+ * @see JsConnectorModule
  * @see Element#executeJs(Class)
  * @see Page#executeJs(Class)
  * @see Page#executeModuleJs(Class)

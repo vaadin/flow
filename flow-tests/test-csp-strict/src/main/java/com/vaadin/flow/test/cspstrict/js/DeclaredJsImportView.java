@@ -19,11 +19,14 @@ import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.dom.Element;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.router.Route;
 
 /**
@@ -32,7 +35,8 @@ import com.vaadin.flow.router.Route;
  * files of jars), both imported through {@link JsDefinitionImport}: the modules
  * are in chunks of the bundle that are loaded the first time the definition is
  * called. Also calls an export of a module, with the module as
- * <code>this</code>, through {@link JsModuleInvokers}.
+ * <code>this</code>, through {@link JsModuleInvokers}, and passes a snippet
+ * that calls an export to a call.
  */
 @Route("declared-js-import")
 public class DeclaredJsImportView extends Div {
@@ -64,6 +68,22 @@ public class DeclaredJsImportView extends Div {
         void initWithSuffix(Element element, String text);
     }
 
+    @JsDefinition
+    @JsDefinitionImport(from = "./js-definition-import.js", exports = "shout")
+    interface ShoutingJs extends JsSnippets {
+
+        @JsExpression("return shout($0 + ' ' + text);")
+        @JsFunctionParameterNames("text")
+        JsFunction createShouter(String prefix);
+    }
+
+    @JsDefinition
+    interface FormattedStatusJs extends JsInvokers {
+
+        @JsExpression("this.textContent = $0('by snippet');")
+        void setStatus(JsFunction format);
+    }
+
     public DeclaredJsImportView() {
         Span status = new Span("waiting");
         status.setId("status");
@@ -86,5 +106,15 @@ public class DeclaredJsImportView extends Div {
                                 moduleStatus.getElement(), "by expression"));
         runModuleExpression.setId("run-module-expression");
         add(runModule, runModuleExpression, moduleStatus);
+
+        Span snippetStatus = new Span("waiting");
+        snippetStatus.setId("snippet-status");
+        NativeButton runSnippet = new NativeButton("Run snippet",
+                event -> snippetStatus.getElement()
+                        .executeJs(FormattedStatusJs.class)
+                        .setStatus(JsSnippets.of(ShoutingJs.class)
+                                .createShouter("imported")));
+        runSnippet.setId("run-snippet");
+        add(runSnippet, snippetStatus);
     }
 }

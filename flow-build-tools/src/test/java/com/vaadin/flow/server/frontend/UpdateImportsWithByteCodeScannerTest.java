@@ -37,6 +37,7 @@ import com.vaadin.flow.component.dependency.CssImport;
 import com.vaadin.flow.component.dependency.JavaScript;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.page.AppShellConfigurator;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.js.JsDefinition;
@@ -44,6 +45,7 @@ import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.internal.DependencyTrigger;
 import com.vaadin.flow.server.LoadDependenciesOnStartup;
@@ -445,6 +447,13 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         void run();
     }
 
+    @JsDefinition
+    @JsDefinitionImport(from = "./format.js", exports = "format")
+    public interface FormatSnippetsJs extends JsSnippets {
+        @JsExpression("return format($0);")
+        JsFunction createFormatter(String pattern);
+    }
+
     // Reached by no route, so no chunk registers its module
     @JsDefinition
     @JsDefinitionImport(from = "./unreached.js", exports = "unreached")
@@ -457,6 +466,7 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
     public static class ConnectorView extends Component {
         ConnectorJs connector;
         ProjectJs project;
+        FormatSnippetsJs format;
     }
 
     @JsDefinition
@@ -476,14 +486,15 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
             throws Exception {
         createExpectedLazyImports();
         for (String module : List.of("./connector.js", "./connector-helper.ts",
-                "./project.js", "./it's-connector.js",
+                "./project.js", "./format.js", "./it's-connector.js",
                 "@vaadin/test-pkg/pkg-connector.ts", "./root-connector.js",
                 "./unreached.js")) {
             createExpectedImport(frontendDirectory, nodeModulesPath, module);
         }
         Class<?>[] testClasses = { ConnectorJs.class, ProjectJs.class,
-                ConnectorView.class, RootConnectorJs.class,
-                RootConnectorView.class, OtherView.class, UI.class };
+                FormatSnippetsJs.class, ConnectorView.class,
+                RootConnectorJs.class, RootConnectorView.class, OtherView.class,
+                UI.class };
         // As the jars hold them and the build copies them
         File jarResources = new File(
                 new File(frontendDirectory, FrontendUtils.GENERATED),
@@ -517,12 +528,13 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
                 .findAny().orElseThrow();
         // The imports of the definitions the route reaches, by definition
         // and then by module, also those of a definition that runs on an
-        // element
+        // element and those of snippets
         List<String> registrations = List.of("Frontend/connector-helper",
                 "Frontend/connector.js", "Frontend/it's-connector.js",
                 "Frontend/generated/jar-resources/jar-exact.js",
                 "@vaadin/test-pkg/missing-connector",
-                "@vaadin/test-pkg/pkg-connector", "Frontend/project.js");
+                "@vaadin/test-pkg/pkg-connector", "Frontend/format.js",
+                "Frontend/project.js");
         for (int i = 0; i < registrations.size(); i++) {
             // Written as the generated functions write the key they look up
             String path = "\"" + registrations.get(i) + "\"";
