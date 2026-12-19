@@ -37,6 +37,29 @@ import com.vaadin.flow.server.startup.VaadinInitializerException;
 public interface DevModeHandlerManager {
 
     /**
+     * Message for when the application runs in development mode but the
+     * development tooling from {@code com.vaadin:vaadin-dev} is not available.
+     * It names the missing production build as the likely cause for packaged
+     * applications.
+     */
+    String DEV_MODE_NOT_AVAILABLE_MESSAGE = """
+            Vaadin is running in development mode, which needs 'com.vaadin:vaadin-dev'.
+
+            If you run a packaged application, such as a WAR or an executable JAR,
+            it was packaged without the Vaadin production build.
+            Without that build, Vaadin runs in development mode.
+
+            To run the production build when packaging:
+
+            Maven: add the 'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'
+            Gradle: apply the 'com.vaadin' plugin and build with '-Pvaadin.productionMode=true'
+
+            See https://vaadin.com/docs/latest/flow/production/production-build for more details.
+
+            Otherwise, add the 'com.vaadin:vaadin-dev' dependency to run in development mode.
+            """;
+
+    /**
      * The annotations the dev mode handler is interested in having scanned from
      * the class path.
      *
