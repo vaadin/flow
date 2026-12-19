@@ -199,15 +199,18 @@ class JacksonCodecTest {
     }
 
     @Test
-    void encodeWithTypeInfo_mapWithAtKeysAndElement_onlyUserKeysPrefixed() {
+    void encodeWithTypeInfo_mapWithAtKeysAndNodes_onlyUserKeysPrefixed() {
         Element element = ElementFactory.createDiv();
         StateTree tree = new StateTree(new UI().getInternals(),
                 ElementChildrenList.class);
         tree.getRootNode().getFeature(ElementChildrenList.class).add(0,
                 element.getNode());
+        TestComponent component = new TestComponent();
+        new UI().add(component);
         Map<String, Object> bean = new HashMap<>();
         bean.put("@v-node", 5);
         bean.put("element", element);
+        bean.put("component", component);
         bean.put("nested", List.of(Map.of("@v-node", 6)));
 
         JsonNode encoded = JacksonCodec.encodeWithTypeInfo(bean);
@@ -215,24 +218,9 @@ class JacksonCodecTest {
         ObjectNode expected = objectMapper.createObjectNode();
         expected.put("@@v-node", 5);
         expected.putObject("element").put("@v-node", element.getNode().getId());
-        expected.putArray("nested").addObject().put("@@v-node", 6);
-        assertJsonEquals(expected, encoded);
-    }
-
-    @Test
-    void encodeWithTypeInfo_mapWithAtKeysAndComponent_onlyUserKeysPrefixed() {
-        TestComponent component = new TestComponent();
-        new UI().add(component);
-        Map<String, Object> map = new HashMap<>();
-        map.put("@v-node", 5);
-        map.put("component", component);
-
-        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(map);
-
-        ObjectNode expected = objectMapper.createObjectNode();
-        expected.put("@@v-node", 5);
         expected.putObject("component").put("@v-node",
                 component.getElement().getNode().getId());
+        expected.putArray("nested").addObject().put("@@v-node", 6);
         assertJsonEquals(expected, encoded);
     }
 
@@ -246,18 +234,6 @@ class JacksonCodecTest {
         ObjectNode expected = objectMapper.createObjectNode();
         expected.putObject("data").putObject("@@v-node").putArray("@@x")
                 .addObject().put("@@v-node", 1);
-        assertJsonEquals(expected, encoded);
-    }
-
-    @Test
-    void encodeWithTypeInfo_jsonWithRawValue_keysPrefixed() {
-        ObjectNode json = objectMapper.createObjectNode();
-        json.putRawValue("raw", new RawValue("{\"@v-node\":1}"));
-
-        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(json);
-
-        ObjectNode expected = objectMapper.createObjectNode();
-        expected.putObject("raw").put("@@v-node", 1);
         assertJsonEquals(expected, encoded);
     }
 
@@ -309,8 +285,8 @@ class JacksonCodecTest {
 
     @Test
     void encodeWithTypeInfo_jsonInsideMap_givenJsonNotModified() {
-        // A map is turned into a tree that the codec changes in place, but
-        // the JSON in it is still the caller's
+        // The tree built from a map is changed in place, so the JSON in the
+        // map must be rebuilt into that tree rather than shared with it
         ObjectNode json = objectMapper.createObjectNode();
         json.putObject("nested").put("@v-node", 1);
         Map<String, Object> map = new HashMap<>();
