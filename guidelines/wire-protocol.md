@@ -151,8 +151,8 @@ below, keeps the expression as its key. The object holds:
 - `j` — instead of `f`, when the bundle lacks the function: the source of
   the function the bundle would register (`EVENT_SETTINGS_SOURCE`). The
   client compiles it once and calls it like the function of `f`. This only
-  happens in production mode with the Content Security Policy mode `OFF`,
-  as described in "Wire shape" below.
+  happens with the Content Security Policy mode `OFF`, in production mode
+  or with a development bundle, as described in "Wire shape" below.
 - `d` — the debounce settings, in the same three forms as above.
 - `c` — the captured values, left out when there are none.
 - `s` — `preventDefault` or `stopPropagation`, for
@@ -383,12 +383,12 @@ parameters. The constant is one of two things:
   `Page.executeModuleJs(Class)`. For the latter the generated function,
   not the wire, supplies the module as `this`.
 
-A call of declared JavaScript can also arrive as **a string**. In production
-mode with the Content Security Policy mode `OFF`, `UidlWriter` sends the
-declared JavaScript of a call whose function the bundle lacks, when
-`JsDefinitionProxy.isSentAsExpression` allows it. The string wraps the
-JavaScript the way the build generates the function, so the parameters are
-the same as for the object form.
+A call of declared JavaScript can also arrive as **a string**. With the
+Content Security Policy mode `OFF`, in production mode and with a development
+bundle, `UidlWriter` sends the declared JavaScript of a call whose function the
+bundle lacks, when `JsDefinitionProxy.isSentAsExpression` allows it. The string
+wraps the JavaScript the way the build generates the function, so the
+parameters are the same as for the object form.
 
 A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
 carries `src` instead of `id`: the source of the function the bundle would

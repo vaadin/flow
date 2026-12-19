@@ -417,14 +417,15 @@ public final class JsDefinitionProxy {
      * rather than as the identifier of the function that the bundle registers
      * for it.
      * <p>
-     * That is the case in production mode when the bundle does not register the
-     * function, the {@link ContentSecurityPolicyMode} is
-     * {@link ContentSecurityPolicyMode#OFF OFF}, so the browser may compile the
-     * string, and the definition can run without the bundle: it extends
-     * {@link JsInvokers} or {@link JsSnippets}, and no method that declares
-     * JavaScript gets imports, which only the build resolves, or an execution
-     * context, which only a generated function gets. Otherwise the call is sent
-     * as usual, and a missing function fails in the browser.
+     * That is the case when the bundle that the browser runs, the production
+     * bundle or the development bundle, does not register the function, the
+     * {@link ContentSecurityPolicyMode} is {@link ContentSecurityPolicyMode#OFF
+     * OFF}, so the browser may compile the string, and the definition can run
+     * without the bundle: it extends {@link JsInvokers} or {@link JsSnippets},
+     * and no method that declares JavaScript gets imports, which only the build
+     * resolves, or an execution context, which only a generated function gets.
+     * Otherwise the call is sent as usual, and a missing function fails in the
+     * browser.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
@@ -464,19 +465,21 @@ public final class JsDefinitionProxy {
 
     private static boolean isSentWithoutBundle(String functionId,
             DeploymentConfiguration configuration) {
-        return configuration.isProductionMode() && configuration
+        return configuration
                 .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF
-                && BundleUtils.lacksJsFunction(functionId);
+                && BundleUtils.lacksJsFunction(functionId, configuration);
     }
 
     /**
      * Checks whether JavaScript that can run without the bundle, such as an
      * {@code @EventData} value, and whose function has the given identifier, is
-     * sent to the browser as a string. That is the case in production mode when
-     * the {@link ContentSecurityPolicyMode} of the current service is
+     * sent to the browser as a string. That is the case when the
+     * {@link ContentSecurityPolicyMode} of the current service is
      * {@link ContentSecurityPolicyMode#OFF OFF}, so the browser may compile the
-     * string, and the production bundle does not register the function. Without
-     * a current service the identifier is sent.
+     * string, and the bundle that the browser runs, the production bundle or
+     * the development bundle, does not register the function. With the
+     * development server, the browser gets every function from it. Without a
+     * current service the identifier is sent.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
@@ -673,8 +676,21 @@ public final class JsDefinitionProxy {
      * Tells whether the JavaScript of every method of the given definition can
      * be sent as a string, see
      * {@link #isSentAsExpression(JsCall, DeploymentConfiguration)}.
+     * <p>
+     * Not cached, so that the build, which checks every definition once, holds
+     * no reference to the classes of the project it builds.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @param kind
+     *            what the definition declares, as
+     *            {@link #checkDefinition(Class)} tells it, not
+     *            <code>null</code>
+     * @return <code>true</code> if the definition can run without the bundle
      */
-    private static boolean collectRunsWithoutBundle(Class<?> definitionType,
+    public static boolean canRunWithoutBundle(Class<?> definitionType,
             Kind kind) {
         if (kind == Kind.MODULE_CALLS) {
             return false;
@@ -891,12 +907,12 @@ public final class JsDefinitionProxy {
         if (kind == Kind.SNIPPETS) {
             return new Definition(kind, Map.of(),
                     new CallOwners(Map.of(), List.of(), List.of()), List.of(),
-                    collectRunsWithoutBundle(definitionType, kind));
+                    canRunWithoutBundle(definitionType, kind));
         }
         return new Definition(kind, collectResultTypes(definitionType),
                 collectCallOwners(definitionType),
                 collectShorthandMethods(definitionType),
-                collectRunsWithoutBundle(definitionType, kind));
+                canRunWithoutBundle(definitionType, kind));
     }
 
     private static List<String> collectShorthandMethods(

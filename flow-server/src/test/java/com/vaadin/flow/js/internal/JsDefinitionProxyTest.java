@@ -1352,41 +1352,37 @@ class JsDefinitionProxyTest {
 
     static Stream<Arguments> sentAsExpression() {
         return Stream.of(
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.OFF, false, true),
                 // A snippet is sent as the function the bundle would have
-                Arguments.of(LoggerJs.class, "createLogger", true,
+                Arguments.of(LoggerJs.class, "createLogger",
                         ContentSecurityPolicyMode.OFF, false, true),
                 // The browser may not compile the string
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.WARN, false, false),
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.STRICT, false, false),
-                // Development mode builds what the application declares
-                Arguments.of(GreeterJs.class, "showGreeting", false,
-                        ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.OFF, true, false),
                 // Only the generated function gets the imports or the context
-                Arguments.of(ImportingJs.class, "init", true,
+                Arguments.of(ImportingJs.class, "init",
                         ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(ImportingChildJs.class, "refresh", true,
+                Arguments.of(ImportingChildJs.class, "refresh",
                         ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(ContextJs.class, "log", true,
+                Arguments.of(ContextJs.class, "log",
                         ContentSecurityPolicyMode.OFF, false, false),
                 // Calls what only the bundle imports
-                Arguments.of(ModuleChildJs.class, "refresh", true,
+                Arguments.of(ModuleChildJs.class, "refresh",
                         ContentSecurityPolicyMode.OFF, false, false));
     }
 
     @ParameterizedTest
     @MethodSource("sentAsExpression")
     void isSentAsExpression_onlyUnbundledCallThatCanRunAsString(
-            Class<?> definition, String methodName, boolean productionMode,
+            Class<?> definition, String methodName,
             ContentSecurityPolicyMode mode, boolean bundled, boolean expected) {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
-        when(configuration.isProductionMode()).thenReturn(productionMode);
         when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
         int parameterCount = Stream.of(definition.getMethods())
                 .filter(method -> method.getName().equals(methodName))
@@ -1395,8 +1391,9 @@ class JsDefinitionProxyTest {
                 Collections.nCopies(parameterCount, "value"));
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            bundleUtils.when(
-                    () -> BundleUtils.lacksJsFunction(call.getFunctionId()))
+            bundleUtils
+                    .when(() -> BundleUtils.lacksJsFunction(
+                            call.getFunctionId(), configuration))
                     .thenReturn(!bundled);
 
             assertEquals(expected,

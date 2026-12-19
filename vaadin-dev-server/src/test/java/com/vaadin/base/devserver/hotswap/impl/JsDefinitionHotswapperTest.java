@@ -190,6 +190,15 @@ class JsDefinitionHotswapperTest {
     private static class TestHotswapper extends JsDefinitionHotswapper {
         private final List<String> reported = new ArrayList<>();
         private final List<String> unregistered = new ArrayList<>();
+        // Most cases are about which definitions a change reaches, so every
+        // missing one counts, as if none could be sent as a string
+        private boolean everyDefinitionNeedsTheBundle = true;
+
+        @Override
+        List<Class<?>> findRequiringBundle(List<Class<?>> missing) {
+            return everyDefinitionNeedsTheBundle ? missing
+                    : super.findRequiringBundle(missing);
+        }
 
         @Override
         void warnAboutMissingDefinitions(List<Class<?>> definitions) {
@@ -321,6 +330,17 @@ class JsDefinitionHotswapperTest {
 
         assertEquals(List.of(GreeterJs.class.getName()), hotswapper.reported,
                 "without the dev server only a build can put them there, so say so");
+    }
+
+    @Test
+    void fileDoesNotCarryTheDeclarations_onlyWhatNeedsTheBundleReported() {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+
+        classesChanged(GreeterJs.class, ImportingGreeterJs.class);
+
+        assertEquals(List.of(ImportingGreeterJs.class.getName()),
+                hotswapper.reported,
+                "only the build resolves what the second imports, while the server sends the JavaScript of the first as a string");
     }
 
     @Test

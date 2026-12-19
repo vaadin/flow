@@ -1214,9 +1214,11 @@ class BundleValidationTest {
                                         JsCall.functionId("this.focus()", 0,
                                                 false)),
                                 false),
+                        // Development mode sends the JavaScript of the missing
+                        // one as a string instead
                         Arguments.of(mode,
                                 List.of("another function", alsoBundled),
-                                true)));
+                                mode == Mode.PRODUCTION_PRECOMPILED_BUNDLE)));
     }
 
     @ParameterizedTest
@@ -1423,6 +1425,40 @@ class BundleValidationTest {
         Mockito.verify(logger).info(
                 Mockito.contains("the bundle does not carry"),
                 Mockito.eq(MissingModuleJs.class.getName()));
+    }
+
+    static Stream<Arguments> unbundledDefinitions() {
+        // The missing definition and whether the bundle is rebuilt for it
+        return Stream.of(
+                // Development mode sends its JavaScript as a string instead
+                Arguments.of(Mode.DEVELOPMENT_BUNDLE, BundledJs.class, false),
+                // Imports a module that only the build resolves
+                Arguments.of(Mode.DEVELOPMENT_BUNDLE,
+                        ImportingAppModuleJs.class, true));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unbundledDefinitions")
+    void definitionMissingFromBundle_rebuiltUnlessItCanRunAsStringInDevelopmentMode(
+            Mode mode, Class<?> definition, boolean expectedNeedsBuild)
+            throws IOException {
+        setupMode(mode);
+        createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
+        createProjectFrontendFileStub();
+        doReturn(Set.of(definition)).when(finder)
+                .getAnnotatedClasses(JsDefinition.class);
+        doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
+        ObjectNode stats = getBasicStats();
+        ((ArrayNode) stats.get(BUNDLE_IMPORTS))
+                .add("Frontend/views/lit-view.ts");
+        ((ObjectNode) stats.get(FRONTEND_HASHES)).put("views/lit-view.ts",
+                BundleValidationUtil.calculateHash("Some codes"));
+        stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY);
+        setupFrontendUtilsMock(stats);
+
+        assertEquals(expectedNeedsBuild,
+                BundleValidationUtil.needsBuild(options, depScanner, mode));
     }
 
     static Stream<Arguments> reachedDefinitions() {

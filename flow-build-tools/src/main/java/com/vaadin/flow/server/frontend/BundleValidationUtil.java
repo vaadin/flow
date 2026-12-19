@@ -1113,6 +1113,13 @@ public final class BundleValidationUtil {
      * list the identifiers but no names is rebuilt there. A bundle whose stats
      * do not list the identifiers is accepted only if it was built from the
      * same generated file.
+     * <p>
+     * In development mode, a bundle that lacks a function is still accepted
+     * when the server can send its JavaScript as a string instead, which it
+     * does when the Content Security Policy mode is off, see
+     * {@link TaskGenerateJsDefinitions.Rendered#requiringBundle()}. That does
+     * not depend on the Content Security Policy mode, so that the outcome is
+     * the same however the application is started.
      */
     private static boolean jsDefinitionsChanged(Options options,
             JsonNode statsJson) {
@@ -1136,12 +1143,27 @@ public final class BundleValidationUtil {
             Set<String> bundled = new HashSet<>(
                     JacksonUtils.stream((ArrayNode) bundledIds)
                             .map(JsonNode::asString).toList());
+            // JavaScript that the server sends as a string when the bundle
+            // lacks it does not need a new development bundle
+            boolean unbundledAllowed = !options.isProductionMode();
             Set<String> missingFrom = new TreeSet<>();
+            Set<String> sentAsStrings = new TreeSet<>();
             rendered.functionIds().forEach((id, declaredBy) -> {
-                if (!bundled.contains(id)) {
+                if (bundled.contains(id)) {
+                    return;
+                }
+                if (unbundledAllowed
+                        && !rendered.requiringBundle().contains(id)) {
+                    sentAsStrings.add(declaredBy);
+                } else {
                     missingFrom.add(declaredBy);
                 }
             });
+            if (!sentAsStrings.isEmpty()) {
+                getLogger().info(
+                        "The bundle does not carry JavaScript declared by {}, which is sent to the browser as a string when the Content Security Policy mode is off",
+                        String.join(", ", sentAsStrings));
+            }
             if (!missingFrom.isEmpty()) {
                 getLogger().info(
                         "Detected JavaScript that the bundle does not carry, declared by: {}",
@@ -1157,6 +1179,10 @@ public final class BundleValidationUtil {
                     .get(JS_DEFINITION_NAMES_STATS_KEY);
             Set<String> renamedIn = new TreeSet<>();
             rendered.names().forEach((id, names) -> {
+                if (!bundled.contains(id)) {
+                    // Sent as a string, so the bundle names nothing
+                    return;
+                }
                 JsonNode bundledName = bundledNames == null ? null
                         : bundledNames.get(id);
                 if (bundledName == null

@@ -74,19 +74,26 @@ import com.vaadin.flow.dom.JsFunction;
  * other definition, the server logs the same message as an error once, and its
  * calls fail in the browser.
  * <p>
- * In production mode with the Content Security Policy mode
+ * With the Content Security Policy mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, some calls
- * still work when the bundle lacks their JavaScript. Their JavaScript is then
- * sent as a string, as {@link Element#executeJs(String, Object...)} or
+ * still work when the bundle lacks their JavaScript: in production mode, and in
+ * development mode without the frontend development server. Their JavaScript is
+ * then sent as a string, as {@link Element#executeJs(String, Object...)} or
  * {@link JsFunction#of(String, Object...)} sends one. This applies to an
  * interface that extends {@link JsInvokers} or {@link JsSnippets}. None of the
  * interfaces that declare its methods, inherited ones included, may have a
  * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
  * bundle, and so does every call of an interface that extends
- * {@link JsModuleInvokers}. The browser does not transpile the string. A
- * dynamic <code>import()</code> in it must use a URL the browser can load, such
- * as an absolute path, marked with <code>/* &#64;vite-ignore *&#47;</code> so
- * that the build leaves it alone when the definition is bundled:
+ * {@link JsModuleInvokers}. Development mode does not rebuild the development
+ * bundle for JavaScript that can be sent as a string, whatever the Content
+ * Security Policy mode. So adding or changing such a definition does not need
+ * one, but with another mode than
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} its calls
+ * run only with the frontend development server. The browser does not transpile
+ * the string. A dynamic <code>import()</code> in it must use a URL the browser
+ * can load, such as an absolute path, marked with
+ * <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves it alone
+ * when the definition is bundled:
  * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. A
  * <code>./</code> path or a package name fails, since only the build resolves
  * those.
