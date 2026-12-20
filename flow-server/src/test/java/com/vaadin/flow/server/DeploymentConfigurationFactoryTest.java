@@ -358,7 +358,7 @@ class DeploymentConfigurationFactoryTest {
                 InitParameters.SERVLET_PARAMETER_PUSH_SERVLET_MAPPING,
                 InitParameters.SERVLET_PARAMETER_PUSH_SUSPEND_TIMEOUT_LONGPOLLING,
                 InitParameters.SERVLET_PARAMETER_MAX_MESSAGE_SUSPEND_TIMEOUT,
-                InitParameters.SERVLET_PARAMETER_STATISTICS_JSON,
+                InitParameters.SERVLET_PARAMETER_POLYFILLS,
                 InitParameters.SERVLET_PARAMETER_DEVMODE_VITE_OPTIONS,
                 InitParameters.COMPILED_WEB_COMPONENTS_PATH,
                 InitParameters.NODE_VERSION, InitParameters.NODE_DOWNLOAD_ROOT,

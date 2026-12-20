@@ -685,6 +685,7 @@ public class StreamReceiverHandler implements Serializable {
      *
      * @param requestSizeMax
      *            the maximum request size in bytes, or -1 for no limit
+     * @since 23.3.5
      */
     public void setRequestSizeMax(long requestSizeMax) {
         this.requestSizeMax = requestSizeMax;
@@ -696,6 +697,7 @@ public class StreamReceiverHandler implements Serializable {
      *
      * @param fileSizeMax
      *            the maximum file size in bytes, or -1 for no limit
+     * @since 23.3.5
      */
     public void setFileSizeMax(long fileSizeMax) {
         this.fileSizeMax = fileSizeMax;

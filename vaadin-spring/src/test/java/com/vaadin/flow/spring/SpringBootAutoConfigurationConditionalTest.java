@@ -15,13 +15,18 @@
  */
 package com.vaadin.flow.spring;
 
+import java.util.Set;
+
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.socket.server.standard.ServerEndpointExporter;
 
@@ -56,6 +61,27 @@ class SpringBootAutoConfigurationConditionalTest {
                         .doesNotHaveBean(ServerEndpointExporter.class)
                         .hasSingleBean(
                                 SpringBootAutoConfiguration.MissingWebsocketConfiguration.class));
+    }
+
+    @Test
+    void componentScanWithoutSpringBoot_doesNotFindWebsocketConfigurations() {
+        // Spring Boot is missing at runtime in a plain Spring application, so
+        // its condition annotations are not visible to the scan
+        ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(
+                true);
+        scanner.setResourceLoader(new DefaultResourceLoader(
+                new FilteredClassLoader("org.springframework.boot")));
+
+        Set<BeanDefinition> candidates = scanner
+                .findCandidateComponents("com.vaadin.flow.spring");
+
+        assertThat(candidates).extracting(BeanDefinition::getBeanClassName)
+                .contains(ServletRegistrationBeanConfiguration.class.getName())
+                .doesNotContain(
+                        SpringBootAutoConfiguration.WebsocketConfiguration.class
+                                .getName(),
+                        SpringBootAutoConfiguration.MissingWebsocketConfiguration.class
+                                .getName());
     }
 
     @Configuration(proxyBeanMethods = false)
