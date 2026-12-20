@@ -51,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -246,6 +247,41 @@ class DAUUtilsTest {
             verify(service).requestEnd(any(VaadinRequest.class), isNull(),
                     isNull());
         }
+    }
+
+    @Test
+    void trackDAU_requestStartFails_currentInstancesCleared() {
+        MocksForTrackDAU mocks = new MocksForTrackDAU();
+        VaadinService service = mocks.service;
+        doAnswer(i -> {
+            VaadinService.setCurrent(service);
+            throw new IllegalStateException("BOOM");
+        }).when(service).requestStart(any(), any());
+
+        assertThrows(IllegalStateException.class, () -> DAUUtils
+                .trackDAU(service, mocks.request, mocks.response));
+
+        assertNull(VaadinService.getCurrent());
+    }
+
+    @Test
+    void trackDAU_requestEndFails_currentInstancesCleared() {
+        MocksForTrackDAU mocks = new MocksForTrackDAU();
+        VaadinService service = mocks.service;
+        doThrow(new IllegalStateException("BOOM")).when(service)
+                .requestEnd(any(), any(), any());
+
+        try (MockedStatic<FlowDauIntegration> flowDauIntegration = mockStatic(
+                FlowDauIntegration.class)) {
+            DAUUtils.EnforcementResult result = DAUUtils.trackDAU(service,
+                    mocks.request, mocks.response);
+            VaadinService.setCurrent(service);
+
+            assertThrows(IllegalStateException.class,
+                    () -> result.endRequestAction().run());
+        }
+
+        assertNull(VaadinService.getCurrent());
     }
 
     private void assertJsonErrorProperty(String expectedKey,

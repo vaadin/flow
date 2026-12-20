@@ -328,12 +328,15 @@ public class PushHandler {
         AtmosphereRequest req = resource.getRequest();
         VaadinServletRequest vaadinRequest = new VaadinServletRequest(req,
                 service);
-        VaadinSession session = null;
 
         boolean isWebsocket = resource.transport() == TRANSPORT.WEBSOCKET;
-        if (isWebsocket) {
+        if (!isWebsocket) {
             // For any HTTP request we have already started the request in the
-            // servlet
+            // servlet, which also ends it and clears the current instances
+            callWithUi(resource, callback, vaadinRequest, false);
+            return;
+        }
+        try {
             if (callback == receiveCallback) {
                 // Allow DAU tracking only for received messages, as websocket
                 // connection is not considered a user interaction
@@ -345,7 +348,16 @@ public class PushHandler {
             } else {
                 service.requestStart(vaadinRequest, null);
             }
+            callWithUi(resource, callback, vaadinRequest, true);
+        } finally {
+            CurrentInstance.clearAll();
         }
+    }
+
+    private void callWithUi(AtmosphereResource resource,
+            PushEventCallback callback, VaadinServletRequest vaadinRequest,
+            boolean isWebsocket) {
+        VaadinSession session = null;
         try {
             try {
                 session = service.findVaadinSession(vaadinRequest);
@@ -413,20 +425,14 @@ public class PushHandler {
                 }
             }
         } finally {
-            if (isWebsocket) {
-                try {
+            try {
+                if (isWebsocket) {
                     service.requestEnd(vaadinRequest, null, session);
-                } catch (Exception e) {
-                    getLogger().warn("Error while ending request", e);
-
-                    // can't call ErrorHandler, we don't have a lock
-                } finally {
-                    // Nothing else clears a websocket message thread, so the
-                    // session must not stay current even if requestEnd fails.
-                    // Other transports run inside VaadinService#handleRequest,
-                    // which clears when its own request ends.
-                    CurrentInstance.clearAll();
                 }
+            } catch (Exception e) {
+                getLogger().warn("Error while ending request", e);
+
+                // can't call ErrorHandler, we don't have a lock
             }
         }
     }

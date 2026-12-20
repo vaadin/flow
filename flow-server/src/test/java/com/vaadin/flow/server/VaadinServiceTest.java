@@ -297,10 +297,11 @@ class VaadinServiceTest {
     }
 
     @Test
-    void requestEnd_listenerThrowsError_threadLocalsCleared() {
+    void handleRequest_requestEndedListenerThrowsError_threadLocalsCleared() {
         MockVaadinServletService service = new MockVaadinServletService();
         // Only exceptions are caught and logged by the event bus
         service.getEventBus().addListener(RequestEndedEvent.class, event -> {
+            VaadinSession.setCurrent(mock(VaadinSession.class));
             throw new AssertionError("BOOM");
         });
         Map<String, Object> attributes = new HashMap<>();
@@ -311,11 +312,9 @@ class VaadinServiceTest {
                 i.getArgument(1))).when(request)
                 .setAttribute(anyString(), any());
         VaadinResponse response = mock(VaadinResponse.class);
-        service.requestStart(request, response);
-        VaadinSession.setCurrent(mock(VaadinSession.class));
 
         assertThrows(AssertionError.class,
-                () -> service.requestEnd(request, response, null));
+                () -> service.handleRequest(request, response));
 
         assertNull(VaadinService.getCurrent(), "VaadinService.current");
         assertNull(VaadinSession.getCurrent(), "VaadinSession.current");
@@ -324,7 +323,7 @@ class VaadinServiceTest {
     }
 
     @Test
-    void requestStart_interceptorThrowsCheckedException_threadLocalsCleared() {
+    void handleRequest_interceptorThrowsCheckedExceptionOnStart_threadLocalsCleared() {
         IOException failure = new IOException("BOOM");
         VaadinRequestInterceptor interceptor = mock(
                 VaadinRequestInterceptor.class);
@@ -339,7 +338,7 @@ class VaadinServiceTest {
         VaadinResponse response = mock(VaadinResponse.class);
 
         Throwable thrown = assertThrows(Throwable.class,
-                () -> service.requestStart(request, response));
+                () -> service.handleRequest(request, response));
 
         assertSame(failure, thrown);
         assertNull(VaadinService.getCurrent(), "VaadinService.current");

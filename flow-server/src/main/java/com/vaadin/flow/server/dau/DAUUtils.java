@@ -340,7 +340,8 @@ public final class DAUUtils {
      * @param origin
      *            the exception that caused the enforcement
      * @param endRequestAction
-     *            the action to be run at the end of the request
+     *            the action to be run at the end of the request, which also
+     *            clears the current instances of the thread
      */
     public record EnforcementResult(EnforcementNotificationMessages messages,
             RuntimeException origin, Runnable endRequestAction) {
@@ -382,9 +383,13 @@ public final class DAUUtils {
         Runnable endRequestAction = null;
         if (service != null) {
             endRequestAction = () -> {
-                // Do not provide VaadinResponse to prevent interceptor to alter
-                // the http response
-                service.requestEnd(vaadinRequest, null, null);
+                try {
+                    // Do not provide VaadinResponse to prevent interceptor to
+                    // alter the http response
+                    service.requestEnd(vaadinRequest, null, null);
+                } finally {
+                    CurrentInstance.clearAll();
+                }
             };
             try {
                 DAUUtils.TrackableOperation.INSTANCE.execute(() -> {
@@ -398,6 +403,10 @@ public final class DAUUtils {
                 EnforcementNotificationMessages messages = DAUUtils
                         .getEnforcementNotificationMessages(vaadinRequest);
                 return new EnforcementResult(messages, e, endRequestAction);
+            } catch (RuntimeException | Error e) {
+                // The caller gets no end request action to run
+                CurrentInstance.clearAll();
+                throw e;
             }
         }
         return new EnforcementResult(null, null, endRequestAction);

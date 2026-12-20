@@ -2045,6 +2045,13 @@ public abstract class VaadinService implements Serializable {
 
     /**
      * Called before the framework starts handling a request.
+     * <p>
+     * Sets the current instances for the request, which
+     * {@link #requestEnd(VaadinRequest, VaadinResponse, VaadinSession)} clears.
+     * A failure in either method, such as in a request interceptor or listener,
+     * can leave them set on the thread. A caller must therefore call
+     * {@link CurrentInstance#clearAll()} in a {@code finally} block that covers
+     * both calls and the handling of the request between them.
      *
      * @param request
      *            The request
@@ -2057,19 +2064,13 @@ public abstract class VaadinService implements Serializable {
                     "Can not process requests before init() has been called");
         }
         setCurrentInstances(request, response);
-        try {
-            request.setAttribute(REQUEST_START_TIME_ATTRIBUTE,
-                    System.nanoTime());
-            vaadinRequestInterceptors
-                    .forEach(requestInterceptor -> requestInterceptor
-                            .requestStart(request, response));
-            if (eventBus.hasListener(RequestStartedEvent.class)) {
-                eventBus.fireEvent(
-                        new RequestStartedEvent(this, request, response));
-            }
-        } catch (Throwable e) {
-            CurrentInstance.clearAll();
-            throw e;
+        request.setAttribute(REQUEST_START_TIME_ATTRIBUTE, System.nanoTime());
+        vaadinRequestInterceptors
+                .forEach(requestInterceptor -> requestInterceptor
+                        .requestStart(request, response));
+        if (eventBus.hasListener(RequestStartedEvent.class)) {
+            eventBus.fireEvent(
+                    new RequestStartedEvent(this, request, response));
         }
     }
 
@@ -2112,30 +2113,29 @@ public abstract class VaadinService implements Serializable {
      */
     public void requestEnd(VaadinRequest request, VaadinResponse response,
             VaadinSession session) {
-        try {
-            if (eventBus.hasListener(RequestEndedEvent.class)) {
-                Duration duration = Duration
-                        .ofNanos(System.nanoTime() - (Long) request
-                                .getAttribute(REQUEST_START_TIME_ATTRIBUTE));
-                eventBus.fireEventInReverseOrder(new RequestEndedEvent(this,
-                        request, response, session,
-                        (RequestHandler) request
-                                .getAttribute(REQUEST_HANDLER_ATTRIBUTE),
-                        (SessionlessRequestHandler) request.getAttribute(
-                                SESSIONLESS_REQUEST_HANDLER_ATTRIBUTE),
-                        (Exception) request
-                                .getAttribute(REQUEST_FAILURE_ATTRIBUTE),
-                        duration));
+        if (eventBus.hasListener(RequestEndedEvent.class)) {
+            Duration duration = Duration
+                    .ofNanos(System.nanoTime() - (Long) request
+                            .getAttribute(REQUEST_START_TIME_ATTRIBUTE));
+            eventBus.fireEventInReverseOrder(new RequestEndedEvent(this,
+                    request, response, session,
+                    (RequestHandler) request
+                            .getAttribute(REQUEST_HANDLER_ATTRIBUTE),
+                    (SessionlessRequestHandler) request.getAttribute(
+                            SESSIONLESS_REQUEST_HANDLER_ATTRIBUTE),
+                    (Exception) request.getAttribute(REQUEST_FAILURE_ATTRIBUTE),
+                    duration));
+        }
+        vaadinRequestInterceptors.forEach(requestInterceptor -> {
+            try {
+                requestInterceptor.requestEnd(request, response, session);
+            } catch (Exception ex) {
+                getLogger().error(
+                        "Error occurred while processing Vaadin request interceptor {}",
+                        requestInterceptor.getClass().getName(), ex);
             }
-            vaadinRequestInterceptors.forEach(requestInterceptor -> {
-                try {
-                    requestInterceptor.requestEnd(request, response, session);
-                } catch (Exception ex) {
-                    getLogger().error(
-                            "Error occurred while processing Vaadin request interceptor {}",
-                            requestInterceptor.getClass().getName(), ex);
-                }
-            });
+        });
+        try {
             if (session != null) {
                 assert VaadinSession.getCurrent() == session;
                 session.lock();
@@ -2231,8 +2231,16 @@ public abstract class VaadinService implements Serializable {
      */
     public void handleRequest(VaadinRequest request, VaadinResponse response)
             throws ServiceException {
-        requestStart(request, response);
+        try {
+            requestStart(request, response);
+            handleStartedRequest(request, response);
+        } finally {
+            CurrentInstance.clearAll();
+        }
+    }
 
+    private void handleStartedRequest(VaadinRequest request,
+            VaadinResponse response) throws ServiceException {
         VaadinSession vaadinSession = null;
         try {
             // Requests that do not need a session are handled before looking

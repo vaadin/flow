@@ -322,6 +322,26 @@ class PushHandlerTest {
     }
 
     @Test
+    void callWithUi_websocketRequestStartFails_currentInstancesCleared() {
+        MockVaadinServletService service = new MockVaadinServletService() {
+            @Override
+            public void requestStart(VaadinRequest request,
+                    VaadinResponse response) {
+                setCurrentInstances(request, response);
+                throw new IllegalStateException("requestStart");
+            }
+        };
+        CurrentInstance.clearAll();
+
+        assertThrows(IllegalStateException.class, () -> new PushHandler(service)
+                .callWithUi(mockWebsocketResource("1"), (r, ui) -> {
+                }));
+
+        assertNull(VaadinService.getCurrent());
+        assertNull(VaadinRequest.getCurrent());
+    }
+
+    @Test
     void callWithUi_notWebsocket_currentInstancesKeptForEnclosingRequest()
             throws Exception {
         MockVaadinServletService service = new MockVaadinServletService() {
