@@ -2102,6 +2102,10 @@ public abstract class VaadinService implements Serializable {
     /**
      * Called after the framework has handled a request and the response has
      * been written.
+     * <p>
+     * Clears the current instances of the thread when it completes. See
+     * {@link #requestStart(VaadinRequest, VaadinResponse)} for how a caller
+     * makes sure they are cleared also when this method fails.
      *
      * @param request
      *            The request object

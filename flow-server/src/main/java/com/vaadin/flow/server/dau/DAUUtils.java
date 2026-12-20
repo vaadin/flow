@@ -403,7 +403,7 @@ public final class DAUUtils {
                 EnforcementNotificationMessages messages = DAUUtils
                         .getEnforcementNotificationMessages(vaadinRequest);
                 return new EnforcementResult(messages, e, endRequestAction);
-            } catch (RuntimeException | Error e) {
+            } catch (Throwable e) {
                 // The caller gets no end request action to run
                 CurrentInstance.clearAll();
                 throw e;
