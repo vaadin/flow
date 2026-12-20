@@ -322,7 +322,8 @@ class PushHandlerTest {
     }
 
     @Test
-    void callWithUi_websocketRequestStartFails_currentInstancesCleared() {
+    void callWithUi_websocketRequestStartFails_currentInstancesCleared()
+            throws Exception {
         MockVaadinServletService service = new MockVaadinServletService() {
             @Override
             public void requestStart(VaadinRequest request,
@@ -332,9 +333,11 @@ class PushHandlerTest {
             }
         };
         CurrentInstance.clearAll();
+        PushHandler handler = new PushHandler(service);
+        AtmosphereResource resource = mockWebsocketResource("1");
 
-        assertThrows(IllegalStateException.class, () -> new PushHandler(service)
-                .callWithUi(mockWebsocketResource("1"), (r, ui) -> {
+        assertThrows(IllegalStateException.class,
+                () -> handler.callWithUi(resource, (r, ui) -> {
                 }));
 
         assertNull(VaadinService.getCurrent());

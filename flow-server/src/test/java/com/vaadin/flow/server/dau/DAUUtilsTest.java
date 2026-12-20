@@ -276,9 +276,9 @@ class DAUUtilsTest {
             DAUUtils.EnforcementResult result = DAUUtils.trackDAU(service,
                     mocks.request, mocks.response);
             VaadinService.setCurrent(service);
+            Runnable endRequestAction = result.endRequestAction();
 
-            assertThrows(IllegalStateException.class,
-                    () -> result.endRequestAction().run());
+            assertThrows(IllegalStateException.class, endRequestAction::run);
         }
 
         assertNull(VaadinService.getCurrent());
