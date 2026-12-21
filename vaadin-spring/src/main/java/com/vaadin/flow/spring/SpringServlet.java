@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Properties;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationContext;
@@ -188,7 +189,7 @@ public class SpringServlet extends VaadinServlet {
      * parameter.
      */
     @Override
-    protected String getRuntimeValue(String name) {
+    protected @Nullable String getRuntimeValue(String name) {
         String value = BuildTimeProperties.getSystemProperty(getClass(), name);
         if (value == null) {
             value = SpringUtil.getVaadinProperty(

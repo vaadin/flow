@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -310,10 +311,12 @@ public class VaadinServlet extends HttpServlet {
      * Gets the value set at runtime for this servlet for a property whose value
      * the build decides, such as {@code productionMode}.
      * <p>
-     * Without a value in the build info, this value is used. With one, a
-     * different value set for this servlet is reported and the build value is
-     * used, see {@link BuildTimeProperties}. Without a value from either, the
-     * servlet uses the value of the application configuration.
+     * Only used when the build info has no value for the property. Then this
+     * value is used, and without one the servlet uses the value of the
+     * application configuration. With a build value, the build value is used,
+     * and only the servlet init parameter and the system property named with
+     * the package of the servlet class are checked against it, see
+     * {@link BuildTimeProperties}.
      * <p>
      * The default implementation reads the system property named with the
      * package of the servlet class as prefix, then the one with the
@@ -324,7 +327,7 @@ public class VaadinServlet extends HttpServlet {
      *            the property name, without a prefix, not {@code null}
      * @return the value set at runtime, or {@code null} if it is not set
      */
-    protected String getRuntimeValue(String name) {
+    protected @Nullable String getRuntimeValue(String name) {
         return DeploymentConfigurationFactory.getDefaultRuntimeValue(getClass(),
                 new VaadinServletConfig(getServletConfig()), name);
     }

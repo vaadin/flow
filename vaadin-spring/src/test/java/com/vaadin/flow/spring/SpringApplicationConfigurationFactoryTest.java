@@ -63,6 +63,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -254,6 +255,57 @@ class SpringApplicationConfigurationFactoryTest {
         assertTrue(createSpringServlet(Map
                 .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "false"))
                 .createDeploymentConfiguration().isProductionMode());
+    }
+
+    @Test
+    void servletInitParameter_noSpringPropertyNoBuildValue_initParameterIsUsed()
+            throws Exception {
+        useSpringProperties(Map.of());
+
+        assertFalse(createApplicationConfiguration().isProductionMode());
+        assertTrue(createSpringServlet(Map
+                .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true"))
+                .createDeploymentConfiguration().isProductionMode());
+    }
+
+    @Test
+    void packagePrefixedSystemPropertyAndSpringProperty_noBuildValue_systemPropertyWins()
+            throws Exception {
+        useSpringProperties(Map.of("vaadin.productionMode", "false"));
+        String systemProperty = TestSpringServlet.class.getPackageName() + "."
+                + InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE;
+        System.setProperty(systemProperty, "true");
+        try {
+            assertFalse(createApplicationConfiguration().isProductionMode());
+            assertTrue(createSpringServlet(Map.of())
+                    .createDeploymentConfiguration().isProductionMode());
+        } finally {
+            System.clearProperty(systemProperty);
+        }
+    }
+
+    @Test
+    void springPropertyDiffersFromBuildValue_springServletLogsNoError()
+            throws Exception {
+        useSpringProperties(Map.of("vaadin.productionMode", "true"));
+        mockTokenFile("{ \"productionMode\": false }");
+        context.setAttribute(ApplicationConfiguration.class,
+                factory.create(context));
+        context.setAttribute(Lookup.class, mock(Lookup.class, RETURNS_MOCKS));
+        TestSpringServlet servlet = createSpringServlet(Map.of());
+        Logger logger = mock(Logger.class);
+
+        // The application configuration has reported it already
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BuildTimeProperties.class))
+                    .thenReturn(logger);
+
+            assertFalse(
+                    servlet.createDeploymentConfiguration().isProductionMode());
+        }
+        verifyNoInteractions(logger);
     }
 
     private ApplicationConfiguration createApplicationConfiguration()
