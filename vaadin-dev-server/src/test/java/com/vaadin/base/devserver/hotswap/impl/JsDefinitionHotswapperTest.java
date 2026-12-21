@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
@@ -375,6 +376,27 @@ class JsDefinitionHotswapperTest {
                 "the policy keeps the server from sending its JavaScript as a string");
         assertEquals(List.of(ImportingGreeterJs.class.getName()),
                 hotswapper.reported);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void warnAboutDefinitionsNotSentAsStrings_namesTheDefinitionsWhenWarningsAreLogged(
+            boolean warnEnabled) {
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(warnEnabled);
+        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
+                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(JsDefinitionHotswapper.class))
+                    .thenReturn(logger);
+            new JsDefinitionHotswapper().warnAboutDefinitionsNotSentAsStrings(
+                    List.of(GreeterJs.class, ImportingGreeterJs.class));
+        }
+
+        verify(logger, Mockito.times(warnEnabled ? 1 : 0)).warn(
+                contains("Run the application with the frontend dev server"),
+                eq(GreeterJs.class.getName() + ", "
+                        + ImportingGreeterJs.class.getName()));
     }
 
     @JsDefinition

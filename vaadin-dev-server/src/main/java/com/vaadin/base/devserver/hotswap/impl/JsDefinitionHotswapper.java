@@ -329,15 +329,9 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      *            string, never empty
      */
     void warnAboutDefinitionsNotSentAsStrings(List<Class<?>> definitions) {
-        Logger logger = getLogger();
-        if (!logger.isWarnEnabled()) {
-            return;
-        }
-        logger.warn(
-                "The JavaScript declared by {} is not in the development bundle. The Content Security Policy mode does not allow sending it as a string, so a call made through the definition finds no function. "
-                        + "A restart does not rebuild the bundle for it. Run the application with the frontend dev server to use the changed JavaScript.",
-                definitions.stream().map(Class::getName)
-                        .collect(Collectors.joining(", ")));
+        warn("The JavaScript declared by {} is not in the development bundle. The Content Security Policy mode does not allow sending it as a string, so a call made through the definition finds no function. "
+                + "A restart does not rebuild the bundle for it. Run the application with the frontend dev server to use the changed JavaScript.",
+                definitions);
     }
 
     /**
@@ -350,11 +344,9 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      *            empty
      */
     void warnAboutMissingDefinitions(List<Class<?>> definitions) {
-        getLogger().warn(
-                "The JavaScript declared by {} is not the JavaScript the frontend bundle carries. "
-                        + "It is collected into the bundle when the frontend is built, so a call made through the definition keeps running the previous version, finds no function at all, or fails on a module that only the build resolves, until the application is restarted.",
-                definitions.stream().map(Class::getName)
-                        .collect(Collectors.joining(", ")));
+        warn("The JavaScript declared by {} is not the JavaScript the frontend bundle carries. "
+                + "It is collected into the bundle when the frontend is built, so a call made through the definition keeps running the previous version, finds no function at all, or fails on a module that only the build resolves, until the application is restarted.",
+                definitions);
     }
 
     /**
@@ -368,15 +360,17 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      *            empty
      */
     void warnAboutUnregisteredImports(List<Class<?>> definitions) {
+        warn("{} imports a module that the application did not load when it started. "
+                + "Modules imported with @JsDefinitionImport are loaded with the views, as a @JsModule is, so a call made through the definition fails until the application is restarted.",
+                definitions);
+    }
+
+    private static void warn(String message, List<Class<?>> definitions) {
         Logger logger = getLogger();
-        if (!logger.isWarnEnabled()) {
-            return;
+        if (logger.isWarnEnabled()) {
+            logger.warn(message, definitions.stream().map(Class::getName)
+                    .collect(Collectors.joining(", ")));
         }
-        logger.warn(
-                "{} imports a module that the application did not load when it started. "
-                        + "Modules imported with @JsDefinitionImport are loaded with the views, as a @JsModule is, so a call made through the definition fails until the application is restarted.",
-                definitions.stream().map(Class::getName)
-                        .collect(Collectors.joining(", ")));
     }
 
     private static Logger getLogger() {
