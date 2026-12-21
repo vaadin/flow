@@ -1256,8 +1256,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * not carry, see {@link Rendered#requiringBundle()}. That is every function
      * of a definition that can not run without the bundle at all, and one with
      * a dynamic import of a literal path that only the build resolves, see
-     * {@link #hasImportOnlyTheBuildResolves(String)}. A definition that mixes
-     * both kinds of function is only returned for a function of the first kind.
+     * {@link #hasImportOnlyTheBuildResolves(String)}. A definition that also
+     * has functions that run as a string is returned only when a function that
+     * needs the bundle is missing from the file.
      *
      * @param options
      *            where the generated file is, not <code>null</code>

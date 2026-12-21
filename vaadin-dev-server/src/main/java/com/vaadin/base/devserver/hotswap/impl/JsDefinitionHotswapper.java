@@ -97,10 +97,10 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * arguments it takes have to match for an interface to pass silently. The check
  * is per function. For a function that only works from the bundle, the file is
  * what the bundle was built from, since the bundle is rebuilt when it lacks
- * such a function. For the other functions, the bundle may lack what the file
- * carries, so with a Content Security Policy mode other than {@code off} the
- * functions of the bundle are checked instead. When the stats of the bundle do
- * not list its functions, such a function is not warned about.
+ * such a function. The bundle may lack the other functions even when the file
+ * carries them. With a Content Security Policy mode other than {@code off},
+ * these functions are checked against the bundle instead. When the stats of the
+ * bundle do not list its functions, such a function is not warned about.
  * <p>
  * A snippet type of the application, an interface that extends
  * {@link JsSnippet}, can declare with {@link JsFunctionParameterNames} what the

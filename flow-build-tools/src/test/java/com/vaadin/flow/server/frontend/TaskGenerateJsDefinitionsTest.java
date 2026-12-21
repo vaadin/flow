@@ -2016,6 +2016,56 @@ class TaskGenerateJsDefinitionsTest {
                 rendered.requiringBundle());
     }
 
+    @Test
+    void findRequiringBundle_decidesPerFunctionAgainstTheGeneratedFile()
+            throws IOException {
+        File generated = new File(
+                FrontendUtils.getFrontendGeneratedFolder(frontendFolder),
+                FrontendUtils.JS_DEFINITIONS_FILE_NAME);
+        List<Class<?>> definitions = List.of(PartlyImportingJs.class);
+
+        assertEquals(definitions,
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        definitions),
+                "no file carries the function that needs the bundle");
+
+        TaskGenerateJsDefinitions.updateJsDefinitions(options, definitions);
+        String carried = Files.readString(generated.toPath());
+        assertEquals(
+                List.of(), TaskGenerateJsDefinitions
+                        .findRequiringBundle(options, definitions),
+                "the file carries both functions");
+
+        Files.writeString(generated.toPath(),
+                carried.replace("return 1;", "return 2;"));
+        assertEquals(List.of(),
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        definitions),
+                "only the function that runs as a string differs");
+
+        Files.writeString(generated.toPath(),
+                carried.replace("import('lit')", "import('lit-html')"));
+        assertEquals(definitions,
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        definitions),
+                "the function that needs the bundle differs");
+
+        assertEquals(List.of(InvalidNameJs.class),
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        List.of(InvalidNameJs.class)),
+                "one that renders nothing is not taken for one that runs as a string");
+    }
+
+    @Test
+    void findFunctionsRunningWithoutBundle_leavesOutWhatNeedsTheBundle()
+            throws NoSuchMethodException {
+        assertEquals(
+                Set.of(JsCall
+                        .functionId(PartlyImportingJs.class.getMethod("one"))),
+                TaskGenerateJsDefinitions.findFunctionsRunningWithoutBundle(
+                        PartlyImportingJs.class));
+    }
+
     @ParameterizedTest
     @MethodSource("importsOnlyTheBuildResolves")
     void hasImportOnlyTheBuildResolves_trueForEveryLiteralPathTheBrowserCannotLoad(

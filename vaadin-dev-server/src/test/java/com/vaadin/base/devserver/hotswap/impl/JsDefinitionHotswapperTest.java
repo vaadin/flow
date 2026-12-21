@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -445,6 +446,41 @@ class JsDefinitionHotswapperTest {
         assertEquals(
                 warned ? List.of(MixedGreeterJs.class.getName()) : List.of(),
                 hotswapper.notSentAsStrings);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentSecurityPolicyMode.class, names = { "OFF",
+            "WARN" })
+    void mixedDefinition_bundleOnlyMethodChanged_reported(
+            ContentSecurityPolicyMode mode) throws IOException {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(mode);
+        writeGeneratedDefinitionsFor(MixedGreeterJs.class);
+        editGeneratedDefinitions("module.greet(this)", "module.greet()");
+        hotswapper.bundledFunctionIds = TaskGenerateJsDefinitions
+                .findFunctionsRunningWithoutBundle(MixedGreeterJs.class);
+
+        classesChanged(MixedGreeterJs.class);
+
+        assertEquals(List.of(MixedGreeterJs.class.getName()),
+                hotswapper.reported);
+        assertTrue(hotswapper.notSentAsStrings.isEmpty(),
+                hotswapper.notSentAsStrings::toString);
+    }
+
+    @Test
+    void dynamicImportOnlyTheBuildResolves_policyKeepsStringsFromBeingSent_reportedNotWarned() {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+
+        classesChanged(DynamicImportGreeterJs.class);
+
+        assertEquals(List.of(DynamicImportGreeterJs.class.getName()),
+                hotswapper.reported);
+        assertTrue(hotswapper.notSentAsStrings.isEmpty(),
+                hotswapper.notSentAsStrings::toString);
     }
 
     @JsDefinition
