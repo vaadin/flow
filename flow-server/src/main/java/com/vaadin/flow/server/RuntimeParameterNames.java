@@ -32,7 +32,7 @@ import org.jspecify.annotations.NullMarked;
  * application.
  * <p>
  * The names are the values of the public {@code String} constants of
- * {@link InitParameters}. Names that are also in {@link BuildTimeProperties},
+ * {@link InitParameters}. Names of the {@link BuildTimeProperties} constants,
  * and deprecated constants that nothing reads, are left out. Properties whose
  * value the build decides, such as {@code productionMode}, are not in the list
  * either: the configuration factories read and check their runtime values
