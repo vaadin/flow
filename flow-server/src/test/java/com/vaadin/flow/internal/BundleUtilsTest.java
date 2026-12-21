@@ -252,6 +252,51 @@ class BundleUtilsTest {
     }
 
     @ParameterizedTest
+    @CsvSource({ "OFF, true, false, false", "OFF, false, true, false",
+            "WARN, true, false, true", "STRICT, false, false, true" })
+    void verifyJsFunctionsBundled_policyMode_throwsOrLogsAsTheModeRequires(
+            ContentSecurityPolicyMode mode, boolean runsWithoutBundle,
+            boolean logged, boolean thrown) {
+        Logger logger = mock(Logger.class);
+        // The check reads nothing from the class: it only uses its name, in
+        // the message and to log once per class. That set is static, so each
+        // case gets a class of its own, which no other test has reported
+        Class<?> declaringType = switch (mode) {
+        case OFF ->
+            runsWithoutBundle ? StringCapableJs.class : StringIncapableJs.class;
+        case WARN -> WarnedJs.class;
+        case STRICT -> RefusedJs.class;
+        };
+
+        runCheck(logger, true, true, () -> {
+            when(VaadinService.getCurrent().getDeploymentConfiguration()
+                    .getContentSecurityPolicyMode()).thenReturn(mode);
+            Runnable check = () -> BundleUtils.verifyJsFunctionsBundled(
+                    declaringType, () -> List.of("dead"), runsWithoutBundle);
+            if (thrown) {
+                assertThrows(IllegalStateException.class, check::run);
+            } else {
+                check.run();
+            }
+        });
+
+        verify(logger, times(logged ? 1 : 0)).error(contains("@Uses({}.class)"),
+                eq(declaringType.getName()), any(), any());
+    }
+
+    interface StringCapableJs {
+    }
+
+    interface StringIncapableJs {
+    }
+
+    interface WarnedJs {
+    }
+
+    interface RefusedJs {
+    }
+
+    @ParameterizedTest
     @CsvSource({ "false, true", "true, false" })
     void checkAndRequireJsFunctionsBundled_developmentModeOrUnlistedFunctions_reportNothing(
             boolean productionMode, boolean statsListFunctions) {
@@ -264,6 +309,8 @@ class BundleUtilsTest {
                     () -> List.of("dead"));
             BundleUtils.requireJsFunctionsBundled(declaringType,
                     () -> List.of("dead"));
+            BundleUtils.verifyJsFunctionsBundled(declaringType,
+                    () -> List.of("dead"), false);
         });
 
         verifyNoInteractions(logger);
@@ -297,16 +344,20 @@ class BundleUtilsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "DEVELOPMENT_BUNDLE, f00d, false",
-            "DEVELOPMENT_BUNDLE, dead, true",
+    @CsvSource({ "DEVELOPMENT_BUNDLE, true, f00d, false",
+            "DEVELOPMENT_BUNDLE, true, dead, true",
+            // Nothing is known to be missing without the stats of a bundle
+            "DEVELOPMENT_BUNDLE, false, dead, false",
             // The development server serves every function
-            "DEVELOPMENT_FRONTEND_LIVERELOAD, dead, false" })
+            "DEVELOPMENT_FRONTEND_LIVERELOAD, true, dead, false" })
     void lacksJsFunction_developmentMode_answersFromTheDevelopmentBundle(
-            Mode mode, String functionId, boolean expected,
+            Mode mode, boolean bundleBuilt, String functionId, boolean expected,
             @TempDir File projectFolder) throws IOException {
         DeploymentConfiguration configuration = developmentConfiguration(mode,
                 projectFolder);
-        writeDevBundleStats(projectFolder, "f00d");
+        if (bundleBuilt) {
+            writeDevBundleStats(projectFolder, "f00d");
+        }
 
         assertEquals(expected,
                 BundleUtils.lacksJsFunction(functionId, configuration));
@@ -361,36 +412,6 @@ class BundleUtilsTest {
         stats.getParentFile().mkdirs();
         Files.writeString(stats.toPath(),
                 "{\"jsDefinitionFunctionIds\":[\"" + functionId + "\"]}");
-    }
-
-    @ParameterizedTest
-    @CsvSource({ "OFF, false", "WARN, true", "STRICT, true" })
-    void checkJsFunctionsBundled_runsWithoutBundle_logsOnlyWhenStringsAreRefused(
-            ContentSecurityPolicyMode mode, boolean logged) {
-        Logger logger = mock(Logger.class);
-
-        runCheck(logger, true, true, () -> {
-            when(VaadinService.getCurrent().getDeploymentConfiguration()
-                    .getContentSecurityPolicyMode()).thenReturn(mode);
-            // A class of its own per mode, as each class is checked once
-            BundleUtils.checkJsFunctionsBundled(switch (mode) {
-            case OFF -> StringCapableJs.class;
-            case WARN -> WarnedStringJs.class;
-            case STRICT -> RefusedStringJs.class;
-            }, () -> List.of("dead"), true);
-        });
-
-        verify(logger, times(logged ? 1 : 0)).error(contains("@Uses({}.class)"),
-                any(), any(), any());
-    }
-
-    interface WarnedStringJs {
-    }
-
-    interface RefusedStringJs {
-    }
-
-    interface StringCapableJs {
     }
 
     /**

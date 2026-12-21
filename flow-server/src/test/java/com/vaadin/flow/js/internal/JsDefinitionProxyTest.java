@@ -1328,7 +1328,7 @@ class JsDefinitionProxyTest {
             MockedStatic<BundleUtils> bundleUtils, Class<?> definition) {
         ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                 .forClass(Supplier.class);
-        bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+        bundleUtils.verify(() -> BundleUtils.verifyJsFunctionsBundled(
                 eq(definition), ids.capture(), anyBoolean()));
         return Set.copyOf(ids.getValue().get());
     }
@@ -1411,28 +1411,6 @@ class JsDefinitionProxyTest {
     }
 
     @Test
-    void create_checksWhetherTheDefinitionCanRunAsString() {
-        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
-                BundleUtils.class, CALLS_REAL_METHODS)) {
-            JsDefinitionProxy.create(GreeterJs.class,
-                    JsDefinitionProxy.Role.ELEMENT, call -> null);
-            JsDefinitionProxy.create(ImportingJs.class,
-                    JsDefinitionProxy.Role.ELEMENT, call -> null);
-            JsSnippets.of(LoggerJs.class);
-
-            // A missing function of the first and the last is sent as its
-            // JavaScript, so only the second is reported when the bundle
-            // lacks it and string JavaScript is allowed
-            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
-                    eq(GreeterJs.class), any(), eq(true)));
-            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
-                    eq(ImportingJs.class), any(), eq(false)));
-            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
-                    eq(LoggerJs.class), any(), eq(true)));
-        }
-    }
-
-    @Test
     void renderSnippetSource_variadicSnippet_rendersTheFunctionOfTheBundle() {
         JsCall snippet = new JsCall(VariadicSnippetsJs.class, "join",
                 List.of("-", new Object[] { "a", "b" }));
@@ -1450,6 +1428,44 @@ class JsDefinitionProxyTest {
         @JsExpression("return [$0, ...$1, value].join('');")
         @JsFunctionParameterNames("value")
         JsFunction join(String separator, String... parts);
+    }
+
+    @Test
+    void create_productionModeWithoutPolicy_checksOnlyWhatCannotRunAsString() {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(true);
+        when(configuration.getContentSecurityPolicyMode())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
+        VaadinService service = mock(VaadinService.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            VaadinService.setCurrent(service);
+            JsDefinitionProxy.create(GreeterJs.class,
+                    JsDefinitionProxy.Role.ELEMENT, call -> null);
+            JsDefinitionProxy.create(ImportingJs.class,
+                    JsDefinitionProxy.Role.ELEMENT, call -> null);
+            JsSnippets.of(LoggerJs.class);
+
+            // A missing function of the first and the last is sent as its
+            // JavaScript, so only the second is reported when the bundle
+            // lacks it
+            bundleUtils.verify(() -> BundleUtils
+                    .checkJsFunctionsBundled(eq(GreeterJs.class), any()),
+                    never());
+            bundleUtils.verify(
+                    () -> BundleUtils
+                            .checkJsFunctionsBundled(eq(LoggerJs.class), any()),
+                    never());
+            bundleUtils.verify(() -> BundleUtils
+                    .checkJsFunctionsBundled(eq(ImportingJs.class), any()));
+            bundleUtils.verify(
+                    () -> BundleUtils.requireJsFunctionsBundled(any(), any()),
+                    never());
+        } finally {
+            CurrentInstance.clearAll();
+        }
     }
 
     @ParameterizedTest
@@ -1500,8 +1516,9 @@ class JsDefinitionProxyTest {
                     Set.of(JsStringFallbacks.functionId(FocusFallbacks.class,
                             focus)),
                     captureRequiredIds(bundleUtils, FocusFallbacks.class));
-            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(any(),
-                    any(), anyBoolean()), never());
+            bundleUtils.verify(
+                    () -> BundleUtils.checkJsFunctionsBundled(any(), any()),
+                    never());
         } finally {
             CurrentInstance.clearAll();
         }

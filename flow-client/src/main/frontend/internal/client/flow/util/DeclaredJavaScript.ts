@@ -93,7 +93,22 @@ export function describeMissingFunction(functionId: string): string {
  * whose function the bundle lacks, by that source, so that each is compiled
  * once.
  */
-const compiledSnippets = new Map<string, DeclaredFunction>();
+const compiledSnippets = new Map<string, DeclaredFunction | string>();
+
+function compileSnippet(source: string): DeclaredFunction | string {
+  let compiled = compiledSnippets.get(source);
+  if (compiled === undefined) {
+    try {
+      // In strict mode, as the module of the bundle runs it
+      // eslint-disable-next-line @typescript-eslint/no-implied-eval -- a @JsDefinition snippet that the bundle lacks, sent as a string like JsFunction.of
+      compiled = new Function(`'use strict'; return ${source};`)() as DeclaredFunction;
+    } catch (exception) {
+      compiled = `Could not compile the JavaScript of a snippet that the bundle does not have: ${String(exception)}. The JavaScript was:\n${source}`;
+    }
+    compiledSnippets.set(source, compiled);
+  }
+  return compiled;
+}
 
 /**
  * Compiles the function that the bundle would register for a snippet, from the
@@ -101,14 +116,30 @@ const compiledSnippets = new Map<string, DeclaredFunction>();
  * when the Content Security Policy mode lets the browser compile a string. The
  * function takes the captures and returns the value of the snippet, as one
  * that {@link findDeclaredSnippet} finds does.
+ *
+ * A source that does not compile, such as one with a syntax error or one that
+ * a policy of the page refuses, gives a function whose value throws when it is
+ * called. So it fails where the snippet runs, rather than in the decoding of
+ * everything else. A caller that must not throw, such as the handler of a DOM
+ * event, checks {@link findSnippetSourceError} first.
  */
 export function compileSnippetSource(source: string): DeclaredFunction {
-  let snippet = compiledSnippets.get(source);
-  if (snippet === undefined) {
-    // In strict mode, as the module of the bundle runs it
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- a @JsDefinition snippet that the bundle lacks, sent as a string like JsFunction.of
-    snippet = new Function(`'use strict'; return ${source};`)() as DeclaredFunction;
-    compiledSnippets.set(source, snippet);
+  const compiled = compileSnippet(source);
+  if (typeof compiled === 'string') {
+    return () => () => {
+      throw new Error(compiled);
+    };
   }
-  return snippet;
+  return compiled;
+}
+
+/**
+ * Tells why the given snippet source does not compile, see
+ * {@link compileSnippetSource}.
+ *
+ * @returns the message that names the source, or undefined if it compiles
+ */
+export function findSnippetSourceError(source: string): string | undefined {
+  const compiled = compileSnippet(source);
+  return typeof compiled === 'string' ? compiled : undefined;
 }
