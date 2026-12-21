@@ -38,6 +38,12 @@ import org.slf4j.LoggerFactory;
  * {@link #check(Map, Function)} handles a runtime value of such a property.
  * {@link RuntimeOverride} lists the rules.
  * <p>
+ * Only add name constants here for properties that the runtime never reads.
+ * {@link RuntimeParameterNames} leaves these names out, so integrations such as
+ * Spring do not read them from their own configuration. Names that both the
+ * build tools and the runtime read, such as {@code node.version}, stay in
+ * {@link InitParameters}.
+ * <p>
  * For internal use only. May be renamed or removed in a future release.
  *
  * @author Vaadin Ltd

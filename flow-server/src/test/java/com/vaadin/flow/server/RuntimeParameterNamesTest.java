@@ -17,41 +17,88 @@ package com.vaadin.flow.server;
 
 import java.lang.reflect.Field;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RuntimeParameterNamesTest {
 
+    @SuppressWarnings("unused")
+    private static class Constants {
+        public static final String NAME = "name";
+        public static final int NUMBER = 1;
+        public final String instanceName = "instance";
+        private static final String PRIVATE_NAME = "private";
+    }
+
     @Test
-    void getAll_containsRuntimeParametersIncludingDeprecatedOnes() {
+    void getAll_containsRuntimeParameters() {
         List<String> names = RuntimeParameterNames.getAll();
 
         assertTrue(names
                 .contains(InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL));
-        assertTrue(names.contains(InitParameters.URL_SAFE_SCHEMES_LEGACY),
-                "A deprecated parameter that is still read must be listed");
     }
 
     @Test
-    @SuppressWarnings("removal")
-    void getAll_skipsNamesThatAreNotReadAtRuntime() throws Exception {
+    void buildTimeProperties_notReadAtRuntime() throws Exception {
+        Set<String> buildTime = RuntimeParameterNames
+                .getConstantValues(BuildTimeProperties.class)
+                .collect(Collectors.toSet());
+
+        for (Field field : InitParameters.class.getFields()) {
+            // The deprecated copies of the build-time properties keep their
+            // values until they are removed
+            if (field.isAnnotationPresent(Deprecated.class)) {
+                continue;
+            }
+            String name = (String) field.get(null);
+            assertFalse(buildTime.contains(name),
+                    field.getName()
+                            + " is a runtime parameter, so it must not be in"
+                            + " BuildTimeProperties");
+        }
+    }
+
+    @Test
+    void getAll_deprecatedConstants_skippedUnlessStillRead() throws Exception {
+        // Deprecated InitParameters constants that the runtime still reads
+        Set<String> stillRead = Set.of(InitParameters.URL_SAFE_SCHEMES_LEGACY);
         List<String> names = RuntimeParameterNames.getAll();
 
-        for (Field field : BuildTimeProperties.class.getFields()) {
+        for (Field field : InitParameters.class.getFields()) {
+            if (!field.isAnnotationPresent(Deprecated.class)) {
+                continue;
+            }
             String name = (String) field.get(null);
-            assertFalse(names.contains(name),
-                    "Build-time property '" + name + "' must not be listed");
+            if (stillRead.contains(name)) {
+                assertTrue(names.contains(name), field.getName()
+                        + " is still read, so it must be listed");
+            } else {
+                assertFalse(names.contains(name), field.getName()
+                        + " is deprecated. If the runtime no longer reads it,"
+                        + " move it to BuildTimeProperties or skip it in"
+                        + " RuntimeParameterNames. Otherwise add it to the"
+                        + " names that are still read in this test.");
+            }
         }
-        assertFalse(names.contains(InitParameters.COMPRESS_BUNDLE));
-        assertFalse(names.contains(InitParameters.SERVLET_PARAMETER_JSBUNDLE));
-        assertFalse(names
-                .contains(InitParameters.SERVLET_PARAMETER_STATISTICS_JSON));
+    }
+
+    @Test
+    void getConstantValues_readsOnlyPublicStaticStringFields() {
+        assertEquals(List.of("name"), RuntimeParameterNames
+                .getConstantValues(Constants.class).toList());
+    }
+
+    @Test
+    void getAll_skipsPropertiesDecidedByBuild() {
         assertFalse(
-                names.contains(
+                RuntimeParameterNames.getAll().contains(
                         InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE),
                 "A property that the build decides must not be listed");
     }
