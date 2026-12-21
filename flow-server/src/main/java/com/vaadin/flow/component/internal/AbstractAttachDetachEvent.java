@@ -20,6 +20,8 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentEvent;
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.internal.NodeOwner;
+import com.vaadin.flow.internal.StateTree;
 import com.vaadin.flow.server.VaadinSession;
 
 /**
@@ -47,7 +49,17 @@ public abstract class AbstractAttachDetachEvent
      * @return the UI this component is attached to
      */
     public UI getUI() {
-        return getSource().getUIOrThrow();
+        return getSource().getUI().orElseGet(() -> {
+            // The component may already have been removed from its parent by
+            // another detach listener while the original subtree detach event
+            // is still being dispatched. The state node still belongs to the
+            // same state tree, so use that to resolve the UI.
+            NodeOwner owner = getSource().getElement().getNode().getOwner();
+            if (owner instanceof StateTree tree) {
+                return tree.getUI();
+            }
+            return getSource().getUIOrThrow();
+        });
     }
 
     /**
