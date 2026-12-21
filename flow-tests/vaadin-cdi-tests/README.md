@@ -9,8 +9,9 @@ are skipped rather than failed:
 mvn verify -pl flow-tests/vaadin-cdi-tests -Ptomee
 ```
 
-The available profiles are `tomee`, `wildfly`, `payara`, `liberty` and
-`tomcat-weld`. Validation runs `tomee` for every change and the rest when the
+The available profiles are `tomee`, `wildfly`, `jboss-eap`, `payara`,
+`liberty` and `tomcat-weld`. `jboss-eap` provisions JBoss EAP 8.1 from Red
+Hat's public Maven repository. Validation runs `tomee` for every change and the rest when the
 CDI sources themselves change; see the `cdi-tests` job in
 `.github/workflows/validation.yml`.
 

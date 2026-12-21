@@ -482,7 +482,7 @@ jobs:
     # The CDI integration tests deploy to a real application server, which the
     # generic it-tests matrix cannot express, so computeMatrix.js excludes the
     # module and it runs here instead. Every change runs the tomee profile as
-    # a smoke test; the other four containers only run when the CDI sources
+    # a smoke test; the other containers only run when the CDI sources
     # themselves change, since that is when a container specific regression
     # gets introduced. Needs the TestBench licence, so not for forks.
     needs: build
@@ -491,7 +491,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [tomee, wildfly, payara, liberty, tomcat-weld]
+        profile: [tomee, wildfly, jboss-eap, payara, liberty, tomcat-weld]
     runs-on: ubuntu-26.04
     steps:
       # Keep in sync with the job's timeout-minutes: a retry of a Maven build
