@@ -121,7 +121,7 @@
 
     <!-- Dependencies -->
     <spring.boot.version>4.2.1</spring.boot.version>
-    <jakarta.ee.version>11.0.0</jakarta.ee.version>
+    <jakarta.ee.version>10.0.0</jakarta.ee.version>
     <hibernate.validator.version>9.2.0.Final</hibernate.validator.version>
     <slf4j.version>2.0.20</slf4j.version>
     <polymer.version>2.6.1</polymer.version>
@@ -129,8 +129,8 @@
     <jaxb.version>4.0.10</jaxb.version>
     <guava.version>33.8.0-jre</guava.version>
     <junit.jupiter.version>6.1.3</junit.jupiter.version>
-    <weld.version>6.0.5.Final</weld.version>
-    <weld.junit.version>5.0.3.Final</weld.junit.version>
+    <weld.version>5.1.7.Final</weld.version>
+    <weld.junit.version>4.0.6.Final</weld.junit.version>
     <quarkus.version>3.40.2.1</quarkus.version>
 
     <!-- Plugins -->
