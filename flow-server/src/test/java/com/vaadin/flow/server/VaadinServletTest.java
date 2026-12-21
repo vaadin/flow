@@ -385,6 +385,14 @@ public class VaadinServletTest {
                 Version.getFullVersion(), BuildType.DEVELOPMENT));
     }
 
+    @Test
+    public void checkLicense_productionMode_licenseNotChecked()
+            throws ServletException {
+        Mockito.when(configuration.isProductionMode()).thenReturn(true);
+        triggerLicenseChecking();
+        licenseChecker.verifyNoInteractions();
+    }
+
     private ServletConfig mockConfig() {
         ServletConfig config = Mockito.mock(ServletConfig.class);
         ServletContext context = Mockito.mock(ServletContext.class);

@@ -36,11 +36,11 @@ import com.vaadin.pro.licensechecker.MissingLicenseKeyException;
  * modes depending on the availability of Vaadin dev tools.
  * <p>
  * With Vaadin dev tools enabled, if the license check fails because of missing
- * license keys, handling is delegated to the Vaadin Dev Server so it can prompt
- * the user to activate a license. However, if dev tools are disabled, the
- * License Checker will open the vaadin.com "Validate license" page in a browser
- * window to let the user log in or register and then try to download a valid
- * license.
+ * license keys, handling is delegated to the Vaadin Dev Server, which reports
+ * the failed license check in the browser. However, if dev tools are disabled,
+ * the License Checker will open the vaadin.com "Validate license" page in a
+ * browser window to let the user log in or register and then try to download a
+ * valid license.
  * <p>
  * Pre-trial licensing is intentionally disabled: the {@code PRE_TRIAL}
  * capability is not requested, so neither a new trial can be started nor an

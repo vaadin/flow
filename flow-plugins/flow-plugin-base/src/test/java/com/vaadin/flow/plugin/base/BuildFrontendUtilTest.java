@@ -593,8 +593,8 @@ public class BuildFrontendUtilTest {
                     "Exception should list all commercial products but "
                             + product + " is missing",
                     exception.getMessage().contains(product)));
-            Assert.assertTrue(
-                    "Expected exception message to suggest usage of commercial banner build",
+            Assert.assertFalse(
+                    "Expected exception message not to suggest the commercial banner build, which is not available",
                     exception.getMessage()
                             .contains(InitParameters.COMMERCIAL_WITH_BANNER));
             Assert.assertFalse(
@@ -849,6 +849,7 @@ public class BuildFrontendUtilTest {
                 // not available in this test setup. The license is validated
                 // before the build is run, which is what this test verifies.
             }
+            licenseChecker.verify(() -> LicenseChecker.setStrictOffline(true));
             licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
                     Version.getFullVersion(), BuildType.PRODUCTION, null));
         }

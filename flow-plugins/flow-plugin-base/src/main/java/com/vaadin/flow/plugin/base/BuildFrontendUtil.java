@@ -744,12 +744,8 @@ public class BuildFrontendUtil {
 
                                 If you have an active subscription, please download the license key from https://vaadin.com/myaccount/licenses.
                                 Otherwise go to https://vaadin.com/pricing to obtain a license.
-
-                                You can also build a watermarked version of the application configuring
-                                the '%2$s' property of the Maven or Gradle plugin
-                                or run the build with the '-Dvaadin.%2$s' system parameter
                                 """,
-                        productsList, InitParameters.COMMERCIAL_WITH_BANNER));
+                        productsList));
             } catch (Exception e) {
                 invalidateOutput(component, outputFolder);
                 throw e;
