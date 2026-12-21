@@ -698,20 +698,31 @@
                     <artifactId>license-maven-plugin</artifactId>
                     <version>5.0.0</version>
                     <configuration>
-                        <header>src/license/vclst/header.txt</header>
+                        <licenseSets>
+                            <licenseSet>
+                                <header>src/license/vclst/header.txt</header>
+                                <includes><include>**/*.java</include></includes>
+                                <excludes>
+                                    <!-- Third-party files under the Apache License -->
+                                    <exclude>**/com/vaadin/client/gwt/elemental/js/util/Xhr.java</exclude>
+                                    <exclude>**/com/vaadin/client/gwt/com/google/web/bindery/event/shared/SimpleEventBus.java</exclude>
+                                    <exclude>**/com/vaadin/flow/testutil/net/*.java</exclude>
+                                </excludes>
+                                <headerSections>
+                                    <headerSection>
+                                        <key>__YEARS__</key>
+                                        <defaultValue>2000-${currentYear}</defaultValue>
+                                        <ensureMatch>[0-9]{4}(-[0-9]{4})?</ensureMatch>
+                                    </headerSection>
+                                </headerSections>
+                            </licenseSet>
+                        </licenseSets>
                         <quiet>false</quiet>
                         <failIfMissing>true</failIfMissing>
                         <aggregate>false</aggregate>
                         <useDefaultExcludes>true</useDefaultExcludes>
                         <useDefaultMapping>true</useDefaultMapping>
                         <encoding>UTF-8</encoding>
-                        <properties>
-                            <year>${currentYear}</year>
-                        </properties>
-                        <mapping>
-                            <ts>SLASHSTAR_STYLE</ts>
-                            <tsx>SLASHSTAR_STYLE</tsx>
-                        </mapping>
                         <excludes>
                             <exclude>eclipse/flow.importorder</exclude>
                             <exclude>checkstyle/header</exclude>
