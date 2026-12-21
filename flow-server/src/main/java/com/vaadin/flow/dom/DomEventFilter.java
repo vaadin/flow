@@ -113,6 +113,7 @@ public final class DomEventFilter implements JsSnippet {
      *            the button to pass events for
      * @return a new filter, not <code>null</code>
      * @see #isPrimaryButton()
+     * @since 25.5
      */
     public static DomEventFilter isButton(int button) {
         return builtIns().isButton(button);
@@ -129,6 +130,7 @@ public final class DomEventFilter implements JsSnippet {
      *
      * @return a new filter, not <code>null</code>
      * @see #isButton(int)
+     * @since 25.5
      */
     public static DomEventFilter isPrimaryButton() {
         return isButton(0);
@@ -155,6 +157,7 @@ public final class DomEventFilter implements JsSnippet {
      * @throws IllegalArgumentException
      *             if no values are given
      * @see #isCode(String...)
+     * @since 25.5
      */
     public static DomEventFilter isKey(String... keys) {
         return builtIns().isKey(requireValues(keys, "keys"));
@@ -176,6 +179,7 @@ public final class DomEventFilter implements JsSnippet {
      * @throws IllegalArgumentException
      *             if no values are given
      * @see #isKey(String...)
+     * @since 25.5
      */
     public static DomEventFilter isCode(String... codes) {
         return builtIns().isCode(requireValues(codes, "codes"));
@@ -205,6 +209,7 @@ public final class DomEventFilter implements JsSnippet {
      * @param max
      *            the highest click count to pass, inclusive
      * @return a new filter, not <code>null</code>
+     * @since 25.5
      */
     public static DomEventFilter isClickCountBetween(int min, int max) {
         return builtIns().isClickCountBetween(min, max);
@@ -217,6 +222,7 @@ public final class DomEventFilter implements JsSnippet {
      * <code>target</code> of the event is the element there.
      *
      * @return a new filter, not <code>null</code>
+     * @since 25.5
      */
     public static DomEventFilter isTargetSelf() {
         return builtIns().isTargetSelf();
@@ -240,6 +246,7 @@ public final class DomEventFilter implements JsSnippet {
      * @param selector
      *            the CSS selector to match, not <code>null</code>
      * @return a new filter, not <code>null</code>
+     * @since 25.5
      */
     public static DomEventFilter isTargetMatching(String selector) {
         return builtIns()
@@ -254,6 +261,7 @@ public final class DomEventFilter implements JsSnippet {
      * fire while the user is typing.
      *
      * @return a new filter, not <code>null</code>
+     * @since 25.5
      */
     public static DomEventFilter isOutsideEditableField() {
         return builtIns().isOutsideEditableField();

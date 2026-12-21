@@ -27,6 +27,7 @@ import java.io.Serializable;
  * For internal use only. May be renamed or removed in a future release.
  *
  * @author Vaadin Ltd
+ * @since 25.5
  */
 public final class BuildTimeProperties implements Serializable {
 
