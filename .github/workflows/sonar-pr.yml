@@ -55,6 +55,15 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
+      - name: Set TB License
+        # Building test-prod-bundle validates the Flow license.
+        if: ${{ env.SONAR_TOKEN != '' }}
+        env:
+          TB_LICENSE: ${{ secrets.TB_LICENSE }}
+        run: |
+          mkdir -p ~/.vaadin/
+          echo '{"username":"'$(echo $TB_LICENSE | cut -d / -f1)'","proKey":"'$(echo $TB_LICENSE | cut -d / -f2)'"}' > ~/.vaadin/proKey
+
       - name: Run Sonar analysis
         if: ${{ env.SONAR_TOKEN != '' }}
         run: |
