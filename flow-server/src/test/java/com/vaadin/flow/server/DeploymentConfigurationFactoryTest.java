@@ -574,12 +574,10 @@ class DeploymentConfigurationFactoryTest {
             String paramName = (String) initParamFields[i].get(null);
             mockTokenJsonString += "'" + paramName + "': ";
             if (!stringParams.contains(paramName)) {
-                // the one we set from flow-build-info.json
-                if (paramName.equals(
-                        InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE)) {
-                    assertEquals("true", parameters.get(paramName),
-                            InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE
-                                    + " (boolean parameter) does not have expected value set from token file");
+                // the build decides these, so flow-build-info.json wins
+                if (BuildTimeProperties.isDecidedByBuild(paramName)) {
+                    assertEquals("true", parameters.get(paramName), paramName
+                            + " (boolean parameter) does not have expected value set from token file");
                 } else {
                     assertEquals("false", parameters.get(paramName), paramName
                             + " (boolean parameter) does not have expected value set from servlet config");

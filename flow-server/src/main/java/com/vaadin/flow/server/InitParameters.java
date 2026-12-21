@@ -384,7 +384,8 @@ public class InitParameters implements Serializable {
      * {@code @JsDefinition} interfaces that the bundle lacks is then sent to
      * the browser as a string, so the build records the setting, and an
      * application built with it does not start with a
-     * {@link #CONTENT_SECURITY_POLICY} mode other than {@code off}.
+     * {@link #CONTENT_SECURITY_POLICY} mode other than {@code off}. A runtime
+     * value that differs from the recorded one is ignored.
      */
     public static final String REUSE_PRODUCTION_BUNDLE = "vaadin.reuse.production.bundle";
     /**

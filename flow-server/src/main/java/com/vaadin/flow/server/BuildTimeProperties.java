@@ -136,6 +136,8 @@ public final class BuildTimeProperties implements Serializable {
     // The rules compare values as booleans or enum constants, see check()
     private static final Map<String, RuntimeOverride> RUNTIME_OVERRIDES = Map
             .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
+                    RuntimeOverride.IGNORE,
+                    InitParameters.REUSE_PRODUCTION_BUNDLE,
                     RuntimeOverride.IGNORE);
 
     private BuildTimeProperties() {
