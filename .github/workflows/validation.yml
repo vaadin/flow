@@ -119,7 +119,8 @@ jobs:
           mkdir -p ~/.vaadin/
           echo '{"username":"'$(echo $TB_LICENSE | cut -d / -f1)'","proKey":"'$(echo $TB_LICENSE | cut -d / -f2)'"}' > ~/.vaadin/proKey
       - name: Check Java license headers
-        run: mvn -B -ntp -T 2C -fae com.mycila:license-maven-plugin:check
+        # The profiles add the modules that are not part of the default build.
+        run: mvn -B -ntp -T 2C -fae -Pit-shared-spring-modules,tomcat com.mycila:license-maven-plugin:check
       - name: Compile and Install Flow
         run: |
           cmd="mvn install -B -ntp -DskipTests  -pl \!flow-plugins/flow-gradle-plugin"
