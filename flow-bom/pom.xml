@@ -97,6 +97,11 @@
       </dependency>
       <dependency>
         <groupId>com.vaadin</groupId>
+        <artifactId>flow-html-components-browserless</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.vaadin</groupId>
         <artifactId>flow-dnd</artifactId>
         <version>${project.version}</version>
       </dependency>
