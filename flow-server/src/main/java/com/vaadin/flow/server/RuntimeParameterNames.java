@@ -17,9 +17,12 @@ package com.vaadin.flow.server;
 
 import java.io.Serializable;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.NullMarked;
 
@@ -28,8 +31,9 @@ import org.jspecify.annotations.NullMarked;
  * configuration, such as the {@code vaadin.*} properties of a Spring
  * application.
  * <p>
- * The names are the values of the {@link InitParameters} constants, without the
- * deprecated constants that the runtime never reads.
+ * The names are the values of the public {@code String} constants of
+ * {@link InitParameters}. Names that are also in {@link BuildTimeProperties},
+ * and deprecated constants that nothing reads, are left out.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  *
@@ -38,26 +42,26 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class RuntimeParameterNames implements Serializable {
 
-    // The deprecated URL_SAFE_SCHEMES_LEGACY is still read, so the names are
-    // listed instead of skipping every deprecated constant.
+    // Deprecated InitParameters constants that nothing reads. The deprecated
+    // URL_SAFE_SCHEMES_LEGACY is still read, so the names are listed instead
+    // of skipping every deprecated constant.
     @SuppressWarnings("removal")
-    private static final Set<String> NOT_READ_AT_RUNTIME = Set.of(
-            InitParameters.CI_BUILD, InitParameters.SKIP_DEV_BUNDLE_REBUILD,
-            InitParameters.FORCE_PRODUCTION_BUILD,
-            InitParameters.COMMERCIAL_WITH_BANNER,
-            InitParameters.CLEAN_BUILD_FRONTEND_FILES,
+    private static final Set<String> UNUSED = Set.of(
             InitParameters.COMPRESS_BUNDLE,
             InitParameters.SERVLET_PARAMETER_JSBUNDLE,
             InitParameters.SERVLET_PARAMETER_STATISTICS_JSON);
 
+    private static final Set<String> NOT_READ_AT_RUNTIME = Stream
+            .concat(getConstantValues(BuildTimeProperties.class),
+                    UNUSED.stream())
+            .collect(Collectors.toUnmodifiableSet());
+
     // List.copyOf lets static analysis see that the returned list cannot be
     // modified, which it does not infer from Stream.toList()
-    private static final List<String> NAMES = List.copyOf(Arrays
-            .stream(InitParameters.class.getDeclaredFields())
-            // Code coverage tools add synthetic fields
-            .filter(field -> !field.isSynthetic())
-            .map(RuntimeParameterNames::getValue)
-            .filter(name -> !NOT_READ_AT_RUNTIME.contains(name)).toList());
+    private static final List<String> NAMES = List
+            .copyOf(getConstantValues(InitParameters.class)
+                    .filter(name -> !NOT_READ_AT_RUNTIME.contains(name))
+                    .toList());
 
     private RuntimeParameterNames() {
         // Only static members
@@ -71,6 +75,15 @@ public final class RuntimeParameterNames implements Serializable {
      */
     public static List<String> getAll() {
         return NAMES;
+    }
+
+    private static Stream<String> getConstantValues(Class<?> type) {
+        return Arrays.stream(type.getFields())
+                // Bytecode tools may add synthetic fields
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isStatic(field.getModifiers())
+                        && field.getType() == String.class)
+                .map(RuntimeParameterNames::getValue);
     }
 
     private static String getValue(Field field) {

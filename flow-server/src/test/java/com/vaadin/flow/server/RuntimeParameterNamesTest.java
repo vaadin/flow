@@ -17,6 +17,7 @@ package com.vaadin.flow.server;
 
 import java.lang.reflect.Field;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -27,13 +28,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RuntimeParameterNamesTest {
 
     @Test
-    void getAll_containsRuntimeParametersIncludingDeprecatedOnes() {
+    void getAll_containsRuntimeParameters() {
         List<String> names = RuntimeParameterNames.getAll();
 
         assertTrue(names
                 .contains(InitParameters.SERVLET_PARAMETER_HEARTBEAT_INTERVAL));
-        assertTrue(names.contains(InitParameters.URL_SAFE_SCHEMES_LEGACY),
-                "A deprecated parameter that is still read must be listed");
     }
 
     @Test
@@ -50,6 +49,30 @@ class RuntimeParameterNamesTest {
         assertFalse(names.contains(InitParameters.SERVLET_PARAMETER_JSBUNDLE));
         assertFalse(names
                 .contains(InitParameters.SERVLET_PARAMETER_STATISTICS_JSON));
+    }
+
+    @Test
+    void getAll_deprecatedConstants_skippedUnlessStillRead() throws Exception {
+        // Deprecated InitParameters constants that the runtime still reads
+        Set<String> stillRead = Set.of(InitParameters.URL_SAFE_SCHEMES_LEGACY);
+        List<String> names = RuntimeParameterNames.getAll();
+
+        for (Field field : InitParameters.class.getFields()) {
+            if (!field.isAnnotationPresent(Deprecated.class)) {
+                continue;
+            }
+            String name = (String) field.get(null);
+            if (stillRead.contains(name)) {
+                assertTrue(names.contains(name), field.getName()
+                        + " is still read, so it must be listed");
+            } else {
+                assertFalse(names.contains(name), field.getName()
+                        + " is deprecated. If the runtime no longer reads it,"
+                        + " move it to BuildTimeProperties or skip it in"
+                        + " RuntimeParameterNames. Otherwise add it to the"
+                        + " names that are still read in this test.");
+            }
+        }
     }
 
     @Test
