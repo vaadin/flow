@@ -21,7 +21,6 @@ import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
 import jakarta.servlet.ServletRegistration;
 
-import java.util.Map;
 import java.util.Optional;
 
 import org.slf4j.Logger;
@@ -122,14 +121,6 @@ public class ServletDeployer implements ServletContextListener {
     private VaadinServletCreation createServletIfNotExists(
             ServletContext context, String name,
             Class<? extends Servlet> servletClass, String path) {
-        return createServletIfNotExists(context, name, servletClass, path,
-                null);
-    }
-
-    private VaadinServletCreation createServletIfNotExists(
-            ServletContext context, String name,
-            Class<? extends Servlet> servletClass, String path,
-            Map<String, String> initParams) {
         ServletRegistration existingServlet = findServletByPathPart(context,
                 path);
         if (existingServlet != null) {
@@ -148,10 +139,6 @@ public class ServletDeployer implements ServletContextListener {
                     "%s there is already a servlet with the name %s",
                     SKIPPING_AUTOMATIC_SERVLET_REGISTRATION_BECAUSE, name);
             return VaadinServletCreation.NO_CREATION;
-        }
-
-        if (initParams != null) {
-            registration.setInitParameters(initParams);
         }
 
         servletCreationMessage = String.format(
