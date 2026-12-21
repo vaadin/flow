@@ -216,14 +216,14 @@ logs a warning once. When compiling is
 blocked too, under a Content Security Policy without `unsafe-eval`, the
 client logs an error and the event is not sent, so the server never gets
 an event without the value. A declared snippet that is missing from the
-bundle, or whose imported module is not loaded, has no expression to
-fall back to, and the client sends `null` for it. It reports the error
+bundle, whose source sent instead does not compile, or whose imported
+module is not loaded, has no expression to fall back to, and the client
+sends `null` for it. It reports the error
 once with `Console.reportStacktrace`, so the error also shows in
 production mode, where `Console.error` logs nothing. A missing snippet is
 what happens when the server can not tell what the bundle has. When it
 can and the mode is `OFF`, it sends a plain expression or the source of a
-snippet instead, as described for strings below; a snippet that imports
-modules is never sent as source. `BundledEventData` decides for both the
+snippet instead, as described for strings below. `BundledEventData` decides for both the
 build and the server which values those are and what their ids are:
 property paths, including mapped ones such as `]event.target`, and the
 keys of a `@PrebuiltEventData` event stay plain expressions.
@@ -397,7 +397,9 @@ the same as for the object form.
 A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
 carries `src` instead of `id`: the source of the function the bundle would
 register. `JsDefinitionProxy.renderSnippetFunction` renders it, and the build
-uses the same method. The settings of a declared snippet of an event listener
+uses the same method for a snippet without imports. A snippet whose interface
+has `@JsDefinitionImport` is never sent as source, since only the build
+resolves its modules. The settings of a declared snippet of an event listener
 carry `EVENT_SETTINGS_SOURCE` instead of `EVENT_SETTINGS_FUNCTION`, and an
 `@EventData` value or `@DomEvent` filter is sent as a plain expression. The
 client compiles a source once and keeps it by its text. Unlike an expression,
