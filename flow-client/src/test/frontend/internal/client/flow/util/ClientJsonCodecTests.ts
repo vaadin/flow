@@ -9,6 +9,7 @@ import {
   decodeWithTypeInfo,
   decodeWithoutTypeInfo
 } from '../../../../../../main/frontend/internal/client/flow/util/ClientJsonCodec';
+import { compileSnippetSource } from '../../../../../../main/frontend/internal/client/flow/util/DeclaredJavaScript';
 import { StateNode } from '../../../../../../main/frontend/internal/client/flow/StateNode';
 import { StateTree } from '../../../../../../main/frontend/internal/client/flow/StateTree';
 import type { Registry } from '../../../../../../main/frontend/internal/client/Registry';
@@ -271,6 +272,31 @@ describe('ClientJsonCodec', () => {
         const fn = decodeWithTypeInfo(tree, { '@v-fn': { id: 'constructor', captures: [] } }) as () => unknown;
 
         expect(fn).to.throw('No JavaScript in the bundle for constructor');
+      });
+
+      it('compiles the function from the source the server sends when the bundle lacks it', () => {
+        // Beyond the Java suite: the source form of @v-fn is new in the port.
+        // The source is what the bundle would register, for a snippet
+        // called with `a`
+        const source = 'function ($0, ...$1) {\n  return function (a) {\nreturn [$0, $1, a, this];\n  };\n}';
+        const json = { '@v-fn': { src: source, captures: [10, { '@v-node': 5 }, 'x'] } };
+
+        const fn = decodeWithTypeInfo(tree, json) as (this: unknown, ...args: unknown[]) => unknown;
+
+        expect(fn.call('caller', 5)).to.deep.equal([10, [domNode, 'x'], 5, 'caller']);
+      });
+
+      it('compiles the same source once', () => {
+        const source = 'function () {\n  return function () {\nreturn 1;\n  };\n}';
+
+        expect(compileSnippetSource(source)).to.equal(compileSnippetSource(source));
+      });
+
+      it('answers a source that does not compile with a function that throws when called', () => {
+        // Fails where the snippet runs, so the rest of the message still decodes
+        const fn = decodeWithTypeInfo(tree, { '@v-fn': { src: 'function ( {', captures: [] } }) as () => unknown;
+
+        expect(fn).to.throw('Could not compile the JavaScript of a snippet');
       });
 
       it('answers a function missing from the bundle with one that throws when called', () => {
