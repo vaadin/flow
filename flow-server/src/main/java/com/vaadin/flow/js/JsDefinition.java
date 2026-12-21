@@ -89,14 +89,16 @@ import com.vaadin.flow.dom.JsFunction;
  * Security Policy mode. So adding or changing such a definition does not need
  * one, but with another mode than
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} its calls
- * run only with the frontend development server. The browser does not transpile
- * the string. A dynamic <code>import()</code> in it must use a URL the browser
- * can load, such as an absolute path, marked with
- * <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves it alone
- * when the definition is bundled:
- * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. A
- * <code>./</code> path or a package name fails, since only the build resolves
- * those.
+ * run only with the frontend development server.
+ * <p>
+ * The browser does not transpile the string. A dynamic <code>import()</code> in
+ * it must use a URL the browser can load, such as an absolute path. Mark it
+ * with <code>/* &#64;vite-ignore *&#47;</code>, so that the build leaves it
+ * alone when the definition is bundled:
+ * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. Only the
+ * build resolves another path, such as a <code>./</code> path or a package
+ * name. The build finds such a literal path and then requires the bundle for
+ * the method.
  * <p>
  * The annotation, rather than the marker interface, is what the interface is
  * found by, since a servlet container is not required to report the interfaces

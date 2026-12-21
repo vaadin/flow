@@ -400,6 +400,15 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    public interface PartlyImportingJs extends JsInvokers {
+        @JsExpression("return import('lit');")
+        Object loadLit();
+
+        @JsExpression("return 1;")
+        Object one();
+    }
+
+    @JsDefinition
     public interface MissingDynamicImportJs extends JsSnippets {
         @JsExpression("return import('./missing/dyn.js');")
         JsFunction load();
@@ -1967,6 +1976,50 @@ class TaskGenerateJsDefinitionsTest {
         // The build checks that the files of the same imports exist
         assertEquals(expected, TaskGenerateJsDefinitions.resolveDynamicImports(
                 expression, imports, path -> "Frontend/" + path.substring(2)));
+    }
+
+    static Stream<Arguments> importsOnlyTheBuildResolves() {
+        return Stream.of(Arguments.of("return import('./a.js');", true),
+                Arguments.of("return import('../a.js');", true),
+                // A package that only the build finds in node_modules
+                Arguments.of("return import('lit');", true),
+                Arguments.of("return import(\"@vaadin/a/b.js\");", true),
+                Arguments.of("return import('/VAADIN/a.js');", false),
+                Arguments.of("return import('https://example.com/a.js');",
+                        false),
+                Arguments.of(
+                        "return import('data:text/javascript,export default 1');",
+                        false),
+                Arguments.of("return import('blob:https://example.com/x');",
+                        false),
+                Arguments.of("return import('HTTPS://example.com/a.js');",
+                        false),
+                // A module of a Vite plugin
+                Arguments.of("return import('virtual:my-module');", true),
+                // Computed, so only the developer knows
+                Arguments.of("return import(`./${$0}.js`);", false),
+                Arguments.of("// import('lit')\nreturn null;", false),
+                Arguments.of("return 1;", false));
+    }
+
+    @Test
+    void render_oneMethodImportsWhatOnlyTheBuildResolves_onlyThatMethodRequiresTheBundle()
+            throws NoSuchMethodException {
+        TaskGenerateJsDefinitions.Rendered rendered = TaskGenerateJsDefinitions
+                .render(List.of(PartlyImportingJs.class), List.of(), true);
+
+        assertEquals(
+                Set.of(JsCall.functionId(
+                        PartlyImportingJs.class.getMethod("loadLit"))),
+                rendered.requiringBundle());
+    }
+
+    @ParameterizedTest
+    @MethodSource("importsOnlyTheBuildResolves")
+    void hasImportOnlyTheBuildResolves_trueForEveryLiteralPathTheBrowserCannotLoad(
+            String expression, boolean expected) {
+        assertEquals(expected, TaskGenerateJsDefinitions
+                .hasImportOnlyTheBuildResolves(expression), expression);
     }
 
     @Test

@@ -1434,7 +1434,12 @@ class BundleValidationTest {
                 Arguments.of(Mode.DEVELOPMENT_BUNDLE, BundledJs.class, false),
                 // Imports a module that only the build resolves
                 Arguments.of(Mode.DEVELOPMENT_BUNDLE,
-                        ImportingAppModuleJs.class, true));
+                        ImportingAppModuleJs.class, true),
+                Arguments.of(Mode.DEVELOPMENT_BUNDLE, DynamicImportJs.class,
+                        true),
+                // The browser loads a URL on its own
+                Arguments.of(Mode.DEVELOPMENT_BUNDLE, UrlImportJs.class,
+                        false));
     }
 
     @ParameterizedTest
@@ -3509,6 +3514,18 @@ class BundleValidationTest {
     interface BundledJs extends JsInvokers {
         @JsExpression("this.focus()")
         void focus();
+    }
+
+    @JsDefinition
+    interface DynamicImportJs extends JsInvokers {
+        @JsExpression("import('./views/lit-view.ts').then(view => view.render(this))")
+        void render();
+    }
+
+    @JsDefinition
+    interface UrlImportJs extends JsInvokers {
+        @JsExpression("import('/VAADIN/static/a.js').then(a => a.render(this))")
+        void render();
     }
 
     @JsDefinition
