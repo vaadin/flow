@@ -16,28 +16,19 @@
 package com.vaadin.flow.server.startup;
 
 import jakarta.servlet.Servlet;
-import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
 import jakarta.servlet.ServletRegistration;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Enumeration;
-import java.util.Map;
 import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.router.Route;
-import com.vaadin.flow.server.DeploymentConfigurationFactory;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinServlet;
-import com.vaadin.flow.server.VaadinServletConfig;
 import com.vaadin.flow.server.VaadinServletContext;
 
 /**
@@ -76,85 +67,15 @@ public class ServletDeployer implements ServletContextListener {
 
     private String servletCreationMessage;
 
-    /**
-     * Default ServletConfig implementation.
-     */
-    private static class StubServletConfig implements ServletConfig {
-        private final ServletContext context;
-        private final ServletRegistration registration;
-
-        /**
-         * Constructor.
-         *
-         * @param context
-         *            the ServletContext
-         * @param registration
-         *            the ServletRegistration for this ServletConfig instance
-         */
-        public StubServletConfig(ServletContext context,
-                ServletRegistration registration) {
-            this.context = context;
-            this.registration = registration;
-        }
-
-        @Override
-        public String getServletName() {
-            return registration.getName();
-        }
-
-        @Override
-        public ServletContext getServletContext() {
-            return context;
-        }
-
-        @Override
-        public String getInitParameter(String name) {
-            return registration.getInitParameters().get(name);
-        }
-
-        @Override
-        public Enumeration<String> getInitParameterNames() {
-            return Collections
-                    .enumeration(registration.getInitParameters().keySet());
-        }
-
-        /**
-         * Creates a DeploymentConfiguration.
-         *
-         * @param context
-         *            the ServletContext
-         * @param registration
-         *            the ServletRegistration
-         * @param servletClass
-         *            the class to look for properties defined with annotations
-         * @return a DeploymentConfiguration instance
-         */
-        public static DeploymentConfiguration createDeploymentConfiguration(
-                ServletContext context, ServletRegistration registration,
-                Class<?> servletClass) {
-            ServletConfig servletConfig = new StubServletConfig(context,
-                    registration);
-            return new DeploymentConfigurationFactory()
-                    .createPropertyDeploymentConfiguration(servletClass,
-                            new VaadinServletConfig(servletConfig));
-        }
-
-    }
-
     @Override
     public void contextInitialized(ServletContextEvent sce) {
         ServletContext context = sce.getServletContext();
-        Collection<DeploymentConfiguration> servletConfigurations = getServletConfigurations(
-                context);
 
         VaadinServletContext vaadinContext = new VaadinServletContext(context);
         ApplicationConfiguration config = ApplicationConfiguration
                 .get(vaadinContext);
         boolean enableServlets = !config.disableAutomaticServletRegistration();
-        boolean productionMode = false;
-        for (DeploymentConfiguration configuration : servletConfigurations) {
-            productionMode = productionMode || configuration.isProductionMode();
-        }
+        boolean productionMode = config.isProductionMode();
 
         VaadinServletCreation servletCreation = enableServlets
                 ? createAppServlet(context)
@@ -182,23 +103,6 @@ public class ServletDeployer implements ServletContextListener {
         }
     }
 
-    private Collection<DeploymentConfiguration> getServletConfigurations(
-            ServletContext context) {
-        Collection<? extends ServletRegistration> registrations = context
-                .getServletRegistrations().values();
-        Collection<DeploymentConfiguration> result = new ArrayList<>(
-                registrations.size());
-        for (ServletRegistration registration : registrations) {
-            if (registration.getClassName() != null) {
-                loadClass(context.getClassLoader(), registration.getClassName())
-                        .ifPresent(servletClass -> result.add(
-                                StubServletConfig.createDeploymentConfiguration(
-                                        context, registration, servletClass)));
-            }
-        }
-        return result;
-    }
-
     private VaadinServletCreation createAppServlet(
             ServletContext servletContext) {
         ServletRegistration vaadinServlet = findVaadinServlet(servletContext);
@@ -217,14 +121,6 @@ public class ServletDeployer implements ServletContextListener {
     private VaadinServletCreation createServletIfNotExists(
             ServletContext context, String name,
             Class<? extends Servlet> servletClass, String path) {
-        return createServletIfNotExists(context, name, servletClass, path,
-                null);
-    }
-
-    private VaadinServletCreation createServletIfNotExists(
-            ServletContext context, String name,
-            Class<? extends Servlet> servletClass, String path,
-            Map<String, String> initParams) {
         ServletRegistration existingServlet = findServletByPathPart(context,
                 path);
         if (existingServlet != null) {
@@ -237,9 +133,6 @@ public class ServletDeployer implements ServletContextListener {
 
         ServletRegistration.Dynamic registration = context.addServlet(name,
                 servletClass);
-        if (initParams != null) {
-            registration.setInitParameters(initParams);
-        }
         if (registration == null) {
             // Not expected to ever happen
             servletCreationMessage = String.format(

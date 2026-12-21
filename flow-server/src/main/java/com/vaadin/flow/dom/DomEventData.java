@@ -156,6 +156,7 @@ public final class DomEventData<T> implements JsSnippet {
      * @param attribute
      *            the name of the attribute to read, not <code>null</code>
      * @return new event data, not <code>null</code>
+     * @since 25.5
      */
     public static DomEventData<String> closestAttribute(String selector,
             String attribute) {
@@ -183,6 +184,7 @@ public final class DomEventData<T> implements JsSnippet {
      * @param mimeType
      *            the MIME type of the data to send, not <code>null</code>
      * @return new event data, not <code>null</code>
+     * @since 25.5
      */
     public static DomEventData<String> clipboardData(String mimeType) {
         return builtIns()

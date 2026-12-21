@@ -326,6 +326,7 @@ public final class BundleUtils {
      *            <code>null</code>
      * @throws IllegalStateException
      *             if the bundle lacks a function that the class declares
+     * @since 25.5
      */
     public static void requireJsFunctionsBundled(Class<?> declaringType,
             Supplier<Collection<String>> functionIds) {
@@ -350,6 +351,7 @@ public final class BundleUtils {
      *            the identifier of the function, not <code>null</code>
      * @throws IllegalStateException
      *             if the bundle lacks the function
+     * @since 25.5
      */
     public static void requireJsFunctionBundled(Class<?> declaringType,
             String functionId) {
@@ -410,6 +412,7 @@ public final class BundleUtils {
      * @return <code>true</code> if the stats list the functions the bundle
      *         registers and the function is not among them, <code>false</code>
      *         otherwise
+     * @since 25.5
      */
     public static boolean lacksJsFunction(String functionId) {
         Set<String> bundledIds = loadBundledJsFunctionIds().ids();

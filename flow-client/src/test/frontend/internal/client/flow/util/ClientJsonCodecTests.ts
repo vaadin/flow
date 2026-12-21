@@ -139,6 +139,66 @@ describe('ClientJsonCodec', () => {
       expect(decodeWithTypeInfo(tree, [1, { '@v-node': 5 }])).to.deep.equal([1, domNode]);
     });
 
+    it('removes one @ from keys that start with two', () => {
+      const json = {
+        '@@x': 3,
+        '@@@v-node': 5,
+        '@@': 1,
+        a: { '@@v-node': 5 },
+        b: { c: [{ d: { '@@v-node': 6 } }] }
+      };
+
+      const decoded = decodeWithTypeInfo(tree, json);
+
+      expect(decoded).to.deep.equal({
+        '@x': 3,
+        '@@v-node': 5,
+        '@': 1,
+        a: { '@v-node': 5 },
+        b: { c: [{ d: { '@v-node': 6 } }] }
+      });
+      // Decoding the same JSON again, as a deferred invocation does, gives the same result
+      expect(decodeWithTypeInfo(tree, json)).to.deep.equal(decoded);
+    });
+
+    it('keeps a __proto__ key as a property', () => {
+      const decoded = decodeWithTypeInfo(tree, JSON.parse('{"__proto__": {"polluted": true}}')) as Record<
+        string,
+        unknown
+      >;
+
+      expect(Object.getPrototypeOf(decoded)).to.equal(Object.prototype);
+      expect(Object.keys(decoded)).to.deep.equal(['__proto__']);
+    });
+
+    it('decodes escaped wrapper keys as data, leaving the given JSON as it was', () => {
+      const json = {
+        fn: { '@@v-fn': { body: 'return 1' } },
+        channel: { '@@v-return': [1, 2] },
+        other: { '@@v-bogus': 1 }
+      };
+      const original = JSON.stringify(json);
+
+      expect(decodeWithTypeInfo(tree, json)).to.deep.equal({
+        fn: { '@v-fn': { body: 'return 1' } },
+        channel: { '@v-return': [1, 2] },
+        other: { '@v-bogus': 1 }
+      });
+      expect(sent).to.be.empty;
+      expect(JSON.stringify(json)).to.equal(original);
+    });
+
+    it('removes one @ when decoding a copy', () => {
+      expect(decodeCopyWithTypeInfo(tree, { '@@v-node': 9, a: { '@v-node': 5 } })).to.deep.equal({
+        '@v-node': 9,
+        a: domNode
+      });
+    });
+
+    it('does not resolve an escaped @v-node as a state node', () => {
+      expect(decodeStateNode(tree, { '@@v-node': 5 })).to.be.null;
+    });
+
     it('decodes a copy, with a reference to a removed node as null', () => {
       const json = {
         a: { '@v-node': 5 },
