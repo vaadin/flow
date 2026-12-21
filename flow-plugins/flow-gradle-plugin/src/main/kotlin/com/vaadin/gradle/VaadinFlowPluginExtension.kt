@@ -323,8 +323,9 @@ public abstract class VaadinFlowPluginExtension @Inject constructor(private val 
     public abstract val frontendIgnoreVersionChecks: Property<Boolean>
 
     /**
-     * Allows building a version of the application with a commercial banner
-     * when commercial components are used without a license key.
+     * Has no effect. This Vaadin version always requires a license, so the
+     * build fails when commercial components are used without a license key.
+     * The parameter is kept for backwards compatibility.
      */
     public abstract val commercialWithBanner: Property<Boolean>
 
