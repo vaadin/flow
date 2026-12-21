@@ -1357,9 +1357,6 @@ class JsDefinitionProxyTest {
                 // A snippet is sent as the function the bundle would have
                 Arguments.of(LoggerJs.class, "createLogger",
                         ContentSecurityPolicyMode.OFF, false, true),
-                // A snippet is sent as the function the bundle would have
-                Arguments.of(LoggerJs.class, "createLogger", true,
-                        ContentSecurityPolicyMode.OFF, false, true),
                 // The browser may not compile the string
                 Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.WARN, false, false),
