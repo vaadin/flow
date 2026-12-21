@@ -311,11 +311,11 @@ public class VaadinServlet extends HttpServlet {
      * Gets the value set at runtime for this servlet for a property whose value
      * the build decides, such as {@code productionMode}.
      * <p>
-     * Only used when the build info has no value for the property. Then this
-     * value is used, and without one the servlet uses the value of the
-     * application configuration. With a build value, the build value is used.
-     * Only the servlet init parameter and the package-prefixed system property
-     * are checked against it, see {@link BuildTimeProperties}.
+     * Only called when the build info has no value for the property. When this
+     * returns {@code null}, the servlet uses the application configuration
+     * value. When the build info has a value, only the servlet init parameter
+     * and the package-prefixed system property are checked against it, see
+     * {@link BuildTimeProperties}.
      * <p>
      * The default implementation reads the system property named with the
      * package of the servlet class as prefix, then the one with the

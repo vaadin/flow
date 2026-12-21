@@ -89,12 +89,7 @@ public class PropertyDeploymentConfiguration
      */
     @Override
     protected String getSystemProperty(String parameterName) {
-        String val = getPackagePrefixedSystemProperty(systemPropertyBaseClass,
-                parameterName);
-        if (val != null) {
-            return val;
-        }
-        return super.getSystemProperty(parameterName);
+        return getSystemProperty(systemPropertyBaseClass, parameterName);
     }
 
     /**
