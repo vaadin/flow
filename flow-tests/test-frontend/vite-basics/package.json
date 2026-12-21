@@ -45,9 +45,9 @@
     "workbox-core": "7.4.1",
     "workbox-precaching": "7.4.1",
     "@types/react-dom": "18.3.7",
-    "@types/react": "18.3.32",
+    "@types/react": "18.3.33",
     "@preact/signals-react-transform": "0.8.3",
-    "@babel/types": "7.29.18",
+    "@babel/types": "7.29.20",
     "@preact/signals-react": "3.13.0"
   },
   "overrides": {
@@ -114,9 +114,9 @@
       "workbox-core": "7.4.1",
       "workbox-precaching": "7.4.1",
       "@types/react-dom": "18.3.7",
-      "@types/react": "18.3.32",
+      "@types/react": "18.3.33",
       "@preact/signals-react-transform": "0.8.3",
-      "@babel/types": "7.29.18",
+      "@babel/types": "7.29.20",
       "@preact/signals-react": "3.13.0"
     },
     "hash": "e90bc4a4ce1033473f055c0de880879f451c8c914377d7161e427eabede4c550"
