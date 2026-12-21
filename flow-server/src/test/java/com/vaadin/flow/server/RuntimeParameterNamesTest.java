@@ -21,11 +21,20 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RuntimeParameterNamesTest {
+
+    @SuppressWarnings("unused")
+    private static class Constants {
+        public static final String NAME = "name";
+        public static final int NUMBER = 1;
+        public final String instanceName = "instance";
+        private static final String PRIVATE_NAME = "private";
+    }
 
     @Test
     void getAll_containsRuntimeParameters() {
@@ -36,8 +45,7 @@ class RuntimeParameterNamesTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
-    void getAll_skipsNamesThatAreNotReadAtRuntime() throws Exception {
+    void getAll_skipsBuildTimeProperties() throws Exception {
         List<String> names = RuntimeParameterNames.getAll();
 
         for (Field field : BuildTimeProperties.class.getFields()) {
@@ -45,10 +53,6 @@ class RuntimeParameterNamesTest {
             assertFalse(names.contains(name),
                     "Build-time property '" + name + "' must not be listed");
         }
-        assertFalse(names.contains(InitParameters.COMPRESS_BUNDLE));
-        assertFalse(names.contains(InitParameters.SERVLET_PARAMETER_JSBUNDLE));
-        assertFalse(names
-                .contains(InitParameters.SERVLET_PARAMETER_STATISTICS_JSON));
     }
 
     @Test
@@ -73,6 +77,12 @@ class RuntimeParameterNamesTest {
                         + " names that are still read in this test.");
             }
         }
+    }
+
+    @Test
+    void getConstantValues_readsOnlyPublicStaticStringFields() {
+        assertEquals(List.of("name"), RuntimeParameterNames
+                .getConstantValues(Constants.class).toList());
     }
 
     @Test

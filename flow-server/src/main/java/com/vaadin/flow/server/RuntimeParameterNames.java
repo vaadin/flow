@@ -77,7 +77,7 @@ public final class RuntimeParameterNames implements Serializable {
         return NAMES;
     }
 
-    private static Stream<String> getConstantValues(Class<?> type) {
+    static Stream<String> getConstantValues(Class<?> type) {
         return Arrays.stream(type.getFields())
                 // Bytecode tools may add synthetic fields
                 .filter(field -> !field.isSynthetic())
