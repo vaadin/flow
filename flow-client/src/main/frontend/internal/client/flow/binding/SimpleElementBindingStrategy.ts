@@ -1574,15 +1574,17 @@ function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Even
 }
 
 /**
- * The ids of the declared snippets of event listeners whose error has been
- * reported, so that an event fired often, such as `mousemove`, does not report
- * it on every event.
+ * The declared snippets of event listeners whose error has been reported, so
+ * that an event fired often, such as `mousemove`, does not report it on every
+ * event. A snippet is kept by its function id, or by its source when the server
+ * sent the source instead.
  */
 const reportedSnippetErrors = new Set<string>();
 
 /**
  * Reports the error of a declared snippet of an event listener once per
- * function. It is reported as an uncaught error, like an error thrown by the
+ * snippet, which the key names: its function id, or its source when the server
+ * sent the source instead. It is reported as an uncaught error, like an error thrown by the
  * JavaScript of the snippet. So it also reaches the browser console in
  * production mode, where Console.error logs nothing.
  */

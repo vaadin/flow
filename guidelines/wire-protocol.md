@@ -215,15 +215,16 @@ the client compiles the key, without the `]` prefix of a mapped value, and
 logs a warning once. When compiling is
 blocked too, under a Content Security Policy without `unsafe-eval`, the
 client logs an error and the event is not sent, so the server never gets
-an event without the value. A declared snippet that is missing from the
-bundle, whose source sent instead does not compile, or whose imported
-module is not loaded, has no expression to fall back to, and the client
-sends `null` for it. It reports the error
-once with `Console.reportStacktrace`, so the error also shows in
-production mode, where `Console.error` logs nothing. A missing snippet is
-what happens when the server can not tell what the bundle has. When it
-can and the mode is `OFF`, it sends a plain expression or the source of a
-snippet instead, as described for strings below. `BundledEventData` decides for both the
+an event without the value. A declared snippet can fail in three ways:
+the bundle lacks it, the source sent in its place does not compile, or a
+module it imports is not loaded. It then has no expression to fall back
+to, and the client sends `null` for it. It reports the error once with
+`Console.reportStacktrace`, so the error also shows in production mode,
+where `Console.error` logs nothing. The server sends a snippet the bundle
+lacks by its id when it can not tell what the bundle has, or when the
+snippet's interface has `@JsDefinitionImport`. Otherwise, with the mode
+`OFF`, it sends a plain expression or the source of a snippet instead, as
+described for strings below. `BundledEventData` decides for both the
 build and the server which values those are and what their ids are:
 property paths, including mapped ones such as `]event.target`, and the
 keys of a `@PrebuiltEventData` event stay plain expressions.
