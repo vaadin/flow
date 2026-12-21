@@ -214,9 +214,10 @@ public final class BuildTimeProperties implements Serializable {
      * them.
      * <p>
      * The value to use is the build value when there is one, and the runtime
-     * value otherwise. A property with neither value is not in the result. When
-     * the runtime value differs from the build value, an error is logged and
-     * the build value is used, or the startup stops, depending on the property.
+     * value otherwise. A property with neither value is not in the result.
+     * Depending on the property, a runtime value that differs from the build
+     * value is logged as an error and the build value is used, or the startup
+     * stops. Some properties stop the startup on any runtime value.
      * <p>
      * The properties have boolean or enum values. So two values are the same
      * when they differ only in case or surrounding white space, and an empty
@@ -241,8 +242,9 @@ public final class BuildTimeProperties implements Serializable {
     /**
      * Gets the value to use for each property that the runtime must not change,
      * like {@link #check(Map, Function)}, but without logging or throwing when
-     * a runtime value is not allowed. For a configuration that is only
-     * inspected, while the configuration that is used is checked separately.
+     * a runtime value is not allowed. Use it for a configuration that is only
+     * inspected. The configuration that is used is checked separately with
+     * {@link #check(Map, Function)}.
      *
      * @param buildInfo
      *            the configuration parameters read from the build info file,

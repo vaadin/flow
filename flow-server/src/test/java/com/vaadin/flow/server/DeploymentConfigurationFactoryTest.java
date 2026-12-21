@@ -44,6 +44,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -252,14 +254,16 @@ class DeploymentConfigurationFactoryTest {
         assertTrue(config.isProductionMode());
     }
 
-    @Test
-    void vaadinSystemProperty_noBuildValue_applicationValueIsUsed()
-            throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = { SERVLET_PARAMETER_PRODUCTION_MODE,
+            "productionmode" })
+    void vaadinSystemProperty_noBuildValue_applicationValueIsUsed(
+            String servletParameterName) throws Exception {
         // The application value can come from a source that wins over the
         // system property, such as a Spring property
         when(appConfiguration.isProductionMode()).thenReturn(false);
         VaadinConfig vaadinConfig = createVaadinConfigMock(
-                Map.of(SERVLET_PARAMETER_PRODUCTION_MODE, "true"), emptyMap());
+                Map.of(servletParameterName, "true"), emptyMap());
 
         withSystemProperty("vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE,
                 "true",
@@ -288,6 +292,26 @@ class DeploymentConfigurationFactoryTest {
                                         .isProductionMode())));
 
         verifyNoInteractions(logger);
+    }
+
+    @Test
+    void servletConfigParameterAndVaadinSystemProperty_differFromBuildValue_servletReportsParameter()
+            throws Exception {
+        VaadinConfig vaadinConfig = createVaadinConfigMock(
+                Map.of(SERVLET_PARAMETER_PRODUCTION_MODE, "true"), emptyMap());
+        mockApplicationBuildValue("false");
+        when(appConfiguration.isProductionMode()).thenReturn(false);
+
+        Logger logger = captureErrors(
+                () -> withSystemProperty(
+                        "vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE, "true",
+                        () -> assertFalse(
+                                new DeploymentConfigurationFactory()
+                                        .createDeploymentConfiguration(
+                                                NoSettings.class, vaadinConfig)
+                                        .isProductionMode())));
+
+        verify(logger).error(anyString(), anyString());
     }
 
     @Test

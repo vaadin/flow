@@ -125,8 +125,10 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
             buildInfo = getApplicationBuildValues(
                     vaadinConfig.getVaadinContext());
         }
+        Map<String, String> servletBuildInfo = buildInfo;
         Function<String, @Nullable String> runtimeValues = name -> getServletRuntimeValue(
-                systemPropertyBaseClass, vaadinConfig, name);
+                systemPropertyBaseClass, vaadinConfig, name,
+                servletBuildInfo.containsKey(name));
         Map<String, String> values = report
                 ? BuildTimeProperties.check(buildInfo, runtimeValues)
                 : BuildTimeProperties.resolve(buildInfo, runtimeValues);
@@ -177,17 +179,21 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
 
     private static @Nullable String getServletRuntimeValue(
             Class<?> systemPropertyBaseClass, VaadinConfig vaadinConfig,
-            String name) {
+            String name, boolean hasBuildValue) {
         String packageProperty = PropertyDeploymentConfiguration
                 .getPackagePrefixedSystemProperty(systemPropertyBaseClass,
                         name);
-        if (packageProperty == null
+        if (packageProperty == null && !hasBuildValue
                 && System.getProperty(Constants.VAADIN_PREFIX + name) != null) {
-            // The application configuration has read and checked this system
-            // property, or a Spring property that wins over it, so the servlet
-            // uses the application value
+            // The system property wins over servlet parameters. The
+            // application configuration has read it already, or a Spring
+            // property that wins over it, so the servlet uses the application
+            // value.
             return null;
         }
+        // The application configuration checks the vaadin.-prefixed system
+        // property against the build value, so only the servlet's own values
+        // are checked here
         return BuildTimeProperties.getRuntimeValue(packageProperty,
                 vaadinConfig::getConfigParameter, name);
     }

@@ -15,9 +15,13 @@
  */
 package com.vaadin.flow.server;
 
+import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,7 +81,7 @@ class BuildTimePropertiesTest {
     }
 
     @Test
-    void resolve_differentRuntimeValue_buildValueIsUsedWithoutReporting() {
+    void check_notReporting_rejectedRuntimeValue_buildValueIsUsedWithoutReporting() {
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
                 LoggerFactory.class)) {
@@ -133,6 +137,21 @@ class BuildTimePropertiesTest {
     void check_forbid_noRuntimeValue_buildValueIsUsed() {
         assertEquals(Map.of(NAME, "build"),
                 check(RuntimeOverride.FORBID, "build", null));
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = { "system, param, lower, system",
+            "null, param, lower, param", "null, null, lower, lower",
+            "null, null, null, null" })
+    void getRuntimeValue_systemPropertyThenParameterThenLowerCaseParameter(
+            String systemProperty, String parameter, String lowerCaseParameter,
+            String expected) {
+        Map<String, String> parameters = new HashMap<>();
+        parameters.put(NAME, parameter);
+        parameters.put(NAME.toLowerCase(Locale.ENGLISH), lowerCaseParameter);
+
+        assertEquals(expected, BuildTimeProperties
+                .getRuntimeValue(systemProperty, parameters::get, NAME));
     }
 
     private static void assertMessageContains(String message, String... parts) {
