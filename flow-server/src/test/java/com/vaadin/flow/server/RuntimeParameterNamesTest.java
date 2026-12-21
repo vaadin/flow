@@ -96,6 +96,14 @@ class RuntimeParameterNamesTest {
     }
 
     @Test
+    void getAll_skipsPropertiesDecidedByBuild() {
+        assertFalse(
+                RuntimeParameterNames.getAll().contains(
+                        InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE),
+                "A property that the build decides must not be listed");
+    }
+
+    @Test
     void getAll_isUnmodifiable() {
         List<String> names = RuntimeParameterNames.getAll();
 
