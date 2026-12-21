@@ -663,8 +663,7 @@ Do not add a test whose only subject is the wording of an exception or log
 message, even when the change rewords it. Test the behavior around it, such as
 what is thrown and what is kept or skipped, and assert message parts only as
 the rule above says. When building the message is the feature, as in
-`PendingJavaScriptInvocationUtilTest` and `DefaultBindingExceptionHandlerTest`,
-test each part it must contain.
+`PendingJavaScriptInvocationUtilTest`, check each part it must contain.
 
 Do not add a test that only pins the value of a constant. Test that a returned
 collection is unmodifiable only when the API makes it so on purpose, so that
