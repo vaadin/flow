@@ -94,17 +94,20 @@ class BuildWithoutLicenseTest : AbstractGradleTest() {
             "vaadinBuildFrontend"
         )
         result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.FAILED)
+        expect(true, result.output) {
+            result.output.contains("MissingLicenseKeyException")
+        }
     }
 
     @Test
-    fun testBuildFrontendInProductionMode_commercialBannerBuildDisabled_buildFails() {
+    fun testBuildFrontendInProductionMode_commercialBannerEnabled_buildFails() {
         // The commercial banner is permanently disabled in this Vaadin version,
-        // so configuring it has no effect: a production build without a license
+        // so enabling it has no effect: a production build without a license
         // key still fails at the build-time license check.
         testProject.buildFile.appendText(
             """
             vaadin {
-                commercialWithBanner = false
+                commercialWithBanner = true
             }
         """.trimIndent()
         )
@@ -114,6 +117,9 @@ class BuildWithoutLicenseTest : AbstractGradleTest() {
             "vaadinBuildFrontend"
         )
         result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.FAILED)
+        expect(true, result.output) {
+            result.output.contains("MissingLicenseKeyException")
+        }
     }
 
     @Test
