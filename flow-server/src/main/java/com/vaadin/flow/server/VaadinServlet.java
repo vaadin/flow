@@ -46,6 +46,8 @@ import com.vaadin.flow.internal.VaadinContextInitializer;
 import com.vaadin.flow.server.HandlerHelper.RequestType;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.shared.JsonConstants;
+import com.vaadin.pro.licensechecker.BuildType;
+import com.vaadin.pro.licensechecker.LicenseChecker;
 
 /**
  * The main servlet, which handles all incoming requests to the application.
@@ -65,6 +67,8 @@ import com.vaadin.flow.shared.JsonConstants;
 public class VaadinServlet extends HttpServlet {
 
     public static final String INTERNAL_VAADIN_SERVLET_VITE_DEV_MODE_FRONTEND_PATH = "VAADIN_SERVLET_VITE_DEV_MODE_FRONTEND_PATH";
+
+    private static final String PROJECT_NAME = "flow";
 
     private VaadinServletService servletService;
     private StaticFileHandler staticFileHandler;
@@ -132,6 +136,8 @@ public class VaadinServlet extends HttpServlet {
 
             try {
                 servletService = createServletService();
+                verifyLicense(servletService.getDeploymentConfiguration()
+                        .isProductionMode());
             } catch (ServiceException e) {
                 throw new ServletException("Could not initialize VaadinServlet",
                         e);
@@ -147,6 +153,13 @@ public class VaadinServlet extends HttpServlet {
             servletInitialized();
         } finally {
             CurrentInstance.clearAll();
+        }
+    }
+
+    private void verifyLicense(boolean productionMode) {
+        if (!productionMode) {
+            LicenseChecker.checkLicense(PROJECT_NAME, Version.getFullVersion(),
+                    BuildType.DEVELOPMENT);
         }
     }
 
