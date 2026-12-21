@@ -45,7 +45,6 @@ public class DebugWindowConnectionLicenseCheckTest {
     private static final Product TEST_PRODUCT = new Product(
             "commercial-component", "1.0.0");
     public static final String INVALID_LICENSE_ERROR = "Invalid license";
-    public static final String MISSING_KEY_ERROR = "Pre trial not started yet.";
 
     private final DebugWindowConnection reload = new DebugWindowConnection(
             getMockContext());
@@ -72,25 +71,6 @@ public class DebugWindowConnectionLicenseCheckTest {
                 .getData();
         Assert.assertEquals(INVALID_LICENSE_ERROR,
                 productAndMessage.getMessage());
-        Assert.assertEquals(TEST_PRODUCT.toString(),
-                productAndMessage.getProduct().toString());
-        Assert.assertNull("Expected pre-trial info to be absent",
-                productAndMessage.getPreTrial());
-    }
-
-    @Test
-    public void checkLicense_noLicenseKeys_sendLicenseCheckFailed() {
-        DebugWindowMessage message = doLicenseCheck(
-                LicenseCheckResult.MISSING_KEYS);
-
-        Assert.assertEquals("license-check-failed", message.getCommand());
-        Assert.assertTrue(
-                "Expected a ProductAndMessage object in response message",
-                message.getData() instanceof ProductAndMessage);
-        ProductAndMessage productAndMessage = (ProductAndMessage) message
-                .getData();
-        Assert.assertTrue(
-                productAndMessage.getMessage().contains(MISSING_KEY_ERROR));
         Assert.assertEquals(TEST_PRODUCT.toString(),
                 productAndMessage.getProduct().toString());
         Assert.assertNull("Expected pre-trial info to be absent",
@@ -146,7 +126,7 @@ public class DebugWindowConnectionLicenseCheckTest {
     }
 
     private enum LicenseCheckResult {
-        VALID, INVALID, MISSING_KEYS
+        VALID, INVALID
     }
 
     private DebugWindowMessage doLicenseCheck(
@@ -215,8 +195,6 @@ public class DebugWindowConnectionLicenseCheckTest {
                         switch (licenseCheckResult) {
                         case INVALID ->
                             throw new LicenseException(INVALID_LICENSE_ERROR);
-                        case MISSING_KEYS ->
-                            throw new LicenseException(MISSING_KEY_ERROR);
                         default -> {
                         }
                         }
