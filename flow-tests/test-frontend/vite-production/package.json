@@ -23,10 +23,10 @@
   },
   "devDependencies": {
     "@babel/preset-react": "7.29.17",
-    "@babel/types": "7.29.18",
+    "@babel/types": "7.29.20",
     "@rollup/plugin-replace": "6.1.0",
     "@rollup/pluginutils": "5.6.1",
-    "@types/react": "18.3.32",
+    "@types/react": "18.3.33",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "4.7.0",
     "glob": "10.5.0",
@@ -57,10 +57,10 @@
     },
     "devDependencies": {
       "@babel/preset-react": "7.29.17",
-      "@babel/types": "7.29.18",
+      "@babel/types": "7.29.20",
       "@rollup/plugin-replace": "6.1.0",
       "@rollup/pluginutils": "5.6.1",
-      "@types/react": "18.3.32",
+      "@types/react": "18.3.33",
       "@types/react-dom": "18.3.7",
       "@vitejs/plugin-react": "4.7.0",
       "glob": "10.5.0",
@@ -75,7 +75,7 @@
       "workbox-core": "7.4.1",
       "workbox-precaching": "7.4.1"
     },
-    "hash": "f186664d82f3b51e853712090c14fcf66ef5577da5bd28065129ab80194ed12e"
+    "hash": "1078d6e61fde900f41f587c61c804c60bb2d05498634aea0b91dd056fa360528"
   },
   "overrides": {
     "@polymer/polymer": "$@polymer/polymer",
