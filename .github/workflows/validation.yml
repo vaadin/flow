@@ -514,6 +514,8 @@ jobs:
         # The root pom counts as a CDI source: it manages weld.version, which
         # the tomcat-weld profile resolves weld-servlet-shaded from, so a bump
         # there is exactly the kind of change only the gated containers see.
+        # The flow-tests pom counts for the same reason: it pins the EAP
+        # version the jboss-eap profile provisions.
         id: decide
         run: |
           set -euo pipefail
@@ -539,7 +541,7 @@ jobs:
               echo "Could not diff against $DIFF_BASE, running every container."
             else
               RELEVANT=$(printf '%s\n' "$CHANGED" | grep -E \
-                '^(vaadin-cdi/|flow-tests/vaadin-cdi-tests/|pom\.xml$|\.github/workflows/validation\.yml$)' || true)
+                '^(vaadin-cdi/|flow-tests/vaadin-cdi-tests/|pom\.xml$|flow-tests/pom\.xml$|\.github/workflows/validation\.yml$)' || true)
               if [ -z "$RELEVANT" ]; then
                 echo "No changes to the CDI modules, tomee alone covers this."
                 run=false
