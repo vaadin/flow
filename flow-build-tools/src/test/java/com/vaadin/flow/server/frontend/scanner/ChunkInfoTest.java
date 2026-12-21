@@ -15,20 +15,40 @@
  */
 package com.vaadin.flow.server.frontend.scanner;
 
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 
 class ChunkInfoTest {
 
     @Test
-    void hashCode_isSameInEveryJvmRun() {
-        // A fixed value fails if the hash depends on the identity hash code
-        // of the EntryPointType enum, which differs between JVM runs
-        assertEquals(788101935,
-                new ChunkInfo(EntryPointType.ROUTE, "x", List.of("a"), false)
-                        .hashCode());
+    void hashCode_doesNotDependOnEnumInstanceIdentity() throws Exception {
+        ChunkInfo chunk = new ChunkInfo(EntryPointType.ROUTE, "x", List.of("a"),
+                false);
+
+        // Loading the classes again gives other enum instances, like a new
+        // JVM run does, so the hash must not use their identity hash codes
+        URL classes = ChunkInfo.class.getProtectionDomain().getCodeSource()
+                .getLocation();
+        try (URLClassLoader loader = new URLClassLoader(new URL[] { classes },
+                ClassLoader.getPlatformClassLoader())) {
+            Class<?> typeClass = loader
+                    .loadClass(EntryPointType.class.getName());
+            Class<?> chunkClass = loader.loadClass(ChunkInfo.class.getName());
+            assertNotSame(ChunkInfo.class, chunkClass);
+
+            Object otherType = typeClass.getField("ROUTE").get(null);
+            Object otherChunk = chunkClass
+                    .getConstructor(typeClass, String.class, List.class,
+                            boolean.class)
+                    .newInstance(otherType, "x", List.of("a"), false);
+
+            assertEquals(chunk.hashCode(), otherChunk.hashCode());
+        }
     }
 }
