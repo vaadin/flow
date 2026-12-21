@@ -79,6 +79,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -415,7 +416,7 @@ class JsDefinitionHotswapperTest {
                     List.of(GreeterJs.class, ImportingGreeterJs.class));
         }
 
-        verify(logger, Mockito.times(warnEnabled ? 1 : 0)).warn(
+        verify(logger, times(warnEnabled ? 1 : 0)).warn(
                 contains("Run the application with the frontend dev server"),
                 eq(GreeterJs.class.getName() + ", "
                         + ImportingGreeterJs.class.getName()));
