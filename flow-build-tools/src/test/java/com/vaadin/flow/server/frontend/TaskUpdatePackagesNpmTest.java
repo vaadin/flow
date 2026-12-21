@@ -261,7 +261,7 @@ class TaskUpdatePackagesNpmTest {
                 json.get(VAADIN_DEP_KEY).get(DEV_DEPENDENCIES))) {
             assertEquals("npm:@typescript/typescript6@6.0.2",
                     section.get("typescript").asString());
-            assertEquals("npm:typescript@7.0.2",
+            assertEquals("npm:typescript@7.1.2",
                     section.get("@typescript/native").asString());
         }
         assertNull(json.get(OVERRIDES).get("@typescript/native"));
