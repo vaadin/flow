@@ -269,12 +269,12 @@ class DeploymentConfigurationFactoryTest {
                 "strict");
         VaadinConfig vaadinConfig = createVaadinConfigMock(servletConfigParams,
                 emptyMap());
+        DeploymentConfigurationFactory factory = new DeploymentConfigurationFactory();
 
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
-                () -> new DeploymentConfigurationFactory()
-                        .createDeploymentConfiguration(NoSettings.class,
-                                vaadinConfig));
+                () -> factory.createDeploymentConfiguration(NoSettings.class,
+                        vaadinConfig));
         assertTrue(exception.getMessage()
                 .contains(InitParameters.REUSE_PRODUCTION_BUNDLE));
     }
