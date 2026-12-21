@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.base.devserver.hotswap.VaadinHotswapper;
 import com.vaadin.flow.di.Lookup;
+import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
@@ -91,10 +92,14 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * imports a module the application did not load when it started is reported as
  * needing a restart, also with the dev server.
  * <p>
- * The comparison is against the generated file the bundle was built from, which
- * is what the browser can run, and it uses the same rendering the build wrote,
- * so the declared JavaScript of every method and the number of arguments it
- * takes have to match for an interface to pass silently.
+ * The comparison is against the generated file, and it uses the same rendering
+ * the build wrote, so the declared JavaScript of every method and the number of
+ * arguments it takes have to match for an interface to pass silently. For a
+ * definition that only works from the bundle, the file is what the bundle was
+ * built from, since the bundle is rebuilt when it lacks such a definition. For
+ * the others, the bundle may lack what the file carries, so with a Content
+ * Security Policy mode other than {@code off} the functions of the bundle are
+ * checked instead.
  * <p>
  * A snippet type of the application, an interface that extends
  * {@link JsSnippet}, can declare with {@link JsFunctionParameterNames} what the
@@ -175,10 +180,16 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             List<Class<?>> requiringBundle = findRequiringBundle(missing);
             if (service.getDeploymentConfiguration()
                     .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
-                // The startup check accepts the bundle without them, so only
-                // the dev server makes the changed JavaScript run
-                List<Class<?>> notSent = missing.stream()
-                        .filter(type -> !requiringBundle.contains(type))
+                // No string is sent, so what counts is what the bundle has. The
+                // generated file is written at every start, while the bundle
+                // is kept when it lacks only such JavaScript, so the file is no
+                // guide to it
+                List<Class<?>> stringCapable = new ArrayList<>(definitions);
+                stringCapable.removeAll(findRequiringBundle(definitions));
+                List<Class<?>> notSent = stringCapable.stream()
+                        .filter(type -> JsDefinitionProxy
+                                .collectFunctionIds(type).stream()
+                                .anyMatch(id -> lacksJsFunction(id, service)))
                         .toList();
                 if (!notSent.isEmpty()) {
                     warnAboutDefinitionsNotSentAsStrings(notSent);
@@ -315,6 +326,23 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      */
     List<Class<?>> findRequiringBundle(List<Class<?>> missing) {
         return TaskGenerateJsDefinitions.findRequiringBundle(missing);
+    }
+
+    /**
+     * Checks whether the development bundle lacks the function with the given
+     * identifier.
+     * <p>
+     * Package-private so that a case can stand in for the bundle.
+     *
+     * @param functionId
+     *            the identifier of the function, not <code>null</code>
+     * @param service
+     *            the service of the application, not <code>null</code>
+     * @return <code>true</code> if the bundle is known to lack the function
+     */
+    boolean lacksJsFunction(String functionId, VaadinService service) {
+        return BundleUtils.lacksJsFunction(functionId,
+                service.getDeploymentConfiguration());
     }
 
     /**

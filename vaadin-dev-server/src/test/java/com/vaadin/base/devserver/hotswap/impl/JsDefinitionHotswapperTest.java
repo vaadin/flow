@@ -38,7 +38,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -58,11 +58,13 @@ import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.Mode;
+import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.TaskGenerateJsDefinitions;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
@@ -199,6 +201,13 @@ class JsDefinitionHotswapperTest {
         // Most cases are about which definitions a change reaches, so every
         // missing one counts, as if none could be sent as a string
         private boolean everyDefinitionNeedsTheBundle = true;
+        // The functions the development bundle has, none unless a case says
+        private Set<String> bundledFunctionIds = Set.of();
+
+        @Override
+        boolean lacksJsFunction(String functionId, VaadinService service) {
+            return !bundledFunctionIds.contains(functionId);
+        }
 
         @Override
         List<Class<?>> findRequiringBundle(List<Class<?>> missing) {
@@ -360,18 +369,29 @@ class JsDefinitionHotswapperTest {
                 hotswapper.notSentAsStrings::toString);
     }
 
+    // The file is written at every start, while the bundle is kept when it
+    // lacks only JavaScript that can run as a string, so only the bundle tells
+    // whether such a call finds its function
     @ParameterizedTest
-    @EnumSource(value = ContentSecurityPolicyMode.class, names = { "WARN",
-            "STRICT" })
-    void fileDoesNotCarryTheDeclarations_policyKeepsStringsFromBeingSent_reportedAsNotSent(
-            ContentSecurityPolicyMode mode) {
+    @CsvSource({ "WARN, false, false, true", "STRICT, false, false, true",
+            "WARN, true, false, true", "STRICT, true, true, false" })
+    void policyKeepsStringsFromBeingSent_warnedWhenTheBundleLacksTheFunction(
+            ContentSecurityPolicyMode mode, boolean fileCarriesIt,
+            boolean bundleHasIt, boolean warned) {
         hotswapper.everyDefinitionNeedsTheBundle = false;
         ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
                 .setContentSecurityPolicyMode(mode);
+        if (fileCarriesIt) {
+            writeGeneratedDefinitionsFor(GreeterJs.class);
+        }
+        if (bundleHasIt) {
+            hotswapper.bundledFunctionIds = Set.copyOf(
+                    JsDefinitionProxy.collectFunctionIds(GreeterJs.class));
+        }
 
         classesChanged(GreeterJs.class, ImportingGreeterJs.class);
 
-        assertEquals(List.of(GreeterJs.class.getName()),
+        assertEquals(warned ? List.of(GreeterJs.class.getName()) : List.of(),
                 hotswapper.notSentAsStrings,
                 "the policy keeps the server from sending its JavaScript as a string");
         assertEquals(List.of(ImportingGreeterJs.class.getName()),

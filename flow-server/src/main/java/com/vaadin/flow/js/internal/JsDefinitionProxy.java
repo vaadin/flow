@@ -709,9 +709,18 @@ public final class JsDefinitionProxy {
         return true;
     }
 
-    // The identifiers a call through the definition sends, which for a method
-    // that stands in for a string call differ from those of its JavaScript
-    private static List<String> collectFunctionIds(Class<?> definitionType) {
+    /**
+     * Gets the identifiers of the functions that calls through the given
+     * definition send. For a method that stands in for a string call, they
+     * differ from those of its JavaScript.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @return the identifiers, empty when the definition declares no JavaScript
+     */
+    public static List<String> collectFunctionIds(Class<?> definitionType) {
         return Stream.of(definitionType.getMethods())
                 .filter(method -> JsCall.declaredExpression(method) != null)
                 .map(method -> JsStringFallbacks.functionId(definitionType,

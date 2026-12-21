@@ -1275,13 +1275,15 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
     /**
      * The JavaScript definitions of the given ones whose JavaScript the
-     * generated file does not carry, which is the JavaScript a browser can run
-     * of them. Logs why a definition is left out and which modules can not be
-     * found. A definition with a method whose imports name a module that can
-     * not be found is told by that error, which a build stops with, rather than
-     * returned, as a restart does not apply it until the module is there. The
-     * error says to restart once the module is added, as only a build puts its
-     * JavaScript into the bundle.
+     * generated file does not carry. For a definition that only works from the
+     * bundle, that is what a browser can run of it. A development bundle may
+     * lack the JavaScript of other definitions that the file carries. Logs why
+     * a definition is left out and which modules can not be found. A definition
+     * with a method whose imports name a module that can not be found is told
+     * by that error, which a build stops with, rather than returned, as a
+     * restart does not apply it until the module is there. The error says to
+     * restart once the module is added, as only a build puts its JavaScript
+     * into the bundle.
      *
      * @param options
      *            where the file is, not <code>null</code>
