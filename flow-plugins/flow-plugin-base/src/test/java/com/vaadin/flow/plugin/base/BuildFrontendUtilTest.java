@@ -559,7 +559,7 @@ public class BuildFrontendUtilTest {
     }
 
     @Test
-    public void validateLicense_commercialProducts_noLocalKeys_buildWithCommercialBannerDisabled_failsWithCommercialBannerSuggestion()
+    public void validateLicense_commercialProducts_noLocalKeys_buildWithCommercialBannerDisabled_failsWithoutCommercialBannerSuggestion()
             throws Exception {
         Mockito.when(adapter.isCommercialBannerEnabled()).thenReturn(false);
 
@@ -838,20 +838,23 @@ public class BuildFrontendUtilTest {
     }
 
     @Test
-    public void runVite_validatesProductionLicense() {
+    public void runVite_invalidLicense_failsBeforeBuildIsRun() {
         FrontendTools frontendTools = Mockito.mock(FrontendTools.class);
+        LicenseException licenseException = new LicenseException(
+                "Invalid license");
         try (MockedStatic<LicenseChecker> licenseChecker = Mockito
                 .mockStatic(LicenseChecker.class)) {
-            try {
-                BuildFrontendUtil.runVite(adapter, frontendTools);
-            } catch (RuntimeException expected) {
-                // The build is expected to fail because the Vite executable is
-                // not available in this test setup. The license is validated
-                // before the build is run, which is what this test verifies.
-            }
+            licenseChecker.when(() -> LicenseChecker.checkLicense("flow",
+                    Version.getFullVersion(), BuildType.PRODUCTION, null))
+                    .thenThrow(licenseException);
+
+            LicenseException exception = Assert.assertThrows(
+                    LicenseException.class,
+                    () -> BuildFrontendUtil.runVite(adapter, frontendTools));
+
+            Assert.assertSame(licenseException, exception);
             licenseChecker.verify(() -> LicenseChecker.setStrictOffline(true));
-            licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
-                    Version.getFullVersion(), BuildType.PRODUCTION, null));
+            Mockito.verifyNoInteractions(frontendTools);
         }
     }
 
