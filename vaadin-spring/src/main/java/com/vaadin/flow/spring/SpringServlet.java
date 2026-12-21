@@ -33,7 +33,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.web.servlet.mvc.ServletForwardingController;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
-import com.vaadin.flow.server.BuildTimeProperties;
+import com.vaadin.flow.server.PropertyDeploymentConfiguration;
 import com.vaadin.flow.server.RuntimeParameterNames;
 import com.vaadin.flow.server.ServiceException;
 import com.vaadin.flow.server.VaadinServlet;
@@ -190,7 +190,8 @@ public class SpringServlet extends VaadinServlet {
      */
     @Override
     protected @Nullable String getRuntimeValue(String name) {
-        String value = BuildTimeProperties.getSystemProperty(getClass(), name);
+        String value = PropertyDeploymentConfiguration
+                .getSystemProperty(getClass(), name);
         if (value == null) {
             value = SpringUtil.getVaadinProperty(
                     context.getBean(Environment.class), name);

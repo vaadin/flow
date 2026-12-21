@@ -239,7 +239,8 @@ class SpringApplicationConfigurationFactoryTest {
         System.setProperty(systemProperty, "false");
         try {
             assertFalse(createApplicationConfiguration().isProductionMode());
-            assertFalse(createSpringServlet(Map.of())
+            assertFalse(createSpringServlet(Map.of(
+                    InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true"))
                     .createDeploymentConfiguration().isProductionMode());
         } finally {
             System.clearProperty(systemProperty);
@@ -306,6 +307,30 @@ class SpringApplicationConfigurationFactoryTest {
                     servlet.createDeploymentConfiguration().isProductionMode());
         }
         verifyNoInteractions(logger);
+    }
+
+    @Test
+    void servletInitParameterDiffersFromBuildValue_springServletLogsError()
+            throws Exception {
+        useSpringProperties(Map.of());
+        mockTokenFile("{ \"productionMode\": false }");
+        context.setAttribute(ApplicationConfiguration.class,
+                factory.create(context));
+        context.setAttribute(Lookup.class, mock(Lookup.class, RETURNS_MOCKS));
+        TestSpringServlet servlet = createSpringServlet(Map
+                .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true"));
+        Logger logger = mock(Logger.class);
+
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BuildTimeProperties.class))
+                    .thenReturn(logger);
+
+            assertFalse(
+                    servlet.createDeploymentConfiguration().isProductionMode());
+        }
+        verify(logger).error(anyString(), anyString());
     }
 
     private ApplicationConfiguration createApplicationConfiguration()

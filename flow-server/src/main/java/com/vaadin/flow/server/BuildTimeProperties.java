@@ -183,26 +183,6 @@ public final class BuildTimeProperties implements Serializable {
     }
 
     /**
-     * Gets the system property set for a property: the one named with the
-     * package of the given class as prefix, also with the name in lower case,
-     * or else the one with the {@code vaadin.} prefix.
-     *
-     * @param systemPropertyBaseClass
-     *            the class whose package is the prefix, not {@code null}
-     * @param name
-     *            the property name, without a prefix, not {@code null}
-     * @return the system property value, or {@code null} if it is not set
-     */
-    public static @Nullable String getSystemProperty(
-            Class<?> systemPropertyBaseClass, String name) {
-        String value = PropertyDeploymentConfiguration
-                .getPackagePrefixedSystemProperty(systemPropertyBaseClass,
-                        name);
-        return value != null ? value
-                : System.getProperty(Constants.VAADIN_PREFIX + name);
-    }
-
-    /**
      * Gets the value set at runtime for a property: the system property if it
      * is set, else the parameter with the given name, else the parameter with
      * the name in lower case.

@@ -203,11 +203,10 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
     static @Nullable String getDefaultRuntimeValue(
             Class<?> systemPropertyBaseClass, VaadinConfig vaadinConfig,
             String name) {
-        return BuildTimeProperties
-                .getRuntimeValue(
-                        BuildTimeProperties.getSystemProperty(
-                                systemPropertyBaseClass, name),
-                        vaadinConfig::getConfigParameter, name);
+        return BuildTimeProperties.getRuntimeValue(
+                PropertyDeploymentConfiguration
+                        .getSystemProperty(systemPropertyBaseClass, name),
+                vaadinConfig::getConfigParameter, name);
     }
 
     private static @Nullable String getOwnRuntimeValue(

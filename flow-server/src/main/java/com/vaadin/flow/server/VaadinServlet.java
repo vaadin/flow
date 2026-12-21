@@ -313,10 +313,9 @@ public class VaadinServlet extends HttpServlet {
      * <p>
      * Only used when the build info has no value for the property. Then this
      * value is used, and without one the servlet uses the value of the
-     * application configuration. With a build value, the build value is used,
-     * and only the servlet init parameter and the system property named with
-     * the package of the servlet class are checked against it, see
-     * {@link BuildTimeProperties}.
+     * application configuration. With a build value, the build value is used.
+     * Only the servlet init parameter and the package-prefixed system property
+     * are checked against it, see {@link BuildTimeProperties}.
      * <p>
      * The default implementation reads the system property named with the
      * package of the servlet class as prefix, then the one with the
