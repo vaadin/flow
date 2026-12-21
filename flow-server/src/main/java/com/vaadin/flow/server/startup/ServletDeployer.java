@@ -142,15 +142,16 @@ public class ServletDeployer implements ServletContextListener {
 
         ServletRegistration.Dynamic registration = context.addServlet(name,
                 servletClass);
-        if (initParams != null) {
-            registration.setInitParameters(initParams);
-        }
         if (registration == null) {
             // Not expected to ever happen
             servletCreationMessage = String.format(
                     "%s there is already a servlet with the name %s",
                     SKIPPING_AUTOMATIC_SERVLET_REGISTRATION_BECAUSE, name);
             return VaadinServletCreation.NO_CREATION;
+        }
+
+        if (initParams != null) {
+            registration.setInitParameters(initParams);
         }
 
         servletCreationMessage = String.format(
