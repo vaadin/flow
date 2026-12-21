@@ -131,19 +131,6 @@
           </classpathDependencyExcludes>
         </configuration>
       </plugin>
-
-      <plugin>
-        <groupId>com.diffplug.spotless</groupId>
-        <artifactId>spotless-maven-plugin</artifactId>
-        <configuration>
-          <java>
-            <licenseHeader>
-              <file>${maven.multiModuleProjectDirectory}/eclipse/vaadin-commercial-license-header.txt</file>
-            </licenseHeader>
-          </java>
-        </configuration>
-      </plugin>
-
     </plugins>
   </build>
 
