@@ -42,6 +42,8 @@ import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +54,7 @@ import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.VaadinServlet;
 
 import static java.util.Collections.singletonList;
 import static java.util.Collections.singletonMap;
@@ -147,12 +150,9 @@ class ServletDeployerTest {
     }
 
     @Test
-    void frontendServletIsNotRegisteredWhenProductionModeIsActive()
-            throws Exception {
-        deployer.contextInitialized(getContextEvent(getServletRegistration(
-                "testServlet", TestServlet.class, singletonList("/test/*"),
-                singletonMap(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
-                        "true"))));
+    void productionMode_vaadinServletIsRegistered() throws Exception {
+        productionMode = true;
+        deployer.contextInitialized(getContextEvent());
 
         assertMappingsCount(1, 1);
         assertMappingIsRegistered(ServletDeployer.class.getName(), "/*");
@@ -202,10 +202,12 @@ class ServletDeployerTest {
         assertLoadOnStartupSet();
     }
 
-    @Test
-    void nonVaadinServlet_initParametersAreNotRead() throws Exception {
+    @ParameterizedTest
+    @ValueSource(classes = { TestServlet.class, VaadinServlet.class })
+    void registeredServlet_initParametersAreNotRead(Class<?> servletClass)
+            throws Exception {
         ServletRegistration registration = getServletRegistration("test",
-                TestServlet.class, singletonList("/test/*"),
+                servletClass, singletonList("/test/*"),
                 singletonMap(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
                         "true"));
 
@@ -216,13 +218,11 @@ class ServletDeployerTest {
     }
 
     @Test
-    void productionModeAndServletNotCreated_noVaadinServletRegistered_messageLoggedAsInfo()
+    void productionMode_servletNotCreated_messageLoggedAsInfo()
             throws Exception {
         productionMode = true;
         servletCreationFails = true;
-        ServletContextEvent event = getContextEvent(
-                getServletRegistration("test", TestServlet.class,
-                        singletonList("/test/*"), Collections.emptyMap()));
+        ServletContextEvent event = getContextEvent();
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
                 LoggerFactory.class)) {
