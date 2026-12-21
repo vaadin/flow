@@ -68,6 +68,7 @@ import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.communication.UidlRequestHandler.MprPushStateJs;
@@ -593,6 +594,40 @@ class TaskGenerateJsDefinitionsTest {
                         + content);
         assertFalse(content.contains("jsDefinitions[\""),
                 "a snippet is not run by a call: " + content);
+    }
+
+    @Test
+    void variadicSnippetMethod_registersTheFunctionTheServerSendsWhenNotBundled()
+            throws NoSuchMethodException {
+        String content = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(JoinerJs.class), false);
+        JsCall call = new JsCall(JoinerJs.class, "join",
+                List.of("-", new Object[] { "a" }));
+
+        assertTrue(
+                content.contains(String.join(System.lineSeparator(),
+                        "window.Vaadin.Flow.jsSnippets[\""
+                                + JsCall.functionId(JoinerJs.class.getMethod(
+                                        "join", String.class, String[].class))
+                                + "\"] = function ($0, ...$1) {",
+                        "  return function (value) {", JOIN_EXPRESSION, "  };",
+                        "};")),
+                "the last parameter should collect the variadic arguments: "
+                        + content);
+        assertTrue(
+                content.contains(JsDefinitionProxy.renderSnippetSource(call)
+                        .replace("\n", System.lineSeparator()) + ";"),
+                "the build should register the function that the server sends as a string when the bundle lacks it: "
+                        + content);
+    }
+
+    private static final String JOIN_EXPRESSION = "return [$0, ...$1, value].join('');";
+
+    @JsDefinition
+    interface JoinerJs extends JsSnippets {
+        @JsExpression(JOIN_EXPRESSION)
+        @JsFunctionParameterNames("value")
+        JsFunction join(String separator, String... parts);
     }
 
     @Test

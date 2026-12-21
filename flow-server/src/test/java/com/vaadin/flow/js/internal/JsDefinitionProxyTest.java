@@ -89,6 +89,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
@@ -1342,8 +1343,8 @@ class JsDefinitionProxyTest {
             MockedStatic<BundleUtils> bundleUtils, Class<?> definition) {
         ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                 .forClass(Supplier.class);
-        bundleUtils.verify(() -> BundleUtils
-                .checkJsFunctionsBundled(eq(definition), ids.capture()));
+        bundleUtils.verify(() -> BundleUtils.verifyJsFunctionsBundled(
+                eq(definition), ids.capture(), anyBoolean()));
         return Set.copyOf(ids.getValue().get());
     }
 
@@ -1368,6 +1369,9 @@ class JsDefinitionProxyTest {
         return Stream.of(
                 Arguments.of(GreeterJs.class, "showGreeting", true,
                         ContentSecurityPolicyMode.OFF, false, true),
+                // A snippet is sent as the function the bundle would have
+                Arguments.of(LoggerJs.class, "createLogger", true,
+                        ContentSecurityPolicyMode.OFF, false, true),
                 // The browser may not compile the string
                 Arguments.of(GreeterJs.class, "showGreeting", true,
                         ContentSecurityPolicyMode.WARN, false, false),
@@ -1382,6 +1386,8 @@ class JsDefinitionProxyTest {
                 Arguments.of(ImportingJs.class, "init", true,
                         ContentSecurityPolicyMode.OFF, false, false),
                 Arguments.of(ImportingChildJs.class, "refresh", true,
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ImportingSnippetsJs.class, "refresh", true,
                         ContentSecurityPolicyMode.OFF, false, false),
                 Arguments.of(ContextJs.class, "log", true,
                         ContentSecurityPolicyMode.OFF, false, false),
@@ -1416,6 +1422,26 @@ class JsDefinitionProxyTest {
     }
 
     @Test
+    void renderSnippetSource_variadicSnippet_rendersTheFunctionOfTheBundle() {
+        JsCall snippet = new JsCall(VariadicSnippetsJs.class, "join",
+                List.of("-", new Object[] { "a", "b" }));
+
+        assertEquals("""
+                function ($0, ...$1) {
+                  return function (value) {
+                return [$0, ...$1, value].join('');
+                  };
+                }""", JsDefinitionProxy.renderSnippetSource(snippet));
+    }
+
+    @JsDefinition
+    interface VariadicSnippetsJs extends JsSnippets {
+        @JsExpression("return [$0, ...$1, value].join('');")
+        @JsFunctionParameterNames("value")
+        JsFunction join(String separator, String... parts);
+    }
+
+    @Test
     void create_productionModeWithoutPolicy_checksOnlyWhatCannotRunAsString() {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
@@ -1431,11 +1457,17 @@ class JsDefinitionProxyTest {
                     JsDefinitionProxy.Role.ELEMENT, call -> null);
             JsDefinitionProxy.create(ImportingJs.class,
                     JsDefinitionProxy.Role.ELEMENT, call -> null);
+            JsSnippets.of(LoggerJs.class);
 
-            // A missing function of the first is sent as its JavaScript, so
-            // only the second is reported when the bundle lacks it
+            // A missing function of the first and the last is sent as its
+            // JavaScript, so only the second is reported when the bundle
+            // lacks it
             bundleUtils.verify(() -> BundleUtils
                     .checkJsFunctionsBundled(eq(GreeterJs.class), any()),
+                    never());
+            bundleUtils.verify(
+                    () -> BundleUtils
+                            .checkJsFunctionsBundled(eq(LoggerJs.class), any()),
                     never());
             bundleUtils.verify(() -> BundleUtils
                     .checkJsFunctionsBundled(eq(ImportingJs.class), any()));

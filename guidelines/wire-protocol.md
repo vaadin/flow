@@ -141,13 +141,18 @@ hash of the function and its captured values (`JsCall.createSnippetKey()`).
 No JavaScript expression starts with `@`, so this key never equals the
 key of an expression. Its value is an object, not one of the three
 debounce forms above, which is how the client tells that it runs a
-function from the bundle rather than compiling or reading the key. The
+declared function rather than compiling or reading the key. The
 key alone does not tell it: a bundled `@EventData` value, described
 below, keeps the expression as its key. The object holds:
 
 - `f` — the id of the declared function. The client calls
   `window.Vaadin.Flow.jsSnippets[id]` with the captures, and calls what
   that returns with the event and the element.
+- `j` — instead of `f`, when the bundle lacks the function: the source of
+  the function the bundle would register (`EVENT_SETTINGS_SOURCE`). The
+  client compiles it once and calls it like the function of `f`. This only
+  happens in production mode with the Content Security Policy mode `OFF`,
+  as described in "Wire shape" below.
 - `d` — the debounce settings, in the same three forms as above.
 - `c` — the captured values, left out when there are none.
 - `s` — `preventDefault` or `stopPropagation`, for
@@ -214,11 +219,14 @@ an event without the value. A declared snippet that is missing from the
 bundle, or whose imported module is not loaded, has no expression to
 fall back to, and the client sends `null` for it. It reports the error
 once with `Console.reportStacktrace`, so the error also shows in
-production mode, where `Console.error` logs nothing.
-`BundledEventData` decides for both the build and the server which values
-those are and what their ids are: property paths, including mapped ones
-such as `]event.target`, and the keys of a `@PrebuiltEventData` event stay
-plain expressions.
+production mode, where `Console.error` logs nothing. A missing snippet is
+what happens when the server can not tell what the bundle has. When it
+can and the mode is `OFF`, it sends a plain expression or the source of a
+snippet instead, as described for strings below; a snippet that imports
+modules is never sent as source. `BundledEventData` decides for both the
+build and the server which values those are and what their ids are:
+property paths, including mapped ones such as `]event.target`, and the
+keys of a `@PrebuiltEventData` event stay plain expressions.
 
 ```json
 {
@@ -385,6 +393,16 @@ declared JavaScript of a call whose function the bundle lacks, when
 `JsDefinitionProxy.isSentAsExpression` allows it. The string wraps the
 JavaScript the way the build generates the function, so the parameters are
 the same as for the object form.
+
+A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
+carries `src` instead of `id`: the source of the function the bundle would
+register. `JsDefinitionProxy.renderSnippetFunction` renders it, and the build
+uses the same method. The settings of a declared snippet of an event listener
+carry `EVENT_SETTINGS_SOURCE` instead of `EVENT_SETTINGS_FUNCTION`, and an
+`@EventData` value or `@DomEvent` filter is sent as a plain expression. The
+client compiles a source once and keeps it by its text. Unlike an expression,
+a source is not put in the constant pool on its own; the settings of a listener
+are, as usual.
 
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step

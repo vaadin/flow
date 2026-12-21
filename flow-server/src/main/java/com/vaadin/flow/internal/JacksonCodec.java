@@ -58,7 +58,9 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * <li>{@link JsFunction} (encoded as a JS function literal that closes over its
  * captured parameters on the client, or for one declared by a
  * {@link com.vaadin.flow.js.JsSnippets JsSnippets} interface as the identifier
- * of the function in the bundle and the captured parameters)
+ * of the function in the bundle and the captured parameters, or as the source
+ * of that function when the bundle lacks it and the browser may compile a
+ * string)
  * <li>an implementation of an interface that extends {@link JsSnippet}, which
  * {@link com.vaadin.flow.js.JsSnippets JsSnippets} hands out (encoded like a
  * declared {@link JsFunction})
@@ -315,12 +317,19 @@ public class JacksonCodec {
      * interface declares, a {@link JsFunction} or one of a type that a
      * component or an application declares. The bundle has the JavaScript and
      * the parameter names, so all the client needs is which function to call
-     * with the captures.
+     * with the captures. When the bundle lacks the function and the browser may
+     * compile a string, the function is sent as its source instead, see
+     * {@link JsDefinitionProxy#isSentAsExpression(JsCall)}.
      */
     private static JsonNode encodeDeclaredSnippet(JsCall declaredCall) {
         ObjectMapper mapper = JacksonUtils.getMapper();
         ObjectNode payload = mapper.createObjectNode();
-        payload.put("id", declaredCall.getFunctionId());
+        if (JsDefinitionProxy.isSentAsExpression(declaredCall)) {
+            payload.put("src",
+                    JsDefinitionProxy.renderSnippetSource(declaredCall));
+        } else {
+            payload.put("id", declaredCall.getFunctionId());
+        }
         ArrayNode captures = mapper.createArrayNode();
         for (Object capture : declaredCall.flattenArguments()) {
             captures.add(encodeWithTypeInfo(capture));
