@@ -41,6 +41,7 @@ import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractConfiguration;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.frontend.Options;
@@ -67,10 +68,12 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * is restarted. With another mode, the call finds no function.
  * <p>
  * The server sends the JavaScript of other definitions as a string when the
- * bundle lacks it. A change to such a definition is not reported, whatever the
- * Content Security Policy mode. With the mode {@code off}, a call made after
- * the change runs the new JavaScript. With another mode, the string is not
- * sent, so the call finds no function until the application is restarted.
+ * bundle lacks it and the Content Security Policy mode is {@code off}. Then a
+ * call made after the change runs the new JavaScript, and the change is not
+ * reported. With another mode, the string is not sent, so the call finds no
+ * function. A restart does not help, since the startup check does not rebuild
+ * the bundle for such a definition. So the change is reported with the advice
+ * to use the frontend dev server.
  * <p>
  * With the frontend dev server running, the file the functions are generated
  * into is written again from what the interfaces now declare. The dev server
@@ -168,7 +171,19 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             // only a build produces, so a change can only be reported
             missing = TaskGenerateJsDefinitions
                     .findMissingFromGeneratedFile(options, definitions);
-            missing = findRequiringBundle(missing);
+            List<Class<?>> requiringBundle = findRequiringBundle(missing);
+            if (service.getDeploymentConfiguration()
+                    .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
+                // The startup check accepts the bundle without them, so only
+                // the dev server makes the changed JavaScript run
+                List<Class<?>> notSent = missing.stream()
+                        .filter(type -> !requiringBundle.contains(type))
+                        .toList();
+                if (!notSent.isEmpty()) {
+                    warnAboutDefinitionsNotSentAsStrings(notSent);
+                }
+            }
+            missing = requiringBundle;
         }
 
         if (!missing.isEmpty()) {
@@ -297,6 +312,25 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      */
     List<Class<?>> findRequiringBundle(List<Class<?>> missing) {
         return TaskGenerateJsDefinitions.findRequiringBundle(missing);
+    }
+
+    /**
+     * Warns that the bundle does not carry what the given interfaces declare,
+     * and that the Content Security Policy mode keeps the server from sending
+     * it as a string.
+     * <p>
+     * Package-private so that what a change is warned about can be asserted.
+     *
+     * @param definitions
+     *            the JavaScript definitions that could otherwise be sent as a
+     *            string, never empty
+     */
+    void warnAboutDefinitionsNotSentAsStrings(List<Class<?>> definitions) {
+        getLogger().warn(
+                "The JavaScript declared by {} is not in the development bundle, and the Content Security Policy mode does not allow sending it as a string, so a call made through the definition finds no function. "
+                        + "A restart does not rebuild the bundle for it. Run the application with the frontend development server to use the changed JavaScript.",
+                definitions.stream().map(Class::getName)
+                        .collect(Collectors.joining(", ")));
     }
 
     /**

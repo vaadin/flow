@@ -37,6 +37,8 @@ import net.bytebuddy.dynamic.loading.ClassReloadingStrategy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
@@ -56,6 +58,7 @@ import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.Mode;
@@ -191,6 +194,7 @@ class JsDefinitionHotswapperTest {
     private static class TestHotswapper extends JsDefinitionHotswapper {
         private final List<String> reported = new ArrayList<>();
         private final List<String> unregistered = new ArrayList<>();
+        private final List<String> notSentAsStrings = new ArrayList<>();
         // Most cases are about which definitions a change reaches, so every
         // missing one counts, as if none could be sent as a string
         private boolean everyDefinitionNeedsTheBundle = true;
@@ -204,6 +208,12 @@ class JsDefinitionHotswapperTest {
         @Override
         void warnAboutMissingDefinitions(List<Class<?>> definitions) {
             definitions.stream().map(Class::getName).forEach(reported::add);
+        }
+
+        @Override
+        void warnAboutDefinitionsNotSentAsStrings(List<Class<?>> definitions) {
+            definitions.stream().map(Class::getName)
+                    .forEach(notSentAsStrings::add);
         }
 
         @Override
@@ -345,6 +355,26 @@ class JsDefinitionHotswapperTest {
                 .map(Class::getName).sorted().toList(),
                 hotswapper.reported.stream().sorted().toList(),
                 "only the build resolves what these import, while the server sends the JavaScript of the other as a string");
+        assertTrue(hotswapper.notSentAsStrings.isEmpty(),
+                hotswapper.notSentAsStrings::toString);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentSecurityPolicyMode.class, names = { "WARN",
+            "STRICT" })
+    void fileDoesNotCarryTheDeclarations_policyKeepsStringsFromBeingSent_reportedAsNotSent(
+            ContentSecurityPolicyMode mode) {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(mode);
+
+        classesChanged(GreeterJs.class, ImportingGreeterJs.class);
+
+        assertEquals(List.of(GreeterJs.class.getName()),
+                hotswapper.notSentAsStrings,
+                "the policy keeps the server from sending its JavaScript as a string");
+        assertEquals(List.of(ImportingGreeterJs.class.getName()),
+                hotswapper.reported);
     }
 
     @JsDefinition
