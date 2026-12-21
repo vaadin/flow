@@ -97,8 +97,11 @@ import com.vaadin.flow.dom.JsFunction;
  * alone in the bundle. For example:
  * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. Only the
  * build resolves another path, such as a <code>./</code> path or a package
- * name. The build finds such a literal path and then requires the bundle for
- * the method.
+ * name. In development mode, the build finds such a literal path and then
+ * rebuilds the development bundle for the method. In production mode, the build
+ * bundles every definition it reaches. A definition it does not reach, such as
+ * one used only through reflection, is sent as a string, and such an import
+ * fails in the browser.
  * <p>
  * The annotation, rather than the marker interface, is what the interface is
  * found by, since a servlet container is not required to report the interfaces
