@@ -68,9 +68,11 @@ import com.vaadin.flow.dom.Element;
  * <code>./</code>, such as <code>import('./my-addon/editor.js')</code>, as it
  * resolves {@link JsDefinitionImport#from()}. The path names a file in the
  * frontend folder of the project or in <code>META-INF/frontend</code> of a jar.
- * The build fails when no such file is found. Any other path is left as it is
- * written. The build does not recognize regular expression literals, so a quote
- * or <code>//</code> inside one can hide an import that follows it.
+ * The build fails when no such file is found. The build does not rewrite any
+ * other path. Such a path still needs the bundle unless the browser loads it by
+ * itself, as described for {@link #requiresBundle()}. The build does not
+ * recognize regular expression literals, so a quote or <code>//</code> inside
+ * one can hide an import that follows it.
  * <p>
  * When the bundle lacks the JavaScript of a method, it may be sent to the
  * browser as a string instead, as described for {@link JsDefinition}. The
@@ -98,13 +100,19 @@ public @interface JsExpression {
      * Whether the expression only works as the build writes it into the bundle,
      * so that it is never sent to the browser as a string. Set it for an
      * expression that the build has to process, such as one with syntax that
-     * has to be transpiled for the supported browsers.
+     * has to be transpiled for the supported browsers. It applies to the whole
+     * interface: when one method sets it, every call of every method of the
+     * interface needs the bundle.
      * <p>
-     * An expression with a dynamic <code>import()</code> of a literal path that
-     * is not a URL, such as a <code>./</code> path or an npm package name,
-     * needs the bundle too, since only the build resolves the path. The build
-     * finds such an import on its own, so the attribute is not needed for it.
-     * Set it for an import whose path is computed.
+     * An expression with a dynamic <code>import()</code> of a literal path
+     * needs the bundle too, unless the path is absolute or an
+     * <code>http:</code>, <code>https:</code>, <code>data:</code> or
+     * <code>blob:</code> URL. A <code>./</code> path or an npm package name
+     * needs it, since only the build resolves the path. The build finds such an
+     * import on its own, for that method only, so the attribute is not needed
+     * for it. The build does not look at a computed path. Setting the attribute
+     * makes such a call always run from the bundle, but the build leaves the
+     * path as it is written.
      *
      * @return <code>true</code> if the expression always runs from the bundle,
      *         <code>false</code> by default

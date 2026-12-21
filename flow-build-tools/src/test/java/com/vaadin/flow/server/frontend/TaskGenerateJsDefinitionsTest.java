@@ -1990,6 +1990,10 @@ class TaskGenerateJsDefinitionsTest {
                 Arguments.of(
                         "return import('data:text/javascript,export default 1');",
                         false),
+                Arguments.of("return import('blob:https://example.com/x');",
+                        false),
+                Arguments.of("return import('HTTPS://example.com/a.js');",
+                        false),
                 // A module of a Vite plugin
                 Arguments.of("return import('virtual:my-module');", true),
                 // Computed, so only the developer knows
