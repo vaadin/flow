@@ -84,6 +84,10 @@ public abstract class VaadinBuildFrontendTask : DefaultTask() {
         val tokenFile = BuildFrontendUtil.getTokenFile(adapter.get())
         check(tokenFile.exists()) { "token file $tokenFile doesn't exist!" }
 
+        // Validate before any other work: the frontend build also validates
+        // the license, but it is skipped when an existing bundle is used
+        BuildFrontendUtil.validateProductionLicense()
+
         val options = Options(null, adapter.get().classFinder, config.npmFolder.get())
             .withFrontendDirectory(BuildFrontendUtil.getFrontendDirectory(adapter.get()))
             .withFrontendGeneratedFolder(config.generatedTsFolder.get())
