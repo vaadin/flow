@@ -1,17 +1,10 @@
 /*
- * Copyright 2000-2026 Vaadin Ltd.
+ * Copyright (C) 2000-2026 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License"); you may not
- * use this file except in compliance with the License. You may obtain a copy of
- * the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
- * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
- * License for the specific language governing permissions and limitations under
- * the License.
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 package com.vaadin.flow.plugin.base;
 
@@ -58,6 +51,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.PwaConfiguration;
+import com.vaadin.flow.server.Version;
 import com.vaadin.flow.server.frontend.EndpointGeneratorTaskFactory;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
 import com.vaadin.flow.server.frontend.FrontendTools;
@@ -565,7 +559,7 @@ public class BuildFrontendUtilTest {
     }
 
     @Test
-    public void validateLicense_commercialProducts_noLocalKeys_buildWithCommercialBannerDisabled_failsWithCommercialBannerSuggestion()
+    public void validateLicense_commercialProducts_noLocalKeys_buildWithCommercialBannerDisabled_failsWithoutCommercialBannerSuggestion()
             throws Exception {
         Mockito.when(adapter.isCommercialBannerEnabled()).thenReturn(false);
 
@@ -599,8 +593,8 @@ public class BuildFrontendUtilTest {
                     "Exception should list all commercial products but "
                             + product + " is missing",
                     exception.getMessage().contains(product)));
-            Assert.assertTrue(
-                    "Expected exception message to suggest usage of commercial banner build",
+            Assert.assertFalse(
+                    "Expected exception message not to suggest the commercial banner build, which is not available",
                     exception.getMessage()
                             .contains(InitParameters.COMMERCIAL_WITH_BANNER));
             Assert.assertFalse(
@@ -823,9 +817,12 @@ public class BuildFrontendUtilTest {
                 frontendTools.getNpmPackageExecutable("vite", "vite", baseDir))
                 .thenReturn(viteJs.toPath());
 
-        IllegalStateException ex = Assert.assertThrows(
-                IllegalStateException.class,
-                () -> BuildFrontendUtil.runVite(adapter, frontendTools));
+        IllegalStateException ex;
+        try (MockedStatic<LicenseChecker> licenseChecker = Mockito
+                .mockStatic(LicenseChecker.class)) {
+            ex = Assert.assertThrows(IllegalStateException.class,
+                    () -> BuildFrontendUtil.runVite(adapter, frontendTools));
+        }
 
         String message = ex.getMessage();
         Assert.assertTrue("missing exit code in: " + message,
@@ -838,6 +835,27 @@ public class BuildFrontendUtilTest {
                 message.contains("with environment"));
         // No zt-exec exception should be chained as cause.
         Assert.assertNull(ex.getCause());
+    }
+
+    @Test
+    public void runVite_invalidLicense_failsBeforeBuildIsRun() {
+        FrontendTools frontendTools = Mockito.mock(FrontendTools.class);
+        LicenseException licenseException = new LicenseException(
+                "Invalid license");
+        try (MockedStatic<LicenseChecker> licenseChecker = Mockito
+                .mockStatic(LicenseChecker.class)) {
+            licenseChecker.when(() -> LicenseChecker.checkLicense("flow",
+                    Version.getFullVersion(), BuildType.PRODUCTION, null))
+                    .thenThrow(licenseException);
+
+            LicenseException exception = Assert.assertThrows(
+                    LicenseException.class,
+                    () -> BuildFrontendUtil.runVite(adapter, frontendTools));
+
+            Assert.assertSame(licenseException, exception);
+            licenseChecker.verify(() -> LicenseChecker.setStrictOffline(true));
+            Mockito.verifyNoInteractions(frontendTools);
+        }
     }
 
     private static String statsJsonWithCommercialComponents() {

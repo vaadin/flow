@@ -1,17 +1,10 @@
-/**
- *    Copyright 2000-2026 Vaadin Ltd.
+/*
+ * Copyright (C) 2000-2026 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 package com.vaadin.flow.gradle
 
@@ -330,8 +323,9 @@ public abstract class VaadinFlowPluginExtension @Inject constructor(private val 
     public abstract val frontendIgnoreVersionChecks: Property<Boolean>
 
     /**
-     * Allows building a version of the application with a commercial banner
-     * when commercial components are used without a license key.
+     * Has no effect. This Vaadin version always requires a license, so the
+     * build fails when commercial components are used without a license key.
+     * The parameter is kept for backwards compatibility.
      */
     public abstract val commercialWithBanner: Property<Boolean>
 
