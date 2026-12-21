@@ -59,12 +59,12 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * made after the change runs the JavaScript the bundle was built with. If the
  * redefinition renamed or added a method, the call finds no function.
  * <p>
- * A method with a dynamic <code>import()</code> that only the build resolves,
- * such as of a <code>./</code> path, is also reported, since only a new bundle
- * makes the changed JavaScript work. The server does not parse expressions, so
- * with the Content Security Policy mode {@code off} it still sends the changed
- * JavaScript of such a method as a string. That call fails in the browser on
- * the unresolved module until the application is restarted.
+ * A method whose JavaScript has a dynamic <code>import()</code> of a path only
+ * the build resolves, such as a <code>./</code> path, is also reported. Only a
+ * new bundle makes such JavaScript work. With the Content Security Policy mode
+ * {@code off}, the server still sends the changed JavaScript as a string, and
+ * the call fails in the browser on the unresolved module until the application
+ * is restarted. With another mode, the call finds no function.
  * <p>
  * The server sends the JavaScript of other definitions as a string when the
  * bundle lacks it. A change to such a definition is not reported, whatever the
@@ -311,7 +311,7 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
     void warnAboutMissingDefinitions(List<Class<?>> definitions) {
         getLogger().warn(
                 "The JavaScript declared by {} is not the JavaScript the frontend bundle carries. "
-                        + "It is collected into the bundle when the frontend is built, so a call made through the definition keeps running the previous version, or finds no function at all, until the application is restarted.",
+                        + "It is collected into the bundle when the frontend is built, so a call made through the definition keeps running the previous version, finds no function at all, or fails on a module that only the build resolves, until the application is restarted.",
                 definitions.stream().map(Class::getName)
                         .collect(Collectors.joining(", ")));
     }
