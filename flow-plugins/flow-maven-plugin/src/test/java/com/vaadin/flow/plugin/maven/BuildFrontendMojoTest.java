@@ -616,6 +616,14 @@ class BuildFrontendMojoTest {
     }
 
     @Test
+    void commercialWithBanner_enabled_isIgnored() throws Throwable {
+        ReflectionUtils.setVariableValueInObject(mojo, "commercialWithBanner",
+                true);
+        assertFalse(mojo.isCommercialBannerEnabled());
+        runWithoutLicenseKeys(this::assertBuildFailsWithMissingLicenseKey);
+    }
+
+    @Test
     void bundleNotBuilt_noLicenseKey_buildFails() throws Throwable {
         // generateBundle is false, so the frontend bundle is not built, as
         // when the default bundle or an existing bundle is used

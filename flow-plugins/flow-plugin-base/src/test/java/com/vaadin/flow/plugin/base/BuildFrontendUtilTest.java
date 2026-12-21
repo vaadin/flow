@@ -73,6 +73,7 @@ import com.vaadin.pro.licensechecker.Product;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -562,7 +563,7 @@ class BuildFrontendUtilTest {
     }
 
     @Test
-    void validateLicense_commercialProducts_noLocalKeys_buildWithCommercialBannerDisabled_failsWithCommercialBannerSuggestion()
+    void validateLicense_commercialProducts_noLocalKeys_buildWithCommercialBannerDisabled_failsWithoutCommercialBannerSuggestion()
             throws Exception {
         Mockito.when(adapter.isCommercialBannerEnabled()).thenReturn(false);
 
@@ -925,20 +926,22 @@ class BuildFrontendUtilTest {
     }
 
     @Test
-    void runVite_validatesProductionLicense() {
+    void runVite_invalidLicense_failsBeforeBuildIsRun() {
         FrontendTools frontendTools = Mockito.mock(FrontendTools.class);
+        LicenseException licenseException = new LicenseException(
+                "Invalid license");
         try (MockedStatic<LicenseChecker> licenseChecker = Mockito
                 .mockStatic(LicenseChecker.class)) {
-            try {
-                BuildFrontendUtil.runVite(adapter, frontendTools);
-            } catch (RuntimeException expected) {
-                // The build is expected to fail because the Vite executable is
-                // not available in this test setup. The license is validated
-                // before the build is run, which is what this test verifies.
-            }
+            licenseChecker.when(() -> LicenseChecker.checkLicense("flow",
+                    Version.getFullVersion(), BuildType.PRODUCTION, null))
+                    .thenThrow(licenseException);
+
+            LicenseException exception = assertThrows(LicenseException.class,
+                    () -> BuildFrontendUtil.runVite(adapter, frontendTools));
+
+            assertSame(licenseException, exception);
             licenseChecker.verify(() -> LicenseChecker.setStrictOffline(true));
-            licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
-                    Version.getFullVersion(), BuildType.PRODUCTION, null));
+            Mockito.verifyNoInteractions(frontendTools);
         }
     }
 
