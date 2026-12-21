@@ -41,6 +41,8 @@ public interface DevModeHandlerManager {
      * development tooling from {@code com.vaadin:vaadin-dev} is not available.
      * It names the missing production build as the likely cause for packaged
      * applications.
+     * 
+     * @since 25.4
      */
     String DEV_MODE_NOT_AVAILABLE_MESSAGE = """
             Vaadin is running in development mode, which needs 'com.vaadin:vaadin-dev'.

@@ -313,6 +313,7 @@ public abstract class AbstractSharedSignal<T extends @Nullable Object>
      *            the transaction of the read, not <code>null</code>
      * @return <code>true</code> to register the usage of this signal,
      *         <code>false</code> to not register it
+     * @since 25.4
      */
     protected boolean dependsOnFailedRead(Transaction transaction) {
         return true;
