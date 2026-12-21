@@ -19,16 +19,16 @@
     "lit": "3.3.3",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "react-router": "7.18.7"
+    "react-router": "7.18.8"
   },
   "devDependencies": {
     "@babel/preset-react": "7.29.17",
-    "@babel/types": "7.29.18",
+    "@babel/types": "7.29.20",
     "@preact/signals-react": "3.13.0",
     "@preact/signals-react-transform": "0.8.3",
     "@rollup/plugin-replace": "6.1.0",
     "@rollup/pluginutils": "5.6.1",
-    "@types/react": "18.3.32",
+    "@types/react": "18.3.33",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "4.7.0",
     "async": "3.2.6",
@@ -57,16 +57,16 @@
       "lit": "3.3.3",
       "react": "18.3.1",
       "react-dom": "18.3.1",
-      "react-router": "7.18.7"
+      "react-router": "7.18.8"
     },
     "devDependencies": {
       "@babel/preset-react": "7.29.17",
-      "@babel/types": "7.29.18",
+      "@babel/types": "7.29.20",
       "@preact/signals-react": "3.13.0",
       "@preact/signals-react-transform": "0.8.3",
       "@rollup/plugin-replace": "6.1.0",
       "@rollup/pluginutils": "5.6.1",
-      "@types/react": "18.3.32",
+      "@types/react": "18.3.33",
       "@types/react-dom": "18.3.7",
       "@vitejs/plugin-react": "4.7.0",
       "async": "3.2.6",
@@ -83,7 +83,7 @@
       "workbox-core": "7.4.1",
       "workbox-precaching": "7.4.1"
     },
-    "hash": "dfff296c963616459c6f62e15e0017d38e395f0f12d01e421d8f45417a3a4c3a"
+    "hash": "f069f7118f96980f6eb43448cdb64ca03a67be2a01ae089191b96cf7a6d68ba2"
   },
   "pnpm": {
     "overrides": {
