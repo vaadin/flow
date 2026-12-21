@@ -25,7 +25,8 @@ updates:
       # to be the next one, so the non-LTS 3.2 and 3.3 releases are skipped.
       - dependency-name: "tools.jackson*"
         versions: ["[3.2,3.4)"]
-      # Flow builds against Jakarta EE 10 so that it runs on EE 10 servers.
+      # Flow builds against Jakarta EE 10 so that it runs on EE 10 servers
+      # (see the comment on jakarta.ee.version in the root pom.xml).
       # Stay on the EE 10 platform artifacts (BOM and web API share one version
       # property), on Weld 5.x, which implements CDI 4.0, and on Hibernate
       # Validator 8.x, which implements Validation 3.0. Weld 6 and Hibernate
