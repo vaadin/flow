@@ -303,8 +303,10 @@ public final class BuildTimeProperties implements Serializable {
     }
 
     private static String describe(String runtimeValue) {
-        return runtimeValue.isBlank() ? "an empty value, which means 'true',"
-                : "'" + runtimeValue + "'";
+        if (runtimeValue.isBlank()) {
+            return "an empty value, which means 'true',";
+        }
+        return "'" + runtimeValue + "'";
     }
 
     private static boolean isSameValue(String buildValue, String runtimeValue) {
