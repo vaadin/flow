@@ -127,8 +127,8 @@
          3.0) and Weld (5.x, CDI 4.0) below are the matching EE 10
          implementations for the tests. Keep all of them on the EE 10 line
          while EE 10 is supported; .github/dependabot.yml ignores their EE 11
-         versions. Raising them builds and tests fine, but makes the EE 10
-         support claim untested. -->
+         versions. Raising them still builds and passes the tests, but the
+         build then no longer catches EE 11-only calls. -->
     <jakarta.ee.version>10.0.0</jakarta.ee.version>
     <hibernate.validator.version>8.0.6.Final</hibernate.validator.version>
     <slf4j.version>2.0.20</slf4j.version>
