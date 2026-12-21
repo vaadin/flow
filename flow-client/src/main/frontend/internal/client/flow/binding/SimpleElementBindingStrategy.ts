@@ -1530,19 +1530,17 @@ function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Even
   const source = settings[JsonConstants.EVENT_SETTINGS_SOURCE];
   // A snippet sent as source has no function id, so messages show its source
   const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION] ?? source ?? '';
-  // Checked here rather than left to evaluateDeclaredSnippet or
-  // compileSnippetSource, whose value for a missing function, a source that
-  // does not compile or a module that is not loaded throws when it is called,
-  // inside the handler of the DOM event
+  // Checked here, because the value that evaluateDeclaredSnippet returns for
+  // a missing function, and compileSnippetSource for a source that does not
+  // compile, throws when it is called, inside the handler of the DOM event
   const declared = source === undefined ? findDeclaredSnippet(functionId) : compileSnippetSource(source);
-  const error =
-    source === undefined
-      ? declared === undefined
-        ? describeMissingFunction(functionId)
-        : undefined
-      : findSnippetSourceError(source);
-  if (declared === undefined || error !== undefined) {
-    Console.error(error ?? describeMissingFunction(functionId));
+  if (declared === undefined) {
+    Console.error(describeMissingFunction(functionId));
+    return null;
+  }
+  const error = source === undefined ? undefined : findSnippetSourceError(source);
+  if (error !== undefined) {
+    Console.error(error);
     return null;
   }
 

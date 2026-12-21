@@ -216,11 +216,12 @@ logs a warning once. When compiling is
 blocked too, under a Content Security Policy without `unsafe-eval`, the
 client logs an error and the event is not sent, so the server never gets
 an event without the value. A declared snippet that is missing from the
-bundle, or whose imported module is not loaded, has no expression to
-fall back to, and the client sends `null` for it. This is what happens when
-the server can not tell what the bundle has. When it can and the mode is
-`OFF`, it sends a plain expression or the source of a snippet instead, as
-described for strings below. `BundledEventData` decides for
+bundle has no expression to fall back to, and the client sends `null`
+for it. This is what happens when the server can not tell what the bundle
+has. When it can and the mode is `OFF`, it sends a plain expression or the
+source of a snippet instead, as described for strings below. A snippet whose
+imported module is not loaded also gets `null`, since a snippet that imports
+modules is never sent as source. `BundledEventData` decides for
 both the build and the server which values those are and what their ids
 are: property paths, including mapped ones such as `]event.target`, and
 the keys of a `@PrebuiltEventData` event stay plain expressions.

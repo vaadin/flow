@@ -1471,6 +1471,10 @@ class JsDefinitionProxyTest {
                         ContentSecurityPolicyMode.OFF, false, false, false),
                 Arguments.of(ContextJs.class, "log", true,
                         ContentSecurityPolicyMode.OFF, false, false, false),
+                Arguments.of(ImportingSnippetsJs.class, "refresh", true,
+                        ContentSecurityPolicyMode.OFF, false, false, false),
+                Arguments.of(InheritingImportSnippetsJs.class, "refresh", true,
+                        ContentSecurityPolicyMode.OFF, false, false, false),
                 // Calls what only the bundle imports
                 Arguments.of(ModuleChildJs.class, "refresh", true,
                         ContentSecurityPolicyMode.OFF, false, false, false),
