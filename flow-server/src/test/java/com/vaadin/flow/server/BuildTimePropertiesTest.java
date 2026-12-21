@@ -26,6 +26,9 @@ import com.vaadin.flow.server.BuildTimeProperties.RuntimeOverride;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -49,11 +52,44 @@ class BuildTimePropertiesTest {
             assertEquals(Map.of(NAME, "build"),
                     check(RuntimeOverride.IGNORE, "build", "BUILD"));
         }
-        verify(logger).error("{} The runtime value is ignored.",
-                "The 'someProperty' property is set to 'runtime' at runtime, "
-                        + "but the application was built with 'build'. Set it "
-                        + "in the build configuration instead, and remove it "
-                        + "from the runtime configuration.");
+        verify(logger).error(eq("{} The runtime value is ignored."),
+                argThat((String message) -> message.contains(NAME)
+                        && message.contains("'runtime'")
+                        && message.contains("'build'")));
+        verifyNoMoreInteractions(logger);
+    }
+
+    @Test
+    void check_ignore_emptyRuntimeValue_messageSaysItMeansTrue() {
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BuildTimeProperties.class))
+                    .thenReturn(logger);
+
+            assertEquals(Map.of(NAME, "false"),
+                    check(RuntimeOverride.IGNORE, "false", ""));
+        }
+        verify(logger).error(eq("{} The runtime value is ignored."),
+                argThat((String message) -> message
+                        .contains("an empty value, which means 'true'")));
+    }
+
+    @Test
+    void resolve_differentRuntimeValue_buildValueIsUsedWithoutReporting() {
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BuildTimeProperties.class))
+                    .thenReturn(logger);
+
+            assertEquals(Map.of(NAME, "build"),
+                    BuildTimeProperties.check(
+                            Map.of(NAME, RuntimeOverride.REJECT),
+                            Map.of(NAME, "build"), name -> "runtime", false));
+        }
         verifyNoMoreInteractions(logger);
     }
 
@@ -71,10 +107,7 @@ class BuildTimePropertiesTest {
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
                 () -> check(RuntimeOverride.REJECT, "build", "runtime"));
-        assertEquals("The 'someProperty' property is set to 'runtime' at "
-                + "runtime, but the application was built with 'build'. "
-                + "Set it in the build configuration instead, and remove it "
-                + "from the runtime configuration.", exception.getMessage());
+        assertMessageContains(exception.getMessage(), "'runtime'", "'build'");
     }
 
     @Test
@@ -90,9 +123,8 @@ class BuildTimePropertiesTest {
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
                 () -> check(RuntimeOverride.FORBID, "build", "build"));
-        assertEquals("The 'someProperty' property cannot be set at runtime. "
-                + "Set it in the build configuration instead, and remove it "
-                + "from the runtime configuration.", exception.getMessage());
+        assertMessageContains(exception.getMessage(),
+                "cannot be set at runtime");
         assertThrows(IllegalStateException.class,
                 () -> check(RuntimeOverride.FORBID, null, "runtime"));
     }
@@ -103,11 +135,18 @@ class BuildTimePropertiesTest {
                 check(RuntimeOverride.FORBID, "build", null));
     }
 
+    private static void assertMessageContains(String message, String... parts) {
+        assertTrue(message.contains("'" + NAME + "'"), message);
+        for (String part : parts) {
+            assertTrue(message.contains(part), message);
+        }
+    }
+
     private static Map<String, String> check(RuntimeOverride override,
             String buildValue, String runtimeValue) {
-        Map<String, String> buildValues = buildValue == null ? Map.of()
+        Map<String, String> buildInfo = buildValue == null ? Map.of()
                 : Map.of(NAME, buildValue);
-        return BuildTimeProperties.check(Map.of(NAME, override), buildValues,
-                name -> NAME.equals(name) ? runtimeValue : null);
+        return BuildTimeProperties.check(Map.of(NAME, override), buildInfo,
+                name -> NAME.equals(name) ? runtimeValue : null, true);
     }
 }

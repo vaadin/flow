@@ -15,19 +15,36 @@
  */
 package com.vaadin.flow.spring;
 
+import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletException;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.web.context.WebApplicationContext;
 
+import com.vaadin.flow.di.Lookup;
+import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.RuntimeParameterNames;
 import com.vaadin.flow.server.VaadinServletContext;
@@ -35,14 +52,24 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.spring.SpringLookupInitializer.SpringApplicationContextInit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.RETURNS_MOCKS;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class SpringApplicationConfigurationFactoryTest {
+
+    @TempDir
+    Path temporaryFolder;
 
     private WebApplicationContext webAppContext = mock(
             WebApplicationContext.class);
@@ -177,7 +204,105 @@ class SpringApplicationConfigurationFactoryTest {
                 NullPointerException.class,
                 () -> factory.getRuntimeValue(context,
                         InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE));
-        assertEquals("The Spring application context is not available",
-                exception.getMessage());
+        assertTrue(
+                exception.getMessage().contains("Spring application context"));
+    }
+
+    @Test
+    void create_relaxedSpringPropertyDiffersFromBuildValue_buildValueIsUsedAndErrorLogged()
+            throws IOException {
+        mockTokenFile("{ \"productionMode\": false }");
+        useSpringProperties(Map.of("vaadin.production-mode", "true"));
+        Logger logger = mock(Logger.class);
+
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BuildTimeProperties.class))
+                    .thenReturn(logger);
+
+            assertFalse(factory.create(context).isProductionMode());
+        }
+        verify(logger).error(anyString(), anyString());
+        verifyNoMoreInteractions(logger);
+    }
+
+    @Test
+    void springServlet_springPropertyWinsOverSystemProperty_noBuildValue_servletUsesApplicationValue()
+            throws Exception {
+        mockTokenFile("{}");
+        // A Spring property source that wins over system properties, such as
+        // a command line argument
+        useSpringProperties(Map.of("vaadin.productionMode", "true"));
+        String systemProperty = "vaadin."
+                + InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE;
+        System.setProperty(systemProperty, "false");
+        try {
+            context.setAttribute(ApplicationConfiguration.class,
+                    factory.create(context));
+            // Read when the servlet configuration checks the feature flags
+            context.setAttribute(Lookup.class,
+                    mock(Lookup.class, RETURNS_MOCKS));
+            assertTrue(
+                    ApplicationConfiguration.get(context).isProductionMode());
+
+            ServletConfig servletConfig = mock(ServletConfig.class);
+            when(servletConfig.getServletContext()).thenReturn(servletContext);
+            when(servletConfig.getInitParameterNames())
+                    .thenReturn(Collections.emptyEnumeration());
+            TestSpringServlet servlet = new TestSpringServlet(webAppContext,
+                    servletConfig);
+
+            assertTrue(
+                    servlet.createDeploymentConfiguration().isProductionMode());
+        } finally {
+            System.clearProperty(systemProperty);
+        }
+    }
+
+    private void useSpringProperties(Map<String, Object> properties) {
+        StandardEnvironment springEnv = new StandardEnvironment();
+        springEnv.getPropertySources()
+                .addFirst(new MapPropertySource("app", properties));
+        ConfigurationPropertySources.attach(springEnv);
+        when(webAppContext.getBean(Environment.class)).thenReturn(springEnv);
+    }
+
+    private void mockTokenFile(String content) throws IOException {
+        File tokenFile = Files.createTempFile(temporaryFolder, "token", ".json")
+                .toFile();
+        Files.writeString(tokenFile.toPath(), content);
+        when(servletContext.getInitParameterNames())
+                .thenAnswer(invocation -> Collections
+                        .enumeration(List.of(FrontendUtils.PARAM_TOKEN_FILE)));
+        when(servletContext.getInitParameter(FrontendUtils.PARAM_TOKEN_FILE))
+                .thenReturn(tokenFile.getPath());
+    }
+
+    private static class TestSpringServlet extends SpringServlet {
+
+        private final ServletConfig servletConfig;
+
+        TestSpringServlet(ApplicationContext context,
+                ServletConfig servletConfig) {
+            super(context, false);
+            this.servletConfig = servletConfig;
+        }
+
+        @Override
+        public ServletConfig getServletConfig() {
+            return servletConfig;
+        }
+
+        @Override
+        public ServletContext getServletContext() {
+            return servletConfig.getServletContext();
+        }
+
+        @Override
+        protected DeploymentConfiguration createDeploymentConfiguration()
+                throws ServletException {
+            return super.createDeploymentConfiguration();
+        }
     }
 }

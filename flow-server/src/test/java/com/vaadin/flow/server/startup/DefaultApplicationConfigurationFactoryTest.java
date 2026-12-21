@@ -29,7 +29,11 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.experimental.CoreFeatureFlagProvider;
 import com.vaadin.experimental.FeatureFlags;
@@ -37,6 +41,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.BuildTimeProperties.BuildValues;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
@@ -50,7 +55,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -361,23 +368,35 @@ class DefaultApplicationConfigurationFactoryTest {
         return resourceProvider;
     }
 
-    @Test
-    void create_systemPropertyDiffersFromBuildValue_buildValueIsUsed()
-            throws IOException {
+    // Development mode is covered too: the frontend build always writes the
+    // mode it built for, also "productionMode": false
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void create_systemPropertyDiffersFromBuildValue_buildValueIsUsedAndErrorLogged(
+            boolean buildValue) throws IOException {
         VaadinContext context = mockTokenFileViaContextParam(
-                "{ \"productionMode\": true }");
+                "{ \"productionMode\": " + buildValue + " }");
+        Logger logger = mock(Logger.class);
 
-        System.setProperty(PRODUCTION_MODE_SYSTEM_PROPERTY, "false");
-        try {
+        System.setProperty(PRODUCTION_MODE_SYSTEM_PROPERTY,
+                String.valueOf(!buildValue));
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BuildTimeProperties.class))
+                    .thenReturn(logger);
             ApplicationConfiguration configuration = new DefaultApplicationConfigurationFactory()
                     .create(context);
 
-            assertTrue(configuration.isProductionMode());
+            assertEquals(buildValue, configuration.isProductionMode());
         } finally {
             System.clearProperty(PRODUCTION_MODE_SYSTEM_PROPERTY);
         }
-        verify(context).setAttribute(BuildValues.class, new BuildValues(Map
-                .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true")));
+        verify(logger).error(anyString(), anyString());
+        verify(context).setAttribute(BuildValues.class,
+                new BuildValues(
+                        Map.of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
+                                String.valueOf(buildValue))));
     }
 
     @Test

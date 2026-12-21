@@ -22,7 +22,6 @@ import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -124,7 +123,7 @@ public class DefaultApplicationConfigurationFactory
         BuildValues buildValues = BuildTimeProperties
                 .getBuildValues(buildInfoParameters);
         context.setAttribute(BuildValues.class, buildValues);
-        props.putAll(BuildTimeProperties.check(buildValues.values(),
+        props.putAll(BuildTimeProperties.check(buildInfoParameters,
                 name -> getRuntimeValue(context, name)));
         return doCreate(context, props);
     }
@@ -135,9 +134,10 @@ public class DefaultApplicationConfigurationFactory
      * <p>
      * The value is checked against the value in the build info file before the
      * configuration is created, see {@link BuildTimeProperties}. The default
-     * implementation reads the {@code vaadin.}-prefixed system property, and
-     * then the context parameter. Integrations override it to also read their
-     * own configuration.
+     * implementation reads the {@code vaadin.}-prefixed system property, then
+     * the context parameter, and then the context parameter with the name in
+     * lower case. Integrations override it to also read their own
+     * configuration.
      *
      * @param context
      *            the Vaadin context, not {@code null}
@@ -148,15 +148,9 @@ public class DefaultApplicationConfigurationFactory
      */
     protected @Nullable String getRuntimeValue(VaadinContext context,
             String name) {
-        String value = System.getProperty(VAADIN_PREFIX + name);
-        if (value == null) {
-            value = context.getContextParameter(name);
-        }
-        if (value == null) {
-            value = context
-                    .getContextParameter(name.toLowerCase(Locale.ENGLISH));
-        }
-        return value;
+        return BuildTimeProperties.getRuntimeValue(
+                System.getProperty(VAADIN_PREFIX + name),
+                context::getContextParameter, name);
     }
 
     /**

@@ -20,6 +20,7 @@ import java.util.Enumeration;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
@@ -64,6 +65,10 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
      * Creates a {@link DeploymentConfiguration} instance that has all
      * parameters, specified for the current app without doing checks so
      * property states and only returns default.
+     * <p>
+     * A runtime value of a property that the build decides, such as
+     * {@code productionMode}, is not reported here. It is reported when the
+     * servlet creates its own configuration.
      *
      * @param systemPropertyBaseClass
      *            the class to look for properties defined with annotations
@@ -76,8 +81,8 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
             Class<?> systemPropertyBaseClass, VaadinConfig vaadinConfig) {
         return new PropertyDeploymentConfiguration(
                 ApplicationConfiguration.get(vaadinConfig.getVaadinContext()),
-                systemPropertyBaseClass,
-                createInitParameters(systemPropertyBaseClass, vaadinConfig));
+                systemPropertyBaseClass, createInitParameters(
+                        systemPropertyBaseClass, vaadinConfig, false));
     }
 
     /**
@@ -93,6 +98,12 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
      */
     protected Properties createInitParameters(Class<?> systemPropertyBaseClass,
             VaadinConfig vaadinConfig) {
+        return createInitParameters(systemPropertyBaseClass, vaadinConfig,
+                true);
+    }
+
+    private Properties createInitParameters(Class<?> systemPropertyBaseClass,
+            VaadinConfig vaadinConfig, boolean report) {
         Properties initParameters = new Properties();
         readUiFromEnclosingClass(systemPropertyBaseClass, initParameters);
 
@@ -109,16 +120,22 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
             }
         }
 
-        Map<String, String> buildValues = readBuildInfo(initParameters);
-        if (buildValues == null) {
-            buildValues = getApplicationBuildValues(
+        Map<String, String> buildInfo = readBuildInfo(initParameters);
+        if (buildInfo == null) {
+            buildInfo = getApplicationBuildValues(
                     vaadinConfig.getVaadinContext());
         }
-        Map<String, String> servletBuildValues = buildValues;
-        initParameters.putAll(BuildTimeProperties.check(buildValues,
-                name -> getServletRuntimeValue(systemPropertyBaseClass,
-                        vaadinConfig, name,
-                        servletBuildValues.containsKey(name))));
+        Function<String, @Nullable String> runtimeValues = name -> getServletRuntimeValue(
+                systemPropertyBaseClass, vaadinConfig, name);
+        Map<String, String> values = report
+                ? BuildTimeProperties.check(buildInfo, runtimeValues)
+                : BuildTimeProperties.resolve(buildInfo, runtimeValues);
+        // Without a value of its own, the servlet uses the application value
+        BuildTimeProperties.getNamesDecidedByBuild().forEach(name -> {
+            initParameters.remove(name);
+            initParameters.remove(name.toLowerCase(Locale.ENGLISH));
+        });
+        initParameters.putAll(values);
         return initParameters;
     }
 
@@ -126,9 +143,8 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
      * Reads the build info file that the servlet parameters point to, and adds
      * its parameters that the servlet parameters do not set.
      *
-     * @return the build values of the properties that the runtime must not
-     *         change, or {@code null} if the servlet parameters point to no
-     *         build info file
+     * @return the parameters read from the build info file, or {@code null} if
+     *         the servlet parameters point to no build info file
      */
     private @Nullable Map<String, String> readBuildInfo(
             Properties initParameters) {
@@ -145,7 +161,7 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
                 initParameters.put(entry.getKey(), entry.getValue());
             }
         }
-        return BuildTimeProperties.getBuildValues(properties).values();
+        return properties;
     }
 
     private static Map<String, String> getApplicationBuildValues(
@@ -161,25 +177,19 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
 
     private static @Nullable String getServletRuntimeValue(
             Class<?> systemPropertyBaseClass, VaadinConfig vaadinConfig,
-            String name, boolean hasBuildValue) {
-        // System properties win over servlet parameters, as for other
-        // parameters
-        String value = PropertyDeploymentConfiguration
+            String name) {
+        String packageProperty = PropertyDeploymentConfiguration
                 .getPackagePrefixedSystemProperty(systemPropertyBaseClass,
                         name);
-        if (value == null && !hasBuildValue) {
-            // With a build value, the application configuration has already
-            // checked and reported this system property
-            value = System.getProperty(Constants.VAADIN_PREFIX + name);
+        if (packageProperty == null
+                && System.getProperty(Constants.VAADIN_PREFIX + name) != null) {
+            // The application configuration has read and checked this system
+            // property, or a Spring property that wins over it, so the servlet
+            // uses the application value
+            return null;
         }
-        if (value == null) {
-            value = vaadinConfig.getConfigParameter(name);
-        }
-        if (value == null) {
-            value = vaadinConfig
-                    .getConfigParameter(name.toLowerCase(Locale.ENGLISH));
-        }
-        return value;
+        return BuildTimeProperties.getRuntimeValue(packageProperty,
+                vaadinConfig::getConfigParameter, name);
     }
 
     private static void readUiFromEnclosingClass(

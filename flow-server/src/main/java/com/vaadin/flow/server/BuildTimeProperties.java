@@ -19,6 +19,7 @@ import java.io.Serializable;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 import org.jspecify.annotations.NullMarked;
@@ -36,7 +37,6 @@ import org.slf4j.LoggerFactory;
  * Some {@link InitParameters} are decided by the build, which writes them to
  * the build info file, and the runtime must use the value from the build.
  * {@link #check(Map, Function)} handles a runtime value of such a property.
- * {@link RuntimeOverride} lists the rules.
  * <p>
  * Only add name constants here for properties that the runtime never reads.
  * {@link RuntimeParameterNames} leaves these names out, so integrations such as
@@ -88,7 +88,7 @@ public final class BuildTimeProperties implements Serializable {
      * A runtime value can come from a system property, a servlet or context
      * parameter, or the configuration of an integration such as Spring.
      */
-    public enum RuntimeOverride {
+    enum RuntimeOverride {
         /**
          * A runtime value that differs from the build value is ignored: the
          * build value is used, and an error is logged. Without a build value,
@@ -132,6 +132,7 @@ public final class BuildTimeProperties implements Serializable {
         }
     }
 
+    // The rules compare values as booleans or enum constants, see check()
     private static final Map<String, RuntimeOverride> RUNTIME_OVERRIDES = Map
             .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
                     RuntimeOverride.IGNORE);
@@ -148,23 +149,32 @@ public final class BuildTimeProperties implements Serializable {
      *            the property name, without the {@code vaadin.} prefix
      * @return {@code true} if the build decides the value of the property
      */
-    public static boolean isDecidedByBuild(String name) {
+    static boolean isDecidedByBuild(String name) {
         return RUNTIME_OVERRIDES.containsKey(name);
+    }
+
+    /**
+     * Gets the names of the properties whose value the build decides.
+     *
+     * @return the property names, without the {@code vaadin.} prefix, not
+     *         {@code null}
+     */
+    static Set<String> getNamesDecidedByBuild() {
+        return RUNTIME_OVERRIDES.keySet();
     }
 
     /**
      * Gets the build values of the properties that the runtime must not change.
      *
-     * @param buildInfoParameters
+     * @param buildInfo
      *            the configuration parameters read from the build info file,
      *            not {@code null}
      * @return the build values, not {@code null}
      */
-    public static BuildValues getBuildValues(
-            Map<String, String> buildInfoParameters) {
+    public static BuildValues getBuildValues(Map<String, String> buildInfo) {
         Map<String, String> values = new HashMap<>();
         RUNTIME_OVERRIDES.keySet().forEach(name -> {
-            String value = buildInfoParameters.get(name);
+            String value = buildInfo.get(name);
             if (value != null) {
                 values.put(name, value);
             }
@@ -173,38 +183,87 @@ public final class BuildTimeProperties implements Serializable {
     }
 
     /**
+     * Gets the value set at runtime for a property: the system property if it
+     * is set, else the parameter with the given name, else the parameter with
+     * the name in lower case.
+     *
+     * @param systemProperty
+     *            the value of the system property, or {@code null} if it is not
+     *            set
+     * @param parameters
+     *            returns the value of a parameter, or {@code null} if it is not
+     *            set, not {@code null}
+     * @param name
+     *            the property name, not {@code null}
+     * @return the value set at runtime, or {@code null} if it is not set
+     */
+    public static @Nullable String getRuntimeValue(
+            @Nullable String systemProperty,
+            Function<String, @Nullable String> parameters, String name) {
+        if (systemProperty != null) {
+            return systemProperty;
+        }
+        String value = parameters.apply(name);
+        return value != null ? value
+                : parameters.apply(name.toLowerCase(Locale.ENGLISH));
+    }
+
+    /**
      * Checks the runtime values of the properties that the runtime must not
      * change against their build values, and gets the value to use for each of
      * them.
      * <p>
      * The value to use is the build value when there is one, and the runtime
-     * value otherwise. A property with neither value is not in the result. Two
-     * values are the same when they differ only in case or surrounding white
-     * space. An empty value is the same as {@code true}, like a boolean system
-     * property given without a value.
+     * value otherwise. A property with neither value is not in the result. When
+     * the runtime value differs from the build value, an error is logged and
+     * the build value is used, or the startup stops, depending on the property.
+     * <p>
+     * The properties have boolean or enum values. So two values are the same
+     * when they differ only in case or surrounding white space, and an empty
+     * value is the same as {@code true}, like a boolean system property given
+     * without a value.
      *
-     * @param buildValues
-     *            the build values by property name, not {@code null}
+     * @param buildInfo
+     *            the configuration parameters read from the build info file,
+     *            not {@code null}
      * @param runtimeValues
      *            returns the value set at runtime for a property name, or
      *            {@code null} when it is not set, not {@code null}
      * @return the value to use by property name, not {@code null}
      * @throws IllegalStateException
-     *             if a runtime value is not allowed, see
-     *             {@link RuntimeOverride}
+     *             if a runtime value is not allowed for the property
      */
-    public static Map<String, String> check(Map<String, String> buildValues,
+    public static Map<String, String> check(Map<String, String> buildInfo,
             Function<String, @Nullable String> runtimeValues) {
-        return check(RUNTIME_OVERRIDES, buildValues, runtimeValues);
+        return check(RUNTIME_OVERRIDES, buildInfo, runtimeValues, true);
+    }
+
+    /**
+     * Gets the value to use for each property that the runtime must not change,
+     * like {@link #check(Map, Function)}, but without logging or throwing when
+     * a runtime value is not allowed. For a configuration that is only
+     * inspected, while the configuration that is used is checked separately.
+     *
+     * @param buildInfo
+     *            the configuration parameters read from the build info file,
+     *            not {@code null}
+     * @param runtimeValues
+     *            returns the value set at runtime for a property name, or
+     *            {@code null} when it is not set, not {@code null}
+     * @return the value to use by property name, not {@code null}
+     */
+    static Map<String, String> resolve(Map<String, String> buildInfo,
+            Function<String, @Nullable String> runtimeValues) {
+        return check(RUNTIME_OVERRIDES, buildInfo, runtimeValues, false);
     }
 
     static Map<String, String> check(
             Map<String, RuntimeOverride> runtimeOverrides,
-            Map<String, String> buildValues,
-            Function<String, @Nullable String> runtimeValues) {
+            Map<String, String> buildInfo,
+            Function<String, @Nullable String> runtimeValues, boolean report) {
         Map<String, String> result = new HashMap<>();
         runtimeOverrides.forEach((name, override) -> {
-            String buildValue = buildValues.get(name);
+            String buildValue = buildInfo.get(name);
             String runtimeValue = runtimeValues.apply(name);
             if (runtimeValue == null) {
                 if (buildValue != null) {
@@ -212,7 +271,7 @@ public final class BuildTimeProperties implements Serializable {
                 }
                 return;
             }
-            if (override == RuntimeOverride.FORBID) {
+            if (report && override == RuntimeOverride.FORBID) {
                 throw new IllegalStateException(String.format(
                         "The '%s' property cannot be set at runtime. "
                                 + "Set it in the build configuration instead, "
@@ -223,13 +282,13 @@ public final class BuildTimeProperties implements Serializable {
                 result.put(name, runtimeValue);
                 return;
             }
-            if (!isSameValue(buildValue, runtimeValue)) {
+            if (report && !isSameValue(buildValue, runtimeValue)) {
                 String message = String.format(
-                        "The '%s' property is set to '%s' at runtime, "
+                        "The '%s' property is set to %s at runtime, "
                                 + "but the application was built with '%s'. "
                                 + "Set it in the build configuration instead, "
                                 + "and remove it from the runtime configuration.",
-                        name, runtimeValue, buildValue);
+                        name, describe(runtimeValue), buildValue);
                 if (override == RuntimeOverride.REJECT) {
                     throw new IllegalStateException(message);
                 }
@@ -239,6 +298,11 @@ public final class BuildTimeProperties implements Serializable {
             result.put(name, buildValue);
         });
         return result;
+    }
+
+    private static String describe(String runtimeValue) {
+        return runtimeValue.isBlank() ? "an empty value, which means 'true',"
+                : "'" + runtimeValue + "'";
     }
 
     private static boolean isSameValue(String buildValue, String runtimeValue) {
