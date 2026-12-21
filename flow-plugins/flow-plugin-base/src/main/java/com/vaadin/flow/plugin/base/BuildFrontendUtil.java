@@ -811,12 +811,8 @@ public class BuildFrontendUtil {
 
                             If you have an active subscription, please download the license key from https://vaadin.com/myaccount/licenses.
                             Otherwise go to https://vaadin.com/pricing to obtain a license.
-
-                            You can also build a watermarked version of the application configuring
-                            the '%2$s' property of the Maven or Gradle plugin
-                            or run the build with the '-Dvaadin.%2$s' system parameter
                             """,
-                    productsList, InitParameters.COMMERCIAL_WITH_BANNER);
+                    productsList);
         }
         return String.format(
                 """
@@ -826,10 +822,6 @@ public class BuildFrontendUtil {
 
                         If you have an active subscription, please download the license key from https://vaadin.com/myaccount/licenses.
                         Otherwise go to https://vaadin.com/pricing to obtain a license.
-
-                        You can also build a watermarked version of the application configuring
-                        the '%2$s' property of the Maven or Gradle plugin
-                        or run the build with the '-Dvaadin.%2$s' system parameter.
 
                         Note: bundle optimization is disabled ('optimizeBundle=false'), so the bytecode scanner that
                         normally restricts detection to components actually referenced by the application is bypassed
@@ -857,7 +849,7 @@ public class BuildFrontendUtil {
                            Please also report the issue to the add-on author — add-ons should declare 'com.vaadin:vaadin' with 'provided' scope
                            in Maven or 'compileOnly' in Gradle so it is never leaked transitively to consumers.
                         """,
-                productsList, InitParameters.COMMERCIAL_WITH_BANNER);
+                productsList);
     }
 
     private static void invalidateOutput(Product component, File outputFolder) {

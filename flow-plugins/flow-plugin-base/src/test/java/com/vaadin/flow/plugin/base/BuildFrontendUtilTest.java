@@ -596,10 +596,10 @@ class BuildFrontendUtilTest {
                     exception.getMessage().contains(product),
                     "Exception should list all commercial products but "
                             + product + " is missing"));
-            assertTrue(
+            assertFalse(
                     exception.getMessage()
                             .contains(InitParameters.COMMERCIAL_WITH_BANNER),
-                    "Expected exception message to suggest usage of commercial banner build");
+                    "Expected exception message not to suggest the commercial banner build, which is not available");
             assertFalse(adapter.frontendOutputDirectory().exists(),
                     "Expected output directory to be deleted but was not");
         });
@@ -682,8 +682,8 @@ class BuildFrontendUtilTest {
             assertTrue(message.contains("provided"),
                     "Expected message to mention provided scope for add-on authors but was: "
                             + message);
-            assertTrue(message.contains(InitParameters.COMMERCIAL_WITH_BANNER),
-                    "Expected message to still suggest the commercial banner build but was: "
+            assertFalse(message.contains(InitParameters.COMMERCIAL_WITH_BANNER),
+                    "Expected message not to suggest the commercial banner build, which is not available, but was: "
                             + message);
             assertFalse(adapter.frontendOutputDirectory().exists(),
                     "Expected output directory to be deleted but was not");
@@ -936,6 +936,7 @@ class BuildFrontendUtilTest {
                 // not available in this test setup. The license is validated
                 // before the build is run, which is what this test verifies.
             }
+            licenseChecker.verify(() -> LicenseChecker.setStrictOffline(true));
             licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
                     Version.getFullVersion(), BuildType.PRODUCTION, null));
         }

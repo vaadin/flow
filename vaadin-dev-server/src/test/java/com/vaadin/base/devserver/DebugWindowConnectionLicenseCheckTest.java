@@ -49,7 +49,6 @@ class DebugWindowConnectionLicenseCheckTest {
     private static final Product TEST_PRODUCT = new Product(
             "commercial-component", "1.0.0");
     public static final String INVALID_LICENSE_ERROR = "Invalid license";
-    public static final String MISSING_KEY_ERROR = "Pre trial not started yet.";
 
     private final DebugWindowConnection reload = new DebugWindowConnection(
             getMockContext());
@@ -73,23 +72,6 @@ class DebugWindowConnectionLicenseCheckTest {
         ProductAndMessage productAndMessage = (ProductAndMessage) message
                 .getData();
         assertEquals(INVALID_LICENSE_ERROR, productAndMessage.getMessage());
-        assertEquals(TEST_PRODUCT.toString(),
-                productAndMessage.getProduct().toString());
-        assertNull(productAndMessage.getPreTrial(),
-                "Expected pre-trial info to be absent");
-    }
-
-    @Test
-    void checkLicense_noLicenseKeys_sendLicenseCheckFailed() {
-        DebugWindowMessage message = doLicenseCheck(
-                LicenseCheckResult.MISSING_KEYS);
-
-        assertEquals("license-check-failed", message.getCommand());
-        assertTrue(message.getData() instanceof ProductAndMessage,
-                "Expected a ProductAndMessage object in response message");
-        ProductAndMessage productAndMessage = (ProductAndMessage) message
-                .getData();
-        assertTrue(productAndMessage.getMessage().contains(MISSING_KEY_ERROR));
         assertEquals(TEST_PRODUCT.toString(),
                 productAndMessage.getProduct().toString());
         assertNull(productAndMessage.getPreTrial(),
@@ -187,7 +169,7 @@ class DebugWindowConnectionLicenseCheckTest {
     }
 
     private enum LicenseCheckResult {
-        VALID, INVALID, MISSING_KEYS
+        VALID, INVALID
     }
 
     private DebugWindowMessage doLicenseCheck(
@@ -255,8 +237,6 @@ class DebugWindowConnectionLicenseCheckTest {
                         switch (licenseCheckResult) {
                         case INVALID ->
                             throw new LicenseException(INVALID_LICENSE_ERROR);
-                        case MISSING_KEYS ->
-                            throw new LicenseException(MISSING_KEY_ERROR);
                         default -> {
                         }
                         }
