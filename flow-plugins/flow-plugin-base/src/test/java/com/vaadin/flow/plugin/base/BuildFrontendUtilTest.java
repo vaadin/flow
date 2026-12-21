@@ -640,6 +640,7 @@ public class BuildFrontendUtilTest {
                 // not available in this test setup. The license is validated
                 // before the build is run, which is what this test verifies.
             }
+            licenseChecker.verify(() -> LicenseChecker.setStrictOffline(true));
             licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
                     Version.getFullVersion(), BuildType.PRODUCTION, null));
         }
