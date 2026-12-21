@@ -664,14 +664,17 @@ message, even when the change rewords it. Test the behavior around it, such as
 what is thrown and what is kept or skipped, and assert message parts only as
 the rule above says.
 
-Do not add a test that only pins the value of a constant, or the mutability of
-a collection whose API docs do not promise it. When the docs promise an
-unmodifiable collection, test that promise like any other API result.
+Do not add a test that only pins the value of a constant, or that a collection
+is unmodifiable when nothing relies on it. When the API returns an unmodifiable
+collection on purpose, so that callers cannot change the state behind it, test
+that like any other API result.
 
-Do not add a test that checks a code convention, such as visibility, for a few
-classes. Enforce a convention with a review, or with a test that checks it
-across a whole module, like `ClassesSerializableTest` and
-`NoSharedSignalsInApiTest`.
+Do not add a test that only checks a code convention, such as visibility, for
+the classes a change touches. Add a convention test only when breaking the
+convention breaks something, such as serialization or the public API, and make
+it check everything the convention covers, like `ClassesSerializableTest`,
+`NoSharedSignalsInApiTest` and `InitParametersTest`. Leave other conventions to
+review.
 
 Do not depend on JVM defaults such as locale, time zone or charset. Set them
 explicitly, or pick a value that differs from the default, so the case cannot
