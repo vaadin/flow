@@ -228,36 +228,54 @@ class SpringApplicationConfigurationFactoryTest {
     }
 
     @Test
-    void springServlet_springPropertyWinsOverSystemProperty_noBuildValue_servletUsesApplicationValue()
+    void systemPropertyAndHigherSpringProperty_noBuildValue_systemPropertyWinsAtBothLevels()
             throws Exception {
-        mockTokenFile("{}");
-        // A Spring property source that wins over system properties, such as
-        // a command line argument
+        // A Spring property source that Spring ranks above system
+        // properties, such as a command line argument
         useSpringProperties(Map.of("vaadin.productionMode", "true"));
         String systemProperty = "vaadin."
                 + InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE;
         System.setProperty(systemProperty, "false");
         try {
-            context.setAttribute(ApplicationConfiguration.class,
-                    factory.create(context));
-            // Read when the servlet configuration checks the feature flags
-            context.setAttribute(Lookup.class,
-                    mock(Lookup.class, RETURNS_MOCKS));
-            assertTrue(
-                    ApplicationConfiguration.get(context).isProductionMode());
-
-            ServletConfig servletConfig = mock(ServletConfig.class);
-            when(servletConfig.getServletContext()).thenReturn(servletContext);
-            when(servletConfig.getInitParameterNames())
-                    .thenReturn(Collections.emptyEnumeration());
-            TestSpringServlet servlet = new TestSpringServlet(webAppContext,
-                    servletConfig);
-
-            assertTrue(
-                    servlet.createDeploymentConfiguration().isProductionMode());
+            assertFalse(createApplicationConfiguration().isProductionMode());
+            assertFalse(createSpringServlet(Map.of())
+                    .createDeploymentConfiguration().isProductionMode());
         } finally {
             System.clearProperty(systemProperty);
         }
+    }
+
+    @Test
+    void springPropertyAndServletInitParameter_noBuildValue_springPropertyWins()
+            throws Exception {
+        useSpringProperties(Map.of("vaadin.productionMode", "true"));
+
+        assertTrue(createApplicationConfiguration().isProductionMode());
+        assertTrue(createSpringServlet(Map
+                .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "false"))
+                .createDeploymentConfiguration().isProductionMode());
+    }
+
+    private ApplicationConfiguration createApplicationConfiguration()
+            throws IOException {
+        mockTokenFile("{}");
+        context.setAttribute(ApplicationConfiguration.class,
+                factory.create(context));
+        // Read when the servlet configuration checks the feature flags
+        context.setAttribute(Lookup.class, mock(Lookup.class, RETURNS_MOCKS));
+        return ApplicationConfiguration.get(context);
+    }
+
+    private TestSpringServlet createSpringServlet(
+            Map<String, String> initParameters) {
+        ServletConfig servletConfig = mock(ServletConfig.class);
+        when(servletConfig.getServletContext()).thenReturn(servletContext);
+        when(servletConfig.getInitParameterNames()).thenAnswer(
+                invocation -> Collections.enumeration(initParameters.keySet()));
+        when(servletConfig.getInitParameter(anyString()))
+                .thenAnswer(invocation -> initParameters
+                        .get(invocation.getArgument(0, String.class)));
+        return new TestSpringServlet(webAppContext, servletConfig);
     }
 
     private void useSpringProperties(Map<String, Object> properties) {

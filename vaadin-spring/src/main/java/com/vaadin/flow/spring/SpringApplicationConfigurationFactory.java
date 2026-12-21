@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 
+import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.RuntimeParameterNames;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.startup.DefaultApplicationConfigurationFactory;
@@ -60,16 +61,18 @@ public class SpringApplicationConfigurationFactory
     /**
      * {@inheritDoc}
      * <p>
-     * Reads the {@code vaadin.}-prefixed property from the Spring
-     * {@link Environment} first, which also covers system properties,
+     * Reads the {@code vaadin.}-prefixed system property first, then the
+     * property from the Spring {@link Environment}, which also covers
      * environment variables and relaxed names such as
-     * {@code vaadin.production-mode}.
+     * {@code vaadin.production-mode}, and then the context parameter.
      */
     @Override
     protected @Nullable String getRuntimeValue(VaadinContext context,
             String name) {
-        String value = SpringUtil.getVaadinProperty(getEnvironment(context),
-                name);
+        String value = System.getProperty(Constants.VAADIN_PREFIX + name);
+        if (value == null) {
+            value = SpringUtil.getVaadinProperty(getEnvironment(context), name);
+        }
         return value != null ? value : super.getRuntimeValue(context, name);
     }
 

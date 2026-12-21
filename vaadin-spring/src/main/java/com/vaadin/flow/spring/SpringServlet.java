@@ -32,6 +32,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.web.servlet.mvc.ServletForwardingController;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.RuntimeParameterNames;
 import com.vaadin.flow.server.ServiceException;
 import com.vaadin.flow.server.VaadinServlet;
@@ -177,6 +178,23 @@ public class SpringServlet extends VaadinServlet {
             Properties initParameters) {
         Properties properties = config(initParameters);
         return super.createDeploymentConfiguration(properties);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Reads the system properties first, then the {@code vaadin.}-prefixed
+     * property from the Spring {@link Environment}, and then the servlet init
+     * parameter.
+     */
+    @Override
+    protected String getRuntimeValue(String name) {
+        String value = BuildTimeProperties.getSystemProperty(getClass(), name);
+        if (value == null) {
+            value = SpringUtil.getVaadinProperty(
+                    context.getBean(Environment.class), name);
+        }
+        return value != null ? value : super.getRuntimeValue(name);
     }
 
     private HttpServletRequest wrapRequest(HttpServletRequest request) {

@@ -257,17 +257,15 @@ class DeploymentConfigurationFactoryTest {
     @ParameterizedTest
     @ValueSource(strings = { SERVLET_PARAMETER_PRODUCTION_MODE,
             "productionmode" })
-    void vaadinSystemProperty_noBuildValue_applicationValueIsUsed(
+    void vaadinSystemProperty_noBuildValue_winsOverServletParameter(
             String servletParameterName) throws Exception {
-        // The application value can come from a source that wins over the
-        // system property, such as a Spring property
         when(appConfiguration.isProductionMode()).thenReturn(false);
         VaadinConfig vaadinConfig = createVaadinConfigMock(
-                Map.of(servletParameterName, "true"), emptyMap());
+                Map.of(servletParameterName, "false"), emptyMap());
 
         withSystemProperty("vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE,
                 "true",
-                () -> assertFalse(new DeploymentConfigurationFactory()
+                () -> assertTrue(new DeploymentConfigurationFactory()
                         .createDeploymentConfiguration(NoSettings.class,
                                 vaadinConfig)
                         .isProductionMode()));
@@ -341,7 +339,7 @@ class DeploymentConfigurationFactoryTest {
                 Map.of(SERVLET_PARAMETER_PRODUCTION_MODE, "false"), emptyMap());
 
         // The package-prefixed system property also wins over the vaadin.
-        // one, which the application value comes from
+        // one
         withSystemProperty(PACKAGE_PRODUCTION_MODE_LOWER_CASE, "true",
                 () -> withSystemProperty(
                         "vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE, "false",

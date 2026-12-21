@@ -299,10 +299,34 @@ public class VaadinServlet extends HttpServlet {
      */
     protected DeploymentConfiguration createDeploymentConfiguration()
             throws ServletException {
+        VaadinServletConfig vaadinConfig = new VaadinServletConfig(
+                getServletConfig());
         return createDeploymentConfiguration(
                 new DeploymentConfigurationFactory().createInitParameters(
-                        getClass(),
-                        new VaadinServletConfig(getServletConfig())));
+                        getClass(), vaadinConfig, this::getRuntimeValue, true));
+    }
+
+    /**
+     * Gets the value set at runtime for this servlet for a property whose value
+     * the build decides, such as {@code productionMode}.
+     * <p>
+     * Without a value in the build info, this value is used. With one, a
+     * different value set for this servlet is reported and the build value is
+     * used, see {@link BuildTimeProperties}. Without a value from either, the
+     * servlet uses the value of the application configuration.
+     * <p>
+     * The default implementation reads the system property named with the
+     * package of the servlet class as prefix, then the one with the
+     * {@code vaadin.} prefix, and then the servlet init parameter. Integrations
+     * override it to also read their own configuration.
+     *
+     * @param name
+     *            the property name, without a prefix, not {@code null}
+     * @return the value set at runtime, or {@code null} if it is not set
+     */
+    protected String getRuntimeValue(String name) {
+        return DeploymentConfigurationFactory.getDefaultRuntimeValue(getClass(),
+                new VaadinServletConfig(getServletConfig()), name);
     }
 
     /**

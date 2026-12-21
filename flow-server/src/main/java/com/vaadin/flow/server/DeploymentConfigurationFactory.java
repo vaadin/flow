@@ -81,8 +81,11 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
             Class<?> systemPropertyBaseClass, VaadinConfig vaadinConfig) {
         return new PropertyDeploymentConfiguration(
                 ApplicationConfiguration.get(vaadinConfig.getVaadinContext()),
-                systemPropertyBaseClass, createInitParameters(
-                        systemPropertyBaseClass, vaadinConfig, false));
+                systemPropertyBaseClass,
+                createInitParameters(systemPropertyBaseClass, vaadinConfig,
+                        name -> getDefaultRuntimeValue(systemPropertyBaseClass,
+                                vaadinConfig, name),
+                        false));
     }
 
     /**
@@ -99,11 +102,25 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
     protected Properties createInitParameters(Class<?> systemPropertyBaseClass,
             VaadinConfig vaadinConfig) {
         return createInitParameters(systemPropertyBaseClass, vaadinConfig,
+                name -> getDefaultRuntimeValue(systemPropertyBaseClass,
+                        vaadinConfig, name),
                 true);
     }
 
-    private Properties createInitParameters(Class<?> systemPropertyBaseClass,
-            VaadinConfig vaadinConfig, boolean report) {
+    /**
+     * Creates the parameters like
+     * {@link #createInitParameters(Class, VaadinConfig)}, with the given lookup
+     * of the runtime values of the properties that the build decides.
+     *
+     * @param runtimeValues
+     *            returns the value set at runtime for the servlet, or
+     *            {@code null} if it is not set
+     * @param report
+     *            whether to report a runtime value that is not allowed
+     */
+    Properties createInitParameters(Class<?> systemPropertyBaseClass,
+            VaadinConfig vaadinConfig,
+            Function<String, @Nullable String> runtimeValues, boolean report) {
         Properties initParameters = new Properties();
         readUiFromEnclosingClass(systemPropertyBaseClass, initParameters);
 
@@ -126,12 +143,14 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
                     vaadinConfig.getVaadinContext());
         }
         Map<String, String> servletBuildInfo = buildInfo;
-        Function<String, @Nullable String> runtimeValues = name -> getServletRuntimeValue(
-                systemPropertyBaseClass, vaadinConfig, name,
-                servletBuildInfo.containsKey(name));
+        Function<String, @Nullable String> servletValues = name -> servletBuildInfo
+                .containsKey(name)
+                        ? getOwnRuntimeValue(systemPropertyBaseClass,
+                                vaadinConfig, name)
+                        : runtimeValues.apply(name);
         Map<String, String> values = report
-                ? BuildTimeProperties.check(buildInfo, runtimeValues)
-                : BuildTimeProperties.resolve(buildInfo, runtimeValues);
+                ? BuildTimeProperties.check(buildInfo, servletValues)
+                : BuildTimeProperties.resolve(buildInfo, servletValues);
         // Without a value of its own, the servlet uses the application value
         BuildTimeProperties.getNamesDecidedByBuild().forEach(name -> {
             initParameters.remove(name);
@@ -177,24 +196,30 @@ public class DeploymentConfigurationFactory extends AbstractConfigurationFactory
         return buildValues == null ? Map.of() : buildValues.values();
     }
 
-    private static @Nullable String getServletRuntimeValue(
+    /**
+     * Gets the value set at runtime for a servlet: a system property, then the
+     * servlet parameter. See {@link VaadinServlet#getRuntimeValue(String)}.
+     */
+    static @Nullable String getDefaultRuntimeValue(
             Class<?> systemPropertyBaseClass, VaadinConfig vaadinConfig,
-            String name, boolean hasBuildValue) {
-        String packageProperty = PropertyDeploymentConfiguration
-                .getPackagePrefixedSystemProperty(systemPropertyBaseClass,
-                        name);
-        if (packageProperty == null && !hasBuildValue
-                && System.getProperty(Constants.VAADIN_PREFIX + name) != null) {
-            // The system property wins over servlet parameters. The
-            // application configuration has read it already, or a Spring
-            // property that wins over it, so the servlet uses the application
-            // value.
-            return null;
-        }
-        // The application configuration checks the vaadin.-prefixed system
-        // property against the build value, so only the servlet's own values
-        // are checked here
-        return BuildTimeProperties.getRuntimeValue(packageProperty,
+            String name) {
+        return BuildTimeProperties
+                .getRuntimeValue(
+                        BuildTimeProperties.getSystemProperty(
+                                systemPropertyBaseClass, name),
+                        vaadinConfig::getConfigParameter, name);
+    }
+
+    private static @Nullable String getOwnRuntimeValue(
+            Class<?> systemPropertyBaseClass, VaadinConfig vaadinConfig,
+            String name) {
+        // With a build value, the application configuration has checked the
+        // values the servlets share, such as the vaadin.-prefixed system
+        // property, so only the servlet's own values are checked here
+        return BuildTimeProperties.getRuntimeValue(
+                PropertyDeploymentConfiguration
+                        .getPackagePrefixedSystemProperty(
+                                systemPropertyBaseClass, name),
                 vaadinConfig::getConfigParameter, name);
     }
 
