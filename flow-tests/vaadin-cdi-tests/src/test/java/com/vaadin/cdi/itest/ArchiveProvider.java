@@ -115,6 +115,11 @@ public class ArchiveProvider {
                     AbstractCdiTest.class.getClassLoader().getResource(
                             "wildfly/jboss-deployment-structure.xml"),
                     "jboss-deployment-structure.xml");
+        } else if ("jboss-eap".equals(container)) {
+            archive.addAsWebInfResource(
+                    AbstractCdiTest.class.getClassLoader().getResource(
+                            "jboss-eap/jboss-deployment-structure.xml"),
+                    "jboss-deployment-structure.xml");
         }
 
         return archive;
