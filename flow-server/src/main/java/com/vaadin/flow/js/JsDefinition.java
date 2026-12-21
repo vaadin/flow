@@ -93,8 +93,8 @@ import com.vaadin.flow.dom.JsFunction;
  * <p>
  * The browser does not transpile the string. A dynamic <code>import()</code> in
  * it must use a URL the browser can load, such as an absolute path. Mark it
- * with <code>/* &#64;vite-ignore *&#47;</code>, so that the build leaves it
- * alone when the definition is bundled:
+ * with <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves it
+ * alone in the bundle. For example:
  * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. Only the
  * build resolves another path, such as a <code>./</code> path or a package
  * name. The build finds such a literal path and then requires the bundle for

@@ -1987,6 +1987,8 @@ class TaskGenerateJsDefinitionsTest {
                 Arguments.of("return import('/VAADIN/a.js');", false),
                 Arguments.of("return import('https://example.com/a.js');",
                         false),
+                Arguments.of("return import('http://example.com/a.js');",
+                        false),
                 Arguments.of(
                         "return import('data:text/javascript,export default 1');",
                         false),

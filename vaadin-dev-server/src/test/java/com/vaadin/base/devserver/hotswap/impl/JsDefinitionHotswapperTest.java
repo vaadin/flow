@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.agent.ByteBuddyAgent;
@@ -339,10 +340,10 @@ class JsDefinitionHotswapperTest {
         classesChanged(GreeterJs.class, ImportingGreeterJs.class,
                 DynamicImportGreeterJs.class);
 
-        assertEquals(
-                Set.of(ImportingGreeterJs.class.getName(),
-                        DynamicImportGreeterJs.class.getName()),
-                Set.copyOf(hotswapper.reported),
+        assertEquals(Stream
+                .of(ImportingGreeterJs.class, DynamicImportGreeterJs.class)
+                .map(Class::getName).sorted().toList(),
+                hotswapper.reported.stream().sorted().toList(),
                 "only the build resolves what these import, while the server sends the JavaScript of the other as a string");
     }
 

@@ -371,9 +371,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * A dynamic import in JavaScript whose module is a literal path starting
-     * with {@code ./}: the path as written, and the index of the opening and
-     * after the closing quote of the literal.
+     * A dynamic import in JavaScript whose module is a literal path: the path
+     * as written, and the index of the opening and after the closing quote of
+     * the literal.
      */
     record DynamicImport(String path, int start, int end) {
     }
