@@ -659,6 +659,14 @@ matter, such as the class name and the offending value, not the exact wording.
 A test whose subject is the `toString()` itself, like the `toString` cases of
 the signal tests, asserts the exact output.
 
+Do not add a test whose only subject is the wording of an exception or log
+message, even when the change rewords it. Test the behavior around it, such as
+what is thrown and what is kept or skipped, and assert message parts only as
+the rule above says. Likewise, do not add a test that only pins the value of a
+constant, the mutability of a collection or a code convention such as
+visibility. Enforce a convention with a review or a build check, not a unit
+test.
+
 Do not depend on JVM defaults such as locale, time zone or charset. Set them
 explicitly, or pick a value that differs from the default, so the case cannot
 pass without exercising the code.
