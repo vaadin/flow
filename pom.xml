@@ -703,7 +703,10 @@
                                     <!-- Third-party files under the Apache License -->
                                     <exclude>**/com/vaadin/client/gwt/elemental/js/util/Xhr.java</exclude>
                                     <exclude>**/com/vaadin/client/gwt/com/google/web/bindery/event/shared/SimpleEventBus.java</exclude>
-                                    <exclude>**/com/vaadin/flow/testutil/net/*.java</exclude>
+                                    <exclude>**/com/vaadin/flow/testutil/net/PortProber.java</exclude>
+                                    <exclude>**/com/vaadin/flow/testutil/net/FixedIANAPortRange.java</exclude>
+                                    <exclude>**/com/vaadin/flow/testutil/net/EphemeralPortRangeDetector.java</exclude>
+                                    <exclude>**/com/vaadin/flow/testutil/net/LinuxEphemeralPortRangeDetector.java</exclude>
                                 </excludes>
                                 <headerSections>
                                     <headerSection>
