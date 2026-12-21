@@ -67,7 +67,7 @@ class ComponentTrackerTest {
         Component1 c1 = new Component1();
         Component c2;
         c2 = new Component1();
-        int c1Line = 74;
+        int c1Line = 67;
 
         assertCreateLocation(c1, c1Line, getClass().getName());
         assertCreateLocation(c2, c1Line + 2, getClass().getName());
@@ -81,7 +81,7 @@ class ComponentTrackerTest {
 
         Layout layout = new Layout(c1);
 
-        int c1Line = 85;
+        int c1Line = 78;
 
         assertCreateLocation(c1, c1Line, getClass().getName());
 
@@ -103,7 +103,7 @@ class ComponentTrackerTest {
         Component c2 = new Component1();
         Component c3 = new Component1();
 
-        int c1Line = 109;
+        int c1Line = 102;
         assertCreateLocation(c1, c1Line, getClass().getName());
 
         ComponentTracker.refreshLocation(ComponentTracker.findCreate(c1), 3);
@@ -175,8 +175,8 @@ class ComponentTrackerTest {
     void componentsHaveDifferentOrdinalWhenCreatedInSameLine() {
         var components = new Component[] { new Component1(), new Component1() };
         new Layout(components);
-        assertCreateLocation(components[0], 183, getClass().getName());
-        assertCreateLocation(components[1], 183, getClass().getName());
+        assertCreateLocation(components[0], 176, getClass().getName());
+        assertCreateLocation(components[1], 176, getClass().getName());
         assertCreateLocationOrdinalValueLower(components[0], components[1]);
         assertAttachLocationOrdinalValueLower(components[0], components[1]);
     }
