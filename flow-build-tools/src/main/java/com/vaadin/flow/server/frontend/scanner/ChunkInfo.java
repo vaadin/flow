@@ -78,7 +78,8 @@ public class ChunkInfo {
 
     @Override
     public int hashCode() {
-        int result = type != null ? type.hashCode() : 0;
+        // Enum hash codes are identity based and differ between JVM runs
+        int result = type != null ? type.name().hashCode() : 0;
         result = 31 * result + (name != null ? name.hashCode() : 0);
         result = 31 * result
                 + (dependencyTriggers != null ? dependencyTriggers.hashCode()
