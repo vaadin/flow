@@ -94,12 +94,13 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * <p>
  * The comparison is against the generated file, and it uses the same rendering
  * the build wrote, so the declared JavaScript of every method and the number of
- * arguments it takes have to match for an interface to pass silently. For a
- * definition that only works from the bundle, the file is what the bundle was
- * built from, since the bundle is rebuilt when it lacks such a definition. For
- * the others, the bundle may lack what the file carries, so with a Content
- * Security Policy mode other than {@code off} the functions of the bundle are
- * checked instead.
+ * arguments it takes have to match for an interface to pass silently. The check
+ * is per function. For a function that only works from the bundle, the file is
+ * what the bundle was built from, since the bundle is rebuilt when it lacks
+ * such a function. For the other functions, the bundle may lack what the file
+ * carries, so with a Content Security Policy mode other than {@code off} the
+ * functions of the bundle are checked instead. When the stats of the bundle do
+ * not list its functions, such a function is not warned about.
  * <p>
  * A snippet type of the application, an interface that extends
  * {@link JsSnippet}, can declare with {@link JsFunctionParameterNames} what the
@@ -177,18 +178,18 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             // only a build produces, so a change can only be reported
             missing = TaskGenerateJsDefinitions
                     .findMissingFromGeneratedFile(options, definitions);
-            List<Class<?>> requiringBundle = findRequiringBundle(missing);
+            List<Class<?>> requiringBundle = findRequiringBundle(options,
+                    missing);
             if (service.getDeploymentConfiguration()
                     .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
                 // No string is sent, so what counts is what the bundle has. The
                 // generated file is written at every start, while the bundle
                 // is kept when it lacks only such JavaScript, so the file is no
                 // guide to it
-                List<Class<?>> stringCapable = new ArrayList<>(definitions);
-                stringCapable.removeAll(findRequiringBundle(definitions));
-                List<Class<?>> notSent = stringCapable.stream()
-                        .filter(type -> JsDefinitionProxy
-                                .collectFunctionIds(type).stream()
+                List<Class<?>> notSent = definitions.stream()
+                        .filter(type -> TaskGenerateJsDefinitions
+                                .findFunctionsRunningWithoutBundle(type)
+                                .stream()
                                 .anyMatch(id -> lacksJsFunction(id, service)))
                         .toList();
                 if (!notSent.isEmpty()) {
@@ -311,21 +312,24 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
     }
 
     /**
-     * Picks the definitions whose JavaScript only works from the bundle, of
-     * those the development bundle lacks. The server sends the JavaScript of
-     * the others as a string when the Content Security Policy mode is
-     * {@code off}, so a change to them needs no new bundle, as the check of the
-     * development bundle at startup expects. With another mode, they are warned
-     * about separately.
+     * Picks the definitions with a function that only works from the bundle and
+     * that the generated file does not carry, of those the file lacks. The
+     * server sends the JavaScript of the other functions as a string when the
+     * Content Security Policy mode is {@code off}, so a change to them needs no
+     * new bundle, as the check of the development bundle at startup expects.
+     * With another mode, they are warned about separately.
      * <p>
      * Package-private so that a case can report every missing definition.
      *
+     * @param options
+     *            where the generated file is
      * @param missing
-     *            the JavaScript definitions the bundle does not carry
+     *            the JavaScript definitions the generated file does not carry
      * @return those that need the bundle
      */
-    List<Class<?>> findRequiringBundle(List<Class<?>> missing) {
-        return TaskGenerateJsDefinitions.findRequiringBundle(missing);
+    List<Class<?>> findRequiringBundle(Options options,
+            List<Class<?>> missing) {
+        return TaskGenerateJsDefinitions.findRequiringBundle(options, missing);
     }
 
     /**

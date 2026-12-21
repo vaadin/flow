@@ -58,7 +58,6 @@ import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
-import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
@@ -210,9 +209,10 @@ class JsDefinitionHotswapperTest {
         }
 
         @Override
-        List<Class<?>> findRequiringBundle(List<Class<?>> missing) {
+        List<Class<?>> findRequiringBundle(Options options,
+                List<Class<?>> missing) {
             return everyDefinitionNeedsTheBundle ? missing
-                    : super.findRequiringBundle(missing);
+                    : super.findRequiringBundle(options, missing);
         }
 
         @Override
@@ -374,7 +374,8 @@ class JsDefinitionHotswapperTest {
     // whether such a call finds its function
     @ParameterizedTest
     @CsvSource({ "WARN, false, false, true", "STRICT, false, false, true",
-            "WARN, true, false, true", "STRICT, true, true, false" })
+            "WARN, true, false, true", "STRICT, true, true, false",
+            "WARN, false, true, false" })
     void policyKeepsStringsFromBeingSent_warnedWhenTheBundleLacksTheFunction(
             ContentSecurityPolicyMode mode, boolean fileCarriesIt,
             boolean bundleHasIt, boolean warned) {
@@ -385,8 +386,8 @@ class JsDefinitionHotswapperTest {
             writeGeneratedDefinitionsFor(GreeterJs.class);
         }
         if (bundleHasIt) {
-            hotswapper.bundledFunctionIds = Set.copyOf(
-                    JsDefinitionProxy.collectFunctionIds(GreeterJs.class));
+            hotswapper.bundledFunctionIds = TaskGenerateJsDefinitions
+                    .findFunctionsRunningWithoutBundle(GreeterJs.class);
         }
 
         classesChanged(GreeterJs.class, ImportingGreeterJs.class);
@@ -417,6 +418,42 @@ class JsDefinitionHotswapperTest {
                 contains("Run the application with the frontend dev server"),
                 eq(GreeterJs.class.getName() + ", "
                         + ImportingGreeterJs.class.getName()));
+    }
+
+    // Only the method that can run as a string changed, so the file still has
+    // what the bundle was built from for the one that needs the bundle
+    @ParameterizedTest
+    @CsvSource({ "OFF, false, false", "WARN, false, true",
+            "WARN, true, false" })
+    void mixedDefinition_onlyStringMethodChanged_notReportedAndWarnedPerFunction(
+            ContentSecurityPolicyMode mode, boolean bundleHasStringFunction,
+            boolean warned) throws IOException {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(mode);
+        writeGeneratedDefinitionsFor(MixedGreeterJs.class);
+        editGeneratedDefinitions("'current'", "'previous'");
+        if (bundleHasStringFunction) {
+            hotswapper.bundledFunctionIds = TaskGenerateJsDefinitions
+                    .findFunctionsRunningWithoutBundle(MixedGreeterJs.class);
+        }
+
+        classesChanged(MixedGreeterJs.class);
+
+        assertTrue(hotswapper.reported.isEmpty(),
+                hotswapper.reported::toString);
+        assertEquals(
+                warned ? List.of(MixedGreeterJs.class.getName()) : List.of(),
+                hotswapper.notSentAsStrings);
+    }
+
+    @JsDefinition
+    interface MixedGreeterJs extends JsInvokers {
+        @JsExpression("import('./greeting.js').then(module => module.greet(this))")
+        void greet();
+
+        @JsExpression("this.title = 'current'")
+        void setTitle();
     }
 
     @JsDefinition

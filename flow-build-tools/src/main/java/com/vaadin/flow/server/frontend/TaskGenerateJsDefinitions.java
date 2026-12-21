@@ -1251,26 +1251,52 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * The JavaScript definitions of the given ones that declare JavaScript that
-     * only works from the bundle, see {@link Rendered#requiringBundle()}. That
-     * is the case for a definition that can not run without the bundle at all,
-     * and for one with a dynamic import of a literal path that only the build
-     * resolves, see {@link #hasImportOnlyTheBuildResolves(String)}.
+     * The JavaScript definitions of the given ones with a function whose
+     * JavaScript only works from the bundle and that the generated file does
+     * not carry, see {@link Rendered#requiringBundle()}. That is every function
+     * of a definition that can not run without the bundle at all, and one with
+     * a dynamic import of a literal path that only the build resolves, see
+     * {@link #hasImportOnlyTheBuildResolves(String)}. A definition that mixes
+     * both kinds of function is only returned for a function of the first kind.
      *
+     * @param options
+     *            where the generated file is, not <code>null</code>
      * @param definitions
      *            the JavaScript definitions to check, not <code>null</code>
-     * @return those that need the bundle or declare no JavaScript that can be
-     *         rendered, empty when none does
+     * @return those with such a function, and those that declare no JavaScript
+     *         that can be rendered, empty when there are none
      */
-    public static List<Class<?>> findRequiringBundle(
+    public static List<Class<?>> findRequiringBundle(Options options,
             Collection<Class<?>> definitions) {
+        String generated = readGeneratedFile(options);
+        ImportResolver importResolver = createImportResolver(options, false);
         return definitions.stream().filter(definition -> {
-            Rendered rendered = render(List.of(definition), List.of(), false);
+            List<RenderedFunction> functions = renderFunctions(definition, true,
+                    importResolver, invalid -> {
+                    });
             // One that is left out as invalid is kept, so it is not taken
             // for one that runs without the bundle
-            return rendered.functionIds().isEmpty()
-                    || !rendered.requiringBundle().isEmpty();
+            return functions.isEmpty() || functions.stream().anyMatch(
+                    function -> function.requiresBundle() && (generated == null
+                            || !generated.contains(function.text())));
         }).toList();
+    }
+
+    /**
+     * The identifiers of the functions of the given JavaScript definition whose
+     * JavaScript can be sent as a string when the bundle lacks it, see
+     * {@link Rendered#requiringBundle()}.
+     *
+     * @param definition
+     *            the JavaScript definition, not <code>null</code>
+     * @return the identifiers, empty when there are none
+     */
+    public static Set<String> findFunctionsRunningWithoutBundle(
+            Class<?> definition) {
+        Rendered rendered = render(List.of(definition), List.of(), false);
+        Set<String> ids = new LinkedHashSet<>(rendered.functionIds().keySet());
+        ids.removeAll(rendered.requiringBundle());
+        return ids;
     }
 
     /**
