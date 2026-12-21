@@ -664,15 +664,14 @@ message, even when the change rewords it. Test the behavior around it, such as
 what is thrown and what is kept or skipped, and assert message parts only as
 the rule above says.
 
-Do not add a test that only pins the value of a constant, or that a collection
-is unmodifiable when nothing relies on it. When the API returns an unmodifiable
-collection on purpose, so that callers cannot change the state behind it, test
-that like any other API result.
+Do not add a test that only pins the value of a constant. Test that a returned
+collection is unmodifiable only when the API makes it so on purpose, so that
+callers cannot change the state behind it.
 
 Do not add a test that only checks a code convention, such as visibility, for
 the classes a change touches. Add a convention test only when breaking the
-convention breaks something, such as serialization or the public API, and make
-it check everything the convention covers, like `ClassesSerializableTest`,
+convention breaks something, such as serialization or the public API. Make it
+check everything the convention covers, like `ClassesSerializableTest`,
 `NoSharedSignalsInApiTest` and `InitParametersTest`. Leave other conventions to
 review.
 
