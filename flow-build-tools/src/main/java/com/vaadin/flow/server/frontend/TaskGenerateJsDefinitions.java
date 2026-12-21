@@ -1784,8 +1784,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * that only the build resolves, which fails in the browser when the
      * JavaScript is sent as a string. That is every path but an absolute path
      * or an <code>http:</code>, <code>https:</code>, <code>data:</code> or
-     * <code>blob:</code> URL, such as a <code>./</code> path, the name of an
-     * npm package or a <code>virtual:</code> module of a Vite plugin.
+     * <code>blob:</code> URL. Examples are a <code>./</code> path, the name of
+     * an npm package and a <code>virtual:</code> module of a Vite plugin.
      *
      * @param expression
      *            the JavaScript, not <code>null</code>

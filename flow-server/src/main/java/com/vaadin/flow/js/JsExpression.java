@@ -105,7 +105,7 @@ public @interface JsExpression {
      * interface needs the bundle.
      * <p>
      * An expression with a dynamic <code>import()</code> of a literal path
-     * needs the bundle too, unless the path is absolute or an
+     * needs the bundle too, unless the path starts with <code>/</code> or is an
      * <code>http:</code>, <code>https:</code>, <code>data:</code> or
      * <code>blob:</code> URL. A <code>./</code> path or an npm package name
      * needs it, since only the build resolves the path. The build finds such an
