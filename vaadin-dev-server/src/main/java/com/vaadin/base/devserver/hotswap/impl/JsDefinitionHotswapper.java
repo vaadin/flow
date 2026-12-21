@@ -53,10 +53,14 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * does not carry.
  * <p>
  * The JavaScript a definition method declares with {@link JsExpression} is
- * collected into the bundle when the frontend is built. Redefining the
- * interface therefore does not change what the browser can run: a call made
- * after the change either runs the JavaScript the bundle was built with, or
- * finds no function at all when the redefinition renamed or added a method.
+ * collected into the bundle when the frontend is built. For a definition whose
+ * JavaScript only works from the bundle, redefining the interface therefore
+ * does not change what the browser can run: a call made after the change either
+ * runs the JavaScript the bundle was built with, or finds no function at all
+ * when the redefinition renamed or added a method. The JavaScript of other
+ * definitions is sent as a string when the bundle lacks it, with the Content
+ * Security Policy mode {@code off}, so a call made after the change runs the
+ * new JavaScript, and such a change is not reported.
  * <p>
  * With the frontend dev server running, the file the functions are generated
  * into is written again from what the interfaces now declare. The dev server
@@ -64,7 +68,8 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * functions, and a call made afterwards runs them - no restart, and nothing is
  * compiled from a string in the browser, since the dev server serves the file
  * it just read. Without the dev server, a bundle is what the browser runs and
- * only a build produces a new one, so the change is reported instead.
+ * only a build produces a new one, so a change to a definition whose JavaScript
+ * only works from the bundle is reported instead.
  * <p>
  * A module that a definition now imports with {@link JsDefinitionImport} is
  * different. The imports of the application load such modules, as they load a
