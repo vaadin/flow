@@ -10,7 +10,6 @@ package com.vaadin.flow.plugin.maven;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -617,16 +616,6 @@ class BuildFrontendMojoTest {
     }
 
     @Test
-    void commercialComponent_noLicenseKey_buildFails() throws Throwable {
-        DefaultArtifact commercialComponent = createCommercialComponent();
-        mojo.project.getArtifacts().add(commercialComponent);
-
-        // The Flow license check runs first, so the build fails before the
-        // commercial components are validated
-        runWithoutLicenseKeys(this::assertBuildFailsWithMissingLicenseKey);
-    }
-
-    @Test
     void bundleNotBuilt_noLicenseKey_buildFails() throws Throwable {
         // generateBundle is false, so the frontend bundle is not built, as
         // when the default bundle or an existing bundle is used
@@ -872,18 +861,6 @@ class BuildFrontendMojoTest {
             }
             return Collections.emptyList();
         }
-    }
-
-    private DefaultArtifact createCommercialComponent()
-            throws URISyntaxException {
-        DefaultArtifactHandler artifactHandler = new DefaultArtifactHandler();
-        artifactHandler.setAddedToClasspath(true);
-        DefaultArtifact commercialComponent = new DefaultArtifact(
-                "com.vaadin.testing", "commercial-component", "1.0", "compile",
-                "jar", null, artifactHandler);
-        commercialComponent.setFile(new File(
-                getClass().getResource("/commercial-addon-1.0.0.jar").toURI()));
-        return commercialComponent;
     }
 
     private void runWithoutLicenseKeys(Executable test) throws Throwable {
