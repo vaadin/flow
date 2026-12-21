@@ -58,6 +58,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.PwaConfiguration;
+import com.vaadin.flow.server.Version;
 import com.vaadin.flow.server.frontend.EndpointGeneratorTaskFactory;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
 import com.vaadin.flow.server.frontend.FrontendBuildUtils;
@@ -910,8 +911,12 @@ class BuildFrontendUtilTest {
                 frontendTools.getNpmPackageExecutable("vite", "vite", baseDir))
                 .thenReturn(viteJs.toPath());
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> BuildFrontendUtil.runVite(adapter, frontendTools));
+        IllegalStateException ex;
+        try (MockedStatic<LicenseChecker> licenseChecker = Mockito
+                .mockStatic(LicenseChecker.class)) {
+            ex = assertThrows(IllegalStateException.class,
+                    () -> BuildFrontendUtil.runVite(adapter, frontendTools));
+        }
 
         String message = ex.getMessage();
         assertTrue(message.contains("exited with non-zero exit code 7"),
@@ -924,6 +929,23 @@ class BuildFrontendUtilTest {
                 () -> "leaked env marker in: " + message);
         // No zt-exec exception should be chained as cause.
         assertEquals(null, ex.getCause());
+    }
+
+    @Test
+    void runVite_validatesProductionLicense() {
+        FrontendTools frontendTools = Mockito.mock(FrontendTools.class);
+        try (MockedStatic<LicenseChecker> licenseChecker = Mockito
+                .mockStatic(LicenseChecker.class)) {
+            try {
+                BuildFrontendUtil.runVite(adapter, frontendTools);
+            } catch (RuntimeException expected) {
+                // The build is expected to fail because the Vite executable is
+                // not available in this test setup. The license is validated
+                // before the build is run, which is what this test verifies.
+            }
+            licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
+                    Version.getFullVersion(), BuildType.PRODUCTION));
+        }
     }
 
     private static String statsJsonWithCommercialComponents() {
