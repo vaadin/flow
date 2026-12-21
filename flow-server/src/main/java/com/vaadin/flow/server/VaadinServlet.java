@@ -39,7 +39,6 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.pro.licensechecker.BuildType;
 import com.vaadin.pro.licensechecker.LicenseChecker;
-import com.vaadin.pro.licensechecker.LicenseException;
 
 import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletContext;
@@ -156,20 +155,8 @@ public class VaadinServlet extends HttpServlet {
     }
 
     private void verifyLicense(boolean productionMode) {
-        String frameworkVersion = Version.getFullVersion();
-        if (productionMode) {
-            try {
-                LicenseChecker.checkLicense(PROJECT_NAME, frameworkVersion,
-                        BuildType.PRODUCTION, null);
-            } catch (LicenseException e) {
-                getLogger().error(
-                        "This Vaadin version requires an extended maintenance subscription."
-                                + "Provide either a server key or an online license checking key,"
-                                + "which you can get from: https://vaadin.com/myaccount/licenses#latest.",
-                        e);
-            }
-        } else {
-            LicenseChecker.checkLicense(PROJECT_NAME, frameworkVersion,
+        if (!productionMode) {
+            LicenseChecker.checkLicense(PROJECT_NAME, Version.getFullVersion(),
                     BuildType.DEVELOPMENT);
         }
     }
