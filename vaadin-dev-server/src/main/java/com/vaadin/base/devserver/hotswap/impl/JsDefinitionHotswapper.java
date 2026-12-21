@@ -51,7 +51,8 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
 
 /**
  * Reports a {@link JsDefinition} interface whose JavaScript the frontend bundle
- * does not carry, when that JavaScript only works from the bundle.
+ * does not carry, when that JavaScript only works from the bundle, or when the
+ * Content Security Policy mode keeps the server from sending it as a string.
  * <p>
  * The JavaScript a definition method declares with {@link JsExpression} is
  * collected into the bundle when the frontend is built. Some definitions only
@@ -301,8 +302,10 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
     /**
      * Picks the definitions whose JavaScript only works from the bundle, of
      * those the development bundle lacks. The server sends the JavaScript of
-     * the others as a string, so a change to them needs no new bundle, as the
-     * check of the development bundle at startup expects.
+     * the others as a string when the Content Security Policy mode is
+     * {@code off}, so a change to them needs no new bundle, as the check of the
+     * development bundle at startup expects. With another mode, they are warned
+     * about separately.
      * <p>
      * Package-private so that a case can report every missing definition.
      *
@@ -327,8 +330,8 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      */
     void warnAboutDefinitionsNotSentAsStrings(List<Class<?>> definitions) {
         getLogger().warn(
-                "The JavaScript declared by {} is not in the development bundle, and the Content Security Policy mode does not allow sending it as a string, so a call made through the definition finds no function. "
-                        + "A restart does not rebuild the bundle for it. Run the application with the frontend development server to use the changed JavaScript.",
+                "The JavaScript declared by {} is not in the development bundle. The Content Security Policy mode does not allow sending it as a string, so a call made through the definition finds no function. "
+                        + "A restart does not rebuild the bundle for it. Run the application with the frontend dev server to use the changed JavaScript.",
                 definitions.stream().map(Class::getName)
                         .collect(Collectors.joining(", ")));
     }
