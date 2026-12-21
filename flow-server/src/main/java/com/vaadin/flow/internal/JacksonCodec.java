@@ -58,7 +58,9 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * <li>{@link JsFunction} (encoded as a JS function literal that closes over its
  * captured parameters on the client, or for one declared by a
  * {@link com.vaadin.flow.js.JsSnippets JsSnippets} interface as the identifier
- * of the function in the bundle and the captured parameters)
+ * of the function in the bundle and the captured parameters, or as the source
+ * of that function when the bundle lacks it and the browser may compile a
+ * string)
  * <li>an implementation of an interface that extends {@link JsSnippet}, which
  * {@link com.vaadin.flow.js.JsSnippets JsSnippets} hands out (encoded like a
  * declared {@link JsFunction})
@@ -133,8 +135,7 @@ public class JacksonCodec {
             return encodeJsFunction((JsFunction) value);
         } else if (value instanceof JsSnippet snippet && JsDefinitionProxy
                 .findDeclaredCall(snippet) instanceof JsCall declaredCall) {
-            return encodeDeclaredSnippet(declaredCall.getFunctionId(),
-                    declaredCall.flattenArguments());
+            return encodeDeclaredSnippet(declaredCall);
         } else if (value instanceof JsonNode json) {
             return prefixUserKeys(json, true);
         } else if (canEncodeWithoutTypeInfo(value.getClass())) {
@@ -291,12 +292,11 @@ public class JacksonCodec {
     private static JsonNode encodeJsFunction(JsFunction value) {
         JsCall declaredCall = value.getDeclaredCall();
         if (declaredCall != null) {
-            return encodeDeclaredSnippet(declaredCall.getFunctionId(),
-                    declaredCall.flattenArguments());
+            return encodeDeclaredSnippet(declaredCall);
         }
         String bundledFunctionId = value.getFunctionId();
         if (bundledFunctionId != null) {
-            return encodeDeclaredSnippet(bundledFunctionId,
+            return encodeFunctionReference("id", bundledFunctionId,
                     value.getCaptures());
         }
         ObjectMapper mapper = JacksonUtils.getMapper();
@@ -320,15 +320,33 @@ public class JacksonCodec {
     /**
      * Encodes a snippet that a {@link com.vaadin.flow.js.JsSnippets JsSnippets}
      * interface declares, a {@link JsFunction} or one of a type that a
-     * component or an application declares, or another function of the bundle.
-     * The bundle has the JavaScript and the parameter names, so all the client
-     * needs is which function to call with the captures.
+     * component or an application declares. The bundle has the JavaScript and
+     * the parameter names, so all the client needs is which function to call
+     * with the captures. When the bundle lacks the function and the browser may
+     * compile a string, the function is sent as its source instead, see
+     * {@link JsDefinitionProxy#isSentAsExpression(JsCall)}.
      */
-    private static JsonNode encodeDeclaredSnippet(String functionId,
+    private static JsonNode encodeDeclaredSnippet(JsCall declaredCall) {
+        if (JsDefinitionProxy.isSentAsExpression(declaredCall)) {
+            return encodeFunctionReference("src",
+                    JsDefinitionProxy.renderSnippetSource(declaredCall),
+                    declaredCall.flattenArguments());
+        }
+        return encodeFunctionReference("id", declaredCall.getFunctionId(),
+                declaredCall.flattenArguments());
+    }
+
+    /**
+     * Encodes a function that the client calls with the given captures, either
+     * a function of the bundle, referenced by its identifier under the key
+     * <code>id</code>, or the source of a function under the key
+     * <code>src</code>.
+     */
+    private static JsonNode encodeFunctionReference(String key, String value,
             List<?> capturedValues) {
         ObjectMapper mapper = JacksonUtils.getMapper();
         ObjectNode payload = mapper.createObjectNode();
-        payload.put("id", functionId);
+        payload.put(key, value);
         ArrayNode captures = mapper.createArrayNode();
         for (Object capture : capturedValues) {
             captures.add(encodeWithTypeInfo(capture));

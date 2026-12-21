@@ -85,7 +85,8 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * the button with that logger as <code>$0</code>, so a click logs
  * <code>Button: clicked</code>. Nothing is compiled from a string, which is
  * what keeps this working under a content security policy that does not allow
- * <code>unsafe-eval</code>.
+ * <code>unsafe-eval</code>. When the production bundle lacks a function, it may
+ * be sent as a string instead, as described for {@link JsDefinition}.
  * <p>
  * The JavaScript of a snippet can use what a module exports, named with
  * {@link JsDefinitionImport}. The browser takes the module when it receives the

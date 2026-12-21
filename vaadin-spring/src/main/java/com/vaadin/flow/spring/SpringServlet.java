@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Properties;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationContext;
@@ -32,6 +33,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.web.servlet.mvc.ServletForwardingController;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.server.PropertyDeploymentConfiguration;
 import com.vaadin.flow.server.RuntimeParameterNames;
 import com.vaadin.flow.server.ServiceException;
 import com.vaadin.flow.server.VaadinServlet;
@@ -177,6 +179,24 @@ public class SpringServlet extends VaadinServlet {
             Properties initParameters) {
         Properties properties = config(initParameters);
         return super.createDeploymentConfiguration(properties);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Reads the system properties first, then the {@code vaadin.}-prefixed
+     * property from the Spring {@link Environment}, and then the servlet init
+     * parameter.
+     */
+    @Override
+    protected @Nullable String getRuntimeValue(String name) {
+        String value = PropertyDeploymentConfiguration
+                .getSystemProperty(getClass(), name);
+        if (value == null) {
+            value = SpringUtil.getVaadinProperty(
+                    context.getBean(Environment.class), name);
+        }
+        return value != null ? value : super.getRuntimeValue(name);
     }
 
     private HttpServletRequest wrapRequest(HttpServletRequest request) {

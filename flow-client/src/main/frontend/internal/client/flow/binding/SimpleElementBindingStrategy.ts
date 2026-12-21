@@ -73,7 +73,12 @@ import { Debouncer } from './Debouncer';
 import { bindServerEventHandlerNames } from './ServerEventHandlerBinder';
 import { Console } from '../../Console';
 import { decodeCopyWithTypeInfo } from '../util/ClientJsonCodec';
-import { describeMissingFunction, findDeclaredSnippet } from '../util/DeclaredJavaScript';
+import {
+  compileSnippetSource,
+  describeMissingFunction,
+  findDeclaredSnippet,
+  findSnippetSourceError
+} from '../util/DeclaredJavaScript';
 import { createPropertyPathExpression } from '../util/PropertyPathExpression';
 
 // com.vaadin.client.flow.binding.SimpleElementBindingStrategy.HIDDEN_ATTRIBUTE
@@ -116,7 +121,9 @@ type EventExpression = (event: Event, element: Element) => unknown;
  */
 type SnippetSettings = {
   /** The id of the declared function; EVENT_SETTINGS_FUNCTION. */
-  [JsonConstants.EVENT_SETTINGS_FUNCTION]: string;
+  [JsonConstants.EVENT_SETTINGS_FUNCTION]?: string;
+  /** The source of the function when the bundle lacks it, instead of its id; EVENT_SETTINGS_SOURCE. */
+  [JsonConstants.EVENT_SETTINGS_SOURCE]?: string;
   /** Debounce settings: `false`, `true` or `[[timeout, phase, ...], ...]`; EVENT_SETTINGS_DEBOUNCE. */
   [JsonConstants.EVENT_SETTINGS_DEBOUNCE]: unknown;
   /** The captured values, if any; EVENT_SETTINGS_CAPTURES. */
@@ -1506,9 +1513,10 @@ function updateAttributeValue(
  * sent. If the server has removed that node since, the function gets null for
  * it, and the event is still sent.
  *
- * If the bundle has no function for the snippet, or a module that the snippet
- * imports is not loaded, the error goes to the console and the value is null,
- * so the event is still sent for the other entries of the listener.
+ * If the bundle has no function for the snippet, the source sent instead does
+ * not compile, or a module that the snippet imports is not loaded, the error
+ * goes to the console and the value is null, so the event is still sent for
+ * the other entries of the listener.
  *
  * A snippet can have a side effect, `preventDefault` or `stopPropagation`. Then
  * the method of the event is called only if the value is truthy. This way, the
@@ -1519,13 +1527,22 @@ function updateAttributeValue(
  * element.
  */
 function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Event, element: Element): unknown {
-  const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION];
-  // Evaluated here rather than with evaluateDeclaredSnippet, whose value for
-  // a missing function or module throws when it is called, inside the
-  // handler of the DOM event
-  const declared = findDeclaredSnippet(functionId);
-  if (declared === undefined) {
-    Console.error(describeMissingFunction(functionId));
+  const source = settings[JsonConstants.EVENT_SETTINGS_SOURCE];
+  // A snippet sent as source has no function id, so messages show its source
+  const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION] ?? source ?? '';
+  // Checked here rather than left to evaluateDeclaredSnippet or
+  // compileSnippetSource, whose value for a missing function, a source that
+  // does not compile or a module that is not loaded throws when it is called,
+  // inside the handler of the DOM event
+  const declared = source === undefined ? findDeclaredSnippet(functionId) : compileSnippetSource(source);
+  const error =
+    source === undefined
+      ? declared === undefined
+        ? describeMissingFunction(functionId)
+        : undefined
+      : findSnippetSourceError(source);
+  if (declared === undefined || error !== undefined) {
+    Console.error(error ?? describeMissingFunction(functionId));
     return null;
   }
 
@@ -1589,7 +1606,7 @@ const warnedMissingBundledExpressions = new Set<string>();
  * which the caller then runs as a declared snippet
  */
 function compileIfMissingFromBundle(key: string, settings: SnippetSettings, tree: StateTree): EventExpression | null {
-  const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION];
+  const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION] ?? '';
   if (findDeclaredSnippet(functionId) !== undefined) {
     return null;
   }

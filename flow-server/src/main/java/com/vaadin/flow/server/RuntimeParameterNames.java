@@ -32,8 +32,11 @@ import org.jspecify.annotations.NullMarked;
  * application.
  * <p>
  * The names are the values of the public {@code String} constants of
- * {@link InitParameters}. Names that are also in {@link BuildTimeProperties},
- * and deprecated constants that nothing reads, are left out.
+ * {@link InitParameters}. Names of the {@link BuildTimeProperties} constants,
+ * and deprecated constants that nothing reads, are left out. Properties whose
+ * value the build decides, such as {@code productionMode}, are not in the list
+ * either: the configuration factories read and check their runtime values
+ * themselves, see {@link BuildTimeProperties}.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  *
@@ -60,7 +63,8 @@ public final class RuntimeParameterNames implements Serializable {
     // modified, which it does not infer from Stream.toList()
     private static final List<String> NAMES = List
             .copyOf(getConstantValues(InitParameters.class)
-                    .filter(name -> !NOT_READ_AT_RUNTIME.contains(name))
+                    .filter(name -> !NOT_READ_AT_RUNTIME.contains(name)
+                            && !BuildTimeProperties.isDecidedByBuild(name))
                     .toList());
 
     private RuntimeParameterNames() {

@@ -34,12 +34,14 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -243,6 +245,51 @@ class BundleUtilsTest {
     }
 
     @ParameterizedTest
+    @CsvSource({ "OFF, true, false, false", "OFF, false, true, false",
+            "WARN, true, false, true", "STRICT, false, false, true" })
+    void verifyJsFunctionsBundled_policyMode_throwsOrLogsAsTheModeRequires(
+            ContentSecurityPolicyMode mode, boolean runsWithoutBundle,
+            boolean logged, boolean thrown) {
+        Logger logger = mock(Logger.class);
+        // The check reads nothing from the class: it only uses its name, in
+        // the message and to log once per class. That set is static, so each
+        // case gets a class of its own, which no other test has reported
+        Class<?> declaringType = switch (mode) {
+        case OFF ->
+            runsWithoutBundle ? StringCapableJs.class : StringIncapableJs.class;
+        case WARN -> WarnedJs.class;
+        case STRICT -> RefusedJs.class;
+        };
+
+        runCheck(logger, true, true, () -> {
+            when(VaadinService.getCurrent().getDeploymentConfiguration()
+                    .getContentSecurityPolicyMode()).thenReturn(mode);
+            Runnable check = () -> BundleUtils.verifyJsFunctionsBundled(
+                    declaringType, () -> List.of("dead"), runsWithoutBundle);
+            if (thrown) {
+                assertThrows(IllegalStateException.class, check::run);
+            } else {
+                check.run();
+            }
+        });
+
+        verify(logger, times(logged ? 1 : 0)).error(contains("@Uses({}.class)"),
+                eq(declaringType.getName()), any(), any());
+    }
+
+    interface StringCapableJs {
+    }
+
+    interface StringIncapableJs {
+    }
+
+    interface WarnedJs {
+    }
+
+    interface RefusedJs {
+    }
+
+    @ParameterizedTest
     @CsvSource({ "false, true", "true, false" })
     void checkAndRequireJsFunctionsBundled_developmentModeOrUnlistedFunctions_reportNothing(
             boolean productionMode, boolean statsListFunctions) {
@@ -255,6 +302,8 @@ class BundleUtilsTest {
                     () -> List.of("dead"));
             BundleUtils.requireJsFunctionsBundled(declaringType,
                     () -> List.of("dead"));
+            BundleUtils.verifyJsFunctionsBundled(declaringType,
+                    () -> List.of("dead"), false);
         });
 
         verifyNoInteractions(logger);

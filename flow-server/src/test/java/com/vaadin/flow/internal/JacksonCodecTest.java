@@ -27,6 +27,7 @@ import java.util.Set;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonRawValue;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.type.TypeReference;
@@ -54,6 +55,7 @@ import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -62,6 +64,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 class JacksonCodecTest {
     private static final List<Object> complexTypeValues = Arrays.asList(
@@ -505,6 +509,35 @@ class JacksonCodecTest {
         payload.put("id", "abc123");
         payload.set("captures",
                 objectMapper.createArrayNode().add("$connector"));
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.set("@v-fn", payload);
+        assertJsonEquals(expected, json);
+    }
+
+    @Test
+    void encodeWithTypeInfo_declaredJsFunctionNotBundled_sendsTheFunctionAsSource() {
+        JsFunction logger = JsSnippets.of(LoggerJs.class)
+                .createLogger("Greeting:");
+
+        JsonNode json;
+        try (MockedStatic<JsDefinitionProxy> proxy = mockStatic(
+                JsDefinitionProxy.class, CALLS_REAL_METHODS)) {
+            proxy.when(() -> JsDefinitionProxy
+                    .isSentAsExpression(logger.getDeclaredCall()))
+                    .thenReturn(true);
+            json = JacksonCodec.encodeWithTypeInfo(logger);
+        }
+
+        // What the bundle would register, for the client to compile
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("src", """
+                function ($0) {
+                  return function (value) {
+                console.log($0, value);
+                  };
+                }""");
+        payload.set("captures",
+                objectMapper.createArrayNode().add("Greeting:"));
         ObjectNode expected = objectMapper.createObjectNode();
         expected.set("@v-fn", payload);
         assertJsonEquals(expected, json);

@@ -77,12 +77,14 @@ import com.vaadin.flow.dom.JsFunction;
  * In production mode with the Content Security Policy mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, some calls
  * still work when the bundle lacks their JavaScript. Their JavaScript is then
- * sent as a string, as {@link Element#executeJs(String, Object...)} sends one.
- * This applies to an interface that extends {@link JsInvokers}. None of the
+ * sent as a string, as {@link Element#executeJs(String, Object...)} or
+ * {@link JsFunction#of(String, Object...)} sends one. This applies to an
+ * interface that extends {@link JsInvokers} or {@link JsSnippets}. None of the
  * interfaces that declare its methods, inherited ones included, may have a
  * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
- * bundle. A call that runs on an object resolved in the browser always needs
- * the bundle. That is a call through
+ * bundle, and so does every call of an interface that extends
+ * {@link JsModuleInvokers}. A call that runs on an object resolved in the
+ * browser always needs the bundle too. That is a call through
  * {@link Element#executeJs(Class, JsFunction)},
  * {@link com.vaadin.flow.component.page.Page#executeJs(Class, JsFunction)} or
  * {@link Element#initializeConnector(Class)}. The browser does not transpile

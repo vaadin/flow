@@ -44,7 +44,6 @@ import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -1636,16 +1635,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         for (Method method : methods) {
             String rawId = JsStringFallbacks.functionId(definition, method);
             String functionId = quote(rawId);
-            // The parameters of the generated function are the arguments of the
-            // call, referenced as $0, $1, ... by the declared expression. The
-            // last parameter of a variadic method collects the arguments that
-            // follow the fixed ones into an array, as it does in Java.
-            String parameters = IntStream.range(0, method.getParameterCount())
-                    .mapToObj(index -> isRestParameter(method, index)
-                            ? "...$" + index
-                            : "$" + index)
-                    .reduce((first, second) -> first + ", " + second)
-                    .orElse("");
+            String parameters = JsDefinitionProxy.renderParameters(
+                    method.getParameterCount(), method.isVarArgs());
             String declared = JsCall.declaredExpression(method);
             List<DynamicImport> fileImports = findDynamicImports(declared);
             String expression = resolveDynamicImports(declared, fileImports,
@@ -1675,21 +1666,26 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 // Its arguments are captured, and the parameters it is called
                 // with are those of a function around the expression, whose
                 // `this` is whatever the invoker calls it with.
-                function.add(String.format(
-                        "window.Vaadin.Flow.jsSnippets[%s] = function (%s) {",
-                        functionId, parameters));
-                String functionParameters = String.join(", ",
-                        JsCall.getFunctionParameterNames(method));
                 if (imports.isEmpty()) {
-                    function.add(String.format("  return function (%s) {",
-                            functionParameters));
-                    function.add(expression);
-                    function.add("  };");
+                    List<String> snippet = JsDefinitionProxy
+                            .renderSnippetFunction(method.getParameterCount(),
+                                    method.isVarArgs(),
+                                    JsCall.getFunctionParameterNames(method),
+                                    expression);
+                    function.add("window.Vaadin.Flow.jsSnippets[" + functionId
+                            + "] = " + snippet.get(0));
+                    function.addAll(snippet.subList(1, snippet.size() - 1));
+                    function.add(snippet.get(snippet.size() - 1) + ";");
                 } else {
+                    function.add(String.format(
+                            "window.Vaadin.Flow.jsSnippets[%s] = function (%s) {",
+                            functionId, parameters));
                     function.addAll(renderImportingSnippetBody(expression,
-                            functionParameters, importPaths, imports));
+                            String.join(", ",
+                                    JsCall.getFunctionParameterNames(method)),
+                            importPaths, imports));
+                    function.add("};");
                 }
-                function.add("};");
             } else {
                 // The element the definition was obtained from is the `this`
                 // of a call - the same contract as an executeJs expression
@@ -1982,10 +1978,6 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static String nameOf(Class<?> definition, Method method) {
         return definition.getName() + "." + method.getName() + "/"
                 + method.getParameterCount();
-    }
-
-    private static boolean isRestParameter(Method method, int index) {
-        return method.isVarArgs() && index == method.getParameterCount() - 1;
     }
 
     /**
