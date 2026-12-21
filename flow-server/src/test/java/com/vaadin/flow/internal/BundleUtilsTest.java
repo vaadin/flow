@@ -251,7 +251,9 @@ class BundleUtilsTest {
             ContentSecurityPolicyMode mode, boolean runsWithoutBundle,
             boolean logged, boolean thrown) {
         Logger logger = mock(Logger.class);
-        // A class of its own per case, as an error is logged once per class
+        // The check reads nothing from the class: it only uses its name, in
+        // the message and to log once per class. That set is static, so each
+        // case gets a class of its own, which no other test has reported
         Class<?> declaringType = switch (mode) {
         case OFF ->
             runsWithoutBundle ? StringCapableJs.class : StringIncapableJs.class;
