@@ -340,11 +340,16 @@ class DeploymentConfigurationFactoryTest {
         VaadinConfig vaadinConfig = createVaadinConfigMock(
                 Map.of(SERVLET_PARAMETER_PRODUCTION_MODE, "false"), emptyMap());
 
+        // The package-prefixed system property also wins over the vaadin.
+        // one, which the application value comes from
         withSystemProperty(PACKAGE_PRODUCTION_MODE_LOWER_CASE, "true",
-                () -> assertTrue(new DeploymentConfigurationFactory()
-                        .createDeploymentConfiguration(NoSettings.class,
-                                vaadinConfig)
-                        .isProductionMode()));
+                () -> withSystemProperty(
+                        "vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE, "false",
+                        () -> assertTrue(
+                                new DeploymentConfigurationFactory()
+                                        .createDeploymentConfiguration(
+                                                NoSettings.class, vaadinConfig)
+                                        .isProductionMode())));
     }
 
     private void mockApplicationBuildValue(String productionMode) {
