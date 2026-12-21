@@ -294,6 +294,11 @@ public class JacksonCodec {
         if (declaredCall != null) {
             return encodeDeclaredSnippet(declaredCall);
         }
+        String bundledFunctionId = value.getFunctionId();
+        if (bundledFunctionId != null) {
+            return encodeFunctionReference("id", bundledFunctionId,
+                    value.getCaptures());
+        }
         ObjectMapper mapper = JacksonUtils.getMapper();
         ObjectNode obj = mapper.createObjectNode();
         ObjectNode payload = mapper.createObjectNode();
@@ -322,16 +327,28 @@ public class JacksonCodec {
      * {@link JsDefinitionProxy#isSentAsExpression(JsCall)}.
      */
     private static JsonNode encodeDeclaredSnippet(JsCall declaredCall) {
+        if (JsDefinitionProxy.isSentAsExpression(declaredCall)) {
+            return encodeFunctionReference("src",
+                    JsDefinitionProxy.renderSnippetSource(declaredCall),
+                    declaredCall.flattenArguments());
+        }
+        return encodeFunctionReference("id", declaredCall.getFunctionId(),
+                declaredCall.flattenArguments());
+    }
+
+    /**
+     * Encodes a function that the client calls with the given captures, either
+     * a function of the bundle, referenced by its identifier under the key
+     * <code>id</code>, or the source of a function under the key
+     * <code>src</code>.
+     */
+    private static JsonNode encodeFunctionReference(String key, String value,
+            List<?> capturedValues) {
         ObjectMapper mapper = JacksonUtils.getMapper();
         ObjectNode payload = mapper.createObjectNode();
-        if (JsDefinitionProxy.isSentAsExpression(declaredCall)) {
-            payload.put("src",
-                    JsDefinitionProxy.renderSnippetSource(declaredCall));
-        } else {
-            payload.put("id", declaredCall.getFunctionId());
-        }
+        payload.put(key, value);
         ArrayNode captures = mapper.createArrayNode();
-        for (Object capture : declaredCall.flattenArguments()) {
+        for (Object capture : capturedValues) {
             captures.add(encodeWithTypeInfo(capture));
         }
         payload.set("captures", captures);

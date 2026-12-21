@@ -499,6 +499,22 @@ class JacksonCodecTest {
     }
 
     @Test
+    void encodeWithTypeInfo_bundledFunction_namesTheFunctionWithItsCaptures() {
+        JsFunction initializer = JsFunction.ofBundledFunction("abc123",
+                "$connector");
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(initializer);
+
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("id", "abc123");
+        payload.set("captures",
+                objectMapper.createArrayNode().add("$connector"));
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.set("@v-fn", payload);
+        assertJsonEquals(expected, json);
+    }
+
+    @Test
     void encodeWithTypeInfo_declaredJsFunctionNotBundled_sendsTheFunctionAsSource() {
         JsFunction logger = JsSnippets.of(LoggerJs.class)
                 .createLogger("Greeting:");

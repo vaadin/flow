@@ -67,6 +67,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsConnectorModule;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
@@ -498,6 +499,21 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./grid.js")
+    interface SnippetsImportWithoutNamesJs extends JsSnippets {
+        @JsExpression("this.refresh()")
+        JsFunction refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", exports = "item")
+    interface ImportOfSnippetParameterNameJs extends JsSnippets {
+        @JsExpression("item.refresh()")
+        @JsFunctionParameterNames("item")
+        JsFunction refresh();
+    }
+
+    @JsDefinition
     @JsDefinitionImport(from = "./grid-connector.js")
     @JsDefinitionImport(from = "./grid-connector.js", exports = "refresh")
     @JsDefinitionImport(from = "@vaadin/tooltip", exports = "Tooltip")
@@ -916,6 +932,49 @@ class JsDefinitionProxyTest {
                 exception.getMessage());
     }
 
+    @JsDefinition
+    @JsConnectorModule("./connector.js")
+    interface ConnectorSnippetsJs extends JsSnippets {
+        @JsExpression("return 1;")
+        JsFunction one();
+    }
+
+    @JsDefinition
+    @JsConnectorModule(" ")
+    interface ConnectorWithoutModuleJs extends JsInvokers {
+        void doSomething();
+    }
+
+    @JsDefinition
+    @JsConnectorModule(value = "./connector.js", name = "")
+    interface ConnectorWithoutNameJs extends JsInvokers {
+        void doSomething();
+    }
+
+    static Stream<Arguments> connectorModulesThatCanNotWork() {
+        return Stream.of(
+                Arguments.of(ConnectorSnippetsJs.class,
+                        "only to an interface that extends JsInvokers"),
+                Arguments.of(ConnectorWithoutModuleJs.class,
+                        "without a module"),
+                Arguments.of(ConnectorWithoutNameJs.class,
+                        "with an empty name"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("connectorModulesThatCanNotWork")
+    void checkDefinition_connectorModuleThatCanNotWork_throws(Class<?> type,
+            String reason) {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> JsDefinitionProxy.checkDefinition(type));
+
+        assertTrue(exception.getMessage().contains(type.getName()),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains(reason),
+                exception.getMessage());
+    }
+
     @Test
     void create_methodWithoutDeclaredJavaScript_throws() {
         IllegalArgumentException exception = assertThrows(
@@ -1298,6 +1357,44 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
+    @JsConnectorModule("./connector.js")
+    public interface StatusConnectorJs extends JsInvokers {
+        void setStatus(String status);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = JsDefinitionProxy.Role.class, mode = EnumSource.Mode.EXCLUDE, names = {
+            "CONNECTOR", "TEST" })
+    void create_connectorOutsideTheConnectorRole_throws(
+            JsDefinitionProxy.Role role) {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .create(StatusConnectorJs.class, role, call -> null));
+
+        assertTrue(
+                exception.getMessage().contains(
+                        "Use it through Element.initializeConnector(Class)"),
+                exception.getMessage());
+    }
+
+    @Test
+    void create_connector_checksTheInitializerIsBundled() {
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            JsDefinitionProxy.create(StatusConnectorJs.class,
+                    JsDefinitionProxy.Role.CONNECTOR, call -> null);
+
+            assertEquals(
+                    Set.of(JsCall.functionId("return this.setStatus($0);", 1,
+                            false),
+                            JsConnectors.getInitializerFunctionId(
+                                    StatusConnectorJs.class.getAnnotation(
+                                            JsConnectorModule.class))),
+                    captureCheckedIds(bundleUtils, StatusConnectorJs.class));
+        }
+    }
+
+    @JsDefinition
     @JsStringFallback
     public interface FocusFallbacks extends JsInvokers {
         @JsExpression("this.focus()")
@@ -1353,37 +1450,46 @@ class JsDefinitionProxyTest {
     static Stream<Arguments> sentAsExpression() {
         return Stream.of(
                 Arguments.of(GreeterJs.class, "showGreeting", true,
-                        ContentSecurityPolicyMode.OFF, false, true),
+                        ContentSecurityPolicyMode.OFF, false, false, true),
                 // A snippet is sent as the function the bundle would have
                 Arguments.of(LoggerJs.class, "createLogger", true,
-                        ContentSecurityPolicyMode.OFF, false, true),
+                        ContentSecurityPolicyMode.OFF, false, false, true),
                 // The browser may not compile the string
                 Arguments.of(GreeterJs.class, "showGreeting", true,
-                        ContentSecurityPolicyMode.WARN, false, false),
+                        ContentSecurityPolicyMode.WARN, false, false, false),
                 Arguments.of(GreeterJs.class, "showGreeting", true,
-                        ContentSecurityPolicyMode.STRICT, false, false),
+                        ContentSecurityPolicyMode.STRICT, false, false, false),
                 // Development mode builds what the application declares
                 Arguments.of(GreeterJs.class, "showGreeting", false,
-                        ContentSecurityPolicyMode.OFF, false, false),
+                        ContentSecurityPolicyMode.OFF, false, false, false),
                 Arguments.of(GreeterJs.class, "showGreeting", true,
-                        ContentSecurityPolicyMode.OFF, true, false),
+                        ContentSecurityPolicyMode.OFF, true, false, false),
                 // Only the generated function gets the imports or the context
                 Arguments.of(ImportingJs.class, "init", true,
-                        ContentSecurityPolicyMode.OFF, false, false),
+                        ContentSecurityPolicyMode.OFF, false, false, false),
                 Arguments.of(ImportingChildJs.class, "refresh", true,
-                        ContentSecurityPolicyMode.OFF, false, false),
+                        ContentSecurityPolicyMode.OFF, false, false, false),
                 Arguments.of(ContextJs.class, "log", true,
-                        ContentSecurityPolicyMode.OFF, false, false),
+                        ContentSecurityPolicyMode.OFF, false, false, false),
+                Arguments.of(ImportingSnippetsJs.class, "refresh", true,
+                        ContentSecurityPolicyMode.OFF, false, false, false),
+                Arguments.of(InheritingImportSnippetsJs.class, "refresh", true,
+                        ContentSecurityPolicyMode.OFF, false, false, false),
                 // Calls what only the bundle imports
                 Arguments.of(ModuleChildJs.class, "refresh", true,
-                        ContentSecurityPolicyMode.OFF, false, false));
+                        ContentSecurityPolicyMode.OFF, false, false, false),
+                // A string can not run on a context object, such as a
+                // connector
+                Arguments.of(GreeterJs.class, "showGreeting", true,
+                        ContentSecurityPolicyMode.OFF, false, true, false));
     }
 
     @ParameterizedTest
     @MethodSource("sentAsExpression")
     void isSentAsExpression_onlyUnbundledCallThatCanRunAsString(
             Class<?> definition, String methodName, boolean productionMode,
-            ContentSecurityPolicyMode mode, boolean bundled, boolean expected) {
+            ContentSecurityPolicyMode mode, boolean bundled, boolean onContext,
+            boolean expected) {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
         when(configuration.isProductionMode()).thenReturn(productionMode);
@@ -1400,7 +1506,11 @@ class JsDefinitionProxyTest {
                     .thenReturn(!bundled);
 
             assertEquals(expected,
-                    JsDefinitionProxy.isSentAsExpression(call, configuration));
+                    JsDefinitionProxy.isSentAsExpression(call,
+                            onContext
+                                    ? JsFunctions.elementProperty("$connector")
+                                    : null,
+                            configuration));
         }
     }
 
@@ -1457,6 +1567,43 @@ class JsDefinitionProxyTest {
             bundleUtils.verify(
                     () -> BundleUtils.requireJsFunctionsBundled(any(), any()),
                     never());
+        } finally {
+            CurrentInstance.clearAll();
+        }
+    }
+
+    static Stream<Arguments> contextRoles() {
+        return Stream.of(
+                Arguments.of(JsDefinitionProxy.Role.ELEMENT_WITH_CONTEXT,
+                        GreeterJs.class),
+                Arguments.of(JsDefinitionProxy.Role.PAGE_WITH_CONTEXT,
+                        GreeterJs.class),
+                Arguments.of(JsDefinitionProxy.Role.CONNECTOR,
+                        StatusConnectorJs.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("contextRoles")
+    void create_contextWithoutPolicy_reportsWhatTheBundleLacks(
+            JsDefinitionProxy.Role role,
+            Class<? extends JsInvokers> definitionType) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(true);
+        when(configuration.getContentSecurityPolicyMode())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
+        VaadinService service = mock(VaadinService.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            VaadinService.setCurrent(service);
+            JsDefinitionProxy.create(definitionType, role, call -> null);
+
+            // A call on a context object is never sent as a string, so a
+            // missing function is reported even for a definition that could
+            // run as one
+            bundleUtils.verify(() -> BundleUtils
+                    .checkJsFunctionsBundled(eq(definitionType), any()));
         } finally {
             CurrentInstance.clearAll();
         }
@@ -1648,6 +1795,10 @@ class JsDefinitionProxyTest {
                 JsDefinitionProxy.checkDefinition(ImportingChildJs.class));
         assertEquals(JsDefinitionProxy.Kind.MODULE_CALLS,
                 JsDefinitionProxy.checkDefinition(ModuleChildJs.class));
+        assertEquals(JsDefinitionProxy.Kind.SNIPPETS,
+                JsDefinitionProxy.checkDefinition(ImportingSnippetsJs.class));
+        assertEquals(JsDefinitionProxy.Kind.SNIPPETS, JsDefinitionProxy
+                .checkDefinition(InheritingImportSnippetsJs.class));
     }
 
     static Stream<Arguments> refusedImports() {
@@ -1669,9 +1820,11 @@ class JsDefinitionProxyTest {
                         "'grid' more than once"),
                 Arguments.of(ImportOfNameFromTwoModulesJs.class,
                         "'refresh' more than once"),
-                Arguments.of(ImportingSnippetsJs.class, "JsInvokers"),
-                Arguments.of(InheritingImportSnippetsJs.class,
-                        ImportingSnippetsParentJs.class.getName()),
+                // Unlike for JsModuleInvokers, an import without names is
+                // not a module that a snippet runs on
+                Arguments.of(SnippetsImportWithoutNamesJs.class, "@JsModule"),
+                Arguments.of(ImportOfSnippetParameterNameJs.class,
+                        "called with item"),
                 Arguments.of(ImportingFallbacks.class, "@JsStringFallback"),
                 Arguments.of(ModuleWithoutThisJs.class, "imports no module"),
                 // Imports are not inherited, so the inherited method would

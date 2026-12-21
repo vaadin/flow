@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
@@ -64,6 +65,7 @@ import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.router.ParentLayout;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouteConfiguration;
@@ -383,6 +385,49 @@ class UidlWriterTest {
                         constantPool.dumpConstants()),
                 encoded.get(4).asString(),
                 "and the function should be the same one as for a call that is not subscribed to: "
+                        + encoded);
+    }
+
+    // A call whose function the bundle lacks is still sent as that function,
+    // since a string would run on the element instead of the context
+    @ParameterizedTest
+    @CsvSource({ "false, false", "true, false", "false, true" })
+    void encodeExecuteJavaScript_callWithContext_sendsTheContextBeforeTheElementAndFlagsIt(
+            boolean subscribed, boolean unbundled) {
+        Element element = ElementFactory.createDiv();
+        JsFunction context = JsFunctions.elementProperty("$connector");
+
+        JsCall call = new JsCall(TestJs.class, "method", List.of("foo"));
+        JavaScriptInvocation invocation = new JavaScriptInvocation(call,
+                context, call.getExpression(), "foo", element);
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                element.getNode(), invocation);
+        if (subscribed) {
+            pending.then(value -> {
+            });
+        }
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode json = unbundled ? encodeUnbundled(pending, constantPool)
+                : UidlWriter.encodeExecuteJavaScriptList(List.of(pending),
+                        constantPool, developmentMode);
+
+        ArrayNode encoded = (ArrayNode) json.get(0);
+        assertEquals(subscribed ? 6 : 4, encoded.size(),
+                "the argument, the context and the element should be followed by the channels, if any, and the function to run: "
+                        + encoded);
+        assertTrue(JacksonUtils.jsonEquals(
+                JacksonCodec.encodeWithTypeInfo(context), encoded.get(1)),
+                "the context should come right before the element, so that a call that is not subscribed to ends in the element rather than in a function, which the client would take for the error channel: "
+                        + encoded);
+        assertTrue(JacksonUtils.jsonEquals(
+                JacksonCodec.encodeWithTypeInfo(element), encoded.get(2)),
+                "the element should follow the context: " + encoded);
+        ObjectNode constant = functionConstant("this.method($0)", 1);
+        constant.put("c", true);
+        assertEquals(nameOfWhatRuns(constant, constantPool.dumpConstants()),
+                encoded.get(encoded.size() - 1).asString(),
+                "the function constant should tell the client that the call carries a context: "
                         + encoded);
     }
 
