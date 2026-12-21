@@ -972,6 +972,7 @@ public interface Style extends Serializable {
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API">View
      *      Transition API</a>
+     * @since 25.4
      */
     default Style setViewTransitionName(String value) {
         return set(STYLE_VIEW_TRANSITION_NAME, value);
@@ -990,6 +991,7 @@ public interface Style extends Serializable {
      *            be removed)
      * @return this style instance
      * @see #setViewTransitionName(String)
+     * @since 25.4
      */
     default Style setViewTransitionClass(String value) {
         return set(STYLE_VIEW_TRANSITION_CLASS, value);

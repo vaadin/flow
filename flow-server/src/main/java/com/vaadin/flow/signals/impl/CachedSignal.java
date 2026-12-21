@@ -466,6 +466,8 @@ public class CachedSignal<T extends @Nullable Object>
      * exception is either the result of the computation or comes from a
      * dependency, and a later change of the state can fix it. Without a state,
      * the first computation read no signal, and there is nothing to depend on.
+     * 
+     * @since 25.4
      */
     @Override
     protected boolean dependsOnFailedRead(Transaction transaction) {
