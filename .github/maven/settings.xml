@@ -79,10 +79,11 @@
      the list holds every id the build's dependency poms give those groups
      under.
 
-     One exception: org.wildfly.glow, which wildfly-maven-plugin 6.2.1 depends
-     on, is published only on repository.jboss.org. The plugin repository
-     jboss-public-direct reads it from there, and its groupId filter keeps
-     every other group off that host. -->
+     One exception: org.wildfly.glow 2.3.0.Final, which wildfly-maven-plugin
+     6.2.1 depends on, is not on Maven Central, only on repository.jboss.org.
+     The plugin repository jboss-public-direct reads it from there, and its
+     groupId filter keeps every other group off that host. Once the version
+     the plugin needs is on Central, the repository and its filter can go. -->
 <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
           xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">

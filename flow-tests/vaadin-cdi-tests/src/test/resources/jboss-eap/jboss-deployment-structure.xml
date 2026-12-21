@@ -14,9 +14,9 @@
   ~ the License.
   -->
 
-<!-- JBoss EAP 8.1 still ships Jackson 2, and its jaxrs subsystem puts the
-     server's com.fasterxml.jackson.core.jackson-annotations module ahead of
-     the Jackson 3 in WEB-INF/lib, so every UIDL request fails with
+<!-- JBoss EAP 8.1 ships Jackson 2. Its jaxrs subsystem puts the server's
+     com.fasterxml.jackson.core.jackson-annotations module ahead of the
+     Jackson 3 in WEB-INF/lib. Every UIDL request then fails with
      NoSuchFieldError: JsonFormat$Shape.POJO. Both exclusions are needed: the
      subsystem is what adds the module dependency. The dev loop EAP fixture
      carries the same file, see its README. -->
