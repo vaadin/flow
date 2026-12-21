@@ -1611,7 +1611,7 @@ function compileIfMissingFromBundle(key: string, settings: SnippetSettings, tree
   } catch (error) {
     Console.error(
       `No JavaScript in the bundle for the @EventData value or @DomEvent filter "${expression}", and compiling it in the browser failed, so the event is not sent. ` +
-        "A Content Security Policy without 'unsafe-eval' blocks compiling it. Build the frontend again or restart the application to put the value into the bundle."
+        "A Content Security Policy without 'unsafe-eval' blocks compiling it. A development bundle is not rebuilt for such a value, so in development mode use the frontend development server. A production build puts every value it reaches into the bundle."
     );
     throw error;
   }
@@ -1619,7 +1619,7 @@ function compileIfMissingFromBundle(key: string, settings: SnippetSettings, tree
     warnedMissingBundledExpressions.add(functionId);
     Console.warn(
       `No JavaScript in the bundle for the @EventData value or @DomEvent filter "${expression}", so it is compiled in the browser. ` +
-        'The build did not collect it, for example because the class that declares it changed after the build. Build the frontend again or restart the application to put the value into the bundle.'
+        'The build did not collect it, for example because the class that declares it changed after the build, or because a development bundle is not rebuilt for such a value. A production build puts every value it reaches into the bundle.'
     );
   }
   if (mapToStateNode) {

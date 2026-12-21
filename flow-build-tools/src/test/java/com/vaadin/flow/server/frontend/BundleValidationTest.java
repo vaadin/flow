@@ -44,7 +44,10 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentEvent;
+import com.vaadin.flow.component.DomEvent;
+import com.vaadin.flow.component.EventData;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.dom.Element;
@@ -1464,6 +1467,50 @@ class BundleValidationTest {
 
         assertEquals(expectedNeedsBuild,
                 BundleValidationUtil.needsBuild(options, depScanner, mode));
+    }
+
+    @Test
+    void eventDataAndFilterMissingFromDevelopmentBundle_sentAsStringsNotRebuilt()
+            throws IOException {
+        Mode mode = Mode.DEVELOPMENT_BUNDLE;
+        setupMode(mode);
+        createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
+        createProjectFrontendFileStub();
+        doReturn(Set.of()).when(finder).getAnnotatedClasses(JsDefinition.class);
+        doReturn(Set.of(DetailEvent.class)).when(finder)
+                .getSubTypesOf(ComponentEvent.class);
+        ObjectNode stats = getBasicStats();
+        ((ArrayNode) stats.get(BUNDLE_IMPORTS))
+                .add("Frontend/views/lit-view.ts");
+        ((ObjectNode) stats.get(FRONTEND_HASHES)).put("views/lit-view.ts",
+                BundleValidationUtil.calculateHash("Some codes"));
+        stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY);
+        setupFrontendUtilsMock(stats);
+
+        Logger logger = Mockito.spy(Logger.class);
+        boolean needsBuild;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BundleValidationUtil.class))
+                    .thenReturn(logger);
+            needsBuild = BundleValidationUtil.needsBuild(options, depScanner,
+                    mode);
+        }
+
+        // With the policy mode off, the server sends them as strings instead
+        assertFalse(needsBuild);
+        Mockito.verify(logger).info(Mockito.contains("as a string"),
+                Mockito.eq(DetailEvent.class.getName()));
+    }
+
+    @DomEvent(value = "detail-change", filter = "event.detail.count > 1")
+    public static class DetailEvent extends ComponentEvent<Component> {
+        public DetailEvent(Component source, boolean fromClient,
+                @EventData("event.detail.value + 1") String value) {
+            super(source, fromClient);
+        }
     }
 
     static Stream<Arguments> reachedDefinitions() {
