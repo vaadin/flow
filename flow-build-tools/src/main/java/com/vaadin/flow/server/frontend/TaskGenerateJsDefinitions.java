@@ -316,12 +316,13 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      *            that a build rendering the file more than once logs it once
      * @param requiringBundle
      *            the identifiers of the functions whose JavaScript only works
-     *            from the bundle, so a bundle that lacks them is rebuilt; the
-     *            others can be sent as a string when the bundle lacks them and
-     *            the Content Security Policy mode allows it. The server only
-     *            knows a definition that can not run without the bundle at all.
-     *            It still sends a function with a dynamic import that only the
-     *            build resolves as a string when the bundle lacks it
+     *            from the bundle, so the bundle must include them; the others
+     *            can be sent as a string when the bundle lacks them and the
+     *            Content Security Policy mode allows it. At runtime the server
+     *            checks only whether a definition can run without the bundle at
+     *            all. It does not check imports. So when the bundle lacks a
+     *            function whose dynamic import only the build resolves, the
+     *            server still sends that function as a string
      */
     record Rendered(String content, Map<String, String> functionIds,
             Map<String, List<String>> names, List<String> imports,
@@ -1251,11 +1252,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
 
     /**
      * The JavaScript definitions of the given ones that declare JavaScript that
-     * only works from the bundle, so a bundle that lacks it is rebuilt, see
-     * {@link Rendered#requiringBundle()}. That is the case for a definition
-     * that can not run without the bundle at all, and for one with a dynamic
-     * import of a literal path that only the build resolves, see
-     * {@link #hasImportOnlyTheBuildResolves(String)}.
+     * only works from the bundle, see {@link Rendered#requiringBundle()}. That
+     * is the case for a definition that can not run without the bundle at all,
+     * and for one with a dynamic import of a literal path that only the build
+     * resolves, see {@link #hasImportOnlyTheBuildResolves(String)}.
      *
      * @param definitions
      *            the JavaScript definitions to check, not <code>null</code>
