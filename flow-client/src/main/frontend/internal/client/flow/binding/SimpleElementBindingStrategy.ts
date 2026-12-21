@@ -1527,7 +1527,7 @@ function updateAttributeValue(
  */
 function evaluateSnippet(settings: SnippetSettings, tree: StateTree, event: Event, element: Element): unknown {
   const source = settings[JsonConstants.EVENT_SETTINGS_SOURCE];
-  // The source stands in for the id in what a message names the snippet by
+  // A snippet sent as source has no function id, so messages show its source
   const functionId = settings[JsonConstants.EVENT_SETTINGS_FUNCTION] ?? source ?? '';
   // Checked here, because the value that evaluateDeclaredSnippet returns for
   // a missing function, and compileSnippetSource for a source that does not

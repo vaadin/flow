@@ -50,21 +50,29 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
 
 /**
  * Reports a {@link JsDefinition} interface whose JavaScript the frontend bundle
- * does not carry.
+ * does not carry, when that JavaScript only works from the bundle.
  * <p>
  * The JavaScript a definition method declares with {@link JsExpression} is
- * collected into the bundle when the frontend is built. Redefining the
- * interface therefore does not change what the browser can run: a call made
- * after the change either runs the JavaScript the bundle was built with, or
- * finds no function at all when the redefinition renamed or added a method.
+ * collected into the bundle when the frontend is built. Some definitions only
+ * work from the bundle, such as one with a {@link JsDefinitionImport}.
+ * Redefining such a definition does not change what the browser can run. A call
+ * made after the change runs the JavaScript the bundle was built with. If the
+ * redefinition renamed or added a method, the call finds no function.
+ * <p>
+ * The server sends the JavaScript of other definitions as a string when the
+ * bundle lacks it. A change to such a definition is not reported, whatever the
+ * Content Security Policy mode. With the mode {@code off}, a call made after
+ * the change runs the new JavaScript. With another mode, the string is not
+ * sent, so the call finds no function until the application is restarted.
  * <p>
  * With the frontend dev server running, the file the functions are generated
  * into is written again from what the interfaces now declare. The dev server
  * replaces the module in every browser that has it, the file registers the new
  * functions, and a call made afterwards runs them - no restart, and nothing is
  * compiled from a string in the browser, since the dev server serves the file
- * it just read. Without the dev server, a bundle is what the browser runs and
- * only a build produces a new one, so the change is reported instead.
+ * it just read. Without the dev server, the browser runs a bundle, and only a
+ * build produces a new one. So a change to a definition that only works from
+ * the bundle is reported instead.
  * <p>
  * A module that a definition now imports with {@link JsDefinitionImport} is
  * different. The imports of the application load such modules, as they load a

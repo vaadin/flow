@@ -220,7 +220,6 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final Pattern DYNAMIC_IMPORT = Pattern.compile(
             "(?<![\\w$.])import\\s*\\(\\s*(['\"`])[^'\"`]*\\1(?=\\s*[),])");
 
-    // The scheme of an absolute URL, which the browser resolves on its own
     // Only the schemes the browser loads by itself: the build resolves others,
     // such as virtual: of a Vite plugin
     private static final Pattern URL_SCHEME = Pattern
@@ -372,9 +371,9 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * A dynamic import in JavaScript whose module is a literal path starting
-     * with {@code ./}: the path as written, and the index of the opening and
-     * after the closing quote of the literal.
+     * A dynamic import in JavaScript whose module is a literal path: the path
+     * as written, and the index of the opening and after the closing quote of
+     * the literal.
      */
     record DynamicImport(String path, int start, int end) {
     }
@@ -1783,8 +1782,10 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     /**
      * Tells whether the given JavaScript has a dynamic import of a literal path
      * that only the build resolves, which fails in the browser when the
-     * JavaScript is sent as a string. That is every path but a URL, such as a
-     * <code>./</code> path or the name of an npm package.
+     * JavaScript is sent as a string. That is every path but an absolute path
+     * or an <code>http:</code>, <code>https:</code>, <code>data:</code> or
+     * <code>blob:</code> URL. Examples are a <code>./</code> path, the name of
+     * an npm package and a <code>virtual:</code> module of a Vite plugin.
      *
      * @param expression
      *            the JavaScript, not <code>null</code>

@@ -1987,8 +1987,14 @@ class TaskGenerateJsDefinitionsTest {
                 Arguments.of("return import('/VAADIN/a.js');", false),
                 Arguments.of("return import('https://example.com/a.js');",
                         false),
+                Arguments.of("return import('http://example.com/a.js');",
+                        false),
                 Arguments.of(
                         "return import('data:text/javascript,export default 1');",
+                        false),
+                Arguments.of("return import('blob:https://example.com/x');",
+                        false),
+                Arguments.of("return import('HTTPS://example.com/a.js');",
                         false),
                 // A module of a Vite plugin
                 Arguments.of("return import('virtual:my-module');", true),
@@ -2012,7 +2018,7 @@ class TaskGenerateJsDefinitionsTest {
 
     @ParameterizedTest
     @MethodSource("importsOnlyTheBuildResolves")
-    void hasImportOnlyTheBuildResolves_trueForEveryLiteralPathButAUrl(
+    void hasImportOnlyTheBuildResolves_trueForEveryLiteralPathTheBrowserCannotLoad(
             String expression, boolean expected) {
         assertEquals(expected, TaskGenerateJsDefinitions
                 .hasImportOnlyTheBuildResolves(expression), expression);
