@@ -151,7 +151,7 @@ public class ServletDeployer implements ServletContextListener {
         ApplicationConfiguration config = ApplicationConfiguration
                 .get(vaadinContext);
         boolean enableServlets = !config.disableAutomaticServletRegistration();
-        boolean productionMode = false;
+        boolean productionMode = config.isProductionMode();
         for (DeploymentConfiguration configuration : servletConfigurations) {
             productionMode = productionMode || configuration.isProductionMode();
         }
@@ -182,6 +182,12 @@ public class ServletDeployer implements ServletContextListener {
         }
     }
 
+    /**
+     * Creates a deployment configuration for each registered Vaadin servlet.
+     * Other servlets, such as the container's default or JSP servlets, have no
+     * Vaadin configuration, so their init parameters must not be read as Vaadin
+     * properties.
+     */
     private Collection<DeploymentConfiguration> getServletConfigurations(
             ServletContext context) {
         Collection<? extends ServletRegistration> registrations = context
@@ -191,6 +197,7 @@ public class ServletDeployer implements ServletContextListener {
         for (ServletRegistration registration : registrations) {
             if (registration.getClassName() != null) {
                 loadClass(context.getClassLoader(), registration.getClassName())
+                        .filter(VaadinServlet.class::isAssignableFrom)
                         .ifPresent(servletClass -> result.add(
                                 StubServletConfig.createDeploymentConfiguration(
                                         context, registration, servletClass)));

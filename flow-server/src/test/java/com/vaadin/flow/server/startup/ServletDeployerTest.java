@@ -42,6 +42,9 @@ import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.di.Lookup;
@@ -59,6 +62,9 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ServletDeployerTest {
@@ -69,6 +75,8 @@ class ServletDeployerTest {
     private List<Integer> servletLoadOnStartup;
 
     private boolean disableAutomaticServletRegistration = false;
+    private boolean productionMode = false;
+    private boolean servletCreationFails = false;
     @TempDir
     Path tempFolder;
 
@@ -194,6 +202,44 @@ class ServletDeployerTest {
         assertLoadOnStartupSet();
     }
 
+    @Test
+    void nonVaadinServlet_initParametersAreNotRead() throws Exception {
+        ServletRegistration registration = getServletRegistration("test",
+                TestServlet.class, singletonList("/test/*"),
+                singletonMap(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
+                        "true"));
+
+        deployer.contextInitialized(getContextEvent(registration));
+
+        verify(registration, never()).getInitParameters();
+        verify(registration, never()).getInitParameter(anyString());
+    }
+
+    @Test
+    void productionModeAndServletNotCreated_noVaadinServletRegistered_messageLoggedAsInfo()
+            throws Exception {
+        productionMode = true;
+        servletCreationFails = true;
+        ServletContextEvent event = getContextEvent(
+                getServletRegistration("test", TestServlet.class,
+                        singletonList("/test/*"), Collections.emptyMap()));
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory
+                            .getLogger(ServletDeployer.class.getName()))
+                    .thenReturn(logger);
+
+            deployer.contextInitialized(event);
+        }
+
+        verify(logger).info(
+                "Skipping automatic servlet registration because there is already a servlet with the name "
+                        + ServletDeployer.class.getName());
+        verify(logger, never()).warn(anyString());
+    }
+
     private void assertMappingsCount(int numServlets, int numMappings) {
         assertEquals(servletNames.size(), numServlets, String.format(
                 "Expected to have exactly '%d' servlets, but got '%d': '%s'",
@@ -260,7 +306,7 @@ class ServletDeployerTest {
 
         when(appConfig.getPropertyNames())
                 .thenReturn(Collections.emptyEnumeration());
-        when(appConfig.isProductionMode()).thenReturn(false);
+        when(appConfig.isProductionMode()).thenReturn(productionMode);
 
         when(appConfig.disableAutomaticServletRegistration())
                 .thenReturn(disableAutomaticServletRegistration);
@@ -275,6 +321,9 @@ class ServletDeployerTest {
         when(contextMock.addServlet(anyString(), any(Class.class)))
                 .thenAnswer(answer -> {
                     String servletName = answer.getArgument(0);
+                    if (servletCreationFails) {
+                        return null;
+                    }
                     servletNames.add(servletName);
                     return dynamicMock;
                 });
