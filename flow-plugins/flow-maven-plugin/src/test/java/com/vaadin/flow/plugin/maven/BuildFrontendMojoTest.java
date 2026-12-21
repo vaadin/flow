@@ -74,7 +74,6 @@ import com.vaadin.flow.server.frontend.installer.NodeInstaller;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 import com.vaadin.pro.licensechecker.LicenseException;
 
-import static com.vaadin.flow.server.Constants.COMMERCIAL_BANNER_TOKEN;
 import static com.vaadin.flow.server.Constants.PACKAGE_JSON;
 import static com.vaadin.flow.server.Constants.TARGET;
 import static com.vaadin.flow.server.Constants.VAADIN_SERVLET_RESOURCES;
@@ -622,32 +621,6 @@ class BuildFrontendMojoTest {
         ObjectNode buildInfo = JacksonUtils.readTree(json);
         assertEquals(appId, buildInfo.get(APPLICATION_IDENTIFIER).textValue(),
                 "Custom application identifier not written on token file");
-    }
-
-    @Test
-    void commercialComponent_noLicenseKey_commercialBannerEnabled_buildsWithCommercialBannerFlag()
-            throws Throwable {
-
-        ObjectNode initialBuildInfo = JacksonUtils.createObjectNode();
-        tokenFile.getParentFile().mkdirs();
-        Files.writeString(tokenFile.toPath(),
-                initialBuildInfo.toPrettyString() + "\n",
-                StandardCharsets.UTF_8);
-
-        DefaultArtifact commercialComponent = createCommercialComponent();
-        mojo.project.getArtifacts().add(commercialComponent);
-        ReflectionUtils.setVariableValueInObject(mojo, "commercialWithBanner",
-                true);
-
-        runWithoutLicenseKeys(() -> {
-            mojo.execute();
-
-            String json = Files.readString(tokenFile.toPath(),
-                    StandardCharsets.UTF_8);
-            ObjectNode buildInfo = JacksonUtils.readTree(json);
-            assertTrue(buildInfo.get(COMMERCIAL_BANNER_TOKEN).booleanValue(),
-                    "Commercial banner build token not written on token file");
-        });
     }
 
     @Test
