@@ -671,9 +671,9 @@ callers cannot change the state behind it.
 
 Add a test for a code convention, such as visibility or serializability, only
 when breaking the convention breaks something, such as serialization or the
-public API. `ClassesSerializableTest`, `NoSharedSignalsInApiTest` and
-`TableColumnTest.spanMethodsAreDeclaredByAPublicType` are such tests. Leave
-other conventions to review.
+public API. `ClassesSerializableTest`, `NoSharedSignalsInApiTest`,
+`InitParametersTest` and `TableColumnTest.spanMethodsAreDeclaredByAPublicType`
+are such tests. Leave other conventions to review.
 
 Do not depend on JVM defaults such as locale, time zone or charset. Set them
 explicitly, or pick a value that differs from the default, so the case cannot
