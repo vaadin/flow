@@ -1538,8 +1538,21 @@ class JsDefinitionProxyTest {
         }
     }
 
-    @Test
-    void create_contextWithoutPolicy_reportsWhatTheBundleLacks() {
+    static Stream<Arguments> contextRoles() {
+        return Stream.of(
+                Arguments.of(JsDefinitionProxy.Role.ELEMENT_WITH_CONTEXT,
+                        GreeterJs.class),
+                Arguments.of(JsDefinitionProxy.Role.PAGE_WITH_CONTEXT,
+                        GreeterJs.class),
+                Arguments.of(JsDefinitionProxy.Role.CONNECTOR,
+                        StatusConnectorJs.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("contextRoles")
+    void create_contextWithoutPolicy_reportsWhatTheBundleLacks(
+            JsDefinitionProxy.Role role,
+            Class<? extends JsInvokers> definitionType) {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
         when(configuration.isProductionMode()).thenReturn(true);
@@ -1550,14 +1563,13 @@ class JsDefinitionProxyTest {
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
             VaadinService.setCurrent(service);
-            JsDefinitionProxy.create(GreeterJs.class,
-                    JsDefinitionProxy.Role.ELEMENT_WITH_CONTEXT, call -> null);
+            JsDefinitionProxy.create(definitionType, role, call -> null);
 
             // A call on a context object is never sent as a string, so a
             // missing function is reported even for a definition that could
             // run as one
             bundleUtils.verify(() -> BundleUtils
-                    .checkJsFunctionsBundled(eq(GreeterJs.class), any()));
+                    .checkJsFunctionsBundled(eq(definitionType), any()));
         } finally {
             CurrentInstance.clearAll();
         }
