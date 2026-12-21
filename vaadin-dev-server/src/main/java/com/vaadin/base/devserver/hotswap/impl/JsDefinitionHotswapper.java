@@ -329,7 +329,11 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      *            string, never empty
      */
     void warnAboutDefinitionsNotSentAsStrings(List<Class<?>> definitions) {
-        getLogger().warn(
+        Logger logger = getLogger();
+        if (!logger.isWarnEnabled()) {
+            return;
+        }
+        logger.warn(
                 "The JavaScript declared by {} is not in the development bundle. The Content Security Policy mode does not allow sending it as a string, so a call made through the definition finds no function. "
                         + "A restart does not rebuild the bundle for it. Run the application with the frontend dev server to use the changed JavaScript.",
                 definitions.stream().map(Class::getName)
