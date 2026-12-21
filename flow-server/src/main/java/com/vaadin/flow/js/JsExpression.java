@@ -110,9 +110,9 @@ public @interface JsExpression {
      * <code>blob:</code> URL. A <code>./</code> path or an npm package name
      * needs it, since only the build resolves the path. The build finds such an
      * import on its own, for that method only, so the attribute is not needed
-     * for it. The build does not look at a computed path. Setting the attribute
-     * makes such a call always run from the bundle, but the build leaves the
-     * path as it is written.
+     * for it. The build does not look at a computed path. For a computed path,
+     * set the attribute: calls then always run from the bundle. The build still
+     * leaves the path as it is written.
      *
      * @return <code>true</code> if the expression always runs from the bundle,
      *         <code>false</code> by default
