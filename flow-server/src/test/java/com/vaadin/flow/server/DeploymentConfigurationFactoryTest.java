@@ -254,6 +254,31 @@ class DeploymentConfigurationFactoryTest {
         assertTrue(config.isProductionMode());
     }
 
+    @Test
+    void servletConfigParameter_turnsOffBuiltReuseProductionBundle_strictContentSecurityPolicyIsStillRefused()
+            throws Exception {
+        FileUtils.writeLines(tokenFile,
+                Arrays.asList("{", "\"productionMode\": true,", "\""
+                        + InitParameters.REUSE_PRODUCTION_BUNDLE + "\": true",
+                        "}"));
+        Map<String, String> servletConfigParams = new HashMap<>(
+                defaultServletParams);
+        servletConfigParams.put(InitParameters.REUSE_PRODUCTION_BUNDLE,
+                "false");
+        servletConfigParams.put(InitParameters.CONTENT_SECURITY_POLICY,
+                "strict");
+        VaadinConfig vaadinConfig = createVaadinConfigMock(servletConfigParams,
+                emptyMap());
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> new DeploymentConfigurationFactory()
+                        .createDeploymentConfiguration(NoSettings.class,
+                                vaadinConfig));
+        assertTrue(exception.getMessage()
+                .contains(InitParameters.REUSE_PRODUCTION_BUNDLE));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { SERVLET_PARAMETER_PRODUCTION_MODE,
             "productionmode" })
@@ -575,7 +600,10 @@ class DeploymentConfigurationFactoryTest {
             mockTokenJsonString += "'" + paramName + "': ";
             if (!stringParams.contains(paramName)) {
                 // the build decides these, so flow-build-info.json wins
-                if (BuildTimeProperties.isDecidedByBuild(paramName)) {
+                if (paramName.equals(
+                        InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE)
+                        || paramName.equals(
+                                InitParameters.REUSE_PRODUCTION_BUNDLE)) {
                     assertEquals("true", parameters.get(paramName), paramName
                             + " (boolean parameter) does not have expected value set from token file");
                 } else {
