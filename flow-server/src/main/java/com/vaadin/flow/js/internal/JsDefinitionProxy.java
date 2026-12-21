@@ -487,6 +487,7 @@ public final class JsDefinitionProxy {
      * @return <code>true</code> if the call is sent as its JavaScript,
      *         <code>false</code> if it is sent as the identifier of its
      *         function
+     * @since 25.5
      */
     public static boolean isSentAsExpression(JsCall call,
             @Nullable JsFunction context,
@@ -567,6 +568,7 @@ public final class JsDefinitionProxy {
      *            the value to check, or <code>null</code>
      * @throws IllegalStateException
      *             if the bundle lacks the function of a snippet in the value
+     * @since 25.5
      */
     public static void requireSnippetsBundled(@Nullable Object value) {
         if (value != null && requiresBundle(getCurrentConfiguration())) {
