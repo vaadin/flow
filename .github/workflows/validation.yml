@@ -121,7 +121,8 @@ jobs:
           echo "matrix-it=$(./scripts/computeMatrix.js it-tests --parallel=15 current module args)" >> $GITHUB_OUTPUT
           echo "matrix-unit=$(./scripts/computeMatrix.js unit-tests --parallel=4 current module args)" >> $GITHUB_OUTPUT
       - name: Check Java license headers
-        run: mvn -B -ntp -T 2C -fae com.mycila:license-maven-plugin:check
+        # The profiles add the modules that are not part of the default build.
+        run: mvn -B -ntp -T 2C -fae -Pbenchmark,bun,it-shared-spring-modules,nightly,tomcat com.mycila:license-maven-plugin:check
       - name: Set TB License
         # Building test-prod-bundle validates the license on the maintenance
         # branches that check it.
