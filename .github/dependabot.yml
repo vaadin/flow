@@ -26,9 +26,10 @@ updates:
       - dependency-name: "tools.jackson*"
         versions: ["[3.2,3.4)"]
       # Flow builds against Jakarta EE 10 so that it runs on EE 10 servers.
-      # Stay on the EE 10 BOM and on Weld 5.x, which implements CDI 4.0;
-      # Weld 6 implements CDI 4.1 (EE 11) and weld-junit5 5.x needs Weld 6.
-      - dependency-name: "jakarta.platform:jakarta.jakartaee-bom"
+      # Stay on the EE 10 platform artifacts (BOM and web API share one version
+      # property) and on Weld 5.x, which implements CDI 4.0. Weld 6 implements
+      # CDI 4.1 (EE 11) and weld-junit5 5.x needs Weld 6.
+      - dependency-name: "jakarta.platform:*"
         versions: [">= 11"]
       - dependency-name: "org.jboss.weld.se:*"
         versions: [">= 6"]
