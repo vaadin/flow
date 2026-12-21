@@ -24,6 +24,12 @@ import java.io.Serializable;
  * the application. Setting them at runtime has no effect. Runtime configuration
  * parameters are in {@link InitParameters}.
  * <p>
+ * Only add names here that the runtime never reads.
+ * {@link RuntimeParameterNames} leaves these names out, so integrations such as
+ * Spring do not read them from their own configuration. Names that both the
+ * build tools and the runtime read, such as {@code node.version}, stay in
+ * {@link InitParameters}.
+ * <p>
  * For internal use only. May be renamed or removed in a future release.
  *
  * @author Vaadin Ltd

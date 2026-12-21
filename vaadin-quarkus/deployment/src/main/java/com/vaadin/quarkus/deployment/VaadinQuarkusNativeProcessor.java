@@ -120,6 +120,8 @@ import com.vaadin.flow.router.NotFoundException;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouteAlias;
 import com.vaadin.flow.router.RouterLayout;
+import com.vaadin.flow.server.BuildTimeProperties;
+import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.auth.AccessDeniedErrorRouter;
 import com.vaadin.flow.server.communication.JSR356WebsocketInitializer;
 import com.vaadin.flow.server.menu.AvailableViewInfo;
@@ -560,6 +562,12 @@ public class VaadinQuarkusNativeProcessor {
                         MenuData.class, RouteParamType.class, Id.class,
                         Dependency.class)
                 .constructors().methods().fields().build());
+
+        reflectiveClass.produce(ReflectiveClassBuildItem
+                .builder(InitParameters.class, BuildTimeProperties.class)
+                .fields()
+                .reason("RuntimeParameterNames reads the public constants")
+                .build());
 
         Set<ClassInfo> classes = new HashSet<>();
         classes.add(index.getClassByName(AccessDeniedException.class));
