@@ -59,6 +59,13 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * made after the change runs the JavaScript the bundle was built with. If the
  * redefinition renamed or added a method, the call finds no function.
  * <p>
+ * A method with a dynamic <code>import()</code> that only the build resolves,
+ * such as of a <code>./</code> path, is also reported, since only a new bundle
+ * makes the changed JavaScript work. The server does not parse expressions, so
+ * with the Content Security Policy mode {@code off} it still sends the changed
+ * JavaScript of such a method as a string. That call fails in the browser on
+ * the unresolved module until the application is restarted.
+ * <p>
  * The server sends the JavaScript of other definitions as a string when the
  * bundle lacks it. A change to such a definition is not reported, whatever the
  * Content Security Policy mode. With the mode {@code off}, a call made after
