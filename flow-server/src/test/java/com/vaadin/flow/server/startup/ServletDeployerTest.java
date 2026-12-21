@@ -235,6 +235,7 @@ class ServletDeployerTest {
             deployer.contextInitialized(event);
         }
 
+        assertMappingsCount(0, 0);
         verify(logger).info(contains(ServletDeployer.class.getName()));
         verify(logger, never()).warn(anyString());
     }
