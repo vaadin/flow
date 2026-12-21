@@ -34,6 +34,7 @@ import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.VaadinContextInitializer;
 import com.vaadin.pro.licensechecker.BuildType;
 import com.vaadin.pro.licensechecker.LicenseChecker;
+import com.vaadin.pro.licensechecker.LicenseException;
 
 @NotThreadSafe
 public class VaadinServletTest {
@@ -383,6 +384,21 @@ public class VaadinServletTest {
         triggerLicenseChecking();
         licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
                 Version.getFullVersion(), BuildType.DEVELOPMENT));
+    }
+
+    @Test
+    public void checkLicense_devMode_invalidLicense_initFails() {
+        Mockito.when(configuration.isProductionMode()).thenReturn(false);
+        LicenseException licenseException = new LicenseException(
+                "Invalid license");
+        licenseChecker
+                .when(() -> LicenseChecker.checkLicense("flow",
+                        Version.getFullVersion(), BuildType.DEVELOPMENT))
+                .thenThrow(licenseException);
+
+        LicenseException exception = Assert.assertThrows(LicenseException.class,
+                this::triggerLicenseChecking);
+        Assert.assertSame(licenseException, exception);
     }
 
     @Test
