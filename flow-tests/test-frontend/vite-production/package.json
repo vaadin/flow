@@ -15,20 +15,20 @@
     "lit": "3.3.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-router": "7.18.7"
+    "react-router": "7.18.8"
   },
   "devDependencies": {
-    "@babel/core": "7.29.19",
+    "@babel/core": "7.29.21",
     "@babel/plugin-transform-react-jsx-development": "7.29.17",
     "@babel/preset-react": "7.29.17",
-    "@babel/types": "7.29.18",
+    "@babel/types": "7.29.20",
     "@preact/signals-react": "3.13.0",
     "@preact/signals-react-transform": "0.8.3",
     "@rolldown/plugin-babel": "0.3.2",
     "@rollup/plugin-replace": "6.1.0",
     "@rollup/pluginutils": "5.6.1",
     "@types/node": "25.9.13",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "magic-string": "0.30.21",
@@ -37,7 +37,7 @@
     "strip-css-comments": "5.0.0",
     "transform-ast": "2.4.4",
     "typescript": "6.0.3",
-    "vite": "8.4.2",
+    "vite": "8.4.4",
     "vite-plugin-checker": "0.14.5"
   },
   "vaadin": {
@@ -48,20 +48,20 @@
       "lit": "3.3.3",
       "react": "19.3.1",
       "react-dom": "19.3.1",
-      "react-router": "7.18.7"
+      "react-router": "7.18.8"
     },
     "devDependencies": {
-      "@babel/core": "7.29.19",
+      "@babel/core": "7.29.21",
       "@babel/plugin-transform-react-jsx-development": "7.29.17",
       "@babel/preset-react": "7.29.17",
-      "@babel/types": "7.29.18",
+      "@babel/types": "7.29.20",
       "@preact/signals-react": "3.13.0",
       "@preact/signals-react-transform": "0.8.3",
       "@rolldown/plugin-babel": "0.3.2",
       "@rollup/plugin-replace": "6.1.0",
       "@rollup/pluginutils": "5.6.1",
       "@types/node": "25.9.13",
-      "@types/react": "19.3.3",
+      "@types/react": "19.3.4",
       "@types/react-dom": "19.3.0",
       "@vitejs/plugin-react": "6.3.1",
       "magic-string": "0.30.21",
@@ -70,9 +70,9 @@
       "strip-css-comments": "5.0.0",
       "transform-ast": "2.4.4",
       "typescript": "6.0.3",
-      "vite": "8.4.2",
+      "vite": "8.4.4",
       "vite-plugin-checker": "0.14.5"
     },
-    "hash": "b7f7ce00c02bfd31919fc0d723eea0c43735608c51125d7cc3028322aa0934b5"
+    "hash": "3e4c00b2930b6c73cc84a1a837ae11ffed2f2082c00858658bf25093fd609399"
   }
 }
