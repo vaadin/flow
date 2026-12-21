@@ -18,6 +18,7 @@ package com.vaadin.flow.server;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
@@ -45,13 +46,22 @@ class RuntimeParameterNamesTest {
     }
 
     @Test
-    void getAll_skipsBuildTimeProperties() throws Exception {
-        List<String> names = RuntimeParameterNames.getAll();
+    void buildTimeProperties_notReadAtRuntime() throws Exception {
+        Set<String> buildTime = RuntimeParameterNames
+                .getConstantValues(BuildTimeProperties.class)
+                .collect(Collectors.toSet());
 
-        for (Field field : BuildTimeProperties.class.getFields()) {
+        for (Field field : InitParameters.class.getFields()) {
+            // The deprecated copies of the build-time properties keep their
+            // values until they are removed
+            if (field.isAnnotationPresent(Deprecated.class)) {
+                continue;
+            }
             String name = (String) field.get(null);
-            assertFalse(names.contains(name),
-                    "Build-time property '" + name + "' must not be listed");
+            assertFalse(buildTime.contains(name),
+                    field.getName()
+                            + " is a runtime parameter, so it must not be in"
+                            + " BuildTimeProperties");
         }
     }
 
