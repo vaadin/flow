@@ -28,6 +28,14 @@
       <artifactId>browserless-test-shared</artifactId>
       <version>${browserless-test.version}</version>
       <scope>provided</scope>
+      <exclusions>
+        <!-- browserless-test-shared depends on this module: compile and
+             test the testers of this build, not a published copy of them. -->
+        <exclusion>
+          <groupId>com.vaadin</groupId>
+          <artifactId>flow-html-components-browserless</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
   </dependencies>
 
