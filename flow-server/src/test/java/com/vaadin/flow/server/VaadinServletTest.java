@@ -33,6 +33,7 @@ import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.VaadinContextInitializer;
 import com.vaadin.pro.licensechecker.BuildType;
 import com.vaadin.pro.licensechecker.LicenseChecker;
+import com.vaadin.pro.licensechecker.LicenseException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -386,6 +387,21 @@ class VaadinServletTest {
         triggerLicenseChecking();
         licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
                 Version.getFullVersion(), BuildType.DEVELOPMENT));
+    }
+
+    @Test
+    void checkLicense_devMode_invalidLicense_initFails() {
+        Mockito.when(configuration.isProductionMode()).thenReturn(false);
+        LicenseException licenseException = new LicenseException(
+                "Invalid license");
+        licenseChecker
+                .when(() -> LicenseChecker.checkLicense("flow",
+                        Version.getFullVersion(), BuildType.DEVELOPMENT))
+                .thenThrow(licenseException);
+
+        LicenseException exception = assertThrows(LicenseException.class,
+                this::triggerLicenseChecking);
+        assertSame(licenseException, exception);
     }
 
     @Test

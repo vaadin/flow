@@ -298,9 +298,9 @@ public class InitParameters implements Serializable {
     public static final String COMPRESS_BUNDLE = "vaadin.compress.bundle";
 
     /**
-     * Configuration name to enable adding a commercial banner to the
-     * application when commercial components are used without a valid license
-     * key.
+     * Configuration name of the commercial banner build option. Has no effect:
+     * this Vaadin version always requires a license, so the build fails when
+     * commercial components are used without a valid license key.
      */
     public static final String COMMERCIAL_WITH_BANNER = "commercialWithBanner";
 
