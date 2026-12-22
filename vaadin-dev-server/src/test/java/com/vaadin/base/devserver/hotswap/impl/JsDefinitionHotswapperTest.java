@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.agent.ByteBuddyAgent;
@@ -36,6 +37,10 @@ import net.bytebuddy.dynamic.loading.ClassReloadingStrategy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
@@ -55,9 +60,11 @@ import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.Mode;
+import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.TaskGenerateJsDefinitions;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
@@ -71,7 +78,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -190,10 +200,34 @@ class JsDefinitionHotswapperTest {
     private static class TestHotswapper extends JsDefinitionHotswapper {
         private final List<String> reported = new ArrayList<>();
         private final List<String> unregistered = new ArrayList<>();
+        private final List<String> notSentAsStrings = new ArrayList<>();
+        // Most cases are about which definitions a change reaches, so every
+        // missing one counts, as if none could be sent as a string
+        private boolean everyDefinitionNeedsTheBundle = true;
+        // The functions the development bundle has, none unless a case says
+        private Set<String> bundledFunctionIds = Set.of();
+
+        @Override
+        boolean lacksJsFunction(String functionId, VaadinService service) {
+            return !bundledFunctionIds.contains(functionId);
+        }
+
+        @Override
+        List<Class<?>> findRequiringBundle(Options options,
+                List<Class<?>> missing) {
+            return everyDefinitionNeedsTheBundle ? missing
+                    : super.findRequiringBundle(options, missing);
+        }
 
         @Override
         void warnAboutMissingDefinitions(List<Class<?>> definitions) {
             definitions.stream().map(Class::getName).forEach(reported::add);
+        }
+
+        @Override
+        void warnAboutDefinitionsNotSentAsStrings(List<Class<?>> definitions) {
+            definitions.stream().map(Class::getName)
+                    .forEach(notSentAsStrings::add);
         }
 
         @Override
@@ -321,6 +355,150 @@ class JsDefinitionHotswapperTest {
 
         assertEquals(List.of(GreeterJs.class.getName()), hotswapper.reported,
                 "without the dev server only a build can put them there, so say so");
+    }
+
+    @Test
+    void fileDoesNotCarryTheDeclarations_onlyWhatNeedsTheBundleReported() {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+
+        classesChanged(GreeterJs.class, ImportingGreeterJs.class,
+                DynamicImportGreeterJs.class);
+
+        assertEquals(Stream
+                .of(ImportingGreeterJs.class, DynamicImportGreeterJs.class)
+                .map(Class::getName).sorted().toList(),
+                hotswapper.reported.stream().sorted().toList(),
+                "only the build resolves what these import, while the server sends the JavaScript of the other as a string");
+        assertTrue(hotswapper.notSentAsStrings.isEmpty(),
+                hotswapper.notSentAsStrings::toString);
+    }
+
+    // The file is written at every start, while the bundle is kept when it
+    // lacks only JavaScript that can run as a string, so only the bundle tells
+    // whether such a call finds its function
+    @ParameterizedTest
+    @CsvSource({ "WARN, false, false, true", "STRICT, false, false, true",
+            "WARN, true, false, true", "STRICT, true, true, false",
+            "WARN, false, true, false" })
+    void policyKeepsStringsFromBeingSent_warnedWhenTheBundleLacksTheFunction(
+            ContentSecurityPolicyMode mode, boolean fileCarriesIt,
+            boolean bundleHasIt, boolean warned) {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(mode);
+        if (fileCarriesIt) {
+            writeGeneratedDefinitionsFor(GreeterJs.class);
+        }
+        if (bundleHasIt) {
+            hotswapper.bundledFunctionIds = TaskGenerateJsDefinitions
+                    .findFunctionsRunningWithoutBundle(GreeterJs.class);
+        }
+
+        classesChanged(GreeterJs.class, ImportingGreeterJs.class);
+
+        assertEquals(warned ? List.of(GreeterJs.class.getName()) : List.of(),
+                hotswapper.notSentAsStrings,
+                "the policy keeps the server from sending its JavaScript as a string");
+        assertEquals(List.of(ImportingGreeterJs.class.getName()),
+                hotswapper.reported);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void warnAboutDefinitionsNotSentAsStrings_namesTheDefinitionsWhenWarningsAreLogged(
+            boolean warnEnabled) {
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(warnEnabled);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(JsDefinitionHotswapper.class))
+                    .thenReturn(logger);
+            new JsDefinitionHotswapper().warnAboutDefinitionsNotSentAsStrings(
+                    List.of(GreeterJs.class, ImportingGreeterJs.class));
+        }
+
+        verify(logger, times(warnEnabled ? 1 : 0)).warn(
+                contains("Restart the application, which rebuilds the bundle"),
+                eq(GreeterJs.class.getName() + ", "
+                        + ImportingGreeterJs.class.getName()));
+    }
+
+    // Only the method that can run as a string changed, so the file still has
+    // what the bundle was built from for the one that needs the bundle
+    @ParameterizedTest
+    @CsvSource({ "OFF, false, false", "WARN, false, true",
+            "WARN, true, false" })
+    void mixedDefinition_onlyStringMethodChanged_notReportedAndWarnedPerFunction(
+            ContentSecurityPolicyMode mode, boolean bundleHasStringFunction,
+            boolean warned) throws IOException {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(mode);
+        writeGeneratedDefinitionsFor(MixedGreeterJs.class);
+        editGeneratedDefinitions("'current'", "'previous'");
+        if (bundleHasStringFunction) {
+            hotswapper.bundledFunctionIds = TaskGenerateJsDefinitions
+                    .findFunctionsRunningWithoutBundle(MixedGreeterJs.class);
+        }
+
+        classesChanged(MixedGreeterJs.class);
+
+        assertTrue(hotswapper.reported.isEmpty(),
+                hotswapper.reported::toString);
+        assertEquals(
+                warned ? List.of(MixedGreeterJs.class.getName()) : List.of(),
+                hotswapper.notSentAsStrings);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentSecurityPolicyMode.class, names = { "OFF",
+            "WARN" })
+    void mixedDefinition_bundleOnlyMethodChanged_reported(
+            ContentSecurityPolicyMode mode) throws IOException {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(mode);
+        writeGeneratedDefinitionsFor(MixedGreeterJs.class);
+        editGeneratedDefinitions("module.greet(this)", "module.greet()");
+        hotswapper.bundledFunctionIds = TaskGenerateJsDefinitions
+                .findFunctionsRunningWithoutBundle(MixedGreeterJs.class);
+
+        classesChanged(MixedGreeterJs.class);
+
+        assertEquals(List.of(MixedGreeterJs.class.getName()),
+                hotswapper.reported);
+        assertTrue(hotswapper.notSentAsStrings.isEmpty(),
+                hotswapper.notSentAsStrings::toString);
+    }
+
+    @Test
+    void dynamicImportOnlyTheBuildResolves_policyKeepsStringsFromBeingSent_reportedNotWarned() {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+
+        classesChanged(DynamicImportGreeterJs.class);
+
+        assertEquals(List.of(DynamicImportGreeterJs.class.getName()),
+                hotswapper.reported);
+        assertTrue(hotswapper.notSentAsStrings.isEmpty(),
+                hotswapper.notSentAsStrings::toString);
+    }
+
+    @JsDefinition
+    interface MixedGreeterJs extends JsInvokers {
+        @JsExpression("import('./greeting.js').then(module => module.greet(this))")
+        void greet();
+
+        @JsExpression("this.title = 'current'")
+        void setTitle();
+    }
+
+    @JsDefinition
+    interface DynamicImportGreeterJs extends JsInvokers {
+        @JsExpression("import('./greeting.js').then(module => module.greet(this))")
+        void greet();
     }
 
     @Test
