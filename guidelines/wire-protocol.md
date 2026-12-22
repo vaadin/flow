@@ -151,8 +151,8 @@ below, keeps the expression as its key. The object holds:
 - `j` — instead of `f`, when the bundle lacks the function: the source of
   the function the bundle would register (`EVENT_SETTINGS_SOURCE`). The
   client compiles it once and calls it like the function of `f`. This only
-  happens in production mode with the Content Security Policy mode `OFF`,
-  as described in "Wire shape" below.
+  happens with the Content Security Policy mode `OFF`, in production mode
+  or with a development bundle, as described in "Wire shape" below.
 - `d` — the debounce settings, in the same three forms as above.
 - `c` — the captured values, left out when there are none.
 - `s` — `preventDefault` or `stopPropagation`, for
@@ -389,14 +389,15 @@ parameters. The constant is one of two things:
   `context(element)` right before the call runs and uses the result as
   `this`, failing the call when it is `null` or `undefined`.
 
-A call of declared JavaScript can also arrive as **a string**. In production
-mode with the Content Security Policy mode `OFF`, `UidlWriter` sends the
-declared JavaScript of a call whose function the bundle lacks, when
-`JsDefinitionProxy.isSentAsExpression` allows it. The string wraps the
-JavaScript the way the build generates the function, so the parameters are
-the same as for the object form. For a call with a context function, the
-script in the string calls the context function with the element and runs the
-JavaScript on the result, failing on `null` or `undefined` as the client does.
+A call of declared JavaScript can also arrive as **a string**. With the
+Content Security Policy mode `OFF`, in production mode and with a development
+bundle, `UidlWriter` sends the declared JavaScript of a call whose function the
+bundle lacks, when `JsDefinitionProxy.isSentAsExpression` allows it. The string
+wraps the JavaScript the way the build generates the function, so the
+parameters are the same as for the object form. For a call with a context
+function, the script in the string calls the context function with the
+element and runs the JavaScript on the result, failing on `null` or
+`undefined` as the client does.
 
 A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
 carries `src` instead of `id`: the source of the function the bundle would
@@ -529,8 +530,8 @@ it, and by its function id otherwise.
   [`CONVENTIONS.md`](../CONVENTIONS.md#client-side-javascript) asks for in
   new framework code, because of the properties above: it works without
   `unsafe-eval`, sends no JavaScript code over the wire at runtime when
-  bundled, as framework definitions always are, and keeps Java names off
-  the wire.
+  bundled, as framework definitions are in the pre-compiled bundles, and
+  keeps Java names off the wire.
 - **A value concatenated into an expression is a leak.** Every distinct
   expression string becomes a pool entry that is never evicted, so an
   expression with a value baked in adds one per call for the lifetime of

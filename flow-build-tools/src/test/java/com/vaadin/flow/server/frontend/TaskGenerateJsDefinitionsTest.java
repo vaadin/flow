@@ -400,6 +400,15 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    public interface PartlyImportingJs extends JsInvokers {
+        @JsExpression("return import('lit');")
+        Object loadLit();
+
+        @JsExpression("return 1;")
+        Object one();
+    }
+
+    @JsDefinition
     public interface MissingDynamicImportJs extends JsSnippets {
         @JsExpression("return import('./missing/dyn.js');")
         JsFunction load();
@@ -1967,6 +1976,155 @@ class TaskGenerateJsDefinitionsTest {
         // The build checks that the files of the same imports exist
         assertEquals(expected, TaskGenerateJsDefinitions.resolveDynamicImports(
                 expression, imports, path -> "Frontend/" + path.substring(2)));
+    }
+
+    static Stream<Arguments> importsOnlyTheBuildResolves() {
+        return Stream.of(Arguments.of("return import('./a.js');", true),
+                Arguments.of("return import('../a.js');", true),
+                // A package that only the build finds in node_modules
+                Arguments.of("return import('lit');", true),
+                Arguments.of("return import(\"@vaadin/a/b.js\");", true),
+                Arguments.of("return import('/VAADIN/a.js');", false),
+                Arguments.of("return import('https://example.com/a.js');",
+                        false),
+                Arguments.of("return import('http://example.com/a.js');",
+                        false),
+                Arguments.of(
+                        "return import('data:text/javascript,export default 1');",
+                        false),
+                Arguments.of("return import('blob:https://example.com/x');",
+                        false),
+                Arguments.of("return import('HTTPS://example.com/a.js');",
+                        false),
+                // A module of a Vite plugin
+                Arguments.of("return import('virtual:my-module');", true),
+                Arguments.of("return import(`lit`);", true),
+                Arguments.of("return import('file:///a.js');", true),
+                // Protocol-relative, the browser loads it from the page scheme
+                Arguments.of("return import('//cdn.example.com/x.js');", false),
+                Arguments.of(
+                        "return import(/* @vite-ignore */ '/VAADIN/a.js');",
+                        false),
+                // Computed, which the build resolves and the browser would
+                // resolve against the page
+                Arguments.of("return import(`./${$0}.js`);", true),
+                Arguments.of("return import($0);", true),
+                // The quote in the regular expression literal hides the import
+                // from the blanking of strings
+                Arguments.of(
+                        "const s = $0.replace(/'/g, ''); return (await import('lit')).html;",
+                        true),
+                // A string compiled as a function can not use import.meta
+                Arguments.of("return import.meta.url;", true),
+                Arguments.of("return import.meta.env.DEV;", true),
+                // Errs on the side of the bundle
+                Arguments.of("// import('lit')\nreturn null;", true),
+                Arguments.of("return $0.import(1) + myimport.meta;", false),
+                Arguments.of("return 1;", false));
+    }
+
+    @Test
+    void render_oneMethodImportsWhatOnlyTheBuildResolves_onlyThatMethodRequiresTheBundle()
+            throws NoSuchMethodException {
+        TaskGenerateJsDefinitions.Rendered rendered = TaskGenerateJsDefinitions
+                .render(List.of(PartlyImportingJs.class), List.of(), true);
+
+        assertEquals(
+                Set.of(JsCall.functionId(
+                        PartlyImportingJs.class.getMethod("loadLit"))),
+                rendered.requiringBundle());
+    }
+
+    @Test
+    void render_eventDataAndFilterUsingImportMeta_requireTheBundle() {
+        TaskGenerateJsDefinitions.Rendered rendered = TaskGenerateJsDefinitions
+                .render(List.of(), List.of(ImportMetaEvent.class), true);
+
+        assertEquals(
+                Set.of(BundledEventData.getFunctionId(
+                        "import.meta.env.DEV && event.isTrusted")),
+                rendered.requiringBundle());
+        assertTrue(
+                rendered.functionIds()
+                        .containsKey(BundledEventData
+                                .getFunctionId("event.detail.count + 1")),
+                "the value runs as a string, so it is rendered but not kept on the bundle");
+    }
+
+    @DomEvent(value = "import-meta", filter = "import.meta.env.DEV && event.isTrusted")
+    public static class ImportMetaEvent extends ComponentEvent<Component> {
+        public ImportMetaEvent(Component source, boolean fromClient,
+                @EventData("event.detail.count + 1") int count) {
+            super(source, fromClient);
+        }
+    }
+
+    @Test
+    void findRequiringBundle_decidesPerFunctionAgainstTheGeneratedFile()
+            throws IOException {
+        File generated = new File(
+                FrontendUtils.getFrontendGeneratedFolder(frontendFolder),
+                FrontendUtils.JS_DEFINITIONS_FILE_NAME);
+        List<Class<?>> definitions = List.of(PartlyImportingJs.class);
+
+        assertEquals(definitions,
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        definitions),
+                "no file carries the function that needs the bundle");
+
+        TaskGenerateJsDefinitions.updateJsDefinitions(options, definitions);
+        String carried = Files.readString(generated.toPath());
+        assertEquals(
+                List.of(), TaskGenerateJsDefinitions
+                        .findRequiringBundle(options, definitions),
+                "the file carries both functions");
+
+        Files.writeString(generated.toPath(),
+                carried.replace("return 1;", "return 2;"));
+        assertEquals(List.of(),
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        definitions),
+                "only the function that runs as a string differs");
+
+        Files.writeString(generated.toPath(),
+                carried.replace("import('lit')", "import('lit-html')"));
+        assertEquals(definitions,
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        definitions),
+                "the function that needs the bundle differs");
+
+        assertEquals(List.of(InvalidNameJs.class),
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        List.of(InvalidNameJs.class)),
+                "one that renders nothing is not taken for one that runs as a string");
+    }
+
+    @Test
+    void findFunctionsRunningWithoutBundle_leavesOutWhatNeedsTheBundle()
+            throws NoSuchMethodException {
+        assertEquals(
+                Set.of(JsCall
+                        .functionId(PartlyImportingJs.class.getMethod("one"))),
+                TaskGenerateJsDefinitions.findFunctionsRunningWithoutBundle(
+                        PartlyImportingJs.class));
+    }
+
+    @Test
+    void findFunctionsRunningWithoutBundle_eventType_leavesOutWhatNeedsTheBundle() {
+        // ImportMetaEvent has an import.meta filter and a plain value
+        assertEquals(
+                Set.of(BundledEventData
+                        .getFunctionId("event.detail.count + 1")),
+                TaskGenerateJsDefinitions.findFunctionsRunningWithoutBundle(
+                        ImportMetaEvent.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("importsOnlyTheBuildResolves")
+    void needsBundle_trueForEveryImportTheBrowserCannotLoadAndImportMeta(
+            String expression, boolean expected) {
+        assertEquals(expected,
+                TaskGenerateJsDefinitions.needsBundle(expression), expression);
     }
 
     @Test
