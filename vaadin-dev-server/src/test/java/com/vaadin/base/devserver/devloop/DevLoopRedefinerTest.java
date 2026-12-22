@@ -478,6 +478,62 @@ class DevLoopRedefinerTest {
         }
     }
 
+    @JsDefinition
+    interface ImportingJs extends JsInvokers {
+        @JsExpression("return import('./a.js')")
+        void load();
+    }
+
+    @JsDefinition
+    interface EditedImportingJs extends JsInvokers {
+        @JsExpression("return import('./b.js')")
+        void load();
+    }
+
+    @DomEvent(value = "offset", filter = "import.meta.env.DEV")
+    public static class MetaFilterEvent extends ComponentEvent<Component> {
+        public MetaFilterEvent(Component source, boolean fromClient) {
+            super(source, fromClient);
+        }
+    }
+
+    @DomEvent(value = "offset", filter = "import.meta.env.PROD")
+    public static class EditedMetaFilterEvent
+            extends ComponentEvent<Component> {
+        public EditedMetaFilterEvent(Component source, boolean fromClient) {
+            super(source, fromClient);
+        }
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_leavesOutWhatRunsAsAString() {
+        // The server sends these as strings when the bundle lacks them, so
+        // editing them needs no restart
+        assertEquals(
+                DevLoopRedefiner.frontendDependencies(GreeterJs.class, true),
+                DevLoopRedefiner.frontendDependencies(EditedGreeterJs.class,
+                        true));
+        assertEquals(
+                DevLoopRedefiner.frontendDependencies(OffsetEvent.class, true),
+                DevLoopRedefiner.frontendDependencies(EditedOffsetEvent.class,
+                        true));
+        assertEquals(
+                DevLoopRedefiner.frontendDependencies(OffsetEvent.class, true),
+                DevLoopRedefiner.frontendDependencies(
+                        EditedFilterOffsetEvent.class, true));
+
+        // What only works from the bundle still needs one
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(ImportingJs.class, true),
+                DevLoopRedefiner.frontendDependencies(EditedImportingJs.class,
+                        true));
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(MetaFilterEvent.class,
+                        true),
+                DevLoopRedefiner.frontendDependencies(
+                        EditedMetaFilterEvent.class, true));
+    }
+
     @Test
     void frontendDependencies_seesTheEventDataAndFilterTheBuildBundles() {
         // An @EventData value or a filter the client would compile is
