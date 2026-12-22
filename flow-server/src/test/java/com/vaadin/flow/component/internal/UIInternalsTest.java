@@ -441,10 +441,13 @@ class UIInternalsTest {
         internals.addJavaScriptInvocation(other,
                 new UIInternals.JavaScriptInvocation("aheadOfOther"),
                 InvocationOrder.OWNER_FIRST);
+        internals.addJavaScriptInvocation(owner,
+                new UIInternals.JavaScriptInvocation("inOrder"),
+                InvocationOrder.IN_ORDER);
 
         assertEquals(
                 List.of("aheadOfOther", "other1", "ahead", "secondAhead",
-                        "owner", "other2"),
+                        "owner", "other2", "inOrder"),
                 internals.dumpPendingJavaScriptInvocations().stream()
                         .map(pending -> pending.getInvocation().getExpression())
                         .toList());
