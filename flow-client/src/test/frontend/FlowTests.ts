@@ -1097,7 +1097,12 @@ describe('Flow', () => {
       it(`should return to the active entry while a ${name} navigation is postponed and stay there on cancel`, async () => {
         const { container, navigation, targetUrl, historyLength } = await navigateInHistory(delta, activeFirst);
 
-        await postpone(container);
+        container.serverPaused();
+        // Busy until the browser is back on the active entry
+        expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.true;
+        await waitForUrl(activeUrl);
+        await settle();
+        expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.false;
         container.serverConnected(true);
         expect((await navigationResult(navigation)).cancel).to.be.true;
         expect(window.location.pathname).to.equal(activeUrl);

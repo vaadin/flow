@@ -364,10 +364,14 @@ export class Flow {
   }
 
   loadingFinished() {
-    // Make Testbench know that server request has finished
+    this.reportIdle();
+    $wnd.Vaadin.connectionState.loadingFinished();
+  }
+
+  // Make Testbench know that server request has finished
+  private reportIdle() {
     this.isActive = false;
     notifyActivityChanged();
-    $wnd.Vaadin.connectionState.loadingFinished();
   }
 
   private addNavigationTriggerListener() {
@@ -483,6 +487,7 @@ export class Flow {
       this.traversal = undefined;
       // Resolves when the browser is back on the entry of the active view
       let returned: Promise<void> | undefined;
+      let returning = false;
       let connected = false;
       return new Promise((resolve) => {
         this.loadingStarted();
@@ -496,8 +501,8 @@ export class Flow {
             // that the server makes in the same round trip wait until the
             // browser is there.
             holdHistoryCalls();
-            // serverPaused reported Flow idle; stay active until the view is
-            // shown, so that readiness checks do not pass during the move
+            // serverPaused may have reported Flow idle; stay active until the
+            // view is shown, so that readiness checks do not pass during the move
             this.isActive = true;
             const moved = cancel ? returned : returned.then(() => this.traverseTo(traversal?.to));
             moved.then(() => {
@@ -519,13 +524,24 @@ export class Flow {
           // navigation that this one replaced and answers for both
           const stepsBack = !returned && traversal ? this.stepsBack(traversal, targetUrl) : 0;
           if (stepsBack !== 0) {
+            const paused = this.container.serverPaused;
+            returning = true;
             returned = this.traverse(stepsBack).then(() => {
-              if (!connected) {
+              returning = false;
+              // Unless the server answered or a newer navigation took over
+              if (!connected && this.container.serverPaused === paused) {
                 releaseHistoryCalls();
+                this.reportIdle();
               }
             });
           }
-          this.loadingFinished();
+          if (returning) {
+            // Stay active until the browser is back on the entry of the
+            // active view, so that readiness checks do not pass during the move
+            $wnd.Vaadin.connectionState.loadingFinished();
+          } else {
+            this.loadingFinished();
+          }
         };
 
         if (this.isUiTerminated()) {
