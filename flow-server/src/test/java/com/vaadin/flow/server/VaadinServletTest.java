@@ -1,17 +1,10 @@
 /*
- * Copyright 2000-2026 Vaadin Ltd.
+ * Copyright (C) 2000-2026 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License"); you may not
- * use this file except in compliance with the License. You may obtain a copy of
- * the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
- * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
- * License for the specific language governing permissions and limitations under
- * the License.
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 package com.vaadin.flow.server;
 
@@ -20,19 +13,27 @@ import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import net.jcip.annotations.NotThreadSafe;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.di.Lookup;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.ApplicationClassLoaderAccess;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.VaadinContextInitializer;
+import com.vaadin.pro.licensechecker.BuildType;
+import com.vaadin.pro.licensechecker.LicenseChecker;
+import com.vaadin.pro.licensechecker.LicenseException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,6 +44,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @NotThreadSafe
 class VaadinServletTest {
+
+    private MockedStatic<LicenseChecker> licenseChecker;
+    private final DeploymentConfiguration configuration = Mockito
+            .mock(DeploymentConfiguration.class);
+
+    @BeforeEach
+    void setup() {
+        licenseChecker = Mockito.mockStatic(LicenseChecker.class);
+        Mockito.when(configuration.getInitParameters())
+                .thenReturn(new Properties());
+    }
+
+    @AfterEach
+    void cleanup() {
+        licenseChecker.close();
+    }
 
     @Test
     void testGetLastPathParameter() {
@@ -106,7 +123,7 @@ class VaadinServletTest {
 
     @Test
     void init_passDifferentConfigInstance_throws() throws ServletException {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
 
         ServletConfig config = mockConfig();
         servlet.init(config);
@@ -140,7 +157,11 @@ class VaadinServletTest {
             @Override
             protected VaadinServletService createServletService()
                     throws ServletException, ServiceException {
-                return Mockito.mock(VaadinServletService.class);
+                VaadinServletService service = Mockito
+                        .mock(VaadinServletService.class);
+                Mockito.when(service.getDeploymentConfiguration())
+                        .thenReturn(configuration);
+                return service;
             }
 
             @Override
@@ -178,8 +199,12 @@ class VaadinServletTest {
                 @Override
                 protected VaadinServletService createServletService()
                         throws ServletException, ServiceException {
-                    VaadinService.setCurrent(Mockito.mock(VaadinService.class));
-                    return Mockito.mock(VaadinServletService.class);
+                    VaadinServletService service = Mockito
+                            .mock(VaadinServletService.class);
+                    VaadinService.setCurrent(service);
+                    Mockito.when(service.getDeploymentConfiguration())
+                            .thenReturn(configuration);
+                    return service;
                 }
 
                 @Override
@@ -232,7 +257,7 @@ class VaadinServletTest {
 
     @Test
     void init_appClassLoaderIsSet() throws ServletException {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
 
         ServletConfig config = mockConfig();
         ServletContext servletContext = config.getServletContext();
@@ -252,7 +277,7 @@ class VaadinServletTest {
 
     @Test
     void init_contextInitializationIsExecuted() throws ServletException {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
 
         ServletConfig config = mockConfig();
         ServletContext servletContext = config.getServletContext();
@@ -275,7 +300,7 @@ class VaadinServletTest {
     @Test
     void init_initIsCalledAfterDestroy_passDifferentConfigInstance_servletIsInitialized()
             throws ServletException {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
 
         ServletConfig config = mockConfig();
 
@@ -293,7 +318,7 @@ class VaadinServletTest {
     @Test
     void destroy_servletIsInitializedBeforeDestroy_servletConfigIsNullAfterDestroy()
             throws ServletException {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
 
         ServletConfig config = mockConfig();
 
@@ -306,7 +331,7 @@ class VaadinServletTest {
 
     @Test
     void createStaticFileHandler_delegateToStaticFileHandlerFactory() {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
         VaadinService service = Mockito.mock(VaadinService.class);
         VaadinContext context = Mockito.mock(VaadinContext.class);
         Mockito.when(service.getContext()).thenReturn(context);
@@ -332,6 +357,8 @@ class VaadinServletTest {
     void destroy_servletConfigAvailableInServbiceDestroy()
             throws ServletException {
         VaadinServletService service = Mockito.mock(VaadinServletService.class);
+        Mockito.when(service.getDeploymentConfiguration())
+                .thenReturn(configuration);
         VaadinServlet servlet = new VaadinServlet() {
             @Override
             public VaadinServletService getService() {
@@ -354,11 +381,76 @@ class VaadinServletTest {
         assertSame(config, configDuringDestroy.get());
     }
 
+    @Test
+    void checkLicense_devMode_licenseIsChecked() throws ServletException {
+        Mockito.when(configuration.isProductionMode()).thenReturn(false);
+        triggerLicenseChecking();
+        licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
+                Version.getFullVersion(), BuildType.DEVELOPMENT));
+    }
+
+    @Test
+    void checkLicense_devMode_invalidLicense_initFails() {
+        Mockito.when(configuration.isProductionMode()).thenReturn(false);
+        LicenseException licenseException = new LicenseException(
+                "Invalid license");
+        licenseChecker
+                .when(() -> LicenseChecker.checkLicense("flow",
+                        Version.getFullVersion(), BuildType.DEVELOPMENT))
+                .thenThrow(licenseException);
+
+        LicenseException exception = assertThrows(LicenseException.class,
+                this::triggerLicenseChecking);
+        assertSame(licenseException, exception);
+    }
+
+    @Test
+    void checkLicense_productionMode_licenseNotChecked()
+            throws ServletException {
+        Mockito.when(configuration.isProductionMode()).thenReturn(true);
+        triggerLicenseChecking();
+        licenseChecker.verifyNoInteractions();
+    }
+
     private ServletConfig mockConfig() {
         ServletConfig config = Mockito.mock(ServletConfig.class);
         ServletContext context = Mockito.mock(ServletContext.class);
         Mockito.when(config.getServletContext()).thenReturn(context);
         return config;
+    }
+
+    private void triggerLicenseChecking() throws ServletException {
+        VaadinServlet vaadinServlet = new VaadinServletWithConfiguration() {
+            @Override
+            protected VaadinServletService createServletService() {
+                VaadinServletService service = Mockito
+                        .mock(VaadinServletService.class);
+                Mockito.when(service.getDeploymentConfiguration())
+                        .thenReturn(configuration);
+                return service;
+            }
+
+            @Override
+            protected StaticFileHandler createStaticFileHandler(
+                    VaadinService vaadinService) {
+                return Mockito.mock(StaticFileHandler.class);
+            }
+        };
+
+        ServletConfig config = mockConfig();
+
+        ServletContext servletContext = config.getServletContext();
+        Mockito.when(servletContext.getAttribute(Lookup.class.getName()))
+                .thenReturn(Mockito.mock(Lookup.class));
+
+        vaadinServlet.init(config);
+    }
+
+    private class VaadinServletWithConfiguration extends VaadinServlet {
+        @Override
+        protected DeploymentConfiguration createDeploymentConfiguration() {
+            return configuration;
+        }
     }
 
     private HttpServletRequest createRequest(

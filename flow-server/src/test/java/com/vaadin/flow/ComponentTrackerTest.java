@@ -1,17 +1,10 @@
 /*
- * Copyright 2000-2026 Vaadin Ltd.
+ * Copyright (C) 2000-2026 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License"); you may not
- * use this file except in compliance with the License. You may obtain a copy of
- * the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
- * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
- * License for the specific language governing permissions and limitations under
- * the License.
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 package com.vaadin.flow;
 
@@ -74,7 +67,7 @@ class ComponentTrackerTest {
         Component1 c1 = new Component1();
         Component c2;
         c2 = new Component1();
-        int c1Line = 74;
+        int c1Line = 67;
 
         assertCreateLocation(c1, c1Line, getClass().getName());
         assertCreateLocation(c2, c1Line + 2, getClass().getName());
@@ -88,7 +81,7 @@ class ComponentTrackerTest {
 
         Layout layout = new Layout(c1);
 
-        int c1Line = 85;
+        int c1Line = 78;
 
         assertCreateLocation(c1, c1Line, getClass().getName());
 
@@ -110,7 +103,7 @@ class ComponentTrackerTest {
         Component c2 = new Component1();
         Component c3 = new Component1();
 
-        int c1Line = 109;
+        int c1Line = 102;
         assertCreateLocation(c1, c1Line, getClass().getName());
 
         ComponentTracker.refreshLocation(ComponentTracker.findCreate(c1), 3);
@@ -182,8 +175,8 @@ class ComponentTrackerTest {
     void componentsHaveDifferentOrdinalWhenCreatedInSameLine() {
         var components = new Component[] { new Component1(), new Component1() };
         new Layout(components);
-        assertCreateLocation(components[0], 183, getClass().getName());
-        assertCreateLocation(components[1], 183, getClass().getName());
+        assertCreateLocation(components[0], 176, getClass().getName());
+        assertCreateLocation(components[1], 176, getClass().getName());
         assertCreateLocationOrdinalValueLower(components[0], components[1]);
         assertAttachLocationOrdinalValueLower(components[0], components[1]);
     }

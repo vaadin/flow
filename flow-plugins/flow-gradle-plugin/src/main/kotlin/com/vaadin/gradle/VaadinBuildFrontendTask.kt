@@ -1,17 +1,10 @@
-/**
- *    Copyright 2000-2026 Vaadin Ltd
+/*
+ * Copyright (C) 2000-2026 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 package com.vaadin.flow.gradle
 
@@ -91,6 +84,10 @@ public abstract class VaadinBuildFrontendTask : DefaultTask() {
                 BuildFrontendUtil.propagateBuildInfo(adapter.get())
             }
 
+            // Validate before any other work: the frontend build also validates
+            // the license, but it is skipped when an existing bundle is used
+            BuildFrontendUtil.validateProductionLicense()
+
             val options = Options(null, adapter.get().classFinder, config.npmFolder.get())
                 .withFrontendDirectory(BuildFrontendUtil.getFrontendDirectory(adapter.get()))
                 .withFrontendGeneratedFolder(config.generatedTsFolder.get())
@@ -131,6 +128,11 @@ public abstract class VaadinBuildFrontendTask : DefaultTask() {
                     ), false
                 )
             } catch (e: MissingLicenseKeyException) {
+                // Commercial banner builds are not supported: this Vaadin
+                // version always requires a license and
+                // isCommercialBannerEnabled() always returns false, so
+                // validateLicenses never throws this exception. The handling
+                // is kept in case the banner feature is restored.
                 logger.info(e.message)
                 Pair(true, true)
             }
