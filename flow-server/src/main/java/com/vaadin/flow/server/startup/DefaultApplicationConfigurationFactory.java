@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
 import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Component;
 import org.slf4j.Logger;
@@ -36,9 +37,12 @@ import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.AbstractPropertyConfiguration;
+import com.vaadin.flow.server.BuildTimeProperties;
+import com.vaadin.flow.server.BuildTimeProperties.BuildValues;
 import com.vaadin.flow.server.VaadinContext;
 
 import static com.vaadin.flow.internal.FrontendUtils.TOKEN_FILE;
+import static com.vaadin.flow.server.Constants.VAADIN_PREFIX;
 import static com.vaadin.flow.server.Constants.VAADIN_SERVLET_RESOURCES;
 import static com.vaadin.flow.server.InitParameters.APPLICATION_PARAMETER_DEVMODE_ENABLE_SERIALIZE_SESSION;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE;
@@ -101,6 +105,7 @@ public class DefaultApplicationConfigurationFactory
             props.put(name, context.getContextParameter(name));
         }
         JsonNode buildInfo = null;
+        Map<String, String> buildInfoParameters = Map.of();
         try {
             String content = getTokenFileContent(props::get);
             if (content == null) {
@@ -108,12 +113,44 @@ public class DefaultApplicationConfigurationFactory
             }
             buildInfo = content == null ? null : JacksonUtils.readTree(content);
             if (buildInfo != null) {
-                props.putAll(getConfigParametersUsingTokenData(buildInfo));
+                buildInfoParameters = getConfigParametersUsingTokenData(
+                        buildInfo);
+                props.putAll(buildInfoParameters);
             }
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+        BuildValues buildValues = BuildTimeProperties
+                .getBuildValues(buildInfoParameters);
+        context.setAttribute(BuildValues.class, buildValues);
+        props.putAll(BuildTimeProperties.check(buildInfoParameters,
+                name -> getRuntimeValue(context, name)));
         return doCreate(context, props);
+    }
+
+    /**
+     * Gets the value set at runtime for a build-time property that the runtime
+     * must not change, such as {@code productionMode}.
+     * <p>
+     * The value is checked against the value in the build info file before the
+     * configuration is created, see {@link BuildTimeProperties}. The default
+     * implementation reads the {@code vaadin.}-prefixed system property, then
+     * the context parameter, and then the context parameter with the name in
+     * lower case. Integrations override it to also read their own
+     * configuration.
+     *
+     * @param context
+     *            the Vaadin context, not {@code null}
+     * @param name
+     *            the property name, without the {@code vaadin.} prefix, not
+     *            {@code null}
+     * @return the value set at runtime, or {@code null} if it is not set
+     */
+    protected @Nullable String getRuntimeValue(VaadinContext context,
+            String name) {
+        return BuildTimeProperties.getRuntimeValue(
+                System.getProperty(VAADIN_PREFIX + name),
+                context::getContextParameter, name);
     }
 
     /**

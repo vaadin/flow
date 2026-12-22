@@ -39,6 +39,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.VaadinService;
 
 /**
@@ -247,6 +248,53 @@ public final class BundleUtils {
     }
 
     /**
+     * Checks that the production bundle carries the functions that the given
+     * class declares JavaScript for, as the Content Security Policy mode
+     * requires.
+     * <p>
+     * With the mode {@link ContentSecurityPolicyMode#WARN WARN} or
+     * {@link ContentSecurityPolicyMode#STRICT STRICT}, the browser may not
+     * compile a string, so a missing function throws, as
+     * {@link #requireJsFunctionsBundled(Class, Supplier)} does. With the mode
+     * {@link ContentSecurityPolicyMode#OFF OFF}, a missing function is logged
+     * once, as {@link #checkJsFunctionsBundled(Class, Supplier)} does, unless
+     * the JavaScript can run without the bundle. The server then sends it as a
+     * string instead.
+     * <p>
+     * Checks only in production mode with a bundle whose stats list the
+     * functions it registers.
+     *
+     * @param declaringType
+     *            the JavaScript definition or event type that declares the
+     *            functions, not <code>null</code>
+     * @param functionIds
+     *            the identifiers of the functions that the class declares,
+     *            asked for only when the class is checked, not
+     *            <code>null</code>
+     * @param runsWithoutBundle
+     *            whether the JavaScript of the class can be sent as a string
+     *            when the bundle lacks it
+     * @throws IllegalStateException
+     *             with the mode {@link ContentSecurityPolicyMode#WARN WARN} or
+     *             {@link ContentSecurityPolicyMode#STRICT STRICT}, if the
+     *             bundle lacks a function that the class declares
+     */
+    public static void verifyJsFunctionsBundled(Class<?> declaringType,
+            Supplier<Collection<String>> functionIds,
+            boolean runsWithoutBundle) {
+        DeploymentConfiguration configuration = getCurrentConfiguration();
+        if (configuration == null || !configuration.isProductionMode()) {
+            return;
+        }
+        if (configuration
+                .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
+            requireJsFunctionsBundled(declaringType, functionIds);
+        } else if (!runsWithoutBundle) {
+            checkJsFunctionsBundled(declaringType, functionIds);
+        }
+    }
+
+    /**
      * Throws when the production bundle does not carry a function that the
      * given class declares JavaScript for. The message says which class is
      * missing and how to get it into the bundle, as the error that
@@ -265,6 +313,7 @@ public final class BundleUtils {
      *            <code>null</code>
      * @throws IllegalStateException
      *             if the bundle lacks a function that the class declares
+     * @since 25.5
      */
     public static void requireJsFunctionsBundled(Class<?> declaringType,
             Supplier<Collection<String>> functionIds) {
@@ -289,6 +338,7 @@ public final class BundleUtils {
      *            the identifier of the function, not <code>null</code>
      * @throws IllegalStateException
      *             if the bundle lacks the function
+     * @since 25.5
      */
     public static void requireJsFunctionBundled(Class<?> declaringType,
             String functionId) {
@@ -307,11 +357,14 @@ public final class BundleUtils {
     }
 
     private static boolean isProductionMode() {
+        DeploymentConfiguration configuration = getCurrentConfiguration();
+        return configuration != null && configuration.isProductionMode();
+    }
+
+    private static @Nullable DeploymentConfiguration getCurrentConfiguration() {
         VaadinService service = VaadinService.getCurrent();
         // A service mocked for a test may have no configuration
-        DeploymentConfiguration configuration = service == null ? null
-                : service.getDeploymentConfiguration();
-        return configuration != null && configuration.isProductionMode();
+        return service == null ? null : service.getDeploymentConfiguration();
     }
 
     /**
@@ -346,6 +399,7 @@ public final class BundleUtils {
      * @return <code>true</code> if the stats list the functions the bundle
      *         registers and the function is not among them, <code>false</code>
      *         otherwise
+     * @since 25.5
      */
     public static boolean lacksJsFunction(String functionId) {
         Set<String> bundledIds = loadBundledJsFunctionIds().ids();

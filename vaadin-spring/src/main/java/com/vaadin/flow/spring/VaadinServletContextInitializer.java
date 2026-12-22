@@ -546,24 +546,7 @@ public class VaadinServletContextInitializer
             devModeHandlerManager = lookup.lookup(DevModeHandlerManager.class);
             if (devModeHandlerManager == null) {
                 throw new RuntimeException(
-                        """
-                                'vaadin-dev-server' not found.
-                                You might be missing a dependency:
-
-                                Maven:
-                                    <dependency>
-                                        <groupId>com.vaadin</groupId>
-                                        <artifactId>vaadin-dev</artifactId>
-                                        <optional>true</optional>
-                                    </dependency>
-
-                                Gradle:
-                                    dependencies {
-                                        developmentOnly('com.vaadin:vaadin-dev')
-                                    }
-
-                                See https://vaadin.com/docs/latest/flow/configuration/development-mode#development-mode for more details.
-                                """);
+                        DevModeHandlerManager.DEV_MODE_NOT_AVAILABLE_MESSAGE);
             }
             if (devModeHandlerManager.getDevModeHandler() != null) {
                 /*

@@ -268,9 +268,12 @@ string in `flow-client`, because a Content Security Policy without
 `unsafe-eval` blocks both. The forbiddenapis signatures in
 `forbidden-apis/string-javascript.txt` report the server APIs, and the ESLint
 rules `no-eval` and `@typescript-eslint/no-implied-eval` report `eval` and
-`new Function`. Only the code that keeps a string API working suppresses them,
-with `@SuppressForbidden` or an inline disable comment that names that API. A
-new API that takes JavaScript as a string gets a signature in the same file.
+`new Function`. Only two kinds of code suppress them, with
+`@SuppressForbidden` or an inline disable comment that names the reason: code
+that keeps a string API working, and code that sends or runs declared
+JavaScript that the bundle lacks while the Content Security Policy mode is
+`off`. A new API that takes JavaScript as a string gets a signature in the
+same file.
 
 Never build JSON by string concatenation. Use Jackson for construction.
 
@@ -283,10 +286,12 @@ string, and prefer TypeScript for new files. See
 `guidelines/browser-integration.md` for which of the three homes to use.
 
 Prefer declared JavaScript — an interface annotated with `@JsDefinition` —
-over an expression string for new framework code. It runs under a content
-security policy without `unsafe-eval`, sends no JavaScript code over the wire
-at runtime, since the code ships in the frontend bundle, and keeps Java names
-off the wire. See `guidelines/wire-protocol.md`.
+over an expression string for new framework code. Framework definitions are
+always in the frontend bundle. So they run under a content security policy
+without `unsafe-eval` and send no JavaScript code over the wire at runtime.
+They also keep Java names off the wire. With the Content Security Policy mode
+`off`, an application definition the bundle lacks is sent as code. See
+`guidelines/wire-protocol.md`.
 
 Keep client-side global state and helper functions under `window.Vaadin.Flow`,
 unless only `@JsDefinitionImport` definitions use them: such a module exports

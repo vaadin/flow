@@ -49,6 +49,7 @@ import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 import java.util.stream.Stream;
 
+import org.apache.commons.lang3.SerializationUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -68,6 +69,7 @@ import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.dom.impl.BasicElementStateProvider;
 import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration.InitializerJs;
+import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.NullOwner;
 import com.vaadin.flow.internal.StateNode;
@@ -2983,6 +2985,36 @@ class ElementTest extends AbstractNodeTest {
         @JsExpression("console.log(event);")
         @JsFunctionParameterNames("event")
         JsFunction logEvent();
+
+        @JsExpression("this.options = $0;")
+        JsFunction setOptions(JsonNode options);
+    }
+
+    @Test
+    void addJsInitializer_snippetInJsonArgument_sentAsFunctionAfterSessionSerialization() {
+        // An add-on puts the functions of its options into the JSON it
+        // initializes the element with, and the initializer runs again on
+        // each attach, also after the session was serialized
+        InitializerSnippetsJs snippets = JsSnippets
+                .of(InitializerSnippetsJs.class);
+        ObjectNode options = JacksonUtils.createObjectNode();
+        options.putPOJO("onShow", snippets.toggleClass("visible"));
+        JsFunction initializer = snippets.setOptions(options);
+        Element element = ElementFactory.createDiv();
+        element.addJsInitializer(initializer);
+
+        Element copy = SerializationUtils.roundtrip(element);
+        UI ui = new MockUI();
+        ui.getElement().appendChild(copy);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        JavaScriptInvocation invocation = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().get(0).getInvocation();
+        JsonNode sent = JacksonCodec
+                .encodeWithTypeInfo(invocation.getParameters().get(1));
+        assertEquals(JacksonCodec.encodeWithTypeInfo(initializer), sent);
+        assertTrue(sent.get("@v-fn").get("captures").get(0).get("onShow")
+                .has("@v-fn"));
     }
 
     private static void assertInitializerCall(String methodName,

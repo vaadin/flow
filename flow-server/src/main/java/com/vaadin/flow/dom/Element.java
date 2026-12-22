@@ -1971,12 +1971,20 @@ public class Element extends Node<Element> {
      *            Jackson for JSON serialization are supported. Special cases:
      *            {@link Element} instances (will be sent as DOM element
      *            references to the browser if attached when invoked, or as
-     *            <code>null</code> if not attached). A <code>null</code> array
-     *            is treated as no arguments.
+     *            <code>null</code> if not attached). A snippet declared by a
+     *            {@link JsSnippets} interface, also inside a JSON tree, a map,
+     *            a list or a bean, is sent as a callable JavaScript function.
+     *            If the session is serialized before the call is sent, a JSON
+     *            tree inside a bean loses its snippets. A <code>null</code>
+     *            array is treated as no arguments.
      * @return a pending result that can be used to get a return value from the
      *         execution
      * @see #executeJs(Class)
      * @since 25.0
+     * @throws IllegalArgumentException
+     *             if an argument has a type that can not be sent to the
+     *             browser, such as a {@link JsFunction} with a body inside a
+     *             map
      */
     public PendingJavaScriptResult callJsFunction(String functionName,
             @Nullable Object @Nullable... arguments) {
@@ -2039,6 +2047,12 @@ public class Element extends Node<Element> {
      * <li>{@link BaseJsonNode} (sent as-is without additional wrapping)
      * <li>{@link JsFunction} (manifested as a callable JavaScript function with
      * its captured parameters pre-bound)
+     * <li>A snippet declared by a {@link JsSnippets} interface, also inside a
+     * JSON tree, a map, a list or a bean (manifested as a callable JavaScript
+     * function). A {@link JsFunction} with a body is only supported as a
+     * parameter of its own, not inside one of these. If the session is
+     * serialized before the call is sent, a JSON tree inside a bean loses its
+     * snippets.
      * </ul>
      * Note that the parameter variables can only be used in contexts where a
      * JavaScript variable can be used. You should for instance do
@@ -2064,6 +2078,10 @@ public class Element extends Node<Element> {
      *         the expression
      * @see #executeJs(Class)
      * @since 25.0
+     * @throws IllegalArgumentException
+     *             if a parameter has a type that can not be sent to the
+     *             browser, such as a {@link JsFunction} with a body inside a
+     *             map
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
      *             Security Policy mode, unless the string is declared in an

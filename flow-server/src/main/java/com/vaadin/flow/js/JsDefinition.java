@@ -77,14 +77,16 @@ import com.vaadin.flow.dom.JsFunction;
  * In production mode with the Content Security Policy mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, some calls
  * still work when the bundle lacks their JavaScript. Their JavaScript is then
- * sent as a string, as {@link Element#executeJs(String, Object...)} sends one.
- * This applies to an interface that extends {@link JsInvokers}. None of the
+ * sent as a string, as {@link Element#executeJs(String, Object...)} or
+ * {@link JsFunction#of(String, Object...)} sends one. This applies to an
+ * interface that extends {@link JsInvokers} or {@link JsSnippets}. None of the
  * interfaces that declare its methods, inherited ones included, may have a
  * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
- * bundle. The browser does not transpile the string. A dynamic
- * <code>import()</code> in it must use a URL the browser can load, such as an
- * absolute path, marked with <code>/* &#64;vite-ignore *&#47;</code> so that
- * the build leaves it alone when the definition is bundled:
+ * bundle, and so does every call of an interface that extends
+ * {@link JsModuleInvokers}. The browser does not transpile the string. A
+ * dynamic <code>import()</code> in it must use a URL the browser can load, such
+ * as an absolute path, marked with <code>/* &#64;vite-ignore *&#47;</code> so
+ * that the build leaves it alone when the definition is bundled:
  * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. A
  * <code>./</code> path or a package name fails, since only the build resolves
  * those.
