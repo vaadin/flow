@@ -45,6 +45,7 @@ import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
@@ -659,6 +660,24 @@ class DevLoopRedefinerTest {
                 .frontendDependencies(PlainFallbacks.class, true));
         assertEquals("jsstringfallback", DevLoopRedefiner
                 .frontendDependencies(EditedPlainFallbacks.class, true));
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface ElementMethodFallbacks extends JsInvokers {
+        void blur();
+    }
+
+    @Test
+    void frontendDependencies_fallbackMethodWithoutExpression_fingerprintedByWhatItRuns()
+            throws NoSuchMethodException {
+        // Such a method calls the element method of its name
+        assertEquals("jsdefinition:"
+                + JsStringFallbacks.functionId(ElementMethodFallbacks.class,
+                        ElementMethodFallbacks.class.getMethod("blur"))
+                + ";jsstringfallback",
+                DevLoopRedefiner.frontendDependencies(
+                        ElementMethodFallbacks.class, false));
     }
 
     @Test
