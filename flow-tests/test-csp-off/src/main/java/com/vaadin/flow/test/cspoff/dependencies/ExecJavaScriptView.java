@@ -18,8 +18,11 @@ package com.vaadin.flow.test.cspoff.dependencies;
 import java.io.Serializable;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.component.ClientCallable;
 import com.vaadin.flow.component.UI;
@@ -37,6 +40,11 @@ import com.vaadin.flow.test.cspoff.AbstractDivView;
 
 @Route("exec-java-script")
 public class ExecJavaScriptView extends AbstractDivView {
+
+    static final String RESERVED_KEYS_JSON = """
+            {"node":{"@v-node":1},"fn":{"@v-fn":{"x":1}},\
+            "ret":{"@v-return":[1,0]},"nested":[{"@@v-node":1}],\
+            "deep":{"a":[{"b":{"@v-node":2}}]}}""";
 
     @Override
     protected void onShow() {
@@ -328,6 +336,25 @@ public class ExecJavaScriptView extends AbstractDivView {
                         value -> addCallResult("resolved: " + value),
                         error -> addCallResult("failed")));
 
+        // User data with the keys the internal data types are encoded with,
+        // which the browser should receive as plain data
+        NativeButton reservedKeysButton = createButton(
+                "JSON with reserved keys", "reservedKeysButton", e -> {
+                    Map<String, Object> map = new LinkedHashMap<>();
+                    map.put("@v-node", 1);
+                    map.put("@@v-fn", "text");
+                    getElement().executeJs(StringifyJs.class)
+                            .stringify(
+                                    JacksonUtils.readTree(RESERVED_KEYS_JSON),
+                                    map)
+                            .then(String.class, json -> {
+                                Div result = new Div();
+                                result.setId("reservedKeysResult");
+                                result.setText(json);
+                                add(result);
+                            });
+                });
+
         add(callTarget);
 
         add(alertButton, focusButton, swapText, logButton, createElementButton,
@@ -338,7 +365,7 @@ public class ExecJavaScriptView extends AbstractDivView {
                 clientCallableNestedButton, returnBeanButton2,
                 returnListButton2, returnNestedButton2, returnIntegerListButton,
                 variadicButton, variadicNoArgumentsButton, callFunctionButton,
-                callOnPropertyButton, callMissingButton);
+                callOnPropertyButton, callMissingButton, reservedKeysButton);
     }
 
     private void addCallResult(String value) {
@@ -364,6 +391,18 @@ public class ExecJavaScriptView extends AbstractDivView {
 
         @JsExpression("return [$0, ...$1].join('-')")
         PendingJavaScriptResult join(String first, Object... rest);
+    }
+
+    /**
+     * Turns what it is called with back into JSON, so that what the browser
+     * received of a call is what the server reads back.
+     */
+    @JsDefinition
+    public interface StringifyJs extends JsInvokers {
+
+        @JsExpression("return JSON.stringify([$0, $1])")
+        PendingJavaScriptResult stringify(JsonNode json,
+                Map<String, Object> map);
     }
 
     private void testBeanSerialization() {

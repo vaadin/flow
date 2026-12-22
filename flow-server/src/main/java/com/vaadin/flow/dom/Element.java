@@ -1971,12 +1971,20 @@ public class Element extends Node<Element> {
      *            Jackson for JSON serialization are supported. Special cases:
      *            {@link Element} instances (will be sent as DOM element
      *            references to the browser if attached when invoked, or as
-     *            <code>null</code> if not attached). A <code>null</code> array
-     *            is treated as no arguments.
+     *            <code>null</code> if not attached). A snippet declared by a
+     *            {@link JsSnippets} interface, also inside a JSON tree, a map,
+     *            a list or a bean, is sent as a callable JavaScript function.
+     *            If the session is serialized before the call is sent, a JSON
+     *            tree inside a bean loses its snippets. A <code>null</code>
+     *            array is treated as no arguments.
      * @return a pending result that can be used to get a return value from the
      *         execution
      * @see #executeJs(Class)
      * @since 25.0
+     * @throws IllegalArgumentException
+     *             if an argument has a type that can not be sent to the
+     *             browser, such as a {@link JsFunction} with a body inside a
+     *             map
      */
     public PendingJavaScriptResult callJsFunction(String functionName,
             @Nullable Object @Nullable... arguments) {
@@ -2039,6 +2047,12 @@ public class Element extends Node<Element> {
      * <li>{@link BaseJsonNode} (sent as-is without additional wrapping)
      * <li>{@link JsFunction} (manifested as a callable JavaScript function with
      * its captured parameters pre-bound)
+     * <li>A snippet declared by a {@link JsSnippets} interface, also inside a
+     * JSON tree, a map, a list or a bean (manifested as a callable JavaScript
+     * function). A {@link JsFunction} with a body is only supported as a
+     * parameter of its own, not inside one of these. If the session is
+     * serialized before the call is sent, a JSON tree inside a bean loses its
+     * snippets.
      * </ul>
      * Note that the parameter variables can only be used in contexts where a
      * JavaScript variable can be used. You should for instance do
@@ -2064,6 +2078,10 @@ public class Element extends Node<Element> {
      *         the expression
      * @see #executeJs(Class)
      * @since 25.0
+     * @throws IllegalArgumentException
+     *             if a parameter has a type that can not be sent to the
+     *             browser, such as a {@link JsFunction} with a body inside a
+     *             map
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
      *             Security Policy mode, unless the string is declared in an
@@ -2136,7 +2154,9 @@ public class Element extends Node<Element> {
      * <code>unsafe-eval</code>, and what declared the JavaScript in Java is not
      * sent to a production browser either. A method without
      * {@link JsExpression} is the exception: the JavaScript it runs is a call
-     * of the method of the same name, so that name is in the bundle.
+     * of the method of the same name, so that name is in the bundle. When the
+     * bundle lacks the JavaScript, it may be sent as a string instead, as
+     * described for {@link JsDefinition}.
      * <p>
      * The scheduled invocation carries the call as a {@link JsCall}, so a
      * driver of the client side that can not run JavaScript can recognize it,
@@ -2173,6 +2193,13 @@ public class Element extends Node<Element> {
      *             <code>PendingJavaScriptResult</code>, has a method that
      *             declares no JavaScript, or has a method annotated with
      *             {@link OptionalElement}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -2336,6 +2363,14 @@ public class Element extends Node<Element> {
      *         on the client
      * @throws IllegalArgumentException
      *             if the initializer declares runtime arguments
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of a
+     *             snippet in the initializer, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @since 25.4
      */
     public Registration addJsInitializer(JsFunction initializer) {
@@ -2354,6 +2389,7 @@ public class Element extends Node<Element> {
                     + " and pass the values it needs as arguments of the"
                     + " snippet method or as captures.");
         }
+        JsDefinitionProxy.requireSnippetsBundled(initializer);
         return new ElementJsInitializerRegistration(getNode(), initializer);
     }
 

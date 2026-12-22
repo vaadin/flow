@@ -70,8 +70,7 @@ public interface ClickNotifier<T extends Component> extends Serializable {
             return ComponentUtil.addListener((Component) this, ClickEvent.class,
                     (ComponentEventListener) listener,
                     d -> d.setFilterExpression(
-                            JsSnippets.of(ClickFiltersJs.class)
-                                    .isClickCountBetween(2, 2)));
+                            DomEventFilter.isClickCountBetween(2, 2)));
         } else {
             throw new IllegalStateException(String.format(
                     "The class '%s' doesn't extend '%s'. "
@@ -96,8 +95,7 @@ public interface ClickNotifier<T extends Component> extends Serializable {
             return ComponentUtil.addListener((Component) this, ClickEvent.class,
                     (ComponentEventListener) listener,
                     d -> d.setFilterExpression(
-                            JsSnippets.of(ClickFiltersJs.class)
-                                    .isClickCountBetween(0, 1)));
+                            DomEventFilter.isClickCountBetween(0, 1)));
         } else {
             throw new IllegalStateException(String.format(
                     "The class '%s' doesn't extend '%s'. "
@@ -163,14 +161,16 @@ public interface ClickNotifier<T extends Component> extends Serializable {
     }
 
     /**
-     * The click count filters of {@link ClickNotifier}, as JavaScript snippets
-     * for {@link JsSnippets#of(Class)}, so that the browser does not compile
-     * them from a string.
+     * A click count filter, as a JavaScript snippet for
+     * {@link JsSnippets#of(Class)}. {@link ClickNotifier} no longer uses it.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      * 
+     * @deprecated Use {@link DomEventFilter#isClickCountBetween(int, int)}
+     *             instead
      * @since 25.4
      */
+    @Deprecated(forRemoval = true)
     @JsDefinition
     interface ClickFiltersJs extends JsSnippets {
 

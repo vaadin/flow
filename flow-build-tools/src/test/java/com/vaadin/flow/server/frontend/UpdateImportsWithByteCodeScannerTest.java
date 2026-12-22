@@ -21,6 +21,7 @@ import java.net.MalformedURLException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -37,6 +38,7 @@ import com.vaadin.flow.component.dependency.CssImport;
 import com.vaadin.flow.component.dependency.JavaScript;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.page.AppShellConfigurator;
+import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.js.JsDefinition;
@@ -422,6 +424,42 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
 
     }
 
+    @Route("order-1")
+    @JavaScript("./lazy-component-javascript.js")
+    public static class OrderView1 extends Component {
+
+    }
+
+    @Route("order-2")
+    @JavaScript("./lazy-component-javascript.js")
+    public static class OrderView2 extends Component {
+
+    }
+
+    @Route("order-3")
+    @JavaScript("./lazy-component-javascript.js")
+    public static class OrderView3 extends Component {
+
+    }
+
+    @Route("order-4")
+    @JavaScript("./lazy-component-javascript.js")
+    public static class OrderView4 extends Component {
+
+    }
+
+    @Route("order-5")
+    @JavaScript("./lazy-component-javascript.js")
+    public static class OrderView5 extends Component {
+
+    }
+
+    @Route("order-6")
+    @JavaScript("./lazy-component-javascript.js")
+    public static class OrderView6 extends Component {
+
+    }
+
     @JsDefinition
     @JsDefinitionImport(from = "./connector.js")
     // Without an extension, as the bundler finds it
@@ -764,5 +802,42 @@ class UpdateImportsWithByteCodeScannerTest extends AbstractUpdateImportsTest {
         }
         assertThat(generatedWebComponentsImports,
                 allOf(matchers.toArray(Matcher[]::new)));
+    }
+
+    @Test
+    void lazyChunksAreLoadedInRouteScanOrder() throws Exception {
+        createExpectedLazyImports();
+
+        List<Class<?>> routes = new ArrayList<>(
+                List.of(OtherView.class, CloneView.class, OrderView1.class,
+                        OrderView2.class, OrderView3.class, OrderView4.class,
+                        OrderView5.class, OrderView6.class));
+        assertEquals(chunkIds(routes), loadOnDemandKeys(routes));
+
+        Collections.reverse(routes);
+        assertEquals(chunkIds(routes), loadOnDemandKeys(routes));
+    }
+
+    private List<String> chunkIds(List<Class<?>> routes) {
+        return routes.stream().map(Class::getName).map(BundleUtils::getChunkId)
+                .toList();
+    }
+
+    private List<String> loadOnDemandKeys(List<Class<?>> routes)
+            throws Exception {
+        ClassFinder classFinder = getClassFinder(
+                routes.toArray(Class<?>[]::new));
+        updater = new UpdateImports(options
+                .withFrontendDependenciesScanner(getScanner(classFinder)));
+        updater.run();
+
+        File flowGeneratedImports = FrontendUtils
+                .getFlowGeneratedImports(frontendDirectory);
+        return updater.getOutput().get(flowGeneratedImports).stream()
+                .map(String::trim)
+                .filter(line -> line.startsWith("if (key === '"))
+                .map(line -> line.substring("if (key === '".length(),
+                        line.indexOf("')")))
+                .toList();
     }
 }

@@ -30,6 +30,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.RuntimeParameterNames;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,20 +46,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SpringConfigurationMetadataTest {
 
     private static final Set<String> UNDOCUMENTED_PARAMETERS = Set.of(
-            // Not read from the Spring environment at runtime, see
-            // https://github.com/vaadin/flow/issues/26161
-            InitParameters.UI_PARAMETER, InitParameters.CI_BUILD,
-            InitParameters.SKIP_DEV_BUNDLE_REBUILD,
-            InitParameters.FORCE_PRODUCTION_BUILD,
-            InitParameters.COMPRESS_BUNDLE,
-            InitParameters.COMMERCIAL_WITH_BANNER,
-            InitParameters.CLEAN_BUILD_FRONTEND_FILES,
-            InitParameters.SERVLET_PARAMETER_JSBUNDLE,
-            InitParameters.SERVLET_PARAMETER_STATISTICS_JSON,
+            // Set from the UI class that encloses the servlet class
+            InitParameters.UI_PARAMETER,
             // Set by test tooling, not by applications
             InitParameters.BROWSERLESS,
-            // Decided by the build, which writes it to the token file
-            InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
             // Spring always provides a MenuAccessControl bean, which is used
             // instead
             InitParameters.MENU_ACCESS_CONTROL,
@@ -113,7 +104,8 @@ class SpringConfigurationMetadataTest {
             documented.addAll(findParametersReading(property));
         }
 
-        Set<String> undocumented = new TreeSet<>(SpringServlet.PROPERTY_NAMES);
+        Set<String> undocumented = new TreeSet<>(
+                RuntimeParameterNames.getAll());
         undocumented.removeAll(UNDOCUMENTED_PARAMETERS);
         undocumented.removeAll(documented);
         assertEquals(Set.of(), undocumented,
@@ -125,7 +117,7 @@ class SpringConfigurationMetadataTest {
         env.getPropertySources().addFirst(
                 new MapPropertySource("test", Map.of(property, "value")));
         Set<String> parameters = new TreeSet<>();
-        for (String parameter : SpringServlet.PROPERTY_NAMES) {
+        for (String parameter : RuntimeParameterNames.getAll()) {
             if (SpringUtil.getVaadinProperty(env, parameter) != null) {
                 parameters.add(parameter);
             }

@@ -30,6 +30,8 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentEvent;
@@ -42,6 +44,7 @@ import com.vaadin.flow.component.internal.BundledEventData;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
@@ -52,8 +55,10 @@ import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.Mode;
+import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.server.startup.ApplicationConfigurationFactory;
 import com.vaadin.flow.theme.Theme;
@@ -484,6 +489,154 @@ class DevLoopRedefinerTest {
                 @EventData("event.clientY") double clientY) {
             super(source, fromClient);
         }
+    }
+
+    @JsDefinition
+    interface ImportingJs extends JsInvokers {
+        @JsExpression("return import('./a.js')")
+        void load();
+    }
+
+    @JsDefinition
+    interface EditedImportingJs extends JsInvokers {
+        @JsExpression("return import('./b.js')")
+        void load();
+    }
+
+    @DomEvent(value = "offset", filter = "import.meta.env.DEV")
+    public static class MetaFilterEvent extends ComponentEvent<Component> {
+        public MetaFilterEvent(Component source, boolean fromClient) {
+            super(source, fromClient);
+        }
+    }
+
+    @DomEvent(value = "offset", filter = "import.meta.env.PROD")
+    public static class EditedMetaFilterEvent
+            extends ComponentEvent<Component> {
+        public EditedMetaFilterEvent(Component source, boolean fromClient) {
+            super(source, fromClient);
+        }
+    }
+
+    @JsDefinition
+    interface PartlyImportingJs extends JsInvokers {
+        @JsExpression("return 1")
+        Object one();
+
+        @JsExpression("return import('./a.js')")
+        Object load();
+    }
+
+    @JsDefinition
+    interface EditedStringPartJs extends JsInvokers {
+        @JsExpression("return 2")
+        Object one();
+
+        @JsExpression("return import('./a.js')")
+        Object load();
+    }
+
+    @JsDefinition
+    interface EditedBundlePartJs extends JsInvokers {
+        @JsExpression("return 1")
+        Object one();
+
+        @JsExpression("return import('./b.js')")
+        Object load();
+    }
+
+    @DomEvent("mixed")
+    public static class MixedEvent extends ComponentEvent<Component> {
+        public MixedEvent(Component source, boolean fromClient,
+                @EventData("event.detail.count + 1") int count, // NOSONAR
+                @EventData("import.meta.env.DEV") boolean dev) { // NOSONAR
+            super(source, fromClient);
+        }
+    }
+
+    @DomEvent("mixed")
+    public static class EditedStringPartEvent
+            extends ComponentEvent<Component> {
+        public EditedStringPartEvent(Component source, boolean fromClient,
+                @EventData("event.detail.count + 2") int count, // NOSONAR
+                @EventData("import.meta.env.DEV") boolean dev) { // NOSONAR
+            super(source, fromClient);
+        }
+    }
+
+    @DomEvent("mixed")
+    public static class EditedBundlePartEvent
+            extends ComponentEvent<Component> {
+        public EditedBundlePartEvent(Component source, boolean fromClient,
+                @EventData("event.detail.count + 1") int count, // NOSONAR
+                @EventData("import.meta.env.PROD") boolean dev) { // NOSONAR
+            super(source, fromClient);
+        }
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_decidesPerFunction() {
+        String definition = DevLoopRedefiner
+                .frontendDependencies(PartlyImportingJs.class, true);
+        assertEquals(definition, DevLoopRedefiner
+                .frontendDependencies(EditedStringPartJs.class, true));
+        assertNotEquals(definition, DevLoopRedefiner
+                .frontendDependencies(EditedBundlePartJs.class, true));
+
+        String event = DevLoopRedefiner.frontendDependencies(MixedEvent.class,
+                true);
+        assertEquals(event, DevLoopRedefiner
+                .frontendDependencies(EditedStringPartEvent.class, true));
+        assertNotEquals(event, DevLoopRedefiner
+                .frontendDependencies(EditedBundlePartEvent.class, true));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "OFF, true", "WARN, false", "STRICT, false" })
+    void isSentAsStringsWhenNotBundled_onlyWithPolicyOff(
+            ContentSecurityPolicyMode mode, boolean expected) {
+        VaadinService service = mock(VaadinService.class);
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
+
+        assertEquals(expected,
+                DevLoopRedefiner.isSentAsStringsWhenNotBundled(service));
+    }
+
+    @Test
+    void isSentAsStringsWhenNotBundled_noService_false() {
+        assertFalse(DevLoopRedefiner.isSentAsStringsWhenNotBundled(null));
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_leavesOutWhatRunsAsAString() {
+        // The server sends these as strings when the bundle lacks them, so
+        // editing them needs no restart
+        assertEquals(
+                DevLoopRedefiner.frontendDependencies(GreeterJs.class, true),
+                DevLoopRedefiner.frontendDependencies(EditedGreeterJs.class,
+                        true));
+        assertEquals(
+                DevLoopRedefiner.frontendDependencies(OffsetEvent.class, true),
+                DevLoopRedefiner.frontendDependencies(EditedOffsetEvent.class,
+                        true));
+        assertEquals(
+                DevLoopRedefiner.frontendDependencies(OffsetEvent.class, true),
+                DevLoopRedefiner.frontendDependencies(
+                        EditedFilterOffsetEvent.class, true));
+
+        // What only works from the bundle still needs one
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(ImportingJs.class, true),
+                DevLoopRedefiner.frontendDependencies(EditedImportingJs.class,
+                        true));
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(MetaFilterEvent.class,
+                        true),
+                DevLoopRedefiner.frontendDependencies(
+                        EditedMetaFilterEvent.class, true));
     }
 
     @Test

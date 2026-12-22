@@ -658,6 +658,26 @@ candidate's version and vendor are read from its own `release` file
 directory name — which is how `jbr-9` used to outrank `jbr-21`. The JBR closest above
 the requirement wins; failing that, the closest JDK, and the log says what that cost.
 
+**A JVM built for another platform is skipped**, and the log says so. A home directory
+shared with a machine of another OS, architecture or C library — a container
+bind-mounting the host's `~/.vaadin` — holds JVMs that cannot run here, and the closest
+version is as likely to be one of those as not. The `release` file's `OS_NAME` /
+`OS_ARCH` / `LIBC` are compared with this machine's, normalized first, since the two
+spell the same platform differently (`Darwin` / `Mac OS X`, `x86_64` / `amd64`).
+Another OS or C library (musl vs glibc) always rules a JVM out. Another architecture
+does only where the hardware cannot emulate it: arm64 macOS (Rosetta 2) and Windows
+run x86_64 JVMs, 64-bit Windows runs x86 ones, and x86_64 hardware runs no arm64 JVM.
+The machine's architecture is the hardware's, not the daemon JVM's `os.arch`, which
+reports `x86_64` when the daemon itself is emulated. macOS reads the hardware's from
+`sysctl`; Windows from `PROCESSOR_ARCHITEW6432` / `PROCESSOR_IDENTIFIER`. The machine's
+C library comes from the daemon JVM's own `release` file, or else from the installed
+dynamic loader (`ld-musl-*` or `ld-linux*`). It is unknown when both loaders or neither
+are installed. Any
+part a `release` file does not name, or that cannot be told for this machine, keeps
+the JVM a candidate.
+`vaadin.dev.javaHome` is never second-guessed: a JVM it names for another platform is
+still used, with a warning that the application will not start.
+
 ## The frontend leg
 
 `Frontend` owns it: where the frontend folder is, and what a change under it
@@ -699,6 +719,12 @@ carry the new annotation, and the import is in no chunk the client can load.
 `REDEFINE` reports `frontendImports=<classes>`, compared before and after
 through `AnnotationReader`, and `blockedReason` escalates. No file under the
 frontend folder need have changed, which is why the tree alone cannot catch it.
+The JavaScript of a `@JsDefinition` and the `@EventData` values and `@DomEvent`
+filters are compared the same way, as the build generates them into the bundle.
+With the Content Security Policy mode `off`, the fingerprint leaves out
+JavaScript the server can send as a string. It uses the same rule as the bundle
+check at startup. Editing that JavaScript needs no restart. An interface that a
+definition only extends still escalates.
 A class the change-set adds has no "before" to compare. `REDEFINE` therefore
 also reports `unregisteredImports=<binary names>`. These are the requested
 classes with a `@JsModule`, bundled `@JavaScript`, `@CssImport` or

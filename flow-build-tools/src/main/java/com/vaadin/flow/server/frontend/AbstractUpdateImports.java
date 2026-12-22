@@ -868,7 +868,7 @@ abstract class AbstractUpdateImports implements Runnable {
     }
 
     private Set<ChunkInfo> merge(Set<ChunkInfo> set1, Set<ChunkInfo> set2) {
-        Set<ChunkInfo> set = new HashSet<>(set1);
+        Set<ChunkInfo> set = new LinkedHashSet<>(set1);
         set.addAll(set2);
         return set;
     }
