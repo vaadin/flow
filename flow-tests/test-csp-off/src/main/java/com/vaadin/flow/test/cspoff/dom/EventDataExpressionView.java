@@ -36,7 +36,6 @@ public class EventDataExpressionView extends Div {
     public static final String VALUE_ID = "value";
     public static final String ELEMENT_ID = "element";
 
-    @SuppressWarnings("deprecation")
     public EventDataExpressionView() {
         NativeButton button = new NativeButton("Click");
         button.setId(BUTTON_ID);

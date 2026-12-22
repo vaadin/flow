@@ -17,14 +17,14 @@ package com.vaadin.flow.quarkus.test.executor;
 
 import java.util.concurrent.Executor;
 
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 class QuarkusVaadinServletServiceManagedExecutorTest
         extends AbstractVaadinServiceExecutorTestSupport {
 
     @RegisterExtension
-    static final QuarkusUnitTest config = quarkusUnitTest();
+    static final QuarkusExtensionTest config = quarkusExtensionTest();
 
     @Override
     Executor expectedExecutor() {

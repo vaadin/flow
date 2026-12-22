@@ -67,6 +67,7 @@ import com.vaadin.flow.internal.AnnotationReader;
 import com.vaadin.flow.internal.BootstrapHandlerHelper;
 import com.vaadin.flow.internal.CssBundler;
 import com.vaadin.flow.internal.DevBundleUtils;
+import com.vaadin.flow.internal.DevModeHandlerManager;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.ReflectTools;
@@ -1597,23 +1598,8 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
         String statsJson = DevBundleUtils.findBundleStatsJson(
                 config.getProjectFolder(), config.getBuildFolder());
         Objects.requireNonNull(statsJson,
-                """
-                        Frontend development bundle is expected to be in the project or on the classpath, but not found.
-                        Add 'com.vaadin:vaadin-dev' dependency to let Vaadin re-use the pre-compiled development bundle
-                        or 'com.vaadin:vaadin-dev-server' for minimal working configuration.
-
-                        Maven:
-                            <dependency>
-                                <groupId>com.vaadin</groupId>
-                                <artifactId>vaadin-dev</artifactId>
-                            </dependency>
-
-                        Gradle:
-                            dependencies {
-                                implementation('com.vaadin:vaadin-dev')
-                            }
-
-                        """);
+                "Frontend development bundle is expected to be in the project or on the classpath, but not found.\n"
+                        + DevModeHandlerManager.DEV_MODE_NOT_AVAILABLE_MESSAGE);
         return JacksonUtils.readTree(statsJson);
     }
 

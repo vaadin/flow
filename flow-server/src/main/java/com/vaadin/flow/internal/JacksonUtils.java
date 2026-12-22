@@ -55,7 +55,10 @@ import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.ValueNode;
 
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.dom.Node;
+import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 
 /**
  * Helpers for using <code>jackson</code>.
@@ -77,6 +80,7 @@ public final class JacksonUtils {
         SimpleModule module = new SimpleModule();
         module.addSerializer(Component.class, new ComponentSerializer());
         module.addSerializer(Node.class, new NodeSerializer());
+        module.addSerializer(JsSnippet.class, new SnippetSerializer());
 
         return JsonMapper.builder().enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
                 .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
@@ -733,7 +737,13 @@ public final class JacksonUtils {
                     // the StateNode ID
                     // This allows the client to identify and manipulate the
                     // corresponding DOM element
-                    if (node.getNode().isAttached()) {
+                    if (node.getNode().isAttached() && serializers.getAttribute(
+                            JacksonCodec.NODE_REFERENCES) != null) {
+                        // Leave the wire format to JacksonCodec, which tells
+                        // this value apart from user data by its type
+                        gen.writeEmbeddedObject(new JacksonCodec.NodeReference(
+                                node.getNode().getId()));
+                    } else if (node.getNode().isAttached()) {
                         gen.writeStartObject();
                         gen.writeNumberProperty("@v-node",
                                 node.getNode().getId());
@@ -748,6 +758,35 @@ public final class JacksonUtils {
                 }
             } catch (Exception e) {
                 throw new RuntimeException("Failed to serialize Node", e);
+            }
+        }
+    }
+
+    /**
+     * Jackson serializer for snippets. In a parameter of a JavaScript call, a
+     * snippet is written into the JSON tree as a POJO, which
+     * {@link JacksonCodec} sends as a function when the snippet is declared by
+     * a {@code @JsDefinition}, wherever it is in a map, a list or a bean, as
+     * for a snippet put into a JSON tree. Elsewhere, such as in the JSON text
+     * of a value, a function or a declared snippet is written as the JSON the
+     * client gets for it.
+     */
+    static class SnippetSerializer extends ValueSerializer<JsSnippet> {
+        @Override
+        public void serialize(JsSnippet snippet, JsonGenerator gen,
+                SerializationContext serializers) {
+            if (serializers
+                    .getAttribute(JacksonCodec.NODE_REFERENCES) != null) {
+                // Leave the wire format to JacksonCodec, which tells this
+                // value apart from user data by its type
+                gen.writeEmbeddedObject(snippet);
+            } else if (snippet instanceof JsFunction
+                    || JsDefinitionProxy.findDeclaredCall(snippet) != null) {
+                gen.writeTree(JacksonCodec.encodeWithTypeInfo(snippet));
+            } else {
+                // A snippet that is not declared has no JSON of its own
+                gen.writeStartObject();
+                gen.writeEndObject();
             }
         }
     }

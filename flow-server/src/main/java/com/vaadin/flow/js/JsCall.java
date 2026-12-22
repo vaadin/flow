@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.js;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
@@ -53,11 +54,13 @@ import com.vaadin.flow.js.internal.JsWithExecutionContext;
  * <p>
  * The call is what is scheduled, and what a driver of the client side that can
  * not run JavaScript sees in the pending invocation queue. A browser is sent
- * less than this: the identifier of the function to run and the arguments,
- * never the JavaScript itself, which it looks up in the bundle, and never the
- * interface or the method, which stay on the server. Such a driver can dispatch
- * on the interface and the method, or hand the call to an implementation of the
- * same interface with {@link #invokeOn(Object)} and let Java dispatch it:
+ * less than this: the identifier of the function to run and the arguments. It
+ * looks the JavaScript up in the bundle, and only when the bundle lacks it may
+ * the JavaScript be sent instead, as described for {@link JsDefinition}. The
+ * interface and the method always stay on the server. Such a driver can
+ * dispatch on the interface and the method, or hand the call to an
+ * implementation of the same interface with {@link #invokeOn(Object)} and let
+ * Java dispatch it:
  *
  * <pre>
  * if (call.definitionType() == FocusJs.class) {
@@ -567,10 +570,11 @@ public record JsCall(Class<?> definitionType, String methodName,
      * Gets the JavaScript that this call runs in a browser, as
      * {@link #declaredExpression(Method) declared} by the called method.
      * <p>
-     * The expression is not sent to the client, which runs the function that
-     * the build generated from the same declaration. It is available here for
-     * the server side, for instance for a test that asserts what a browser
-     * would run.
+     * The expression is usually not sent to the client, which runs the function
+     * that the build generated from the same declaration. See
+     * {@link JsDefinition} for when it is sent. It is available here for the
+     * server side, for instance for a test that asserts what a browser would
+     * run.
      *
      * @return the JavaScript expression, not <code>null</code>
      */
@@ -595,7 +599,8 @@ public record JsCall(Class<?> definitionType, String methodName,
     /**
      * Runs this call on an implementation of the JavaScript definition, which
      * is how a driver of the client side reproduces it without running the
-     * JavaScript.
+     * JavaScript. The definition does not have to be public, as long as its
+     * package is open to Flow, which it is on the class path.
      *
      * @param implementation
      *            an implementation of {@link #definitionType()}, not
@@ -605,16 +610,23 @@ public record JsCall(Class<?> definitionType, String methodName,
      * @throws IllegalArgumentException
      *             if the implementation does not implement
      *             {@link #definitionType()}
+     * @throws IllegalStateException
+     *             if the method of the definition cannot be accessed, or the
+     *             implementation throws a checked exception
      */
+    // S3011: a definition does not have to be public, and an implementation
+    // in its package, such as a tester, implements one that is not
+    @SuppressWarnings("java:S3011")
     public Object invokeOn(Object implementation) {
         if (!definitionType.isInstance(implementation)) {
             throw new IllegalArgumentException(
                     implementation.getClass().getName() + " does not implement "
                             + definitionType.getName());
         }
+        Method method = resolveMethod().method();
+        method.trySetAccessible();
         try {
-            return resolveMethod().method().invoke(implementation,
-                    arguments.toArray());
+            return method.invoke(implementation, arguments.toArray());
         } catch (IllegalAccessException | InvocationTargetException e) {
             Throwable cause = e instanceof InvocationTargetException
                     ? e.getCause()
@@ -672,5 +684,28 @@ public record JsCall(Class<?> definitionType, String methodName,
                             : List.of()));
         }
         return List.copyOf(declared);
+    }
+
+    /**
+     * Writes the call so that a JSON argument keeps the Java objects that
+     * server code put into it, such as a declared snippet, since a call can be
+     * kept in the session by a call that waits, an initializer or a snippet.
+     *
+     * @return the serialized form of the call
+     */
+    @Serial
+    private Object writeReplace() {
+        return new SerializedCall(definitionType, methodName,
+                JacksonCodec.toSerializableArguments(arguments));
+    }
+
+    private record SerializedCall(Class<?> definitionType, String methodName,
+            List<@Nullable Object> arguments) implements Serializable {
+
+        @Serial
+        private Object readResolve() {
+            return new JsCall(definitionType, methodName,
+                    JacksonCodec.fromSerializableArguments(arguments));
+        }
     }
 }

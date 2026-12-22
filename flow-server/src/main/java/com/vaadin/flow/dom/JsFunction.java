@@ -15,12 +15,19 @@
  */
 package com.vaadin.flow.dom;
 
+import java.io.IOException;
+import java.io.InvalidObjectException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serial;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
+import com.fasterxml.jackson.annotation.JsonValue;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.internal.JacksonCodec;
@@ -96,7 +103,8 @@ public final class JsFunction implements JsSnippet {
 
     private final @Nullable String body;
     private final @Nullable JsCall declaredCall;
-    private final List<@Nullable Object> captures;
+    // Written by writeObject, which keeps the Java objects in a JSON capture
+    private transient List<@Nullable Object> captures;
     private final List<String> argumentNames;
 
     private JsFunction(@Nullable String body, @Nullable JsCall declaredCall,
@@ -126,6 +134,7 @@ public final class JsFunction implements JsSnippet {
      *            the values to capture; each must be a type supported as a
      *            parameter to {@link Element#executeJs(String, Object...)}
      * @return a new {@code JsFunction} instance
+     * @see JsSnippets#of(Class)
      * @throws IllegalArgumentException
      *             if any capture has a type that cannot be sent to the client
      * @throws ContentSecurityPolicyViolationException
@@ -133,12 +142,7 @@ public final class JsFunction implements JsSnippet {
      *             Security Policy mode, unless the string is declared in an
      *             interface marked with
      *             {@link com.vaadin.flow.js.JsStringFallback}
-     * @deprecated JavaScript that is sent as a string is compiled by the
-     *             browser. Declare the function in a {@link JsSnippets}
-     *             interface, as the class documentation shows, and get it with
-     *             {@link JsSnippets#of(Class)}.
      */
-    @Deprecated(since = "25.4")
     public static JsFunction of(String body, @Nullable Object... captures) {
         Objects.requireNonNull(body, "body");
         Objects.requireNonNull(captures, "captures");
@@ -211,6 +215,19 @@ public final class JsFunction implements JsSnippet {
     }
 
     /**
+     * Gets the JSON that Jackson writes for this function, such as in the JSON
+     * text of a tree that holds it: the function as the client gets it. Not the
+     * properties of the function, since a declared function has no body to
+     * read.
+     *
+     * @return the function as the client gets it
+     */
+    @JsonValue
+    private JsonNode toJson() {
+        return JacksonCodec.encodeWithTypeInfo(this);
+    }
+
+    /**
      * Returns a copy of this function that declares the given names as
      * positional runtime arguments. The materialised function accepts these
      * arguments at call time, and the body references them by name.
@@ -273,13 +290,7 @@ public final class JsFunction implements JsSnippet {
      *             interface, whose JavaScript is in the bundle rather than in
      *             the function, and was not created with
      *             {@link #of(String, Object...)}
-     * @deprecated The body is what the client compiles the function from, and a
-     *             function declared by a {@link JsSnippets} interface, which is
-     *             not compiled from a string, has none. The body of a function
-     *             created with {@link #of(String, Object...)} is the one passed
-     *             to it.
      */
-    @Deprecated(since = "25.4", forRemoval = true)
     public String getBody() {
         if (body == null) {
             throw new IllegalStateException(
@@ -308,12 +319,7 @@ public final class JsFunction implements JsSnippet {
      *
      * @return an unmodifiable list of argument names; empty if none were
      *         declared
-     * @deprecated The names are part of the JavaScript of the function, which
-     *             is what the client compiles from them. They are the ones
-     *             passed to {@link #withArguments(String...)} or declared with
-     *             {@link JsFunctionParameterNames}.
      */
-    @Deprecated(since = "25.4", forRemoval = true)
     public List<String> getArgumentNames() {
         return argumentNames;
     }
@@ -350,5 +356,31 @@ public final class JsFunction implements JsSnippet {
 
     private @Nullable String getFunctionId() {
         return declaredCall == null ? null : declaredCall.getFunctionId();
+    }
+
+    /*
+     * A function can be kept in the session by an initializer or a call that
+     * waits. The captures are written so that a JSON capture keeps the Java
+     * objects that server code put into it, such as a declared snippet. The
+     * function itself keeps its default form, so that an object that the
+     * captures refer back to, such as the component of a captured element, gets
+     * this same function back.
+     */
+
+    @Serial
+    private void writeObject(ObjectOutputStream out) throws IOException {
+        out.defaultWriteObject();
+        out.writeObject(JacksonCodec.toSerializableArguments(captures));
+    }
+
+    @Serial
+    private void readObject(ObjectInputStream in)
+            throws IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        if (!(in.readObject() instanceof List<?> written)) {
+            throw new InvalidObjectException("The captures are missing");
+        }
+        captures = Collections.unmodifiableList(
+                JacksonCodec.fromSerializableArguments(written));
     }
 }

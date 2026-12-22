@@ -55,7 +55,6 @@ public final class ApplicationView {
                 fix);
     }
 
-    @SuppressWarnings("removal")
     public static void listenOnFirstChild(Component listenOnComponent) {
         Shortcuts.setShortcutListenOnElement("this.firstElementChild",
                 listenOnComponent);

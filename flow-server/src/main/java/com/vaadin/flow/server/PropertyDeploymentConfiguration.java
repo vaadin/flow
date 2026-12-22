@@ -23,6 +23,8 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Properties;
 
+import org.jspecify.annotations.Nullable;
+
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.UnmodifiableProperties;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
@@ -87,6 +89,40 @@ public class PropertyDeploymentConfiguration
      */
     @Override
     protected String getSystemProperty(String parameterName) {
+        return getSystemProperty(systemPropertyBaseClass, parameterName);
+    }
+
+    /**
+     * Gets the system property set for a property: the one named with the
+     * package of the given class as prefix, also with the name in lower case,
+     * or else the one with the {@code vaadin.} prefix.
+     *
+     * @param systemPropertyBaseClass
+     *            the class whose package is the prefix, not {@code null}
+     * @param name
+     *            the property name, without a prefix, not {@code null}
+     * @return the system property value, or {@code null} if it is not set
+     */
+    public static @Nullable String getSystemProperty(
+            Class<?> systemPropertyBaseClass, String name) {
+        String value = getPackagePrefixedSystemProperty(systemPropertyBaseClass,
+                name);
+        return value != null ? value
+                : System.getProperty(Constants.VAADIN_PREFIX + name);
+    }
+
+    /**
+     * Gets a system property named with the package of the given class as
+     * prefix, also in lower case.
+     *
+     * @param systemPropertyBaseClass
+     *            the class whose package is the prefix
+     * @param parameterName
+     *            the parameter name
+     * @return the system property value, or {@code null} if it is not set
+     */
+    static @Nullable String getPackagePrefixedSystemProperty(
+            Class<?> systemPropertyBaseClass, String parameterName) {
         String pkgName;
         final Package pkg = systemPropertyBaseClass.getPackage();
         if (pkg != null) {
@@ -111,14 +147,8 @@ public class PropertyDeploymentConfiguration
         }
 
         // Try lowercased system properties
-        val = System.getProperty(
+        return System.getProperty(
                 pkgName + parameterName.toLowerCase(Locale.ENGLISH));
-
-        if (val != null) {
-            return val;
-        }
-
-        return super.getSystemProperty(parameterName);
     }
 
     /**
