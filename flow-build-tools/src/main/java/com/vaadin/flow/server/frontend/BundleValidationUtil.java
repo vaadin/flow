@@ -780,6 +780,24 @@ public final class BundleValidationUtil {
         return exporterTagExtractor.apply(factory);
     }
 
+    /**
+     * Gets the path that a generated import line imports: the first string in
+     * it. One in single quotes is written as it is, and one in double quotes is
+     * an import of a JavaScript definition module, written with escapes.
+     *
+     * @param line
+     *            an import line of the generated imports, not <code>null</code>
+     * @return the imported path, not <code>null</code>
+     */
+    static String findImportedPath(String line) {
+        int single = line.indexOf('\'');
+        int dbl = line.indexOf('"');
+        if (dbl >= 0 && (single < 0 || dbl < single)) {
+            return TaskGenerateJsDefinitions.unquote(line, dbl);
+        }
+        return line.substring(single + 1, line.lastIndexOf('\''));
+    }
+
     public static boolean frontendImportsFound(JsonNode statsJson,
             Options options) throws IOException {
 
@@ -789,8 +807,7 @@ public final class BundleValidationUtil {
         generateMainImports.run();
         final List<String> imports = generateMainImports.getLines().stream()
                 .filter(line -> line.startsWith("import"))
-                .map(line -> line.substring(line.indexOf('\'') + 1,
-                        line.lastIndexOf('\'')))
+                .map(BundleValidationUtil::findImportedPath)
                 .map(importString -> importString.contains("?")
                         ? importString.substring(0,
                                 importString.lastIndexOf("?"))
@@ -846,15 +863,26 @@ public final class BundleValidationUtil {
         for (String projectImport : projectImports) {
             File frontendFile = new File(options.getFrontendDirectory(),
                     projectImport);
+            String hashKey = projectImport;
             if (!frontendFile.exists()) {
-                getLogger().info("No file found for '{}'", projectImport);
-                return false;
+                // Imported without its extension, as the module of a
+                // JavaScript definition can be, which the bundler finds
+                String found = FrontendModuleResolver.findFrontendFolderFile(
+                        options.getFrontendDirectory(), projectImport);
+                if (found == null) {
+                    getLogger().info("No file found for '{}'", projectImport);
+                    return false;
+                }
+                // The bundle hashes it under the name of the file, and a file
+                // it does not hash counts as changed, as for any import
+                frontendFile = new File(options.getFrontendDirectory(), found);
+                hashKey = found;
             }
             if (!frontendFile.isDirectory()) {
                 String frontendFileContent = Files
                         .readString(frontendFile.toPath());
-                compareFrontendHashes(frontendHashes, faultyContent,
-                        projectImport, frontendFileContent);
+                compareFrontendHashes(frontendHashes, faultyContent, hashKey,
+                        frontendFileContent);
             }
         }
 
@@ -1082,11 +1110,15 @@ public final class BundleValidationUtil {
      * production mode, each of those functions also has to be registered under
      * a name that the application gives it, so that a message about a call does
      * not name a definition or method that was renamed. A bundle whose stats
-     * list the identifiers but no names is rebuilt there. A function left out
-     * because a module it imports can not be found is not needed, but the stats
-     * have to list the same functions as left out, as the server tells a call
-     * of one by them. A bundle whose stats do not list the identifiers is
-     * accepted only if it was built from the same generated file.
+     * list the identifiers but no names is rebuilt there. A bundle whose stats
+     * do not list the identifiers is accepted only if it was built from the
+     * same generated file.
+     * <p>
+     * In development mode with the Content Security Policy mode off, see
+     * {@link Options#isUnbundledJsDefinitionsAllowed()}, a bundle that lacks a
+     * function is still accepted when the server can send its JavaScript as a
+     * string instead, see
+     * {@link TaskGenerateJsDefinitions.Rendered#requiringBundle()}.
      */
     private static boolean jsDefinitionsChanged(Options options,
             JsonNode statsJson) {
@@ -1110,28 +1142,32 @@ public final class BundleValidationUtil {
             Set<String> bundled = new HashSet<>(
                     JacksonUtils.stream((ArrayNode) bundledIds)
                             .map(JsonNode::asString).toList());
+            // JavaScript that the server sends as a string when the bundle
+            // lacks it does not need a new development bundle
+            boolean unbundledAllowed = !options.isProductionMode()
+                    && options.isUnbundledJsDefinitionsAllowed();
             Set<String> missingFrom = new TreeSet<>();
+            Set<String> sentAsStrings = new TreeSet<>();
             rendered.functionIds().forEach((id, declaredBy) -> {
-                if (!bundled.contains(id)) {
+                if (bundled.contains(id)) {
+                    return;
+                }
+                if (unbundledAllowed
+                        && !rendered.requiringBundle().contains(id)) {
+                    sentAsStrings.add(declaredBy);
+                } else {
                     missingFrom.add(declaredBy);
                 }
             });
+            if (!sentAsStrings.isEmpty()) {
+                getLogger().info(
+                        "The bundle does not carry JavaScript declared by {}, which is sent to the browser as a string, as the Content Security Policy mode is off",
+                        String.join(", ", sentAsStrings));
+            }
             if (!missingFrom.isEmpty()) {
                 getLogger().info(
                         "Detected JavaScript that the bundle does not carry, declared by: {}",
                         String.join(", ", missingFrom));
-                return true;
-            }
-            // A function left out because a module it imports can not be
-            // found is not one the bundle has to carry, but the server tells
-            // a call of it by the stats, so they have to list what is left out
-            // now. Once the module is there, the function is needed and
-            // missing from the bundle, which the check above finds.
-            if (!BundleUtils.parseUnresolvedJsImports(statsJson.get(
-                    BundleUtils.JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY))
-                    .equals(rendered.unresolvedImports())) {
-                getLogger().info(
-                        "Detected a change in the JavaScript left out of the bundle because a module it imports can not be found");
                 return true;
             }
             // The identifier leaves out what a development bundle names a
@@ -1143,6 +1179,10 @@ public final class BundleValidationUtil {
                     .get(JS_DEFINITION_NAMES_STATS_KEY);
             Set<String> renamedIn = new TreeSet<>();
             rendered.names().forEach((id, names) -> {
+                if (!bundled.contains(id)) {
+                    // Sent as a string, so the bundle names nothing
+                    return;
+                }
                 JsonNode bundledName = bundledNames == null ? null
                         : bundledNames.get(id);
                 if (bundledName == null

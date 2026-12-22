@@ -69,10 +69,12 @@ import com.vaadin.flow.internal.DevModeHandlerManager;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ThemeUtils;
 import com.vaadin.flow.js.JsCall;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.VaadinService;
+import com.vaadin.flow.server.frontend.TaskGenerateJsDefinitions;
 import com.vaadin.flow.theme.Theme;
 
 /**
@@ -302,13 +304,15 @@ final class DevLoopRedefiner {
         // imports and the other reported none, so an ordinary method-body edit
         // came out as "frontend imports changed" and escalated to a restart.
         Map<Class<?>, String> before = new HashMap<>();
+        boolean stringsAllowed = isSentAsStringsWhenNotBundled();
         Map<Class<?>, String> frontendBefore = new HashMap<>();
         Map<Class<?>, String> hierarchyBefore = new HashMap<>();
         for (ClassDefinition definition : definitions) {
             before.putIfAbsent(definition.getDefinitionClass(),
                     members(definition.getDefinitionClass()));
             frontendBefore.putIfAbsent(definition.getDefinitionClass(),
-                    frontendDependencies(definition.getDefinitionClass()));
+                    frontendDependencies(definition.getDefinitionClass(),
+                            stringsAllowed));
             hierarchyBefore.putIfAbsent(definition.getDefinitionClass(),
                     hierarchy(definition.getDefinitionClass()));
         }
@@ -337,8 +341,8 @@ final class DevLoopRedefiner {
                 structural.add(simple(type.getName()));
             }
             String previousFrontend = frontendBefore.get(type);
-            if (previousFrontend != null
-                    && !previousFrontend.equals(frontendDependencies(type))) {
+            if (previousFrontend != null && !previousFrontend
+                    .equals(frontendDependencies(type, stringsAllowed))) {
                 frontend.add(simple(type.getName()));
             }
             String previousHierarchy = hierarchyBefore.get(type);
@@ -1444,6 +1448,34 @@ final class DevLoopRedefiner {
      */
     // Package-private so the reads can be asserted directly.
     static String frontendDependencies(Class<?> type) {
+        return frontendDependencies(type, false);
+    }
+
+    /**
+     * What the given class declares that only a restart brings to the browser,
+     * as {@link #frontendDependencies(Class)} reads it.
+     * <p>
+     * With {@code stringsAllowed}, the result leaves out JavaScript that the
+     * server sends as a string when the development bundle lacks it. That is
+     * the functions of a JavaScript definition and the event data and filter of
+     * a DOM event type that can run as a string, by the rule of the bundle
+     * check at startup. So editing them needs no restart. A function that only
+     * works from the bundle is still part of the result. So is every function
+     * of an interface that is not a definition itself, such as one that a
+     * definition only extends.
+     *
+     * @param type
+     *            the class, not {@code null}
+     * @param stringsAllowed
+     *            {@code true} when the Content Security Policy mode lets the
+     *            server send such JavaScript as a string
+     * @return the dependencies, as one comparable string
+     */
+    // Package-private so the reads can be asserted directly.
+    static String frontendDependencies(Class<?> type, boolean stringsAllowed) {
+        Set<String> sentAsStrings = stringsAllowed
+                ? functionsRunningWithoutBundle(type)
+                : Set.of();
         List<String> imports = new ArrayList<>();
         for (JsModule annotation : type
                 .getDeclaredAnnotationsByType(JsModule.class)) {
@@ -1474,7 +1506,10 @@ final class DevLoopRedefiner {
         if (type.isInterface()) {
             for (Method method : ReflectTools.getCurrentPublicMethods(type)) {
                 if (JsCall.declaredExpression(method) != null) {
-                    imports.add("jsdefinition:" + fingerprintOf(method));
+                    String fingerprint = fingerprintOf(method);
+                    if (!sentAsStrings.contains(fingerprint)) {
+                        imports.add("jsdefinition:" + fingerprint);
+                    }
                 }
             }
             // A fallback interface also puts the filters and event data it
@@ -1509,7 +1544,10 @@ final class DevLoopRedefiner {
         // by the same kind of hash
         if (type.isAnnotationPresent(DomEvent.class)
                 && ComponentEvent.class.isAssignableFrom(type)) {
-            imports.addAll(eventDataFingerprints(type));
+            imports.addAll(eventDataFingerprints(type).stream()
+                    .filter(fingerprint -> !sentAsStrings.contains(fingerprint
+                            .substring(fingerprint.indexOf(':') + 1)))
+                    .toList());
         }
         for (NpmPackage npmPackage : type
                 .getDeclaredAnnotationsByType(NpmPackage.class)) {
@@ -1530,6 +1568,43 @@ final class DevLoopRedefiner {
         }
         imports.sort(Comparator.naturalOrder());
         return String.join(";", imports);
+    }
+
+    /**
+     * Whether the server sends JavaScript that the development bundle lacks as
+     * a string, which it does when the Content Security Policy mode is off.
+     * Without a service, nothing is taken to be sent as a string.
+     */
+    private static boolean isSentAsStringsWhenNotBundled() {
+        return isSentAsStringsWhenNotBundled(DevLoopRegistration.service());
+    }
+
+    // Package-private so the mode gate can be asserted directly.
+    static boolean isSentAsStringsWhenNotBundled(VaadinService service) {
+        return service != null && service.getDeploymentConfiguration()
+                .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF;
+    }
+
+    /**
+     * The identifiers of the functions of a JavaScript definition or a DOM
+     * event type that can be sent as a string, or none for any other type or
+     * when the type can not be rendered.
+     */
+    private static Set<String> functionsRunningWithoutBundle(Class<?> type) {
+        boolean definition = JsDefinitionProxy.isDefinition(type);
+        boolean event = type.isAnnotationPresent(DomEvent.class)
+                && ComponentEvent.class.isAssignableFrom(type);
+        if (!definition && !event) {
+            return Set.of();
+        }
+        try {
+            return TaskGenerateJsDefinitions
+                    .findFunctionsRunningWithoutBundle(type);
+        } catch (RuntimeException e) {
+            // Fingerprinted in full, so the restart reports what is wrong
+            LOGGER.debug("Fingerprinting {} in full", type, e);
+            return Set.of();
+        }
     }
 
     /**

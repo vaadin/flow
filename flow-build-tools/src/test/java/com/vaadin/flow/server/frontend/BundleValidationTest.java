@@ -31,10 +31,13 @@ import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
@@ -42,9 +45,14 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentEvent;
+import com.vaadin.flow.component.DomEvent;
+import com.vaadin.flow.component.EventData;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.page.AppShellConfigurator;
+import com.vaadin.flow.dom.Element;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.DevBundleUtils;
 import com.vaadin.flow.internal.FileIOUtils;
@@ -56,6 +64,9 @@ import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.LoadDependenciesOnStartup;
 import com.vaadin.flow.server.Mode;
@@ -77,13 +88,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.contains;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class BundleValidationTest {
@@ -996,6 +1011,88 @@ class BundleValidationTest {
     }
 
     @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+            "import 'Frontend/a.js';|Frontend/a.js",
+            "import { injectGlobalCss } from 'Frontend/b.js';|Frontend/b.js",
+            // How the modules of JavaScript definitions are imported
+            "import * as $m from \"Frontend/c.js\";|Frontend/c.js",
+            "import * as $m from \"Frontend/it's.js\";|Frontend/it's.js",
+            "import * as $m from \"Frontend/a\\\"b\\\\c.js\";|Frontend/a\"b\\c.js",
+            // Written as it is, so a backslash stays
+            "import 'Frontend/a\\b.js';|Frontend/a\\b.js" })
+    void findImportedPath_eitherQuote_pathWithoutEscapes(String line,
+            String path) {
+        assertEquals(path, BundleValidationUtil.findImportedPath(line));
+    }
+
+    @Test
+    void findImportedPath_escapedLineBreak_lineBreakInPath() {
+        assertEquals("Frontend/a\nb.js", BundleValidationUtil.findImportedPath(
+                "import * as $m from \"Frontend/a\\nb.js\";"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("modes")
+    void moduleOfModuleDefinitionInBundle_noBuildRequired(Mode mode)
+            throws IOException, NoSuchMethodException {
+        assertFalse(
+                needsBuildForModuleDefinition(mode,
+                        "export const helper = () => {};"),
+                "a bundle that has the module of the definition should not be rebuilt");
+    }
+
+    @ParameterizedTest
+    @MethodSource("modes")
+    void moduleImportedWithoutExtensionChanged_buildRequired(Mode mode)
+            throws IOException, NoSuchMethodException {
+        assertTrue(
+                needsBuildForModuleDefinition(mode,
+                        "export const helper = () => 1;"),
+                "a changed module imported without its extension should make the bundle be rebuilt");
+    }
+
+    // The bundle has hashed bundled-helper.ts, which the definition imports
+    // without its extension, with the given content of the file
+    private boolean needsBuildForModuleDefinition(Mode mode,
+            String helperContent) throws IOException, NoSuchMethodException {
+        setupMode(mode);
+        createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
+        File frontend = options.getFrontendDirectory();
+        FileUtils.forceMkdir(frontend);
+        Files.writeString(new File(frontend, "bundled-connector.js").toPath(),
+                "export const initLazy = () => {};");
+        Files.writeString(new File(frontend, "bundled-helper.ts").toPath(),
+                helperContent);
+        doReturn(Set.of(BundledConnectorJs.class)).when(finder)
+                .getAnnotatedClasses(JsDefinition.class);
+        doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
+        // Registered by the imports the application loads when it starts
+        when(depScanner.groupByChunk(any())).thenReturn(Map.of(ChunkInfo.GLOBAL,
+                Set.of(BundledConnectorJs.class.getName())));
+
+        ObjectNode stats = getBasicStats();
+        ((ArrayNode) stats.get(BUNDLE_IMPORTS))
+                .add("Frontend/bundled-connector.js")
+                .add("Frontend/bundled-helper");
+        // Hashed under the name of the file, as the bundle hashes its modules
+        ((ObjectNode) stats.get(FRONTEND_HASHES))
+                .put("bundled-connector.js",
+                        BundleValidationUtil.calculateHash(
+                                "export const initLazy = () => {};"))
+                .put("bundled-helper.ts", BundleValidationUtil
+                        .calculateHash("export const helper = () => {};"));
+        String initLazy = JsCall.functionId(
+                BundledConnectorJs.class.getMethod("initLazy", Element.class));
+        stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY)
+                .add(initLazy);
+        stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY).put(
+                initLazy, BundledConnectorJs.class.getName() + ".initLazy/1");
+        setupFrontendUtilsMock(stats);
+
+        return BundleValidationUtil.needsBuild(options, depScanner, mode);
+    }
+
+    @ParameterizedTest
     @MethodSource("modes")
     void themedGeneratedFlowImports_bundleUsesTheme_noBuildRequired(Mode mode)
             throws IOException {
@@ -1309,36 +1406,129 @@ class BundleValidationTest {
 
     @ParameterizedTest
     @MethodSource("modes")
-    void definitionImportingAMissingModule_rebuildOnlyWhenWhatIsLeftOutChanges(
-            Mode mode) throws IOException, NoSuchMethodException {
+    void definitionImportingAMissingModule_bundleRebuild(Mode mode)
+            throws IOException, NoSuchMethodException {
         setupMode(mode);
         doReturn(Set.of(MissingModuleJs.class)).when(finder)
                 .getAnnotatedClasses(JsDefinition.class);
         doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
-        String apply = JsCall
-                .functionId(MissingModuleJs.class.getMethod("apply"));
         ObjectNode stats = getBasicStats();
         stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
         stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY);
-        stats.putObject(BundleUtils.JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY)
-                .put(apply, "./definition-missing.js");
         setupFrontendUtilsMock(stats);
 
-        assertFalse(BundleValidationUtil.needsBuild(options, depScanner, mode),
-                "a function left out of the bundle as it was before should not make it be rebuilt");
+        Logger logger = Mockito.spy(Logger.class);
+        boolean needsBuild;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BundleValidationUtil.class))
+                    .thenReturn(logger);
+            needsBuild = BundleValidationUtil.needsBuild(options, depScanner,
+                    mode);
+        }
 
-        stats.remove(BundleUtils.JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY);
+        // So that the build runs and stops on the module, rather than an
+        // existing bundle running without the function
+        assertTrue(needsBuild);
+        Mockito.verify(logger).info(
+                Mockito.contains("the bundle does not carry"),
+                Mockito.eq(MissingModuleJs.class.getName()));
+    }
+
+    static Stream<Arguments> unbundledDefinitions() {
+        // The mode, the missing definition, whether the Content Security
+        // Policy mode is off, and whether the bundle is rebuilt for it
+        Mode dev = Mode.DEVELOPMENT_BUNDLE;
+        return Stream.of(
+                // Development mode sends its JavaScript as a string instead
+                Arguments.of(dev, BundledJs.class, true, false),
+                Arguments.of(dev, SnippetJs.class, true, false),
+                // Unless the policy mode keeps strings from being sent
+                Arguments.of(dev, BundledJs.class, false, true),
+                Arguments.of(dev, SnippetJs.class, false, true),
+                // A production build ignores the setting
+                Arguments.of(Mode.PRODUCTION_PRECOMPILED_BUNDLE,
+                        BundledJs.class, true, true),
+                // Imports a module that only the build resolves
+                Arguments.of(dev, ImportingAppModuleJs.class, true, true),
+                Arguments.of(dev, ModuleInvokersJs.class, true, true),
+                Arguments.of(dev, DynamicImportJs.class, true, true),
+                // The client passes the execution context to bundled code only
+                Arguments.of(dev, ExecutionContextJs.class, true, true),
+                // The browser loads a URL on its own
+                Arguments.of(dev, UrlImportJs.class, true, false));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unbundledDefinitions")
+    void definitionMissingFromBundle_rebuiltUnlessItCanRunAsStringInDevelopmentMode(
+            Mode mode, Class<?> definition, boolean policyOff,
+            boolean expectedNeedsBuild) throws IOException {
+        setupMode(mode);
+        options.withUnbundledJsDefinitionsAllowed(policyOff);
+        createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
+        createProjectFrontendFileStub();
+        doReturn(Set.of(definition)).when(finder)
+                .getAnnotatedClasses(JsDefinition.class);
+        doReturn(Set.of()).when(finder).getSubTypesOf(ComponentEvent.class);
+        ObjectNode stats = getBasicStats();
+        ((ArrayNode) stats.get(BUNDLE_IMPORTS))
+                .add("Frontend/views/lit-view.ts");
+        ((ObjectNode) stats.get(FRONTEND_HASHES)).put("views/lit-view.ts",
+                BundleValidationUtil.calculateHash("Some codes"));
+        stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY);
         setupFrontendUtilsMock(stats);
-        assertTrue(BundleValidationUtil.needsBuild(options, depScanner, mode),
-                "the stats should list a function that is left out now");
 
-        // Stats that list nothing left out, as there is nothing now
-        File frontend = options.getFrontendDirectory();
-        FileUtils.forceMkdir(frontend);
-        Files.writeString(new File(frontend, "definition-missing.js").toPath(),
-                "export const apply = () => {};");
-        assertTrue(BundleValidationUtil.needsBuild(options, depScanner, mode),
-                "a module that is found now should make the bundle carry the function");
+        assertEquals(expectedNeedsBuild,
+                BundleValidationUtil.needsBuild(options, depScanner, mode));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void eventDataAndFilterMissingFromDevelopmentBundle_sentAsStringsOnlyWhenPolicyOff(
+            boolean policyOff) throws IOException {
+        Mode mode = Mode.DEVELOPMENT_BUNDLE;
+        setupMode(mode);
+        options.withUnbundledJsDefinitionsAllowed(policyOff);
+        createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
+        createProjectFrontendFileStub();
+        doReturn(Set.of()).when(finder).getAnnotatedClasses(JsDefinition.class);
+        doReturn(Set.of(DetailEvent.class)).when(finder)
+                .getSubTypesOf(ComponentEvent.class);
+        ObjectNode stats = getBasicStats();
+        ((ArrayNode) stats.get(BUNDLE_IMPORTS))
+                .add("Frontend/views/lit-view.ts");
+        ((ObjectNode) stats.get(FRONTEND_HASHES)).put("views/lit-view.ts",
+                BundleValidationUtil.calculateHash("Some codes"));
+        stats.putArray(BundleUtils.JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY);
+        setupFrontendUtilsMock(stats);
+
+        Logger logger = spy(Logger.class);
+        boolean needsBuild;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BundleValidationUtil.class))
+                    .thenReturn(logger);
+            needsBuild = BundleValidationUtil.needsBuild(options, depScanner,
+                    mode);
+        }
+
+        // With the policy mode off, the server sends them as strings instead
+        assertEquals(!policyOff, needsBuild);
+        verify(logger, times(policyOff ? 1 : 0)).info(contains("as a string"),
+                eq(DetailEvent.class.getName()));
+    }
+
+    @DomEvent(value = "detail-change", filter = "event.detail.count > 1")
+    public static class DetailEvent extends ComponentEvent<Component> {
+        public DetailEvent(Component source, boolean fromClient,
+                @EventData("event.detail.value + 1") String value) {
+            super(source, fromClient);
+        }
     }
 
     static Stream<Arguments> reachedDefinitions() {
@@ -3371,6 +3561,14 @@ class BundleValidationTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./bundled-connector.js")
+    // Found as bundled-helper.ts, as the bundler finds it
+    @JsDefinitionImport(from = "./bundled-helper", exports = "helper")
+    interface BundledConnectorJs extends JsModuleInvokers {
+        void initLazy(Element grid);
+    }
+
+    @JsDefinition
     @JsDefinitionImport(from = "./views/lit-view.ts", namespace = "view")
     interface ImportingAppModuleJs extends JsInvokers {
         @JsExpression("view.render(this)")
@@ -3381,6 +3579,37 @@ class BundleValidationTest {
     interface BundledJs extends JsInvokers {
         @JsExpression("this.focus()")
         void focus();
+    }
+
+    @JsDefinition
+    interface DynamicImportJs extends JsInvokers {
+        @JsExpression("import('./views/lit-view.ts').then(view => view.render(this))")
+        void render();
+    }
+
+    @JsDefinition
+    interface SnippetJs extends JsSnippets {
+        @JsExpression("console.log($0)")
+        JsFunction createLogger(String prefix);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./views/lit-view.ts")
+    interface ModuleInvokersJs extends JsModuleInvokers {
+        void render(Element element);
+    }
+
+    @JsDefinition
+    interface ExecutionContextJs extends JsInvokers {
+        @JsExpression("$executionContext.stopApplication()")
+        @JsWithExecutionContext
+        void stop();
+    }
+
+    @JsDefinition
+    interface UrlImportJs extends JsInvokers {
+        @JsExpression("import('/VAADIN/static/a.js').then(a => a.render(this))")
+        void render();
     }
 
     @JsDefinition

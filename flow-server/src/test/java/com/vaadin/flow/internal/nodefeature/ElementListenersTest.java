@@ -34,6 +34,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -60,6 +61,7 @@ import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.flow.shared.Registration;
 
@@ -72,9 +74,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -225,6 +229,37 @@ public class ElementListenersTest
         assertThrows(IllegalArgumentException.class,
                 () -> registration.addEventDataElementPath(path));
         assertEquals(Set.of(), getExpressions("eventType"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "event.x * 2", "event.composedPath()[0]",
+            "window.location", "event.", "event..x", "detail.value", "" })
+    void setFilterByProperty_notPropertyPath_throwsAndKeepsPreviousFilter(
+            String path) {
+        DomListenerRegistration registration = ns.add("eventType", noOp)
+                .setFilterByProperty("event.isTrusted");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> registration.setFilterByProperty(path));
+        assertEquals("event.isTrusted", registration.getFilter());
+        assertEquals(Set.of("event.isTrusted"), getExpressions("eventType"));
+    }
+
+    @Test
+    void setFilterByProperty_propertyPath_replacesFilterAndNullClears() {
+        DomListenerRegistration registration = ns.add("keydown", noOp)
+                .setFilterExpression(JS.isKey("Enter"))
+                .setFilterByProperty("event.key?.length");
+
+        assertEquals("event.key?.length", registration.getFilter());
+        assertEquals(List.of("event.key?.length"),
+                JacksonUtils.getKeys(eventSettings(ns, "keydown")));
+
+        registration.setFilterByProperty(null);
+
+        assertNull(registration.getFilter());
+        assertEquals(List.of(),
+                JacksonUtils.getKeys(eventSettings(ns, "keydown")));
     }
 
     @Test
@@ -547,6 +582,67 @@ public class ElementListenersTest
     }
 
     @Test
+    void notBundled_expressionSentAsExpressionAndSnippetAsSource() {
+        String expression = "event.clientX - element.offsetLeft";
+        ElementListenerMap.addBundledEventData(
+                ns.add("foo", noOp).addEventData(JS.closestTag(".container")),
+                List.of(expression));
+
+        ObjectNode settings;
+        try (MockedStatic<JsDefinitionProxy> proxy = mockStatic(
+                JsDefinitionProxy.class, CALLS_REAL_METHODS)) {
+            // As in production mode without a policy, with a bundle that
+            // lacks both, while the real check tells whether the snippet can
+            // run without the bundle
+            proxy.when(() -> JsDefinitionProxy.isSentWithoutBundle(anyString()))
+                    .thenReturn(true);
+            settings = eventSettings(ns, "foo");
+        }
+
+        // The client compiles the key, as for any other expression
+        assertEquals("false", settings.get(expression).toString());
+        JsonNode snippet = settings.get(ElementListenerMap
+                .getEventDataKey(JS.closestTag(".container")));
+        assertFalse(snippet.has(JsonConstants.EVENT_SETTINGS_FUNCTION));
+        assertEquals(
+                JsDefinitionProxy.renderSnippetSource(
+                        JS.closestTag(".container").getDeclaredCall()),
+                snippet.get(JsonConstants.EVENT_SETTINGS_SOURCE).asString());
+        assertEquals("[\".container\"]",
+                snippet.get(JsonConstants.EVENT_SETTINGS_CAPTURES).toString());
+    }
+
+    @Test
+    void notBundled_sideEffectAndElementEntriesSentAsExpressions() {
+        String filter = "event.button === 0";
+        String conditional = "(" + filter + ") && event.preventDefault()";
+        String element = JsonConstants.MAP_STATE_NODE_EVENT_DATA
+                + "event.target";
+        DomListenerRegistration registration = ns.add("click", noOp);
+        ElementListenerMap.setBundledFilter(registration, filter);
+        registration.preventDefault();
+        ElementListenerMap.addBundledEventData(registration, List.of(element));
+
+        ObjectNode settings;
+        try (MockedStatic<JsDefinitionProxy> proxy = mockStatic(
+                JsDefinitionProxy.class, CALLS_REAL_METHODS)) {
+            proxy.when(() -> JsDefinitionProxy.isSentWithoutBundle(anyString()))
+                    .thenReturn(true);
+            settings = eventSettings(ns, "click");
+        }
+
+        // Sent as expressions, so the client runs the side effect and maps the
+        // element from the key alone
+        assertEquals(Set.of(filter, conditional, element),
+                Set.copyOf(JacksonUtils.getKeys(settings)));
+        // Only the debounce settings, as for any other expression: the filter
+        // is the one that holds the event back
+        assertEquals("true", settings.get(filter).toString());
+        assertEquals("false", settings.get(conditional).toString());
+        assertEquals("false", settings.get(element).toString());
+    }
+
+    @Test
     void bundledFilterWithPreventDefault_functionOfTheBundleWithSideEffect() {
         String filter = "event.button === 0";
         String conditional = "(" + filter + ") && event.preventDefault()";
@@ -661,11 +757,11 @@ public class ElementListenersTest
         AtomicInteger emptyCount = new AtomicInteger();
         AtomicInteger nullCount = new AtomicInteger();
         ns.add("keydown", e -> keyCount.incrementAndGet())
-                .setFilter("event.key");
+                .setFilterByProperty("event.key");
         ns.add("keydown", e -> emptyCount.incrementAndGet())
-                .setFilter("event.code");
+                .setFilterByProperty("event.code");
         ns.add("keydown", e -> nullCount.incrementAndGet())
-                .setFilter("event.target.value");
+                .setFilterByProperty("event.target.value");
 
         ObjectNode fromClient = JacksonUtils.createObjectNode();
         fromClient.put("event.key", "Enter");

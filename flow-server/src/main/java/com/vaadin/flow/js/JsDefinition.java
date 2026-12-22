@@ -33,10 +33,11 @@ import com.vaadin.flow.dom.JsFunction;
  * Marks an interface that declares JavaScript, so that the build and the
  * development server find it. Every annotated interface is collected into the
  * generated bundle as a function per method, so the JavaScript an application
- * can invoke from the server is known before it runs and the client never has
- * to build a function from a string. That is what keeps a server-initiated call
- * compatible with a content security policy that does not allow
- * <code>unsafe-eval</code>.
+ * can invoke from the server is known before it runs and the client does not
+ * have to build a function from a string. That is what keeps a server-initiated
+ * call compatible with a content security policy that does not allow
+ * <code>unsafe-eval</code>. Only a call whose JavaScript the bundle lacks may
+ * be sent as a string, as described below.
  * <p>
  * What the interface declares is up to the marker interface it extends: an
  * interface that extends {@link JsInvokers} declares, with
@@ -55,10 +56,59 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link Element#executeJs(Class)}. The definitions in the flow-server jar and
  * those annotated with {@link JsStringFallback} are always collected. Any other
  * definition that is only used through reflection, or from code that no route
- * or other entry point leads to, is left out of that bundle, and a call to it
- * fails in the browser. Name it in
+ * or other entry point leads to, is left out of that bundle. Name it in
  * {@link com.vaadin.flow.component.dependency.Uses} on a class that is reached
  * to keep it. Development mode collects every definition.
+ * <p>
+ * When the production bundle lacks the JavaScript of a definition, what happens
+ * depends on the Content Security Policy mode. In the
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN WARN} and
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT STRICT} modes,
+ * an {@link IllegalStateException} that names the definition is thrown. For an
+ * interface that extends {@link JsInvokers} or {@link JsModuleInvokers}, it is
+ * thrown when an implementation is got, such as through
+ * {@link Element#executeJs(Class)}. For one that extends {@link JsSnippets}, it
+ * is thrown where a snippet is used, as described for {@link JsSnippets}. In
+ * the {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} mode,
+ * the calls that can be sent as strings, as described next, still run. For any
+ * other definition, the server logs the same message as an error once, and its
+ * calls fail in the browser.
+ * <p>
+ * With the Content Security Policy mode
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, some calls
+ * still work when the bundle lacks their JavaScript: in production mode, and in
+ * development mode without the frontend development server. Their JavaScript is
+ * then sent as a string, as {@link Element#executeJs(String, Object...)} or
+ * {@link JsFunction#of(String, Object...)} sends one. This applies to an
+ * interface that extends {@link JsInvokers} or {@link JsSnippets}. None of the
+ * interfaces that declare its methods, inherited ones included, may have a
+ * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
+ * bundle, and so does every call of an interface that extends
+ * {@link JsModuleInvokers}. In development mode with the mode
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, the bundle
+ * check at startup does not rebuild the development bundle for JavaScript that
+ * can be sent as a string. With another mode, it rebuilds the bundle for it.
+ * Development mode reads the mode from
+ * {@link com.vaadin.flow.server.InitParameters#CONTENT_SECURITY_POLICY}, also
+ * from a servlet init parameter. A later version replaces it with an override
+ * property.
+ * <p>
+ * The browser does not transpile the string. A dynamic <code>import()</code> in
+ * it must use a literal URL the browser can load, such as an absolute path.
+ * Mark it with <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves
+ * it alone in the bundle. For example:
+ * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. Only the
+ * build resolves another path, such as a <code>./</code> path, a package name
+ * or a computed path. A string compiled by the browser can not use
+ * <code>import.meta</code> either. A method with such an import or with
+ * <code>import.meta</code> needs the bundle, also when they are only in a
+ * comment or a string. In development mode without the frontend development
+ * server, the bundle check at startup rebuilds the development bundle for such
+ * a method. After a hotswap, the bundle is not rebuilt until the next start. In
+ * production mode, a definition that the build leaves out, as described above,
+ * is not checked. With the mode
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, such a
+ * definition is sent as a string, so such an import fails in the browser.
  * <p>
  * The annotation, rather than the marker interface, is what the interface is
  * found by, since a servlet container is not required to report the interfaces
@@ -95,8 +145,11 @@ import com.vaadin.flow.dom.JsFunction;
  * with that module as <code>this</code>, so a method without
  * {@link JsExpression} calls the export of the same name. The methods return
  * what those of a {@link JsInvokers} interface return, and an implementation is
- * obtained from {@link Page#executeModuleJs(Class)}. Such an interface declares
- * no JavaScript for an element: an element is passed to it as an argument.
+ * obtained from {@link Page#executeModuleJs(Class)}. Its modules are loaded
+ * with the views that use it, so its calls usually run before the calls that
+ * follow them; see {@link JsModuleInvokers} for the exceptions. Such an
+ * interface declares no JavaScript for an element: an element is passed to it
+ * as an argument.
  * <p>
  * Extend {@link JsSnippets} when you need a function to pass on: as an argument
  * of an invoker method, as a {@link DomEventFilter} or {@link DomEventData} of

@@ -15,6 +15,11 @@
  */
 package com.vaadin.flow.component.internal;
 
+import java.io.IOException;
+import java.io.InvalidObjectException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serial;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -87,6 +92,7 @@ import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.router.AfterNavigationListener;
 import com.vaadin.flow.router.BeforeEnterListener;
 import com.vaadin.flow.router.BeforeLeaveEvent.ContinueNavigationAction;
@@ -145,7 +151,9 @@ public class UIInternals implements Serializable {
      */
     public static class JavaScriptInvocation implements Serializable {
         private final String expression;
-        private final List<Object> parameters = new ArrayList<>();
+        // Written by writeObject, so that a JSON parameter keeps the Java
+        // objects that server code put into it
+        private transient List<Object> parameters = new ArrayList<>();
         private final @Nullable JsCall jsCall;
 
         /**
@@ -193,6 +201,7 @@ public class UIInternals implements Serializable {
             for (Object argument : parameters) {
                 // Throws IAE for unsupported types
                 JacksonCodec.encodeWithTypeInfo(argument);
+                JsDefinitionProxy.requireSnippetsBundled(argument);
             }
 
             this.expression = expression;
@@ -230,6 +239,30 @@ public class UIInternals implements Serializable {
          */
         public @Nullable JsCall getJsCall() {
             return jsCall;
+        }
+
+        /*
+         * An invocation waits for its response, or for its element to be
+         * attached, and the session can be serialized meanwhile. The parameters
+         * are written so that a JSON parameter keeps the Java objects that
+         * server code put into it. The call writes its own arguments the same
+         * way.
+         */
+
+        @Serial
+        private void writeObject(ObjectOutputStream out) throws IOException {
+            out.defaultWriteObject();
+            out.writeObject(JacksonCodec.toSerializableArguments(parameters));
+        }
+
+        @Serial
+        private void readObject(ObjectInputStream in)
+                throws IOException, ClassNotFoundException {
+            in.defaultReadObject();
+            if (!(in.readObject() instanceof List<?> written)) {
+                throw new InvalidObjectException("The parameters are missing");
+            }
+            parameters = JacksonCodec.fromSerializableArguments(written);
         }
     }
 
@@ -387,6 +420,8 @@ public class UIInternals implements Serializable {
     private ArrayDeque<ModalityEntry> modalityStack;
 
     private Element wrapperElement;
+
+    private boolean viewTransitionRequested;
 
     /*
      * Unlike the rest of the UI state, this is not protected by the session
@@ -1371,6 +1406,7 @@ public class UIInternals implements Serializable {
      *
      * @return {@code true} if the related UI is the current UI and its session
      *         is locked by the current thread, {@code false} otherwise
+     * @since 25.4
      */
     public boolean isCurrentAndLocked() {
         return UI.getCurrent() == ui && session != null && session.hasLock();
@@ -1425,6 +1461,35 @@ public class UIInternals implements Serializable {
      */
     public void clearPendingStyleSheetRemovals() {
         pendingStyleSheetRemovals.clear();
+    }
+
+    /**
+     * Checks whether the changes sent to the client in the response currently
+     * being built should be applied within a view transition.
+     *
+     * @return {@code true} if the changes should be applied within a view
+     *         transition, {@code false} otherwise
+     * @since 25.5
+     */
+    public boolean isViewTransitionRequested() {
+        return viewTransitionRequested;
+    }
+
+    /**
+     * Sets whether the changes sent to the client in the response currently
+     * being built should be applied within a view transition.
+     * <p>
+     * The flag is reset once the response has been written, so it only affects
+     * a single response.
+     *
+     * @param viewTransitionRequested
+     *            {@code true} to apply the changes within a view transition,
+     *            {@code false} otherwise
+     * @since 25.5
+     */
+    public void setViewTransitionRequested(boolean viewTransitionRequested) {
+        session.checkHasLock();
+        this.viewTransitionRequested = viewTransitionRequested;
     }
 
     /**

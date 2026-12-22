@@ -311,6 +311,14 @@ public class JsonConstants implements Serializable {
     public static final String META_ASYNC = "async";
 
     /**
+     * Key used to request that the client applies the changes in the message
+     * within a view transition.
+     * 
+     * @since 25.5
+     */
+    public static final String META_VIEW_TRANSITION = "viewTransition";
+
+    /**
      * Key holding the debounce phase for an event data map from the client.
      */
     // "for" is a reserved keyword, which means that this cannot be a valid JS
@@ -393,6 +401,16 @@ public class JsonConstants implements Serializable {
      * @since 25.4
      */
     public static final String EVENT_SETTINGS_FUNCTION = "f";
+
+    /**
+     * Key in the settings of a declared snippet that the client runs when an
+     * event occurs, in place of {@link #EVENT_SETTINGS_FUNCTION}. The value is
+     * the source of the function that the bundle would register for the
+     * snippet, which the client compiles. It is sent only when the bundle lacks
+     * the function and the Content Security Policy mode lets the browser
+     * compile a string.
+     */
+    public static final String EVENT_SETTINGS_SOURCE = "j";
 
     /**
      * Key in the settings of a declared snippet that the client runs when an

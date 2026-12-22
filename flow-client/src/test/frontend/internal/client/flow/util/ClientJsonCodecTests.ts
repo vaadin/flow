@@ -9,6 +9,7 @@ import {
   decodeWithTypeInfo,
   decodeWithoutTypeInfo
 } from '../../../../../../main/frontend/internal/client/flow/util/ClientJsonCodec';
+import { compileSnippetSource } from '../../../../../../main/frontend/internal/client/flow/util/DeclaredJavaScript';
 import { StateNode } from '../../../../../../main/frontend/internal/client/flow/StateNode';
 import { StateTree } from '../../../../../../main/frontend/internal/client/flow/StateTree';
 import type { Registry } from '../../../../../../main/frontend/internal/client/Registry';
@@ -138,17 +139,64 @@ describe('ClientJsonCodec', () => {
       expect(decodeWithTypeInfo(tree, [1, { '@v-node': 5 }])).to.deep.equal([1, domNode]);
     });
 
-    // Beyond the Java suite: pins the mutate-in-place identity of the decode.
-    // `ClientJsonCodec.java:306` writes the decoded values back into the incoming
-    // JsonObject and returns that same instance, so the port must mutate in place
-    // rather than build a copy — which `to.deep.equal` cannot tell apart.
-    it('decodes an object in place, returning the same instance', () => {
-      // Beyond the Java suite: elemental.json decoding allocates, so identity is
-      // not observable there.
-      const json = { a: 1, b: { '@v-node': 5 } };
+    it('removes one @ from keys that start with two', () => {
+      const json = {
+        '@@x': 3,
+        '@@@v-node': 5,
+        '@@': 1,
+        a: { '@@v-node': 5 },
+        b: { c: [{ d: { '@@v-node': 6 } }] }
+      };
 
-      expect(decodeWithTypeInfo(tree, json)).to.equal(json);
-      expect(json.b).to.equal(domNode);
+      const decoded = decodeWithTypeInfo(tree, json);
+
+      expect(decoded).to.deep.equal({
+        '@x': 3,
+        '@@v-node': 5,
+        '@': 1,
+        a: { '@v-node': 5 },
+        b: { c: [{ d: { '@v-node': 6 } }] }
+      });
+      // Decoding the same JSON again, as a deferred invocation does, gives the same result
+      expect(decodeWithTypeInfo(tree, json)).to.deep.equal(decoded);
+    });
+
+    it('keeps a __proto__ key as a property', () => {
+      const decoded = decodeWithTypeInfo(tree, JSON.parse('{"__proto__": {"polluted": true}}')) as Record<
+        string,
+        unknown
+      >;
+
+      expect(Object.getPrototypeOf(decoded)).to.equal(Object.prototype);
+      expect(Object.keys(decoded)).to.deep.equal(['__proto__']);
+    });
+
+    it('decodes escaped wrapper keys as data, leaving the given JSON as it was', () => {
+      const json = {
+        fn: { '@@v-fn': { body: 'return 1' } },
+        channel: { '@@v-return': [1, 2] },
+        other: { '@@v-bogus': 1 }
+      };
+      const original = JSON.stringify(json);
+
+      expect(decodeWithTypeInfo(tree, json)).to.deep.equal({
+        fn: { '@v-fn': { body: 'return 1' } },
+        channel: { '@v-return': [1, 2] },
+        other: { '@v-bogus': 1 }
+      });
+      expect(sent).to.be.empty;
+      expect(JSON.stringify(json)).to.equal(original);
+    });
+
+    it('removes one @ when decoding a copy', () => {
+      expect(decodeCopyWithTypeInfo(tree, { '@@v-node': 9, a: { '@v-node': 5 } })).to.deep.equal({
+        '@v-node': 9,
+        a: domNode
+      });
+    });
+
+    it('does not resolve an escaped @v-node as a state node', () => {
+      expect(decodeStateNode(tree, { '@@v-node': 5 })).to.be.null;
     });
 
     it('decodes a copy, with a reference to a removed node as null', () => {
@@ -224,6 +272,31 @@ describe('ClientJsonCodec', () => {
         const fn = decodeWithTypeInfo(tree, { '@v-fn': { id: 'constructor', captures: [] } }) as () => unknown;
 
         expect(fn).to.throw('No JavaScript in the bundle for constructor');
+      });
+
+      it('compiles the function from the source the server sends when the bundle lacks it', () => {
+        // Beyond the Java suite: the source form of @v-fn is new in the port.
+        // The source is what the bundle would register, for a snippet
+        // called with `a`
+        const source = 'function ($0, ...$1) {\n  return function (a) {\nreturn [$0, $1, a, this];\n  };\n}';
+        const json = { '@v-fn': { src: source, captures: [10, { '@v-node': 5 }, 'x'] } };
+
+        const fn = decodeWithTypeInfo(tree, json) as (this: unknown, ...args: unknown[]) => unknown;
+
+        expect(fn.call('caller', 5)).to.deep.equal([10, [domNode, 'x'], 5, 'caller']);
+      });
+
+      it('compiles the same source once', () => {
+        const source = 'function () {\n  return function () {\nreturn 1;\n  };\n}';
+
+        expect(compileSnippetSource(source)).to.equal(compileSnippetSource(source));
+      });
+
+      it('answers a source that does not compile with a function that throws when called', () => {
+        // Fails where the snippet runs, so the rest of the message still decodes
+        const fn = decodeWithTypeInfo(tree, { '@v-fn': { src: 'function ( {', captures: [] } }) as () => unknown;
+
+        expect(fn).to.throw('Could not compile the JavaScript of a snippet');
       });
 
       it('answers a function missing from the bundle with one that throws when called', () => {

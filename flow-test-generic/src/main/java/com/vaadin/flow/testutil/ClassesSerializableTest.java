@@ -140,9 +140,12 @@ public abstract class ClassesSerializableTest extends ClassFinder {
                 "com\\.vaadin\\.flow\\.internal\\.nodefeature\\.NodeFeatureRegistry",
                 "com\\.vaadin\\.flow\\.internal\\.nodefeature\\.NodeFeatures",
                 "com\\.vaadin\\.flow\\.internal\\.CustomElementNameValidator",
+                "com\\.vaadin\\.flow\\.internal\\.ContentSecurityPolicyNonceProvider",
+                "com\\.vaadin\\.flow\\.server\\.communication\\.IndexHtmlRequestHandler\\$NonceProviderHolder",
                 "com\\.vaadin\\.flow\\.internal\\.ContentSecurityPolicyViolationReporter(\\$.*)?",
                 "com\\.vaadin\\.flow\\.internal\\.JsStringFallbacks(\\$.*)?",
                 "com\\.vaadin\\.flow\\.internal\\.StackTraceUtil",
+                "com\\.vaadin\\.flow\\.internal\\.StrictContentSecurityPolicy",
                 "com\\.vaadin\\.flow\\.internal\\.SessionLockScope",
                 "com\\.vaadin\\.flow\\.router\\.HighlightActions",
                 "com\\.vaadin\\.flow\\.router\\.HighlightConditions",
@@ -172,7 +175,6 @@ public abstract class ClassesSerializableTest extends ClassFinder {
                 "com\\.vaadin\\.flow\\.server\\.startup\\.VaadinServletContextStartupInitializer",
                 "com\\.vaadin\\.flow\\.server\\.startup\\.VaadinContextStartupInitializer",
                 "com\\.vaadin\\.flow\\.server\\.startup\\.ServletDeployer",
-                "com\\.vaadin\\.flow\\.server\\.startup\\.ServletDeployer\\$StubServletConfig",
                 "com\\.vaadin\\.flow\\.server\\.startup\\.ServletContextListeners",
                 "com\\.vaadin\\.flow\\.server\\.startup\\.DeferredServletContextInitializers(\\$.*)?",
                 "com\\.vaadin\\.flow\\.server\\.startup\\.DevModeInitializer(\\$.*)?",
@@ -280,7 +282,7 @@ public abstract class ClassesSerializableTest extends ClassFinder {
 
                 // Static Utilities
                 "com\\.vaadin\\.flow\\.component\\.wakelock\\.WakeLock",
-                "com\\.vaadin\\.flow\\.js\\.JsDefinitionProxy",
+                "com\\.vaadin\\.flow\\.js\\.internal\\.JsDefinitionProxy",
 
                 // Flow client classes
                 "com\\.vaadin\\.client\\..*",

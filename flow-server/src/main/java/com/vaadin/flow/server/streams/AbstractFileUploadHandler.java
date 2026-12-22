@@ -80,8 +80,9 @@ public abstract class AbstractFileUploadHandler<R extends AbstractFileUploadHand
         } catch (IOException e) {
             deleteAndNotify(event, file, e);
             throw e;
-        } catch (RuntimeException e) {
-            // A validator may throw an unchecked exception; still clean up.
+        } catch (Exception e) {
+            // A validator or the file factory may throw any exception, also an
+            // undeclared checked one; still clean up.
             deleteQuietly(file);
             throw e;
         }
@@ -95,7 +96,7 @@ public abstract class AbstractFileUploadHandler<R extends AbstractFileUploadHand
             } catch (IOException e) {
                 deleteAndNotify(event, file, e);
                 throw e;
-            } catch (RuntimeException e) {
+            } catch (Exception e) {
                 deleteQuietly(file);
                 notifyError(event, new IOException(e));
                 throw e;

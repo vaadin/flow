@@ -1118,7 +1118,7 @@ public class ShortcutRegistration implements Registration, Serializable {
      * @return the locator function
      */
     @SuppressForbidden
-    private static JsFunction toLocatorFunction(Object elementLocator) {
+    static JsFunction toLocatorFunction(Object elementLocator) {
         if (elementLocator instanceof JsFunction function) {
             return function;
         }

@@ -2,6 +2,7 @@ import { ConnectionIndicator } from './ConnectionIndicator';
 import { ConnectionState, type ConnectionStateChangeListener, type ConnectionStateStore } from './ConnectionState';
 import { collectBrowserDetails } from './BrowserHelpers';
 import { initBrowserTabIdentifier } from './BrowserTabIdentifier';
+import { notifyActivityChanged } from './internal/client/ActivityNotifier';
 
 export interface FlowConfig {
   imports?: () => Promise<any>;
@@ -240,6 +241,9 @@ export class Flow {
 
   // flag used to inform Testbench whether a server route is in progress
   private isActive = false;
+  // Moves back to the entry of the active view after the server postponed a
+  // navigation; Flow counts as active until they have finished
+  private returnsInProgress = 0;
 
   // Settles the server round trip in progress when the UI stops, as no answer
   // will come for it.
@@ -310,7 +314,7 @@ export class Flow {
     $wnd.Vaadin.Flow = $wnd.Vaadin.Flow || {};
     $wnd.Vaadin.Flow.clients = {
       TypeScript: {
-        isActive: () => this.isActive
+        isActive: () => this.isActive || this.returnsInProgress > 0
       }
     };
 
@@ -331,6 +335,9 @@ export class Flow {
 
     // Put a vaadin-connection-indicator in the dom
     this.addConnectionIndicator();
+    // Track the navigation trigger before Flow is initialized, so that the
+    // click starting the first server navigation is recorded too
+    this.addNavigationTriggerListener();
   }
 
   /**
@@ -360,8 +367,11 @@ export class Flow {
   loadingFinished() {
     // Make Testbench know that server request has finished
     this.isActive = false;
+    notifyActivityChanged();
     $wnd.Vaadin.connectionState.loadingFinished();
+  }
 
+  private addNavigationTriggerListener() {
     if ($wnd.Vaadin.listener) {
       // Listeners registered, do not register again.
       return;
@@ -487,6 +497,10 @@ export class Flow {
             // that the server makes in the same round trip wait until the
             // browser is there.
             holdHistoryCalls();
+            // serverPaused cleared isActive; set it again so that Flow stays
+            // active until the browser is on the target entry and the view
+            // is shown, so that readiness checks do not pass during the move
+            this.isActive = true;
             const moved = cancel ? returned : returned.then(() => this.traverseTo(traversal?.to));
             moved.then(() => {
               releaseHistoryCalls();
@@ -507,10 +521,13 @@ export class Flow {
           // navigation that this one replaced and answers for both
           const stepsBack = !returned && traversal ? this.stepsBack(traversal, targetUrl) : 0;
           if (stepsBack !== 0) {
+            this.returnsInProgress += 1;
             returned = this.traverse(stepsBack).then(() => {
+              this.returnsInProgress -= 1;
               if (!connected) {
                 releaseHistoryCalls();
               }
+              notifyActivityChanged();
             });
           }
           this.loadingFinished();
@@ -539,7 +556,7 @@ export class Flow {
           trigger: this.navigation
         });
         // Default to history navigation trigger.
-        // Link and client cases are handled by click listener in loadingFinished().
+        // Link and client cases are handled by addNavigationTriggerListener().
         this.navigation = 'history';
       });
     } else {

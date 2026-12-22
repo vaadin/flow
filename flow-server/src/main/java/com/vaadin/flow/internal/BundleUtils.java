@@ -15,32 +15,35 @@
  */
 package com.vaadin.flow.internal;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.helpers.MessageFormatter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.server.AbstractConfiguration;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 
 /**
@@ -62,20 +65,6 @@ public final class BundleUtils {
     public static final String JS_DEFINITION_FUNCTION_IDS_STATS_KEY = "jsDefinitionFunctionIds";
 
     /**
-     * The key of the stats.json entry that maps the identifier of each function
-     * the bundle leaves out, because a module its JavaScript imports could not
-     * be found when the bundle was built, to that module as it is declared.
-     */
-    public static final String JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY = "jsDefinitionUnresolvedImports";
-
-    /**
-     * The key of the same map in
-     * {@link FrontendUtils#JS_DEFINITION_IDS_FILE_NAME}, which a development
-     * server reads, as it is written again while the application runs.
-     */
-    public static final String JS_DEFINITION_UNRESOLVED_IMPORTS_KEY = "unresolvedImports";
-
-    /**
      * The classes that {@link #checkJsFunctionsBundled(Class, Supplier)} has
      * checked, so that each is reported once rather than on every use.
      */
@@ -83,16 +72,26 @@ public final class BundleUtils {
             .newKeySet();
 
     /**
-     * The functions the production bundle leaves out, with the stats they were
-     * read from, which can not change at runtime.
+     * The function identifiers listed in {@link #cachedStatsJson}, read from it
+     * once.
      */
-    private static final AtomicReference<BundleUnresolvedImports> cachedBundleUnresolvedImports = new AtomicReference<>();
+    private static final AtomicReference<@Nullable BundledJsFunctionIds> cachedJsFunctionIds = new AtomicReference<>();
 
     /**
-     * The functions the development build leaves out, as read from the file
-     * that lists them, with what tells whether the file was written since.
+     * What the bundle of each application in development mode registers, read
+     * once per configuration, as it is looked up for every call that is sent.
+     * An application that restarts, and may have rebuilt its bundle, gets a new
+     * configuration. Weak, so that a stopped application is not kept.
      */
-    private static final AtomicReference<UnresolvedImportsFile> cachedUnresolvedImportsFile = new AtomicReference<>();
+    private static final Map<AbstractConfiguration, DevBundleJsFunctionIds> devBundleJsFunctionIds = Collections
+            .synchronizedMap(new WeakHashMap<>());
+
+    private static final String MISSING_JS_FUNCTIONS_MESSAGE = "{} declares"
+            + " JavaScript that was not included when creating the production"
+            + " bundle, so using it fails. Check that a class the application"
+            + " uses refers to {} and that it is not used only through"
+            + " reflection. If needed add a @Uses({}.class) to a class that"
+            + " the application uses.";
 
     private BundleUtils() {
         // Util methods only
@@ -233,9 +232,7 @@ public final class BundleUtils {
      * server says which class is missing and how to get it into the bundle.
      * <p>
      * Checks a class once, and only in production mode with a bundle whose
-     * stats list the functions it registers. A function that the bundle leaves
-     * out because a module it imports could not be found is not reported here:
-     * the class is reached, and calling the function says what is missing.
+     * stats list the functions it registers.
      * <p>
      * Calls that a {@code @JsStringFallback} interface stands in for are not
      * checked: the build always keeps those interfaces in the bundle, as they
@@ -253,157 +250,281 @@ public final class BundleUtils {
      */
     public static void checkJsFunctionsBundled(Class<?> declaringType,
             Supplier<Collection<String>> functionIds) {
-        VaadinService service = VaadinService.getCurrent();
-        // A service mocked for a test may have no configuration
-        DeploymentConfiguration configuration = service == null ? null
-                : service.getDeploymentConfiguration();
-        if (configuration == null || !configuration.isProductionMode()
-                || !checkedJsFunctionDeclarers.add(declaringType.getName())) {
+        if (!isProductionMode()
+                || !checkedJsFunctionDeclarers.add(declaringType.getName())
+                || !lacksJsFunctions(declaringType, functionIds)) {
             return;
         }
-        JsonNode bundled = loadStatsJson()
-                .get(JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
-        if (bundled == null || !bundled.isArray()) {
-            // Built before the stats listed the functions, so there is nothing
-            // to tell a missing function by
-            return;
-        }
-        Set<String> bundledIds = new HashSet<>();
-        bundled.forEach(id -> bundledIds.add(id.asString()));
-        // A function left out because a module it imports could not be
-        // found is not missing for want of a reference to the class, and
-        // calling it says why on its own
-        bundledIds.addAll(getBundleUnresolvedImports().keySet());
-        if (!bundledIds.containsAll(functionIds.get())) {
-            String name = declaringType.getSimpleName();
-            getLogger().error("{} declares JavaScript that was not included"
-                    + " when creating the production bundle, so using it"
-                    + " fails in the browser. Check that a class the"
-                    + " application uses refers to {} and that it is not used"
-                    + " only through reflection. If needed add a @Uses({}.class)"
-                    + " to a class that the application uses.",
-                    declaringType.getName(), name, name);
-        }
+        String name = declaringType.getSimpleName();
+        getLogger().error(MISSING_JS_FUNCTIONS_MESSAGE, declaringType.getName(),
+                name, name);
     }
 
     /**
-     * Gets the functions that the frontend build left out because a module that
-     * their JavaScript imports with {@code @JsDefinitionImport} could not be
-     * found, so that calling one of them can fail on the server with the reason
-     * rather than in the browser.
+     * Checks that the production bundle carries the functions that the given
+     * class declares JavaScript for, as the Content Security Policy mode
+     * requires.
      * <p>
-     * In production mode they are read from the stats of the bundle. In
-     * development mode they are read from the file the build writes next to the
-     * generated JavaScript, which is written again when a JavaScript definition
-     * is hotswapped, so the answer follows it.
+     * With the mode {@link ContentSecurityPolicyMode#WARN WARN} or
+     * {@link ContentSecurityPolicyMode#STRICT STRICT}, the browser may not
+     * compile a string, so a missing function throws, as
+     * {@link #requireJsFunctionsBundled(Class, Supplier)} does. With the mode
+     * {@link ContentSecurityPolicyMode#OFF OFF}, a missing function is logged
+     * once, as {@link #checkJsFunctionsBundled(Class, Supplier)} does, unless
+     * the JavaScript can run without the bundle. The server then sends it as a
+     * string instead.
+     * <p>
+     * Checks only in production mode with a bundle whose stats list the
+     * functions it registers.
      *
-     * @return the module as it is declared by the identifier of each function
-     *         that was left out, empty when nothing was or when there is no
-     *         running service to tell the mode by
+     * @param declaringType
+     *            the JavaScript definition or event type that declares the
+     *            functions, not <code>null</code>
+     * @param functionIds
+     *            the identifiers of the functions that the class declares,
+     *            asked for only when the class is checked, not
+     *            <code>null</code>
+     * @param runsWithoutBundle
+     *            whether the JavaScript of the class can be sent as a string
+     *            when the bundle lacks it
+     * @throws IllegalStateException
+     *             with the mode {@link ContentSecurityPolicyMode#WARN WARN} or
+     *             {@link ContentSecurityPolicyMode#STRICT STRICT}, if the
+     *             bundle lacks a function that the class declares
      */
-    public static Map<String, String> getUnresolvedJsImports() {
-        VaadinService service = VaadinService.getCurrent();
-        // A service mocked for a test may have no configuration
-        DeploymentConfiguration configuration = service == null ? null
-                : service.getDeploymentConfiguration();
-        if (configuration == null) {
-            return Map.of();
+    public static void verifyJsFunctionsBundled(Class<?> declaringType,
+            Supplier<Collection<String>> functionIds,
+            boolean runsWithoutBundle) {
+        DeploymentConfiguration configuration = getCurrentConfiguration();
+        if (configuration == null || !configuration.isProductionMode()) {
+            return;
         }
-        if (configuration.isProductionMode()) {
-            return getBundleUnresolvedImports();
-        }
-        File frontendFolder = configuration.getFrontendFolder();
-        if (frontendFolder == null) {
-            return Map.of();
-        }
-        return readUnresolvedImports(new File(
-                FrontendUtils.getFrontendGeneratedFolder(frontendFolder),
-                FrontendUtils.JS_DEFINITION_IDS_FILE_NAME));
-    }
-
-    private static Map<String, String> getBundleUnresolvedImports() {
-        JsonNode stats = loadStatsJson();
-        BundleUnresolvedImports cached = cachedBundleUnresolvedImports.get();
-        if (cached == null || cached.stats() != stats) {
-            // A bundle built before the stats listed them has none to tell
-            cached = new BundleUnresolvedImports(stats,
-                    parseUnresolvedJsImports(stats
-                            .get(JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY)));
-            cachedBundleUnresolvedImports.set(cached);
-        }
-        return cached.unresolvedImports();
-    }
-
-    private static Map<String, String> readUnresolvedImports(File file) {
-        UnresolvedImportsFile cached = cachedUnresolvedImportsFile.get();
-        try {
-            if (!file.isFile()) {
-                return Map.of();
-            }
-            FileTime modified = Files.getLastModifiedTime(file.toPath());
-            long size = Files.size(file.toPath());
-            if (cached != null && cached.file().equals(file)
-                    && cached.modified().equals(modified)
-                    && cached.size() == size) {
-                return cached.unresolvedImports();
-            }
-            Map<String, String> unresolvedImports = parseUnresolvedJsImports(
-                    JacksonUtils
-                            .readTree(Files.readString(file.toPath(),
-                                    StandardCharsets.UTF_8))
-                            .get(JS_DEFINITION_UNRESOLVED_IMPORTS_KEY));
-            cachedUnresolvedImportsFile.set(new UnresolvedImportsFile(file,
-                    modified, size, unresolvedImports));
-            return unresolvedImports;
-        } catch (IOException | RuntimeException e) {
-            // Being written while it is read, or written by another version:
-            // a call then fails in the browser rather than on the server
-            getLogger().debug("Could not read {}", file, e);
-            return Map.of();
+        if (configuration
+                .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
+            requireJsFunctionsBundled(declaringType, functionIds);
+        } else if (!runsWithoutBundle) {
+            checkJsFunctionsBundled(declaringType, functionIds);
         }
     }
 
     /**
-     * Reads the functions left out of a bundle because a module they import
-     * could not be found, as the stats or the file next to the generated
-     * JavaScript list them.
+     * Throws when the production bundle does not carry a function that the
+     * given class declares JavaScript for. The message says which class is
+     * missing and how to get it into the bundle, as the error that
+     * {@link #checkJsFunctionsBundled(Class, Supplier)} logs does.
+     * <p>
+     * Checks only in production mode with a bundle whose stats list the
+     * functions it registers. Throws every time it is called for a class that
+     * the bundle lacks.
      *
-     * @param node
-     *            the value of
-     *            {@link #JS_DEFINITION_UNRESOLVED_IMPORTS_STATS_KEY} or
-     *            {@link #JS_DEFINITION_UNRESOLVED_IMPORTS_KEY}, or
-     *            <code>null</code> when there is none
-     * @return the module as it is declared by the identifier of each function,
-     *         empty when the value lists none or is not an object
+     * @param declaringType
+     *            the JavaScript definition that declares the functions, not
+     *            <code>null</code>
+     * @param functionIds
+     *            the identifiers of the functions that the class declares,
+     *            asked for only the first time the class is checked, not
+     *            <code>null</code>
+     * @throws IllegalStateException
+     *             if the bundle lacks a function that the class declares
+     * @since 25.5
      */
-    public static Map<String, String> parseUnresolvedJsImports(JsonNode node) {
-        if (node == null || !node.isObject()) {
-            return Map.of();
+    public static void requireJsFunctionsBundled(Class<?> declaringType,
+            Supplier<Collection<String>> functionIds) {
+        if (isProductionMode()
+                && lacksJsFunctions(declaringType, functionIds)) {
+            throw missingJsFunctions(declaringType);
         }
-        Map<String, String> unresolvedImports = new HashMap<>();
-        node.properties().forEach(entry -> unresolvedImports.put(entry.getKey(),
-                entry.getValue().asString()));
-        return Map.copyOf(unresolvedImports);
+    }
+
+    /**
+     * Throws when the production bundle lacks the function with the given
+     * identifier, with the message of
+     * {@link #requireJsFunctionsBundled(Class, Supplier)}.
+     * <p>
+     * Checks only in production mode with a bundle whose stats list the
+     * functions it registers.
+     *
+     * @param declaringType
+     *            the JavaScript definition that declares the function, not
+     *            <code>null</code>
+     * @param functionId
+     *            the identifier of the function, not <code>null</code>
+     * @throws IllegalStateException
+     *             if the bundle lacks the function
+     * @since 25.5
+     */
+    public static void requireJsFunctionBundled(Class<?> declaringType,
+            String functionId) {
+        if (isProductionMode() && lacksJsFunction(functionId)) {
+            throw missingJsFunctions(declaringType);
+        }
+    }
+
+    private static IllegalStateException missingJsFunctions(
+            Class<?> declaringType) {
+        String name = declaringType.getSimpleName();
+        return new IllegalStateException(MessageFormatter
+                .arrayFormat(MISSING_JS_FUNCTIONS_MESSAGE,
+                        new Object[] { declaringType.getName(), name, name })
+                .getMessage());
+    }
+
+    private static boolean isProductionMode() {
+        DeploymentConfiguration configuration = getCurrentConfiguration();
+        return configuration != null && configuration.isProductionMode();
+    }
+
+    private static @Nullable DeploymentConfiguration getCurrentConfiguration() {
+        VaadinService service = VaadinService.getCurrent();
+        // A service mocked for a test may have no configuration
+        return service == null ? null : service.getDeploymentConfiguration();
+    }
+
+    /**
+     * Checks whether the production bundle is known to lack a function that the
+     * given class declares. When the stats do not list the functions, such as
+     * for a bundle built by an older version, no function can be told missing,
+     * so this is <code>false</code>. The answer is kept per class for as long
+     * as the stats stay the same.
+     */
+    private static boolean lacksJsFunctions(Class<?> declaringType,
+            Supplier<Collection<String>> functionIds) {
+        BundledJsFunctionIds bundled = loadBundledJsFunctionIds();
+        Set<String> ids = bundled.ids();
+        if (ids == null) {
+            return false;
+        }
+        return !bundled.declarers().computeIfAbsent(declaringType.getName(),
+                key -> ids.containsAll(functionIds.get()));
+    }
+
+    /**
+     * Checks whether the production bundle is known to lack the function with
+     * the given identifier, which the client looks up the JavaScript of a
+     * {@code @JsDefinition} call by.
+     * <p>
+     * When the stats do not list the functions the bundle registers, such as
+     * for a bundle built by an older version, no function can be told missing,
+     * so this is <code>false</code>.
+     *
+     * @param functionId
+     *            the identifier of the function, not <code>null</code>
+     * @return <code>true</code> if the stats list the functions the bundle
+     *         registers and the function is not among them, <code>false</code>
+     *         otherwise
+     * @since 25.5
+     */
+    public static boolean lacksJsFunction(String functionId) {
+        Set<String> bundledIds = loadBundledJsFunctionIds().ids();
+        return bundledIds != null && !bundledIds.contains(functionId);
+    }
+
+    /**
+     * Checks whether the bundle that the browser runs is known to lack the
+     * function with the given identifier, as {@link #lacksJsFunction(String)}
+     * does for the production bundle. That is the production bundle in
+     * production mode and the development bundle in development mode without
+     * the development server. With the development server, the browser gets
+     * every function from it, so no function is missing.
+     *
+     * @param functionId
+     *            the identifier of the function, not <code>null</code>
+     * @param configuration
+     *            the configuration of the application, not <code>null</code>
+     * @return <code>true</code> if the stats of the bundle list the functions
+     *         it registers and the function is not among them,
+     *         <code>false</code> otherwise
+     */
+    public static boolean lacksJsFunction(String functionId,
+            AbstractConfiguration configuration) {
+        if (configuration.isProductionMode()) {
+            return lacksJsFunction(functionId);
+        }
+        DevBundleJsFunctionIds cached = devBundleJsFunctionIds
+                .get(configuration);
+        if (cached == null) {
+            cached = loadDevBundleJsFunctionIds(configuration);
+            devBundleJsFunctionIds.put(configuration, cached);
+        }
+        Set<String> bundledIds = cached.ids();
+        return bundledIds != null && !bundledIds.contains(functionId);
+    }
+
+    /**
+     * Reads which functions the browser gets from the development bundle of the
+     * given application. Stats that can not be read are logged once, and then
+     * no function is told missing.
+     */
+    private static DevBundleJsFunctionIds loadDevBundleJsFunctionIds(
+            AbstractConfiguration configuration) {
+        if (configuration.getMode() != Mode.DEVELOPMENT_BUNDLE) {
+            // The development server serves every function
+            return new DevBundleJsFunctionIds(null);
+        }
+        try {
+            URL stats = DevBundleUtils.findBundleFile(
+                    configuration.getProjectFolder(),
+                    configuration.getBuildFolder(), "config/stats.json");
+            if (stats == null) {
+                return new DevBundleJsFunctionIds(null);
+            }
+            return new DevBundleJsFunctionIds(readJsFunctionIds(
+                    JacksonUtils.readTree(FileIOUtils.urlToString(stats))));
+        } catch (IOException | RuntimeException e) {
+            // Invalid JSON or another root than an object throws an unchecked
+            // exception
+            getLogger().warn(
+                    "Could not read the stats of the development bundle, so JavaScript that it lacks is not sent as a string",
+                    e);
+            return new DevBundleJsFunctionIds(null);
+        }
+    }
+
+    /**
+     * The functions a development bundle registers, or <code>null</code> when
+     * no function can be told missing.
+     */
+    private record DevBundleJsFunctionIds(@Nullable Set<String> ids) {
+    }
+
+    /**
+     * Gets the identifiers of the functions that the production bundle
+     * registers, which are <code>null</code> when its stats do not list them.
+     * They are kept for as long as {@link #loadStatsJson()} answers with the
+     * same stats, as they are looked up for every call that is sent.
+     */
+    private static BundledJsFunctionIds loadBundledJsFunctionIds() {
+        ObjectNode stats = loadStatsJson();
+        BundledJsFunctionIds cached = cachedJsFunctionIds.get();
+        if (cached != null && cached.stats() == stats) {
+            return cached;
+        }
+        BundledJsFunctionIds loaded = new BundledJsFunctionIds(stats,
+                readJsFunctionIds(stats), new ConcurrentHashMap<>());
+        cachedJsFunctionIds.set(loaded);
+        return loaded;
+    }
+
+    private static @Nullable Set<String> readJsFunctionIds(JsonNode stats) {
+        JsonNode bundled = stats.get(JS_DEFINITION_FUNCTION_IDS_STATS_KEY);
+        if (bundled == null || !bundled.isArray()) {
+            return null;
+        }
+        Set<String> collected = new HashSet<>();
+        bundled.forEach(id -> collected.add(id.asString()));
+        return Collections.unmodifiableSet(collected);
+    }
+
+    /**
+     * The function identifiers that the stats list, and for each class checked
+     * against them whether the bundle registers all of its functions.
+     */
+    private record BundledJsFunctionIds(ObjectNode stats,
+            @Nullable Set<String> ids, Map<String, Boolean> declarers) {
     }
 
     private static Logger getLogger() {
         return LoggerFactory.getLogger(BundleUtils.class);
-    }
-
-    /**
-     * The functions the production bundle leaves out, with the stats they were
-     * read from.
-     */
-    private record BundleUnresolvedImports(JsonNode stats,
-            Map<String, String> unresolvedImports) {
-    }
-
-    /**
-     * The functions the development build leaves out, as read from the file
-     * that lists them, with what tells whether the file was written since.
-     */
-    private record UnresolvedImportsFile(File file, FileTime modified,
-            long size, Map<String, String> unresolvedImports) {
     }
 
 }

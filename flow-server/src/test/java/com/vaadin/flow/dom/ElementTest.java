@@ -17,6 +17,7 @@ package com.vaadin.flow.dom;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -48,6 +49,7 @@ import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 import java.util.stream.Stream;
 
+import org.apache.commons.lang3.SerializationUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -67,6 +69,7 @@ import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.dom.impl.BasicElementStateProvider;
 import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration.InitializerJs;
+import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.NullOwner;
 import com.vaadin.flow.internal.StateNode;
@@ -86,6 +89,7 @@ import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.server.ErrorEvent;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.StreamResource;
@@ -1330,6 +1334,22 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
+    void setViewTransitionNameAndClass() {
+        Element element = ElementFactory.createDiv();
+
+        element.getStyle().setViewTransitionName("task-1")
+                .setViewTransitionClass("task");
+
+        assertEquals("view-transition-name:task-1;view-transition-class:task",
+                element.getAttribute("style"));
+
+        element.getStyle().setViewTransitionName(null)
+                .setViewTransitionClass(null);
+
+        assertFalse(element.hasAttribute("style"));
+    }
+
+    @Test
     void removeStyles() {
         Element element = ElementFactory.createDiv();
 
@@ -2486,8 +2506,9 @@ class ElementTest extends AbstractNodeTest {
         List<ErrorEvent> errors = new ArrayList<>();
         ui.getSession().setErrorHandler(errors::add);
 
+        // Application code can throw a checked exception it does not declare
         child.whenAttached(ignored -> () -> {
-            throw new IllegalStateException("cleanup failed");
+            throw TestUtil.sneakyThrow(new IOException("cleanup failed"));
         });
         List<String> log = new ArrayList<>();
         logWhenAttached(child, log, "");
@@ -2810,6 +2831,37 @@ class ElementTest extends AbstractNodeTest {
         void methodWithMany(String value, Object... rest);
     }
 
+    @JsDefinition
+    interface OptionalMethodJs extends JsInvokers {
+        @OptionalElement
+        @JsExpression("this.method($0)")
+        void methodWhileHidden(String value);
+    }
+
+    @JsDefinition
+    interface OptionalParameterJs extends JsInvokers {
+        @JsExpression("this.append($0)")
+        void adopt(@OptionalElement Element other);
+    }
+
+    @Test
+    void executeJsWithDefinition_optionalElementMethodRefused_parameterAccepted() {
+        MockUI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        Element other = ElementFactory.createSpan();
+        ui.getElement().appendChild(element, other);
+        element.setVisible(false);
+
+        String message = assertThrows(IllegalArgumentException.class,
+                () -> element.executeJs(OptionalMethodJs.class)).getMessage();
+        assertTrue(message.contains("methodWhileHidden")
+                && message.contains("@OptionalElement"), message);
+
+        element.executeJs(OptionalParameterJs.class).adopt(other);
+        assertEquals(List.of(), ui.dumpPendingJsInvocations(),
+                "the element owns the call, so it should be held while hidden");
+    }
+
     @Test
     void addJsInitializer_nullExpression_throws() {
         Element element = ElementFactory.createDiv();
@@ -2898,6 +2950,36 @@ class ElementTest extends AbstractNodeTest {
         @JsExpression("console.log(event);")
         @JsFunctionParameterNames("event")
         JsFunction logEvent();
+
+        @JsExpression("this.options = $0;")
+        JsFunction setOptions(JsonNode options);
+    }
+
+    @Test
+    void addJsInitializer_snippetInJsonArgument_sentAsFunctionAfterSessionSerialization() {
+        // An add-on puts the functions of its options into the JSON it
+        // initializes the element with, and the initializer runs again on
+        // each attach, also after the session was serialized
+        InitializerSnippetsJs snippets = JsSnippets
+                .of(InitializerSnippetsJs.class);
+        ObjectNode options = JacksonUtils.createObjectNode();
+        options.putPOJO("onShow", snippets.toggleClass("visible"));
+        JsFunction initializer = snippets.setOptions(options);
+        Element element = ElementFactory.createDiv();
+        element.addJsInitializer(initializer);
+
+        Element copy = SerializationUtils.roundtrip(element);
+        UI ui = new MockUI();
+        ui.getElement().appendChild(copy);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        JavaScriptInvocation invocation = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().get(0).getInvocation();
+        JsonNode sent = JacksonCodec
+                .encodeWithTypeInfo(invocation.getParameters().get(1));
+        assertEquals(JacksonCodec.encodeWithTypeInfo(initializer), sent);
+        assertTrue(sent.get("@v-fn").get("captures").get(0).get("onShow")
+                .has("@v-fn"));
     }
 
     private static void assertInitializerCall(String methodName,
@@ -2909,7 +2991,6 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void addJsInitializer_runsOnAttach_emitsInitInvocation() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();

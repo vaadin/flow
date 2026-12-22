@@ -11,9 +11,23 @@ import '../../main/frontend/FlowClient';
 // Mock XMLHttpRequest so as we don't need flow-server running for tests.
 import { type MockXhrServer, newServer } from 'mock-xmlhttprequest';
 import sinon from 'sinon';
+import { ACTIVITY_CHANGED_EVENT } from '../../main/frontend/internal/client/ActivityNotifier';
 
 const $wnd = window as any;
 const flowRoot = window.document.body as any;
+
+/**
+ * Stubs window.Vaadin.Flow.ready with a sentinel value so the preservation
+ * test can verify that constructing a Flow instance does not overwrite the
+ * definition from the inline bootstrap script. The real implementation lives
+ * in flow-server's ready.js and is tested in ReadyTests.
+ */
+const READY_SENTINEL = () => {};
+function stubReady() {
+  $wnd.Vaadin = $wnd.Vaadin || {};
+  $wnd.Vaadin.Flow = $wnd.Vaadin.Flow || {};
+  $wnd.Vaadin.Flow.ready = READY_SENTINEL;
+}
 
 const stubVaadinPushSrc = '/src/test/frontend/stubVaadinPush.js';
 let server: MockXhrServer;
@@ -98,15 +112,18 @@ function createInitResponse(appId: string, changes = '[]', pushScript?: string):
 
 describe('Flow', () => {
   before(() => {
-    // keep track of all event listeners added by Flow client to window for removal between tests
+    // keep track of all event listeners added by Flow client to window and
+    // document for removal between tests
     $wnd.originalAddEventListener = $wnd.addEventListener;
+    $wnd.originalDocumentAddEventListener = document.addEventListener;
   });
 
   after(() => {
     $wnd.addEventListener = $wnd.originalAddEventListener;
+    document.addEventListener = $wnd.originalDocumentAddEventListener;
   });
 
-  let listeners: Array<{ type: string; listener: any }> = [];
+  let listeners: Array<{ target: EventTarget; type: string; listener: any; options?: any }> = [];
 
   beforeEach(() => {
     delete $wnd.Vaadin;
@@ -122,8 +139,12 @@ describe('Flow', () => {
       .forEach((e) => e.remove());
 
     $wnd.addEventListener = (type, listener) => {
-      listeners.push({ type: type, listener: listener });
+      listeners.push({ target: $wnd, type: type, listener: listener });
       $wnd.originalAddEventListener(type, listener);
+    };
+    document.addEventListener = (type: string, listener: any, options?: any) => {
+      listeners.push({ target: document, type, listener, options });
+      $wnd.originalDocumentAddEventListener.call(document, type, listener, options);
     };
 
     server = newServer({});
@@ -144,8 +165,8 @@ describe('Flow', () => {
       flowRoot.timers.forEach(clearTimeout);
       delete flowRoot.timers;
     }
-    listeners.forEach((recorded: any) => {
-      $wnd.removeEventListener(recorded.type, recorded.listener);
+    listeners.forEach((recorded) => {
+      recorded.target.removeEventListener(recorded.type, recorded.listener, recorded.options);
     });
     listeners = [];
   });
@@ -263,6 +284,21 @@ describe('Flow', () => {
     expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.false;
     sinon.assert.calledOnce($wnd.Vaadin.connectionState.loadingStarted);
     sinon.assert.calledOnce($wnd.Vaadin.connectionState.loadingFinished);
+  });
+
+  it('loadingFinished notifies that the client activity may have changed', async () => {
+    const flow = new Flow();
+    flow.loadingStarted();
+    const activeWhenNotified: boolean[] = [];
+    const listener = () => activeWhenNotified.push($wnd.Vaadin.Flow.clients.TypeScript.isActive());
+    window.addEventListener(ACTIVITY_CHANGED_EVENT, listener);
+    try {
+      flow.loadingFinished();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(activeWhenNotified).to.deep.equal([false]);
+    } finally {
+      window.removeEventListener(ACTIVITY_CHANGED_EVENT, listener);
+    }
   });
 
   it('should remove context-path in request', () => {
@@ -839,6 +875,52 @@ describe('Flow', () => {
     expect($wnd.Vaadin.connectionState.state).to.equal(ConnectionState.RECONNECTING);
   });
 
+  it('should preserve ready defined by inline script after construction', () => {
+    stubReady();
+    new Flow({ imports: () => {} });
+    expect($wnd.Vaadin.Flow.ready).to.equal(READY_SENTINEL);
+  });
+
+  [
+    { click: true, attribute: 'router-link', trigger: 'link' },
+    { click: true, attribute: undefined, trigger: 'client' },
+    { click: false, attribute: undefined, trigger: '' }
+  ].forEach(({ click, attribute, trigger }) => {
+    it(`should send '${trigger}' trigger for the first navigation ${click ? 'started by a link click' : 'on page load'}`, async () => {
+      stubServerRemoteFunction('foobar-12345');
+      mockInitResponse('foobar-12345');
+
+      const route = new Flow().serverSideRoutes[0];
+
+      if (click) {
+        // Flow is not initialized yet when the link that starts the first server navigation is clicked
+        const link = document.createElement('a');
+        if (attribute) {
+          link.setAttribute(attribute, '');
+        }
+        document.body.appendChild(link);
+        try {
+          link.click();
+        } finally {
+          link.remove();
+        }
+      }
+
+      const flowRouteParams = { pathname: 'Foo', search: '' };
+      const container = await route.action(flowRouteParams);
+      // @ts-ignore
+      await container.onBeforeEnter(flowRouteParams, {});
+
+      const navigateTriggers = server
+        .getRequestLog()
+        .filter((req) => req.method === 'POST' && /\?v-r=uidl/.test(req.url))
+        .map((req) => JSON.parse(req.body as string).rpc?.[0])
+        .filter((rpc) => rpc?.event === 'ui-navigate')
+        .map((rpc) => rpc.data.trigger);
+      expect(navigateTriggers).to.deep.equal([trigger]);
+    });
+  });
+
   it('should pre-attach container element on every navigation', async () => {
     stubServerRemoteFunction('foobar-12345');
     mockInitResponse('foobar-12345');
@@ -919,16 +1001,47 @@ describe('Flow', () => {
       window.history.replaceState(originalState, '', originalUrl);
     });
 
+    // A step that does not finish in time fails the case with the step and
+    // where the browser is, rather than with the anonymous timeout of the case
+    const STEP_TIMEOUT = 3000;
+
+    function stepFailure(step: string): Error {
+      return new Error(
+        `${step} did not finish within ${STEP_TIMEOUT} ms, at ${window.location.pathname} with history state ${JSON.stringify(window.history.state)}`
+      );
+    }
+
+    async function inTime<T>(promise: Promise<T>, step: string): Promise<T> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(stepFailure(step)), STEP_TIMEOUT);
+      });
+      try {
+        return await Promise.race([promise, timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // The result of a navigation, once Flow has settled it
+    function navigationResult(navigation: Promise<any>): Promise<any> {
+      return inTime(navigation, `Navigation from ${window.location.pathname}`);
+    }
+
     async function go(delta: number) {
       const done = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
       window.history.go(delta);
-      await done;
+      await inTime(done, `popstate of history.go(${delta}) from ${window.location.pathname}`);
     }
 
     // Flow keeps its own moves from every later popstate listener, so wait
     // for the URL instead
     async function waitForUrl(pathname: string) {
+      const deadline = Date.now() + STEP_TIMEOUT;
       while (window.location.pathname !== pathname) {
+        if (Date.now() > deadline) {
+          throw stepFailure(`Move to ${pathname}`);
+        }
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     }
@@ -939,7 +1052,7 @@ describe('Flow', () => {
     }
 
     async function startFlow(flow: Flow): Promise<any> {
-      return flow.serverSideRoutes[0].action({ pathname: activeUrl, search: '' });
+      return inTime(flow.serverSideRoutes[0].action({ pathname: activeUrl, search: '' }), 'Flow start');
     }
 
     const commands = {
@@ -951,8 +1064,9 @@ describe('Flow', () => {
     // The navigation is wrapped, so that awaiting this does not wait for it.
     async function navigateToCurrentUrl(container: any): Promise<{ navigation: Promise<any> }> {
       const sent = navigated;
-      const navigation = container.onBeforeEnter({ pathname: window.location.pathname, search: '' }, commands);
-      await sent;
+      const { pathname } = window.location;
+      const navigation = container.onBeforeEnter({ pathname, search: '' }, commands);
+      await inTime(sent, `ui-navigate to ${pathname}`);
       return { navigation };
     }
 
@@ -960,7 +1074,7 @@ describe('Flow', () => {
     async function enterView(container: any) {
       const { navigation } = await navigateToCurrentUrl(container);
       container.serverConnected(false);
-      await navigation;
+      await navigationResult(navigation);
       navigations = [];
     }
 
@@ -998,9 +1112,23 @@ describe('Flow', () => {
       it(`should return to the active entry while a ${name} navigation is postponed and stay there on cancel`, async () => {
         const { container, navigation, targetUrl, historyLength } = await navigateInHistory(delta, activeFirst);
 
-        await postpone(container);
+        sinon.spy($wnd.Vaadin.connectionState, 'loadingFinished');
+        const activeWhenNotified: boolean[] = [];
+        const listener = () => activeWhenNotified.push($wnd.Vaadin.Flow.clients.TypeScript.isActive());
+        window.addEventListener(ACTIVITY_CHANGED_EVENT, listener);
+        container.serverPaused();
+        // Busy until the browser is back on the active entry, while the
+        // loading indicator finishes right away
+        expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.true;
+        sinon.assert.calledOnce($wnd.Vaadin.connectionState.loadingFinished);
+        await waitForUrl(activeUrl);
+        await settle();
+        window.removeEventListener(ACTIVITY_CHANGED_EVENT, listener);
+        expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.false;
+        // Readiness checks hear about it once the browser is back
+        expect(activeWhenNotified[activeWhenNotified.length - 1]).to.be.false;
         container.serverConnected(true);
-        expect((await navigation).cancel).to.be.true;
+        expect((await navigationResult(navigation)).cancel).to.be.true;
         expect(window.location.pathname).to.equal(activeUrl);
         expect(window.history.length).to.equal(historyLength);
         // Flow's own moves are not navigations
@@ -1018,7 +1146,10 @@ describe('Flow', () => {
         await postpone(container);
 
         container.serverConnected(false);
-        expect(await navigation).to.equal(container);
+        // Busy until the browser is on the target entry and the view is shown
+        expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.true;
+        expect(await navigationResult(navigation)).to.equal(container);
+        expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.false;
         expect(window.location.pathname).to.equal(targetUrl);
         expect(window.history.state).to.include(ownState);
         expect(window.history.length).to.equal(historyLength);
@@ -1034,11 +1165,40 @@ describe('Flow', () => {
     it('should wait for the return to the active entry when the server answers right away', async () => {
       const { container, navigation, targetUrl } = await navigateInHistory(-1);
 
+      const activeWhenNotified: boolean[] = [];
+      const listener = () => activeWhenNotified.push($wnd.Vaadin.Flow.clients.TypeScript.isActive());
+      window.addEventListener(ACTIVITY_CHANGED_EVENT, listener);
+      try {
+        container.serverPaused();
+        container.serverConnected(false);
+        expect(await navigationResult(navigation)).to.equal(container);
+        expect(window.location.pathname).to.equal(targetUrl);
+        expect(routerPopstates).to.deep.equal([targetUrl]);
+        await settle();
+        // Idle only once the view is shown, not between the moves
+        expect(activeWhenNotified.filter((active) => !active)).to.have.length(1);
+        expect(activeWhenNotified[activeWhenNotified.length - 1]).to.be.false;
+      } finally {
+        window.removeEventListener(ACTIVITY_CHANGED_EVENT, listener);
+      }
+    });
+
+    it('should stay active after a round trip that ends during the return to the active entry', async () => {
+      const { container } = await navigateInHistory(-1);
+
       container.serverPaused();
+      // A navigation to a client view asks the server while Flow moves back
+      const leave = container.onBeforeLeave({ pathname: '/postponed-client', search: '' }, commands);
       container.serverConnected(false);
-      expect(await navigation).to.equal(container);
-      expect(window.location.pathname).to.equal(targetUrl);
-      expect(routerPopstates).to.deep.equal([targetUrl]);
+      await navigationResult(leave);
+      expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.true;
+
+      await waitForUrl(activeUrl);
+      await settle();
+      expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.false;
+      // History changes are applied again once the browser is back
+      window.history.replaceState(ownState, '', '/postponed-replaced');
+      expect(window.location.pathname).to.equal('/postponed-replaced');
     });
 
     it('should apply history changes made during the move to the target entry', async () => {
@@ -1053,7 +1213,7 @@ describe('Flow', () => {
       window.history.replaceState(null, '', '/postponed-forwarded');
       window.dispatchEvent(new CustomEvent('vaadin-navigated'));
       expect(navigatedUrl).to.be.undefined;
-      expect(await navigation).to.equal(container);
+      expect(await navigationResult(navigation)).to.equal(container);
       expect(window.location.pathname).to.equal('/postponed-forwarded');
       expect(navigatedUrl).to.equal('/postponed-forwarded');
       window.removeEventListener('vaadin-navigated', onNavigated);
@@ -1091,7 +1251,7 @@ describe('Flow', () => {
       const { container, navigation } = await navigateBackTwice();
 
       container.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.location.pathname).to.equal(activeUrl);
       expect(routerPopstates).to.deep.equal([secondUrl, firstUrl]);
     });
@@ -1100,7 +1260,7 @@ describe('Flow', () => {
       const { container, navigation } = await navigateBackTwice();
 
       container.serverConnected(false);
-      expect(await navigation).to.equal(container);
+      expect(await navigationResult(navigation)).to.equal(container);
       expect(window.location.pathname).to.equal(firstUrl);
       await go(1);
       expect(window.location.pathname).to.equal(secondUrl);
@@ -1117,7 +1277,7 @@ describe('Flow', () => {
       window.history.replaceState(ownState, '', '/postponed-held');
       expect(window.location.pathname).to.equal(secondUrl);
       container.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.location.pathname).to.equal('/postponed-held');
 
       // The move arrives after all, which is still not a navigation
@@ -1134,7 +1294,7 @@ describe('Flow', () => {
       container.serverPaused();
       // Stops before Flow's move back to the active entry has finished
       $wnd.Vaadin.Flow.clients.foobar.events.dispatchEvent(new CustomEvent('vaadin-ui-terminated'));
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.location.pathname).to.equal(activeUrl);
       expect(routerPopstates).to.deep.equal([secondUrl]);
 
@@ -1148,7 +1308,7 @@ describe('Flow', () => {
       await postpone(container);
 
       container.serverConnected(false, { pathname: '/postponed-redirected', search: '' });
-      expect(await navigation).to.deep.equal({ redirect: '/postponed-redirected' });
+      expect(await navigationResult(navigation)).to.deep.equal({ redirect: '/postponed-redirected' });
       expect(window.location.pathname).to.equal(targetUrl);
     });
 
@@ -1162,7 +1322,7 @@ describe('Flow', () => {
 
       await postpone(container);
       container.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.location.pathname).to.equal(activeUrl);
     });
 
@@ -1181,7 +1341,7 @@ describe('Flow', () => {
       const { navigation } = await navigateToCurrentUrl(reloaded);
       await postpone(reloaded);
       reloaded.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(routerPopstates).to.deep.equal([secondUrl]);
       await go(-1);
       expect(window.location.pathname).to.equal(secondUrl);
@@ -1205,7 +1365,7 @@ describe('Flow', () => {
       expect(window.history.state).to.equal('application state');
 
       container.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.history.length).to.equal(historyLength);
       expect(routerPopstates).to.deep.equal([firstUrl]);
     });
@@ -1218,7 +1378,7 @@ describe('Flow', () => {
       await settle();
       expect(window.location.pathname).to.equal(activeUrl);
       container.serverConnected(true);
-      expect((await navigation).cancel).to.be.true;
+      expect((await navigationResult(navigation)).cancel).to.be.true;
       expect(window.location.pathname).to.equal(activeUrl);
       expect(routerPopstates).to.deep.equal([secondUrl, activeUrl]);
     });

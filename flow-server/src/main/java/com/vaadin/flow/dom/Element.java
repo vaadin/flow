@@ -61,8 +61,6 @@ import com.vaadin.flow.dom.impl.ThemeListImpl;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
-import com.vaadin.flow.internal.DiscardAwareExecution;
-import com.vaadin.flow.internal.ExecutionContext;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JavaScriptSemantics;
 import com.vaadin.flow.internal.JsStringFallbacks;
@@ -73,10 +71,11 @@ import com.vaadin.flow.internal.nodefeature.SignalBindingFeature;
 import com.vaadin.flow.internal.nodefeature.VirtualChildrenList;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.AbstractStreamResource;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
@@ -910,6 +909,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 24.8
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyJson(String name, BaseJsonNode value) {
@@ -936,6 +936,7 @@ public class Element extends Node<Element> {
      * @param value
      *            the property value, not <code>null</code>
      * @return this element
+     * @since 4.0
      */
     // Distinct name so setProperty("foo", null) is not ambiguous
     public Element setPropertyBean(String name, Object value) {
@@ -1970,12 +1971,20 @@ public class Element extends Node<Element> {
      *            Jackson for JSON serialization are supported. Special cases:
      *            {@link Element} instances (will be sent as DOM element
      *            references to the browser if attached when invoked, or as
-     *            <code>null</code> if not attached). A <code>null</code> array
-     *            is treated as no arguments.
+     *            <code>null</code> if not attached). A snippet declared by a
+     *            {@link JsSnippets} interface, also inside a JSON tree, a map,
+     *            a list or a bean, is sent as a callable JavaScript function.
+     *            If the session is serialized before the call is sent, a JSON
+     *            tree inside a bean loses its snippets. A <code>null</code>
+     *            array is treated as no arguments.
      * @return a pending result that can be used to get a return value from the
      *         execution
      * @see #executeJs(Class)
      * @since 25.0
+     * @throws IllegalArgumentException
+     *             if an argument has a type that can not be sent to the
+     *             browser, such as a {@link JsFunction} with a body inside a
+     *             map
      */
     public PendingJavaScriptResult callJsFunction(String functionName,
             @Nullable Object @Nullable... arguments) {
@@ -2038,6 +2047,12 @@ public class Element extends Node<Element> {
      * <li>{@link BaseJsonNode} (sent as-is without additional wrapping)
      * <li>{@link JsFunction} (manifested as a callable JavaScript function with
      * its captured parameters pre-bound)
+     * <li>A snippet declared by a {@link JsSnippets} interface, also inside a
+     * JSON tree, a map, a list or a bean (manifested as a callable JavaScript
+     * function). A {@link JsFunction} with a body is only supported as a
+     * parameter of its own, not inside one of these. If the session is
+     * serialized before the call is sent, a JSON tree inside a bean loses its
+     * snippets.
      * </ul>
      * Note that the parameter variables can only be used in contexts where a
      * JavaScript variable can be used. You should for instance do
@@ -2063,6 +2078,10 @@ public class Element extends Node<Element> {
      *         the expression
      * @see #executeJs(Class)
      * @since 25.0
+     * @throws IllegalArgumentException
+     *             if a parameter has a type that can not be sent to the
+     *             browser, such as a {@link JsFunction} with a body inside a
+     *             map
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
      *             Security Policy mode, unless the string is declared in an
@@ -2135,7 +2154,9 @@ public class Element extends Node<Element> {
      * <code>unsafe-eval</code>, and what declared the JavaScript in Java is not
      * sent to a production browser either. A method without
      * {@link JsExpression} is the exception: the JavaScript it runs is a call
-     * of the method of the same name, so that name is in the bundle.
+     * of the method of the same name, so that name is in the bundle. When the
+     * bundle lacks the JavaScript, it may be sent as a string instead, as
+     * described for {@link JsDefinition}.
      * <p>
      * The scheduled invocation carries the call as a {@link JsCall}, so a
      * driver of the client side that can not run JavaScript can recognize it,
@@ -2156,11 +2177,7 @@ public class Element extends Node<Element> {
      * interface is refused rather than partly run in the browser.
      * <p>
      * The interface is checked when the implementation is handed out, so one
-     * that can not work says so here rather than at the first call. The
-     * exception is a method whose JavaScript the build left out because a
-     * module it imports with {@link com.vaadin.flow.js.JsDefinitionImport} can
-     * not be found: each call of it throws an {@link IllegalStateException}
-     * that names the module, while the other methods keep working.
+     * that can not work says so here rather than at the first call.
      *
      * @param <T>
      *            the JavaScript definition type
@@ -2173,12 +2190,21 @@ public class Element extends Node<Element> {
      *             {@link JsDefinition}, also extends another marker interface,
      *             has a method that returns something other than
      *             <code>void</code>, <code>JavaScriptResult</code> or
-     *             <code>PendingJavaScriptResult</code>, or has a method that
-     *             declares no JavaScript
+     *             <code>PendingJavaScriptResult</code>, has a method that
+     *             declares no JavaScript, or has a method annotated with
+     *             {@link OptionalElement}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
-        return JsDefinitionProxy.create(definitionType, this::scheduleJsCall);
+        return JsDefinitionProxy.create(definitionType,
+                JsDefinitionProxy.Role.ELEMENT, this::scheduleJsCall);
     }
 
     @SuppressForbidden
@@ -2202,8 +2228,9 @@ public class Element extends Node<Element> {
      * expression.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
-        return scheduleJavaScriptInvocation(new JavaScriptInvocation(call,
-                call.getExpression(), call.parametersFor(this)));
+        return PendingJavaScriptInvocation.schedule(getNode(),
+                new JavaScriptInvocation(call, call.getExpression(),
+                        call.parametersFor(this)));
     }
 
     private @Nullable Object[] withElementAsLastParameter(
@@ -2276,6 +2303,7 @@ public class Element extends Node<Element> {
      *            no parameters
      * @return a registration that, when removed, invokes the cleanup callback
      *         on the client
+     * @see #addJsInitializer(JsFunction)
      * @since 25.2
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
@@ -2335,9 +2363,16 @@ public class Element extends Node<Element> {
      *         on the client
      * @throws IllegalArgumentException
      *             if the initializer declares runtime arguments
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of a
+     *             snippet in the initializer, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @since 25.4
      */
-    @SuppressWarnings("removal")
     public Registration addJsInitializer(JsFunction initializer) {
         Objects.requireNonNull(initializer, "Initializer cannot be null");
         // No separate check of the JsCall is needed: JsFunction.ofDeclaredCall
@@ -2354,58 +2389,13 @@ public class Element extends Node<Element> {
                     + " and pass the values it needs as arguments of the"
                     + " snippet method or as captures.");
         }
+        JsDefinitionProxy.requireSnippetsBundled(initializer);
         return new ElementJsInitializerRegistration(getNode(), initializer);
     }
 
     private PendingJavaScriptResult scheduleJavaScriptInvocation(
             JavaScriptInvocation invocation) {
-        StateNode node = getNode();
-
-        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
-                node, invocation);
-
-        node.runWhenAttached(ui -> {
-            // Counts the invocation if the node was not attached to any UI
-            // when it was scheduled, and there was no count to add it to
-            pending.countWhenAttached();
-            ui.getInternals().getStateTree().beforeClientResponse(node,
-                    new QueueJavaScriptInvocation(pending));
-        });
-
-        return pending;
-    }
-
-    /**
-     * Queues a scheduled invocation for the client when a response is written
-     * for the tree of its owner, and keeps the invocation out of the count of
-     * undelivered invocations while no response is coming for it.
-     */
-    private static class QueueJavaScriptInvocation
-            implements DiscardAwareExecution {
-        private final PendingJavaScriptInvocation invocation;
-
-        private QueueJavaScriptInvocation(
-                PendingJavaScriptInvocation invocation) {
-            this.invocation = invocation;
-        }
-
-        @Override
-        public void accept(ExecutionContext context) {
-            if (invocation.isCanceled()) {
-                return;
-            }
-            context.getUI().getInternals().addJavaScriptInvocation(invocation);
-        }
-
-        @Override
-        public void executionDiscarded() {
-            invocation.stopCounting();
-        }
-
-        @Override
-        public void executionRestored() {
-            invocation.countWhenAttached();
-        }
+        return PendingJavaScriptInvocation.schedule(getNode(), invocation);
     }
 
     /**

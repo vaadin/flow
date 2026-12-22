@@ -15,6 +15,7 @@
  */
 package com.vaadin.base.devserver.startup;
 
+import jakarta.servlet.ServletRegistration;
 import jakarta.servlet.annotation.HandlesTypes;
 
 import java.io.File;
@@ -32,6 +33,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -59,10 +62,12 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JBossVfsUtil;
 import com.vaadin.flow.server.AbstractConfiguration;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.VaadinServlet;
+import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.frontend.NodeTasks;
 import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.installer.NodeInstaller;
@@ -74,7 +79,6 @@ import com.vaadin.pro.licensechecker.LicenseChecker;
 
 import static com.vaadin.flow.server.Constants.PACKAGE_JSON;
 import static com.vaadin.flow.server.Constants.PROJECT_FRONTEND_GENERATED_DIR_TOKEN;
-import static com.vaadin.flow.server.Constants.VAADIN_SERVLET_RESOURCES;
 import static com.vaadin.flow.server.Constants.VAADIN_WEBAPP_RESOURCES;
 import static com.vaadin.flow.server.InitParameters.MINIMUM_FRONTEND_PACKAGE_AGE_DAYS;
 import static com.vaadin.flow.server.InitParameters.NODE_DOWNLOAD_ROOT;
@@ -175,26 +179,21 @@ public class DevModeInitializer implements Serializable {
 
     /**
      * Gets the folder that the development mode build writes the files to that
-     * the server reads back from the class path, such as the list of
-     * {@code @JsStringFallback} interfaces. It is in the folder the build tool
-     * puts resources into, {@code target/classes} for Maven and
-     * {@code build/resources/main} for Gradle, since only that one is on the
-     * class path of the running application.
+     * the server reads, such as the list of {@code @JsStringFallback}
+     * interfaces.
      *
      * @param configuration
      *            the configuration of the application, not <code>null</code>
      * @return the folder, not <code>null</code>
      * @since 25.4
+     * @deprecated Use
+     *             {@link FrontendUtils#getServletResourceOutputDirectory(AbstractConfiguration)}
+     *             instead.
      */
+    @Deprecated(since = "25.4", forRemoval = true)
     public static File getServletResourceOutputDirectory(
             AbstractConfiguration configuration) {
-        File resources = configuration.getOutputResourceFolder();
-        if (resources == null) {
-            // No project folder to find it in: the Maven layout, relative to
-            // where the application runs
-            resources = new File(configuration.getBuildFolder(), "classes");
-        }
-        return new File(resources, VAADIN_SERVLET_RESOURCES);
+        return FrontendUtils.getServletResourceOutputDirectory(configuration);
     }
 
     /**
@@ -269,7 +268,7 @@ public class DevModeInitializer implements Serializable {
         options.withBuildResultFolders(
                 Paths.get(target.getPath(), "classes", VAADIN_WEBAPP_RESOURCES)
                         .toFile(),
-                getServletResourceOutputDirectory(config));
+                FrontendUtils.getServletResourceOutputDirectory(config));
 
         // If we are missing either the base or generated package json
         // files generate those
@@ -348,6 +347,10 @@ public class DevModeInitializer implements Serializable {
                 .withFrontendHotdeploy(
                         mode == Mode.DEVELOPMENT_FRONTEND_LIVERELOAD)
                 .withBundleBuild(mode == Mode.DEVELOPMENT_BUNDLE)
+                // A bundle that lacks JavaScript that the server sends as a
+                // string then is still up to date
+                .withUnbundledJsDefinitionsAllowed(
+                        isContentSecurityPolicyOff(config, context))
                 .withFrontendExtraFileExtensions(
                         getFrontendExtraFileExtensions(config))
                 .withReact(reactEnable)
@@ -398,6 +401,47 @@ public class DevModeInitializer implements Serializable {
                     () -> ViteWebsocketEndpoint.init(context, handler));
             return handler;
         }
+    }
+
+    /**
+     * Checks whether the application runs with the Content Security Policy mode
+     * {@link ContentSecurityPolicyMode#OFF OFF}. A servlet can set the mode
+     * with an init parameter, which only its deployment configuration reads, so
+     * the mode counts as off only when no servlet sets another. A servlet
+     * registered after the startup listeners run is not seen, and neither are
+     * the servlets of a context that does not list them to this listener.
+     */
+    private static boolean isContentSecurityPolicyOff(
+            ApplicationConfiguration config, VaadinContext context) {
+        return Stream.concat(
+                Stream.of(config.getStringProperty(
+                        InitParameters.CONTENT_SECURITY_POLICY,
+                        ContentSecurityPolicyMode.OFF.name())),
+                getServletContentSecurityPolicyModes(context)).allMatch(
+                        ContentSecurityPolicyMode.OFF.name()::equalsIgnoreCase);
+    }
+
+    private static Stream<String> getServletContentSecurityPolicyModes(
+            VaadinContext context) {
+        if (!(context instanceof VaadinServletContext servletContext)) {
+            return Stream.empty();
+        }
+        Map<String, ? extends ServletRegistration> registrations;
+        try {
+            registrations = servletContext.getContext()
+                    .getServletRegistrations();
+        } catch (UnsupportedOperationException e) {
+            // Refused to a listener added programmatically, such as the one
+            // Spring adds, whose configuration has the servlet parameters
+            log().debug("Reading the Content Security Policy mode from the"
+                    + " application configuration only, as the servlets"
+                    + " are not listed", e);
+            return Stream.empty();
+        }
+        return registrations.values().stream()
+                .map(registration -> registration.getInitParameter(
+                        InitParameters.CONTENT_SECURITY_POLICY))
+                .filter(Objects::nonNull);
     }
 
     static List<String> parsePackageList(String property) {
