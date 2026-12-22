@@ -20,6 +20,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.internal.UIInternals.InvocationOrder;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
@@ -179,11 +180,9 @@ public final class ElementJsInitializerRegistration implements Registration {
                     JavaScriptInvocation invocation = new JavaScriptInvocation(
                             call, call.getExpression(),
                             call.parametersFor(element));
-                    return ahead
-                            ? ui.getInternals().addJavaScriptInitializer(node,
-                                    invocation)
-                            : ui.getInternals().addJavaScriptInvocation(node,
-                                    invocation);
+                    return ui.getInternals().addJavaScriptInvocation(node,
+                            invocation, ahead ? InvocationOrder.OWNER_FIRST
+                                    : InvocationOrder.IN_ORDER);
                 });
     }
 

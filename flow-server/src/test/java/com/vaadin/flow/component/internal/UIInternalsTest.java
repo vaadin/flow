@@ -36,6 +36,7 @@ import com.vaadin.flow.component.HasElement;
 import com.vaadin.flow.component.PushConfiguration;
 import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.internal.UIInternals.InvocationOrder;
 import com.vaadin.flow.component.page.History;
 import com.vaadin.flow.component.page.History.HistoryJs;
 import com.vaadin.flow.component.page.Page;
@@ -417,7 +418,7 @@ class UIInternalsTest {
     }
 
     @Test
-    void addJavaScriptInitializer_queuedInOrderBeforeTheOwnersOtherInvocations() {
+    void addJavaScriptInvocation_ownerFirst_queuedInOrderBeforeTheOwnersOtherInvocations() {
         ElementChildrenList children = internals.getStateTree().getRootNode()
                 .getFeature(ElementChildrenList.class);
         StateNode owner = new StateNode(ElementData.class);
@@ -431,12 +432,15 @@ class UIInternalsTest {
                 new UIInternals.JavaScriptInvocation("owner"));
         internals.addJavaScriptInvocation(other,
                 new UIInternals.JavaScriptInvocation("other2"));
-        internals.addJavaScriptInitializer(owner,
-                new UIInternals.JavaScriptInvocation("ahead"));
-        internals.addJavaScriptInitializer(owner,
-                new UIInternals.JavaScriptInvocation("secondAhead"));
-        internals.addJavaScriptInitializer(other,
-                new UIInternals.JavaScriptInvocation("aheadOfOther"));
+        internals.addJavaScriptInvocation(owner,
+                new UIInternals.JavaScriptInvocation("ahead"),
+                InvocationOrder.OWNER_FIRST);
+        internals.addJavaScriptInvocation(owner,
+                new UIInternals.JavaScriptInvocation("secondAhead"),
+                InvocationOrder.OWNER_FIRST);
+        internals.addJavaScriptInvocation(other,
+                new UIInternals.JavaScriptInvocation("aheadOfOther"),
+                InvocationOrder.OWNER_FIRST);
 
         assertEquals(
                 List.of("aheadOfOther", "other1", "ahead", "secondAhead",
