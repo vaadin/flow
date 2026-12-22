@@ -1071,6 +1071,8 @@ public final class VaadinSecurityConfigurer
         } catch (IllegalArgumentException | IllegalStateException e) {
             // Vaadin refuses to start with an unknown or not allowed mode,
             // and says why
+            LOGGER.debug("Enforcing the policy, as the Content Security "
+                    + "Policy mode is not valid", e);
             return false;
         }
         if (mode == ContentSecurityPolicyMode.OFF) {
@@ -1113,12 +1115,15 @@ public final class VaadinSecurityConfigurer
                     @Override
                     public String getStringProperty(String name,
                             String defaultValue) {
-                        String value = InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE
-                                .equals(name)
-                                        ? override
-                                        : buildInfo.has(name)
-                                                ? buildInfo.get(name).asString()
-                                                : null;
+                        String value;
+                        if (InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE
+                                .equals(name)) {
+                            value = override;
+                        } else if (buildInfo.has(name)) {
+                            value = buildInfo.get(name).asString();
+                        } else {
+                            value = null;
+                        }
                         return value != null ? value : defaultValue;
                     }
 
