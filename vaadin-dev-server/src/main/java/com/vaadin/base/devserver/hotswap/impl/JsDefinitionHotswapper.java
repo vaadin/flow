@@ -348,19 +348,11 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      */
     private boolean lacksFunctionRequiringBundle(Class<?> definition,
             VaadinService service) {
-        Set<String> runsWithoutBundle = TaskGenerateJsDefinitions
-                .findFunctionsRunningWithoutBundle(definition);
-        try {
-            return ReflectTools.getCurrentPublicMethods(definition).stream()
-                    .filter(method -> JsCall.declaredExpression(method) != null)
-                    .map(JsCall::functionId)
-                    .anyMatch(id -> !runsWithoutBundle.contains(id)
-                            && lacksJsFunction(id, service));
-        } catch (IllegalArgumentException e) {
-            // Names no function can be generated with, which the file check
-            // reports
-            return false;
-        }
+        // The identifiers the build gives the functions, which differ from
+        // those of the calls for a method that stands in for a string
+        return TaskGenerateJsDefinitions
+                .findFunctionsRequiringBundle(definition).stream()
+                .anyMatch(id -> lacksJsFunction(id, service));
     }
 
     /**

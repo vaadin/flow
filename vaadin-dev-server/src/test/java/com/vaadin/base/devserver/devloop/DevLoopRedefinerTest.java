@@ -595,19 +595,43 @@ class DevLoopRedefinerTest {
         assertEquals("", DevLoopRedefiner
                 .frontendDependencies(PlainValueJs.class, true));
         assertEquals(
-                "jsdefinition:" + JsCall
-                        .functionId(MarkedValueJs.class.getMethod("hide")),
+                "jsdefinition:"
+                        + JsCall.functionId(
+                                MarkedValueJs.class.getMethod("hide"))
+                        + ":requiresBundle",
                 DevLoopRedefiner.frontendDependencies(MarkedValueJs.class,
                         true));
         assertEquals(
-                "jsdefinition:" + JsCall.functionId(
-                        EditedMarkedValueJs.class.getMethod("hide")),
+                "jsdefinition:"
+                        + JsCall.functionId(
+                                EditedMarkedValueJs.class.getMethod("hide"))
+                        + ":requiresBundle",
                 DevLoopRedefiner.frontendDependencies(EditedMarkedValueJs.class,
                         true));
         assertNotEquals(
                 DevLoopRedefiner.frontendDependencies(MarkedValueJs.class,
                         true),
                 DevLoopRedefiner.frontendDependencies(EditedMarkedValueJs.class,
+                        true));
+    }
+
+    // Not a definition, so its functions are generated as part of the
+    // definitions that extend it, which are not redefined along with it
+    interface PlainParent extends JsInvokers {
+        @JsExpression("this.hidden = !VITE_ENABLED")
+        void hide();
+    }
+
+    interface MarkedParent extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @Test
+    void frontendDependencies_parentInterfaceGetsRequiresBundle_changes() {
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(PlainParent.class, true),
+                DevLoopRedefiner.frontendDependencies(MarkedParent.class,
                         true));
     }
 

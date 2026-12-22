@@ -887,6 +887,24 @@ class JsDefinitionHotswapperTest {
     }
 
     @Test
+    void stringFallbackChanged_bundleHasItsFunctions_notReported()
+            throws IOException {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        writeGeneratedDefinitionsFor(FallbackJs.class);
+        // The functions of a fallback have the identifiers the build gives
+        // them, not those of the calls
+        Set<String> bundled = new HashSet<>(TaskGenerateJsDefinitions
+                .findFunctionsRunningWithoutBundle(FallbackJs.class));
+        bundled.addAll(TaskGenerateJsDefinitions
+                .findFunctionsRequiringBundle(FallbackJs.class));
+        hotswapper.bundledFunctionIds = bundled;
+
+        classesChanged(FallbackJs.class);
+
+        assertEquals(List.of(), hotswapper.reported);
+    }
+
+    @Test
     void stringFallbackChanged_listedForTheServer() throws IOException {
         classesChanged(FallbackJs.class);
 

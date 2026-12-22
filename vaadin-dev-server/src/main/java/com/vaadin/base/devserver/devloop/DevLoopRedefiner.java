@@ -69,6 +69,7 @@ import com.vaadin.flow.internal.DevModeHandlerManager;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ThemeUtils;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
@@ -1508,7 +1509,12 @@ final class DevLoopRedefiner {
                 if (JsCall.declaredExpression(method) != null) {
                     String fingerprint = fingerprintOf(method);
                     if (!sentAsStrings.contains(fingerprint)) {
-                        imports.add("jsdefinition:" + fingerprint);
+                        // The attribute leaves the identifier as it is, and
+                        // an interface that a definition only extends is
+                        // redefined without the definition
+                        imports.add("jsdefinition:" + fingerprint
+                                + (requiresBundle(method) ? ":requiresBundle"
+                                        : ""));
                     }
                 }
             }
@@ -1641,6 +1647,11 @@ final class DevLoopRedefiner {
                     type, e);
             return List.of("eventdata:invalid:" + e.getMessage());
         }
+    }
+
+    private static boolean requiresBundle(Method method) {
+        JsExpression expression = method.getAnnotation(JsExpression.class);
+        return expression != null && expression.requiresBundle();
     }
 
     /**

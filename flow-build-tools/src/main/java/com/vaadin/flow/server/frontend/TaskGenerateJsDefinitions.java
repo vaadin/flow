@@ -1292,6 +1292,21 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
+     * The identifiers of the functions of the given JavaScript definition that
+     * only work from the bundle, see {@link Rendered#requiringBundle()}. They
+     * are the identifiers the build gives them, also for a method that stands
+     * in for a string.
+     *
+     * @param definition
+     *            the JavaScript definition, not <code>null</code>
+     * @return the identifiers, empty when there are none
+     */
+    public static Set<String> findFunctionsRequiringBundle(
+            Class<?> definition) {
+        return render(List.of(definition), List.of(), false).requiringBundle();
+    }
+
+    /**
      * The identifiers of the functions that can be sent as a string when the
      * bundle lacks them, see {@link Rendered#requiringBundle()}. For a
      * JavaScript definition, these are its functions. For a DOM event type,
