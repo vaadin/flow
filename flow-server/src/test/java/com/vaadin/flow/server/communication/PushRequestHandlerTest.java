@@ -29,10 +29,14 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.atmosphere.cpr.ApplicationConfig;
+import org.atmosphere.cpr.AtmosphereFramework;
 import org.atmosphere.cpr.AtmosphereResource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
@@ -44,7 +48,10 @@ import com.vaadin.flow.server.VaadinServletResponse;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.shared.ApplicationConstants;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEFAULTS;
@@ -59,11 +66,13 @@ class PushRequestHandlerTest {
     private VaadinServletService service;
     private PushHandler pushHandler;
     private PushRequestHandler handler;
+    private ServletConfig servletConfig;
+    private ServletContext context;
 
     @BeforeEach
     void setUp() throws ServiceException {
         Map<String, Object> contextAttributes = new HashMap<>();
-        ServletContext context = mock(ServletContext.class);
+        context = mock(ServletContext.class);
         when(context.getClassLoader()).thenReturn(getClass().getClassLoader());
         when(context.getInitParameterNames())
                 .thenReturn(Collections.emptyEnumeration());
@@ -72,7 +81,7 @@ class PushRequestHandlerTest {
         doAnswer(i -> contextAttributes.put(i.getArgument(0), i.getArgument(1)))
                 .when(context).setAttribute(anyString(), any());
 
-        ServletConfig servletConfig = mock(ServletConfig.class);
+        servletConfig = mock(ServletConfig.class);
         when(servletConfig.getServletName()).thenReturn("vaadin");
         when(servletConfig.getServletContext()).thenReturn(context);
         when(servletConfig.getInitParameterNames())
@@ -104,6 +113,57 @@ class PushRequestHandlerTest {
     @AfterEach
     void tearDown() {
         handler.destroy();
+    }
+
+    @Test
+    void initAtmosphere_sessionSupportEnabledWithoutInitParameter() {
+        // Upstream Atmosphere warns about a missing SessionSupport listener
+        // when the init parameter turns session support on
+        AtmosphereFramework framework = PushRequestHandler
+                .initAtmosphere(servletConfig);
+        try {
+            assertTrue(framework.getAtmosphereConfig().isSupportSession());
+            assertNull(framework.getAtmosphereConfig().getInitParameter(
+                    ApplicationConfig.PROPERTY_SESSION_SUPPORT));
+        } finally {
+            framework.destroy();
+        }
+    }
+
+    @Test
+    void initAtmosphere_webSocketSupportParameterSet_sessionSupportStaysEnabled() {
+        when(servletConfig
+                .getInitParameter(ApplicationConfig.WEBSOCKET_SUPPORT))
+                .thenReturn("true");
+        AtmosphereFramework framework = PushRequestHandler
+                .initAtmosphere(servletConfig);
+        try {
+            assertTrue(framework.getAtmosphereConfig().isSupportSession());
+        } finally {
+            framework.destroy();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void initAtmosphere_sessionSupportParameterFalse_sessionSupportDisabled(
+            boolean contextParameter) {
+        if (contextParameter) {
+            when(context.getInitParameter(
+                    ApplicationConfig.PROPERTY_SESSION_SUPPORT))
+                    .thenReturn("false");
+        } else {
+            when(servletConfig.getInitParameter(
+                    ApplicationConfig.PROPERTY_SESSION_SUPPORT))
+                    .thenReturn("false");
+        }
+        AtmosphereFramework framework = PushRequestHandler
+                .initAtmosphere(servletConfig);
+        try {
+            assertFalse(framework.getAtmosphereConfig().isSupportSession());
+        } finally {
+            framework.destroy();
+        }
     }
 
     @Test

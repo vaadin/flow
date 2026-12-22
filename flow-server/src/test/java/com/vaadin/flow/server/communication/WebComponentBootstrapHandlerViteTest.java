@@ -52,8 +52,6 @@ import com.vaadin.flow.server.webcomponent.WebComponentConfigurationRegistry;
 import com.vaadin.tests.util.MockDeploymentConfiguration;
 import com.vaadin.tests.util.TestUtil;
 
-import static com.vaadin.flow.server.Constants.VAADIN_SERVLET_RESOURCES;
-import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_STATISTICS_JSON;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -322,41 +320,6 @@ class WebComponentBootstrapHandlerViteTest {
         assertTrue(result.contains("VAADIN/build/vaadin-export-2222.cache.js"));
         assertFalse(
                 result.contains("VAADIN/build/vaadin-bundle-1111.cache.js"));
-    }
-
-    @Disabled
-    @Test
-    void writeBootstrapPage_noExportChunk()
-            throws IOException, ServiceException {
-        TestWebComponentBootstrapHandler handler = new TestWebComponentBootstrapHandler();
-        VaadinServletService service = new MockVaadinServletService() {
-            @Override
-            protected void instrumentMockLookup(Lookup lookup) {
-                initLookup(lookup);
-            }
-        };
-
-        VaadinSession session = new MockVaadinSession(service);
-        session.lock();
-        MockDeploymentConfiguration config = (MockDeploymentConfiguration) service
-                .getDeploymentConfiguration();
-        config.setApplicationOrSystemProperty(SERVLET_PARAMETER_STATISTICS_JSON,
-                VAADIN_SERVLET_RESOURCES + "config/stats_no_export.json");
-        config.setProjectFolder(projectRootFolder);
-
-        VaadinServletRequest request = mock(VaadinServletRequest.class);
-        when(request.getService()).thenReturn(service);
-        when(request.getServletPath()).thenReturn("/");
-        VaadinResponse response = getMockResponse(null);
-
-        ByteArrayOutputStream stream = new ByteArrayOutputStream();
-        when(response.getOutputStream()).thenReturn(stream);
-
-        handler.synchronizedHandleRequest(session, request, response);
-
-        // no "export" chunk, expect "bundle" in result instead
-        String result = stream.toString(StandardCharsets.UTF_8.name());
-        assertTrue(result.contains("VAADIN/build/vaadin-bundle-1111.cache.js"));
     }
 
     @Test

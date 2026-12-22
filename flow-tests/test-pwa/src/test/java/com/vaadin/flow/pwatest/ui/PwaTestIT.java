@@ -34,6 +34,7 @@ import org.junit.Assume;
 import org.junit.Test;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
+import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebElement;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -186,6 +187,35 @@ public class PwaTestIT extends ChromeDeviceTest {
                     precacheUrls.stream()
                             .noneMatch(url -> url.contains("styles.css")));
         }
+    }
+
+    @Test
+    public void uidlRequestBypassesServiceWorker() {
+        open();
+        waitForServiceWorkerReady();
+        // Reload so that the page is controlled by the worker from the start
+        // and its UIDL requests would be dispatched to it.
+        getDriver().navigate().refresh();
+        // An unload beacon cannot be observed from a page, so the UIDL
+        // requests of the reloaded page, POST requests as well, stand in for
+        // it. The matched source is empty when the fetch handler served one.
+        String sourceTypes = null;
+        try {
+            sourceTypes = waitUntil(driver -> (String) executeScript(
+                    "const types = performance.getEntriesByType('resource')"
+                            + ".filter(e => e.name.includes('v-r=uidl'))"
+                            + ".map(e => e.workerMatchedSourceType);"
+                            + "return types.length ? JSON.stringify(types) : null;"));
+        } catch (TimeoutException e) {
+            Assert.fail(
+                    "Expected a UIDL request from the reloaded page, requested resources were: "
+                            + executeScript(
+                                    "return performance.getEntriesByType('resource').map(e => e.name)"));
+        }
+        Assert.assertTrue(
+                "UIDL requests should go to the network without the service worker, matched sources were: "
+                        + sourceTypes,
+                sourceTypes.matches("\\[\"network\"(,\"network\")*\\]"));
     }
 
     @Test
