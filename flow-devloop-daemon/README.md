@@ -721,9 +721,10 @@ through `AnnotationReader`, and `blockedReason` escalates. No file under the
 frontend folder need have changed, which is why the tree alone cannot catch it.
 The JavaScript of a `@JsDefinition` and the `@EventData` values and `@DomEvent`
 filters are compared the same way, as the build generates them into the bundle.
-With the Content Security Policy mode `off`, those the server sends as a string
-when the bundle lacks them are left out, by the rule of the bundle check at
-startup, so editing them needs no restart.
+With the Content Security Policy mode `off`, the fingerprint leaves out
+JavaScript the server can send as a string. It uses the same rule as the bundle
+check at startup. Editing that JavaScript needs no restart. An interface that a
+definition only extends still escalates.
 `@StyleSheet` is excluded: those are already live through
 `StyleSheetHotswapper`.
 

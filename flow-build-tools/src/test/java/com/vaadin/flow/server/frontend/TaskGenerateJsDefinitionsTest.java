@@ -2109,6 +2109,16 @@ class TaskGenerateJsDefinitionsTest {
                         PartlyImportingJs.class));
     }
 
+    @Test
+    void findFunctionsRunningWithoutBundle_eventType_leavesOutWhatNeedsTheBundle() {
+        // ImportMetaEvent has an import.meta filter and a plain value
+        assertEquals(
+                Set.of(BundledEventData
+                        .getFunctionId("event.detail.count + 1")),
+                TaskGenerateJsDefinitions.findFunctionsRunningWithoutBundle(
+                        ImportMetaEvent.class));
+    }
+
     @ParameterizedTest
     @MethodSource("importsOnlyTheBuildResolves")
     void needsBundle_trueForEveryImportTheBrowserCannotLoadAndImportMeta(

@@ -69,7 +69,6 @@ import com.vaadin.flow.internal.DevModeHandlerManager;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ThemeUtils;
 import com.vaadin.flow.js.JsCall;
-import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
@@ -1456,12 +1455,14 @@ final class DevLoopRedefiner {
      * What the given class declares that only a restart brings to the browser,
      * as {@link #frontendDependencies(Class)} reads it.
      * <p>
-     * With {@code stringsAllowed}, the functions of a JavaScript definition and
-     * the event data and filter of a DOM event type that the server sends as a
-     * string when the development bundle lacks them are left out, by the rule
-     * of the bundle check at startup. So editing them needs no restart. The
-     * hotswap of the class then brings them to the browser. A function that
-     * only works from the bundle is still part of the result.
+     * With {@code stringsAllowed}, the result leaves out JavaScript that the
+     * server sends as a string when the development bundle lacks it. That is
+     * the functions of a JavaScript definition and the event data and filter of
+     * a DOM event type that can run as a string, by the rule of the bundle
+     * check at startup. So editing them needs no restart. A function that only
+     * works from the bundle is still part of the result. So is every function
+     * of an interface that is not a definition itself, such as one that a
+     * definition only extends.
      *
      * @param type
      *            the class, not {@code null}
@@ -1575,7 +1576,11 @@ final class DevLoopRedefiner {
      * Without a service, nothing is taken to be sent as a string.
      */
     private static boolean isSentAsStringsWhenNotBundled() {
-        VaadinService service = DevLoopRegistration.service();
+        return isSentAsStringsWhenNotBundled(DevLoopRegistration.service());
+    }
+
+    // Package-private so the mode gate can be asserted directly.
+    static boolean isSentAsStringsWhenNotBundled(VaadinService service) {
         return service != null && service.getDeploymentConfiguration()
                 .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF;
     }
@@ -1586,8 +1591,7 @@ final class DevLoopRedefiner {
      * when the type can not be rendered.
      */
     private static Set<String> functionsRunningWithoutBundle(Class<?> type) {
-        boolean definition = type.isInterface()
-                && type.isAnnotationPresent(JsDefinition.class);
+        boolean definition = JsDefinitionProxy.isDefinition(type);
         boolean event = type.isAnnotationPresent(DomEvent.class)
                 && ComponentEvent.class.isAssignableFrom(type);
         if (!definition && !event) {

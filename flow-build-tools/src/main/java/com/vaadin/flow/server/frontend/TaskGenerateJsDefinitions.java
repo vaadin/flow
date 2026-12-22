@@ -1292,11 +1292,11 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * The identifiers of the functions of the given JavaScript definition, or
-     * of the {@link com.vaadin.flow.component.EventData} values and the
-     * {@link com.vaadin.flow.component.DomEvent#filter()} of the given DOM
-     * event type, whose JavaScript can be sent as a string when the bundle
-     * lacks it, see {@link Rendered#requiringBundle()}.
+     * The identifiers of the functions that can be sent as a string when the
+     * bundle lacks them, see {@link Rendered#requiringBundle()}. For a
+     * JavaScript definition, these are its functions. For a DOM event type,
+     * they are its {@link com.vaadin.flow.component.EventData} values and its
+     * {@link com.vaadin.flow.component.DomEvent#filter()}.
      *
      * @param type
      *            the JavaScript definition or the DOM event type, not
