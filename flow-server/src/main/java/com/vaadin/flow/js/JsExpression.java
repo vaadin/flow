@@ -108,8 +108,9 @@ public @interface JsExpression {
      * So when one method sets it, every method of the interface needs the
      * bundle, and so does every method of an interface that extends it.
      * <p>
-     * An interface annotated with {@link JsStringFallback} can not set it. On
-     * an interface that extends {@link JsModuleInvokers}, it has no effect, as
+     * An interface annotated with {@link JsStringFallback} can not set it, also
+     * not on an inherited method: the build fails for such an interface. On an
+     * interface that extends {@link JsModuleInvokers}, it has no effect, as
      * every call of such an interface needs the bundle. An
      * {@link com.vaadin.flow.component.EventData} value or a
      * {@link com.vaadin.flow.component.DomEvent#filter()} can not be marked.

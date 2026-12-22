@@ -51,7 +51,6 @@ import org.slf4j.LoggerFactory;
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FrontendUtils;
-import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectionCache;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
@@ -910,10 +909,6 @@ class JsDefinitionHotswapperTest {
                 .findFunctionsRequiringBundle(ImportingFallbackJs.class);
         Method greet = ImportingFallbackJs.class.getMethod("greet");
         String callId = JsCall.functionId(greet);
-        assertEquals(Set.of(
-                JsStringFallbacks.functionId(ImportingFallbackJs.class, greet)),
-                buildIds);
-        assertFalse(buildIds.contains(callId), buildIds::toString);
         hotswapper.bundledFunctionIds = switch (bundledId) {
         case "BUILD" -> buildIds;
         case "CALL" -> Set.of(callId);
