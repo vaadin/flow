@@ -1,18 +1,10 @@
 /*
- * Copyright 2000-2024 Vaadin Ltd.
+ * Copyright (C) 2000-2026 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License"); you may not
- * use this file except in compliance with the License. You may obtain a copy of
- * the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
- * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
- * License for the specific language governing permissions and limitations under
- * the License.
- *
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 package com.vaadin.flow.plugin.maven;
 
@@ -56,6 +48,7 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.function.ThrowingRunnable;
 import org.junit.rules.TemporaryFolder;
 import org.mockito.Mockito;
 
@@ -69,6 +62,7 @@ import com.vaadin.flow.server.frontend.FrontendTools;
 import com.vaadin.flow.server.frontend.FrontendUtils;
 import com.vaadin.flow.server.frontend.installer.NodeInstaller;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
+import com.vaadin.pro.licensechecker.MissingLicenseKeyException;
 
 import elemental.json.Json;
 import elemental.json.JsonObject;
@@ -612,6 +606,49 @@ public class BuildFrontendMojoTest {
         Assert.assertEquals(
                 "Custom application identifier not written on token file",
                 appId, buildInfo.getString(APPLICATION_IDENTIFIER));
+    }
+
+    @Test
+    public void bundleNotBuilt_noLicenseKey_buildFails() throws Throwable {
+        // generateBundle is false, so the frontend bundle is not built, as
+        // when the default bundle or an existing bundle is used
+        runWithoutLicenseKeys(() -> {
+            Throwable exception = Assert
+                    .assertThrows(MojoFailureException.class, mojo::execute);
+            exception = exception.getCause();
+            // Checking exception type by name because classes are loaded from
+            // different classloaders
+            while (exception != null && !exception.getClass().getName()
+                    .equals(MissingLicenseKeyException.class.getName())) {
+                exception = exception.getCause();
+            }
+            Assert.assertNotNull(
+                    "Expected the build to fail because of MissingLicenseKeyException, but not found in stack trace",
+                    exception);
+        });
+    }
+
+    private void runWithoutLicenseKeys(ThrowingRunnable test) throws Throwable {
+        String userHome = System.getProperty("user.home");
+        File userHomeFolder = new File(userHome);
+        Path vaadinHomeNodeFolder = userHomeFolder.toPath()
+                .resolve(Path.of(".vaadin", "node"));
+        File fakeUserHomeFolder = temporaryFolder.newFolder("fake-home");
+        // Try to speed up test by copying existing node into the fake home
+        if (Files.isDirectory(vaadinHomeNodeFolder)) {
+            File fakeVaadinHomeNode = fakeUserHomeFolder.toPath()
+                    .resolve(Path.of(".vaadin", "node")).toFile();
+            fakeVaadinHomeNode.mkdirs();
+            FileUtils.copyDirectoryStructure(vaadinHomeNodeFolder.toFile(),
+                    fakeVaadinHomeNode);
+        }
+        try {
+            System.setProperty("user.home",
+                    fakeUserHomeFolder.getAbsolutePath());
+            test.run();
+        } finally {
+            System.setProperty("user.home", userHome);
+        }
     }
 
     @Test
