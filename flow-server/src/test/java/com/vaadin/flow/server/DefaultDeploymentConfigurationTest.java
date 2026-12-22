@@ -399,6 +399,10 @@ class DefaultDeploymentConfigurationTest {
                 () -> createDeploymentConfig(init));
         assertTrue(exception.getMessage().contains("'stirct'"),
                 exception.getMessage());
+        assertTrue(
+                exception.getMessage().contains(
+                        InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE),
+                exception.getMessage());
         assertTrue(exception.getMessage().contains("'off', 'warn', 'strict'"),
                 exception.getMessage());
     }
