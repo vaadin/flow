@@ -1292,30 +1292,38 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
+     * The given JavaScript definitions that have a method whose imports name a
+     * module that can not be found. A build stops on such a module, and
+     * {@link #findMissingFromGeneratedFile(Options, Collection)} logs it.
+     *
+     * @param options
+     *            where the modules are looked for, not <code>null</code>
+     * @param definitions
+     *            the JavaScript definitions to check, not <code>null</code>
+     * @return those of them that import a module that can not be found, empty
+     *         when there are none
+     */
+    public static List<Class<?>> findImportingMissingModule(Options options,
+            Collection<Class<?>> definitions) {
+        ImportResolver importResolver = createImportResolver(options, false);
+        return definitions.stream().filter(definition -> importsMissingModule(
+                renderFunctions(definition, false, importResolver, invalid -> {
+                }))).toList();
+    }
+
+    /**
      * The identifiers of the functions of the given JavaScript definition that
      * only work from the bundle, see {@link Rendered#requiringBundle()}. They
      * are the identifiers the build gives them, also for a method that stands
-     * in for a string. A definition with a method whose imports name a module
-     * that can not be found has none, like in
-     * {@link #findMissingFromGeneratedFile(Options, Collection)}: the error
-     * about the module tells about it, as a restart does not apply it until the
-     * module is there.
+     * in for a string.
      *
-     * @param options
-     *            where the modules the definition imports are looked for, not
-     *            <code>null</code>
      * @param definition
      *            the JavaScript definition, not <code>null</code>
      * @return the identifiers, empty when there are none
      */
-    public static Set<String> findFunctionsRequiringBundle(Options options,
+    public static Set<String> findFunctionsRequiringBundle(
             Class<?> definition) {
-        Rendered rendered = render(List.of(definition), List.of(), false,
-                createImportResolver(options, false));
-        if (!rendered.issues().unresolved().isEmpty()) {
-            return Set.of();
-        }
-        return rendered.requiringBundle();
+        return render(List.of(definition), List.of(), false).requiringBundle();
     }
 
     /**

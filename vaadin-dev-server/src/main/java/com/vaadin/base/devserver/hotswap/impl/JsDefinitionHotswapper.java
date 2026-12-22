@@ -183,13 +183,17 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
                     .findMissingFromGeneratedFile(options, definitions);
             List<Class<?>> requiringBundle = new ArrayList<>(
                     findRequiringBundle(options, missing));
+            // One whose imports name a module that can not be found is told by
+            // the error about the module, which a restart stops on too
+            List<Class<?>> resolved = new ArrayList<>(definitions);
+            resolved.removeAll(TaskGenerateJsDefinitions
+                    .findImportingMissingModule(options, definitions));
             // A function the hotswap marks with requiresBundle keeps its text,
             // so the file still carries it, while the bundle may lack it, as
             // it ran as a string before
-            requiringBundle.addAll(definitions.stream()
+            requiringBundle.addAll(resolved.stream()
                     .filter(type -> !requiringBundle.contains(type)
-                            && lacksFunctionRequiringBundle(options, type,
-                                    service))
+                            && lacksFunctionRequiringBundle(type, service))
                     .toList());
             if (service.getDeploymentConfiguration()
                     .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
@@ -197,7 +201,7 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
                 // generated file is written at every start, while the bundle
                 // is kept when it lacks only such JavaScript, so the file is no
                 // guide to it
-                List<Class<?>> notSent = definitions.stream()
+                List<Class<?>> notSent = resolved.stream()
                         .filter(type -> TaskGenerateJsDefinitions
                                 .findFunctionsRunningWithoutBundle(type)
                                 .stream()
@@ -347,12 +351,12 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      * Checks whether the development bundle lacks a function of the given
      * definition that only works from the bundle.
      */
-    private boolean lacksFunctionRequiringBundle(Options options,
-            Class<?> definition, VaadinService service) {
+    private boolean lacksFunctionRequiringBundle(Class<?> definition,
+            VaadinService service) {
         // The identifiers the build gives the functions, which differ from
         // those of the calls for a method that stands in for a string
         return TaskGenerateJsDefinitions
-                .findFunctionsRequiringBundle(options, definition).stream()
+                .findFunctionsRequiringBundle(definition).stream()
                 .anyMatch(id -> lacksJsFunction(id, service));
     }
 

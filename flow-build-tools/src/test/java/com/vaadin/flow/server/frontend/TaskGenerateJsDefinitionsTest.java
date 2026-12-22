@@ -2116,8 +2116,8 @@ class TaskGenerateJsDefinitionsTest {
         assertEquals(
                 Set.of(JsCall.functionId(
                         PartlyImportingJs.class.getMethod("loadLit"))),
-                TaskGenerateJsDefinitions.findFunctionsRequiringBundle(options,
-                        PartlyImportingJs.class));
+                TaskGenerateJsDefinitions
+                        .findFunctionsRequiringBundle(PartlyImportingJs.class));
     }
 
     @JsDefinition
@@ -2133,20 +2133,18 @@ class TaskGenerateJsDefinitionsTest {
         // A fallback function has an identifier of its own, not the call's
         Method loadLit = ImportingFallbacks.class.getMethod("loadLit");
         Set<String> ids = TaskGenerateJsDefinitions
-                .findFunctionsRequiringBundle(options,
-                        ImportingFallbacks.class);
+                .findFunctionsRequiringBundle(ImportingFallbacks.class);
         assertEquals(Set.of(JsStringFallbacks
                 .functionId(ImportingFallbacks.class, loadLit)), ids);
         assertNotEquals(Set.of(JsCall.functionId(loadLit)), ids);
     }
 
     @Test
-    void findFunctionsRequiringBundle_moduleNotFound_none() {
-        // The error about the module tells about it, as a restart does not
-        // apply it until the module is there
-        assertEquals(Set.of(),
-                TaskGenerateJsDefinitions.findFunctionsRequiringBundle(options,
-                        MissingDynamicImportJs.class));
+    void findImportingMissingModule_onlyWhatImportsAModuleNotFound() {
+        assertEquals(List.of(MissingDynamicImportJs.class),
+                TaskGenerateJsDefinitions.findImportingMissingModule(options,
+                        List.of(PartlyImportingJs.class,
+                                MissingDynamicImportJs.class)));
     }
 
     @Test

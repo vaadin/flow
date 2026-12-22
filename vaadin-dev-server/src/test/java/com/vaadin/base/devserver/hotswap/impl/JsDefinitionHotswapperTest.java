@@ -299,14 +299,11 @@ class JsDefinitionHotswapperTest {
      * hotswapper looks for it, which is what a browser would be running.
      */
     private void writeGeneratedDefinitionsFor(Class<?> definition) {
-        TaskGenerateJsDefinitions.updateJsDefinitions(options(),
-                List.of(definition));
-    }
-
-    private Options options() {
-        return new Options(mock(Lookup.class),
+        Options options = new Options(mock(Lookup.class),
                 new ClassFinder.DefaultClassFinder(getClass().getClassLoader()),
                 null).withFrontendDirectory(frontendFolder);
+        TaskGenerateJsDefinitions.updateJsDefinitions(options,
+                List.of(definition));
     }
 
     /**
@@ -501,7 +498,7 @@ class JsDefinitionHotswapperTest {
         Set<String> bundled = new HashSet<>(TaskGenerateJsDefinitions
                 .findFunctionsRunningWithoutBundle(MixedGreeterJs.class));
         bundled.addAll(TaskGenerateJsDefinitions
-                .findFunctionsRequiringBundle(options(), MixedGreeterJs.class));
+                .findFunctionsRequiringBundle(MixedGreeterJs.class));
         hotswapper.bundledFunctionIds = bundled;
 
         classesChanged(MixedGreeterJs.class);
@@ -620,14 +617,28 @@ class JsDefinitionHotswapperTest {
                 "the dev server would fail on the import");
     }
 
-    @Test
-    void definitionImportingAModuleNotFound_withoutDevServer_notReported() {
+    @JsDefinition
+    interface MixedMissingModuleJs extends JsInvokers {
+        @JsExpression("import('./missing-greeting.js').then(module => module.greet(this))")
+        void greet();
+
+        @JsExpression("this.title = 'current'")
+        void setTitle();
+    }
+
+    @ParameterizedTest
+    @EnumSource(ContentSecurityPolicyMode.class)
+    void definitionImportingAModuleNotFound_withoutDevServer_notReported(
+            ContentSecurityPolicyMode mode) {
         hotswapper.everyDefinitionNeedsTheBundle = false;
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(mode);
 
-        classesChanged(MissingModuleGreeterJs.class);
+        classesChanged(MixedMissingModuleJs.class);
 
-        assertTrue(hotswapper.reported.isEmpty(),
-                "a restart stops on the module too: " + hotswapper.reported);
+        // The bundle lacks both functions, but a restart stops on the module
+        assertEquals(List.of(), hotswapper.reported);
+        assertEquals(List.of(), hotswapper.notSentAsStrings);
     }
 
     @Test
@@ -919,8 +930,7 @@ class JsDefinitionHotswapperTest {
         hotswapper.everyDefinitionNeedsTheBundle = false;
         writeGeneratedDefinitionsFor(ImportingFallbackJs.class);
         Set<String> buildIds = TaskGenerateJsDefinitions
-                .findFunctionsRequiringBundle(options(),
-                        ImportingFallbackJs.class);
+                .findFunctionsRequiringBundle(ImportingFallbackJs.class);
         Method greet = ImportingFallbackJs.class.getMethod("greet");
         String callId = JsCall.functionId(greet);
         hotswapper.bundledFunctionIds = switch (bundledId) {
