@@ -568,6 +568,36 @@ class DevLoopRedefinerTest {
         }
     }
 
+    @JsDefinition
+    interface PlainValueJs extends JsInvokers {
+        @JsExpression("this.value = $0")
+        void setValue(String value);
+    }
+
+    @JsDefinition
+    interface MarkedValueJs extends JsInvokers {
+        @JsExpression(value = "this.value = $0", requiresBundle = true)
+        void setValue(String value);
+    }
+
+    @JsDefinition
+    interface EditedMarkedValueJs extends JsInvokers {
+        @JsExpression(value = "this.value = $0 ?? 'none'", requiresBundle = true)
+        void setValue(String value);
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_keepsWhatRequiresTheBundle() {
+        // Marking a function changes what the browser runs it from, and an
+        // edit of a marked one needs a new bundle
+        String marked = DevLoopRedefiner
+                .frontendDependencies(MarkedValueJs.class, true);
+        assertNotEquals(marked, DevLoopRedefiner
+                .frontendDependencies(PlainValueJs.class, true));
+        assertNotEquals(marked, DevLoopRedefiner
+                .frontendDependencies(EditedMarkedValueJs.class, true));
+    }
+
     @Test
     void frontendDependencies_stringsAllowed_decidesPerFunction() {
         String definition = DevLoopRedefiner
