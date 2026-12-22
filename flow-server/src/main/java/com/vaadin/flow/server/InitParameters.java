@@ -56,9 +56,10 @@ public class InitParameters implements Serializable {
     public static final String SERVLET_PARAMETER_SYNC_ID_CHECK = "syncIdCheck";
     public static final String SERVLET_PARAMETER_SEND_URLS_AS_PARAMETERS = "sendUrlsAsParameters";
     /**
-     * Former configuration parameter name for the Content Security Policy mode
-     * of the application. The runtime no longer reads it: setting it at runtime
-     * stops the startup. Use {@link #CONTENT_SECURITY_POLICY_OVERRIDE} instead.
+     * Configuration parameter name that the runtime does not accept: setting it
+     * at runtime stops the startup. Use
+     * {@link #CONTENT_SECURITY_POLICY_OVERRIDE} to set the Content Security
+     * Policy mode.
      *
      * @since 25.4
      */

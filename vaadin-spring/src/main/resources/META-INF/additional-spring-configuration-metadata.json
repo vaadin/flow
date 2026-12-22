@@ -39,6 +39,15 @@
       "defaultValue": "off"
     },
     {
+      "name": "vaadin.content-security-policy",
+      "type": "com.vaadin.flow.server.ContentSecurityPolicyMode",
+      "description": "Not accepted at runtime: setting it stops the startup.",
+      "deprecation": {
+        "level": "error",
+        "replacement": "vaadin.content-security-policy-override"
+      }
+    },
+    {
       "name": "vaadin.devmode.component-tracker.enabled",
       "type": "java.lang.Boolean",
       "description": "Whether the location in the code where each component is created and attached is tracked in development mode.",
