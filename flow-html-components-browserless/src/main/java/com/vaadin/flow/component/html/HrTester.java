@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for Hr components.
- *
- * @since 1.0
  */
 @Tests(Hr.class)
 public class HrTester extends HtmlComponentTester<Hr> {

@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for Emphasis components.
- *
- * @since 1.0
  */
 @Tests(Emphasis.class)
 public class EmphasisTester extends HtmlClickContainer<Emphasis> {

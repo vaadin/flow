@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for H3 components.
- *
- * @since 1.0
  */
 @Tests(H3.class)
 public class H3Tester extends HtmlClickContainer<H3> {

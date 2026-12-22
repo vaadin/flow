@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for Span components.
- *
- * @since 1.0
  */
 @Tests(Span.class)
 public class SpanTester extends HtmlClickContainer<Span> {

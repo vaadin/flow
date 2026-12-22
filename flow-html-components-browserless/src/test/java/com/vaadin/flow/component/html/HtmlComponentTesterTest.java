@@ -50,6 +50,18 @@ class HtmlComponentTesterTest extends AbstractHtmlTesterTest {
     }
 
     @Test
+    void getTitle_parentHidden_throws() {
+        Image image = new Image("logo.png", "Logo");
+        image.setTitle("Vaadin logo");
+        Div parent = new Div(image);
+        parent.setVisible(false);
+        UI.getCurrent().add(parent);
+        HtmlComponentTester<Image> tester = new HtmlComponentTester<>(image);
+
+        assertThrows(IllegalStateException.class, tester::getTitle);
+    }
+
+    @Test
     void getText_returnsTextOfDescendants() {
         NativeDetails details = new NativeDetails("Summary",
                 new Span("Content"));

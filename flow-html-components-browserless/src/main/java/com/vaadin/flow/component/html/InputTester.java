@@ -20,8 +20,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for Input components.
- *
- * @since 1.0
  */
 @Tests(Input.class)
 public class InputTester extends ComponentTester<Input> {

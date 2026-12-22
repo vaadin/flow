@@ -108,6 +108,20 @@ class AnchorTesterTest extends AbstractHtmlTesterTest {
     }
 
     @Test
+    void download_downloadHandlerUsingUnflushedWriter_writesContent() {
+        AnchorTester anchor = addAnchor(new Anchor(event -> {
+            event.getWriter().print("Hello ");
+            event.getWriter().print("world");
+        }, "Download"));
+
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        anchor.download(outputStream);
+
+        assertEquals("Hello world",
+                outputStream.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
     void download_route_throws() {
         AnchorTester anchor = addAnchor(new Anchor("anchor", "Download"));
 
@@ -116,6 +130,27 @@ class AnchorTesterTest extends AbstractHtmlTesterTest {
                 () -> anchor.download(new ByteArrayOutputStream()));
         assertTrue(exception.getMessage().contains("resource"),
                 exception.getMessage());
+    }
+
+    @Test
+    void click_disabled_throws() {
+        Anchor anchor = new Anchor("anchor", "Home");
+        anchor.setEnabled(false);
+        AnchorTester tester = addAnchor(anchor);
+
+        assertThrows(IllegalStateException.class, tester::click);
+    }
+
+    @Test
+    void download_disabled_throws() {
+        Anchor anchor = new Anchor(helloHandler(), "Download");
+        anchor.setEnabled(false);
+        AnchorTester tester = addAnchor(anchor);
+
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        assertThrows(IllegalStateException.class,
+                () -> tester.download(outputStream));
+        assertEquals(0, outputStream.size());
     }
 
     private AnchorTester addAnchor(Anchor anchor) {

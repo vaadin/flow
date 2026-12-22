@@ -22,8 +22,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for OrderedList components.
- *
- * @since 1.0
  */
 @Tests(OrderedList.class)
 public class OrderedListTester extends HtmlClickContainer<OrderedList> {
@@ -38,7 +36,7 @@ public class OrderedListTester extends HtmlClickContainer<OrderedList> {
     }
 
     /**
-     * Get all ListItems for unordered list.
+     * Get all ListItems for ordered list.
      *
      * @return list of items
      * @throws IllegalStateException
@@ -51,7 +49,7 @@ public class OrderedListTester extends HtmlClickContainer<OrderedList> {
     }
 
     /**
-     * Get all ListItems for unordered list already wrapped for testing.
+     * Get all ListItems for ordered list already wrapped for testing.
      *
      * @return list of pre-wrapped items
      * @throws IllegalStateException

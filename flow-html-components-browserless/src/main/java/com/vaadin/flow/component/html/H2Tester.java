@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for H2 components.
- *
- * @since 1.0
  */
 @Tests(H2.class)
 public class H2Tester extends HtmlClickContainer<H2> {

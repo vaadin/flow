@@ -22,8 +22,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for RangeInput components.
- *
- * @since 1.0
  */
 @Tests(RangeInput.class)
 public class RangeInputTester extends ComponentTester<RangeInput> {

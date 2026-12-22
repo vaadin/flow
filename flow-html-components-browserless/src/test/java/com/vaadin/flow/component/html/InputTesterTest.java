@@ -70,4 +70,14 @@ class InputTesterTest extends AbstractHtmlTesterTest {
 
         assertEquals("", input.getValue());
     }
+
+    @Test
+    void changeValue_disabled_throws() {
+        input.setValue("foo");
+        input.setEnabled(false);
+
+        assertThrows(IllegalStateException.class, () -> tester.setValue("bar"));
+        assertThrows(IllegalStateException.class, tester::clear);
+        assertEquals("foo", input.getValue());
+    }
 }

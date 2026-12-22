@@ -28,14 +28,13 @@
       <artifactId>browserless-test-shared</artifactId>
       <version>${browserless-test.version}</version>
       <scope>provided</scope>
-      <exclusions>
-        <!-- browserless-test-shared depends on this module: compile and
-             test the testers of this build, not a published copy of them. -->
-        <exclusion>
-          <groupId>com.vaadin</groupId>
-          <artifactId>flow-html-components-browserless</artifactId>
-        </exclusion>
-      </exclusions>
+    </dependency>
+    <!-- Component lookups in browserless-test-shared refer to LitTemplate -->
+    <dependency>
+      <groupId>com.vaadin</groupId>
+      <artifactId>flow-lit-template</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
     </dependency>
   </dependencies>
 
@@ -45,10 +44,12 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
         <configuration>
-          <!-- Generates the *Locator classes next to the testers. The
-               GeneratedLocators aggregator is skipped here because
-               browserless-test-shared already ships one; browserless-test
-               adds the find methods for these testers to its own. -->
+          <!-- Generates the *Locator classes next to the testers, and the
+               HtmlLocators interface with their find methods, for tests to
+               mix in next to Locators from browserless-test-shared. -->
+          <compilerArgs combine.children="append">
+            <arg>-Alocator.entrypoint.fqn=com.vaadin.flow.component.html.HtmlLocators</arg>
+          </compilerArgs>
           <annotationProcessorPaths combine.children="append">
             <path>
               <groupId>com.vaadin</groupId>

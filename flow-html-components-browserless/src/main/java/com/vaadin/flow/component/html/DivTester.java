@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for Div components.
- *
- * @since 1.0
  */
 @Tests(Div.class)
 public class DivTester extends HtmlClickContainer<Div> {

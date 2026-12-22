@@ -22,7 +22,6 @@ import com.vaadin.flow.component.HtmlContainer;
  *
  * @param <T>
  *            component type
- * @since 1.0
  */
 public class HtmlContainerTester<T extends HtmlContainer>
         extends HtmlComponentTester<T> {

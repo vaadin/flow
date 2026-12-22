@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for Pre components.
- *
- * @since 1.0
  */
 @Tests(Pre.class)
 public class PreTester extends HtmlClickContainer<Pre> {

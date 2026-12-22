@@ -22,8 +22,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for DescriptionList components.
- *
- * @since 1.0
  */
 @Tests(DescriptionList.class)
 public class DescriptionListTester extends HtmlClickContainer<DescriptionList> {

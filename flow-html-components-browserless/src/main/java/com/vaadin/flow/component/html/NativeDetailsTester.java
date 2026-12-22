@@ -21,8 +21,6 @@ import com.vaadin.flow.component.ComponentUtil;
 
 /**
  * Tester for NativeDetails components.
- *
- * @since 1.0
  */
 @Tests(NativeDetails.class)
 public class NativeDetailsTester extends HtmlComponentTester<NativeDetails> {

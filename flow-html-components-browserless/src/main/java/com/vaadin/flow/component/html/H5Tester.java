@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for H5 components.
- *
- * @since 1.0
  */
 @Tests(H5.class)
 public class H5Tester extends HtmlClickContainer<H5> {

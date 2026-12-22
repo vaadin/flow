@@ -114,6 +114,27 @@ class RangeInputTesterTest extends AbstractHtmlTesterTest {
     }
 
     @Test
+    void getValue_hidden_throws() {
+        component.setVisible(false);
+
+        assertThrows(IllegalStateException.class, tester::getValue);
+    }
+
+    @Test
+    void changeValue_disabledOrHidden_throws() {
+        component.setEnabled(false);
+        assertThrows(IllegalStateException.class, () -> tester.setValue(12.0));
+        assertThrows(IllegalStateException.class, tester::increase);
+        assertThrows(IllegalStateException.class, tester::decrease);
+
+        component.setEnabled(true);
+        component.setVisible(false);
+        assertThrows(IllegalStateException.class, () -> tester.setValue(12.0));
+
+        assertEquals(0.0, component.getValue());
+    }
+
+    @Test
     void increaseAndDecrease_moveByStep() {
         tester.increase();
         assertEquals(1.0, component.getValue());

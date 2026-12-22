@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for Paragraph components.
- *
- * @since 1.0
  */
 @Tests(Paragraph.class)
 public class ParagraphTester extends HtmlClickContainer<Paragraph> {

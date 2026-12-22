@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for Image components.
- *
- * @since 1.0
  */
 @Tests(Image.class)
 public class ImageTester extends HtmlComponentTester<Image> {

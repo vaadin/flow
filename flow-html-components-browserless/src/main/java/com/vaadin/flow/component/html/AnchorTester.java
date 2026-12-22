@@ -39,8 +39,6 @@ import com.vaadin.flow.server.streams.DownloadHandler;
 
 /**
  * Tester for Anchor components.
- *
- * @since 1.0
  */
 @Tests(Anchor.class)
 public class AnchorTester extends HtmlContainerTester<Anchor> {
@@ -173,11 +171,11 @@ public class AnchorTester extends HtmlContainerTester<Anchor> {
                     VaadinResponse.getCurrent(), session,
                     elementResource.getOwner()) {
                 private boolean outputStreamCalled;
-                private boolean writerCalled;
+                private PrintWriter writer;
 
                 @Override
                 public OutputStream getOutputStream() {
-                    if (writerCalled) {
+                    if (writer != null) {
                         throw new IllegalStateException(
                                 "Cannot execute getOutputStream() after getWriter() has been called");
                     }
@@ -191,14 +189,26 @@ public class AnchorTester extends HtmlContainerTester<Anchor> {
                         throw new IllegalStateException(
                                 "Cannot execute getWriter() after getOutputStream() has been called");
                     }
-                    writerCalled = true;
-                    return new PrintWriter(outputStream);
+                    if (writer == null) {
+                        writer = new PrintWriter(outputStream);
+                    }
+                    return writer;
+                }
+
+                // The response commits what was written on completion, so
+                // flush what the handler left in the writer's buffer
+                private void flushWriter() {
+                    if (writer != null) {
+                        writer.flush();
+                    }
                 }
             };
             try {
                 handler.handleDownloadRequest(event);
             } catch (IOException e) {
                 throw new RuntimeException("Download failed", e);
+            } finally {
+                event.flushWriter();
             }
         }
     }

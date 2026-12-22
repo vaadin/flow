@@ -19,13 +19,11 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for NativeButton components.
- *
- * @since 1.0
  */
 @Tests(NativeButton.class)
 public class NativeButtonTester extends HtmlClickContainer<NativeButton> {
     /**
-     * > Wrap given component for testing.
+     * Wrap given component for testing.
      *
      * @param component
      *            target component

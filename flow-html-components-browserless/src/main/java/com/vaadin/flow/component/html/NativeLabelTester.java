@@ -19,8 +19,6 @@ import com.vaadin.browserless.Tests;
 
 /**
  * Tester for NativeLabel components.
- *
- * @since 1.0
  */
 @Tests(NativeLabel.class)
 public class NativeLabelTester extends HtmlContainerTester<NativeLabel> {
