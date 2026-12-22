@@ -2253,12 +2253,12 @@ public class Element extends Node<Element> {
      * A function that is compiled from a string, as from
      * {@link JsFunction#of(String, Object...)}, is reported or refused by the
      * {@link ContentSecurityPolicyMode} of the application. A function declared
-     * by a method of a {@link JsSnippets} interface is not. It must be in the
-     * production bundle instead. In production mode with the mode
+     * by a method of a {@link JsSnippets} interface is not. When the bundle
+     * lacks such a function, it may be sent as a string instead, as described
+     * for {@link JsDefinition}. In production mode with the mode
      * {@link ContentSecurityPolicyMode#WARN WARN} or
      * {@link ContentSecurityPolicyMode#STRICT STRICT}, each call through the
-     * returned implementation throws an {@link IllegalStateException} if it is
-     * not.
+     * returned implementation throws an {@link IllegalStateException} instead.
      *
      * @param <T>
      *            the JavaScript definition type
