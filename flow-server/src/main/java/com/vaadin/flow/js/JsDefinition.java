@@ -84,24 +84,28 @@ import com.vaadin.flow.dom.JsFunction;
  * interfaces that declare its methods, inherited ones included, may have a
  * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
  * bundle, and so does every call of an interface that extends
- * {@link JsModuleInvokers}. Development mode does not rebuild the development
- * bundle for JavaScript that can be sent as a string, whatever the Content
- * Security Policy mode. So adding or changing such a definition does not need
- * one, but with another mode than
- * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF} its calls
- * run only with the frontend development server.
+ * {@link JsModuleInvokers}. In development mode with the mode
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, the bundle
+ * check at startup does not rebuild the development bundle for JavaScript that
+ * can be sent as a string. With another mode, it rebuilds the bundle for it.
+ * Development mode reads the mode from
+ * {@link com.vaadin.flow.server.InitParameters#CONTENT_SECURITY_POLICY} until a
+ * later version replaces that property there with an override property.
  * <p>
  * The browser does not transpile the string. A dynamic <code>import()</code> in
- * it must use a URL the browser can load, such as an absolute path. Mark it
- * with <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves it
- * alone in the bundle. For example:
+ * it must use a literal URL the browser can load, such as an absolute path.
+ * Mark it with <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves
+ * it alone in the bundle. For example:
  * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. Only the
- * build resolves another path, such as a <code>./</code> path or a package
- * name. In development mode without the frontend development server, the bundle
- * check at startup finds such a literal path and rebuilds the development
- * bundle for the method. After a hotswap, the bundle is not rebuilt until the
- * next start. In production mode, a definition that the build leaves out, as
- * described above, is not checked. With the mode
+ * build resolves another path, such as a <code>./</code> path, a package name
+ * or a computed path. A string compiled by the browser can not use
+ * <code>import.meta</code> either. The build keeps a method with such an import
+ * or with <code>import.meta</code> on the bundle, also when they are only in a
+ * comment or a string. In development mode without the frontend development
+ * server, the bundle check at startup rebuilds the development bundle for such
+ * a method. After a hotswap, the bundle is not rebuilt until the next start. In
+ * production mode, a definition that the build leaves out, as described above,
+ * is not checked. With the mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, such a
  * definition is sent as a string, so such an import fails in the browser.
  * <p>

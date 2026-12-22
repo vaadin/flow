@@ -51,6 +51,7 @@ import com.vaadin.flow.component.EventData;
 import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.dom.Element;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.DevBundleUtils;
 import com.vaadin.flow.internal.FileIOUtils;
@@ -63,6 +64,8 @@ import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.LoadDependenciesOnStartup;
 import com.vaadin.flow.server.Mode;
@@ -84,13 +87,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.contains;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class BundleValidationTest {
@@ -1217,11 +1223,9 @@ class BundleValidationTest {
                                         JsCall.functionId("this.focus()", 0,
                                                 false)),
                                 false),
-                        // Development mode sends the JavaScript of the missing
-                        // one as a string instead
                         Arguments.of(mode,
                                 List.of("another function", alsoBundled),
-                                mode == Mode.PRODUCTION_PRECOMPILED_BUNDLE)));
+                                true)));
     }
 
     @ParameterizedTest
@@ -1431,26 +1435,33 @@ class BundleValidationTest {
     }
 
     static Stream<Arguments> unbundledDefinitions() {
-        // The missing definition and whether the bundle is rebuilt for it
+        // The missing definition, whether the Content Security Policy mode is
+        // off, and whether the bundle is rebuilt for it
         return Stream.of(
                 // Development mode sends its JavaScript as a string instead
-                Arguments.of(Mode.DEVELOPMENT_BUNDLE, BundledJs.class, false),
+                Arguments.of(BundledJs.class, true, false),
+                Arguments.of(SnippetJs.class, true, false),
+                // Unless the policy mode keeps strings from being sent
+                Arguments.of(BundledJs.class, false, true),
+                Arguments.of(SnippetJs.class, false, true),
                 // Imports a module that only the build resolves
-                Arguments.of(Mode.DEVELOPMENT_BUNDLE,
-                        ImportingAppModuleJs.class, true),
-                Arguments.of(Mode.DEVELOPMENT_BUNDLE, DynamicImportJs.class,
-                        true),
+                Arguments.of(ImportingAppModuleJs.class, true, true),
+                Arguments.of(ModuleInvokersJs.class, true, true),
+                Arguments.of(DynamicImportJs.class, true, true),
+                // The client passes the execution context to bundled code only
+                Arguments.of(ExecutionContextJs.class, true, true),
                 // The browser loads a URL on its own
-                Arguments.of(Mode.DEVELOPMENT_BUNDLE, UrlImportJs.class,
-                        false));
+                Arguments.of(UrlImportJs.class, true, false));
     }
 
     @ParameterizedTest
     @MethodSource("unbundledDefinitions")
-    void definitionMissingFromBundle_rebuiltUnlessItCanRunAsStringInDevelopmentMode(
-            Mode mode, Class<?> definition, boolean expectedNeedsBuild)
+    void definitionMissingFromDevelopmentBundle_rebuiltUnlessItCanRunAsString(
+            Class<?> definition, boolean policyOff, boolean expectedNeedsBuild)
             throws IOException {
+        Mode mode = Mode.DEVELOPMENT_BUNDLE;
         setupMode(mode);
+        options.withUnbundledJsDefinitionsAllowed(policyOff);
         createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
         createProjectFrontendFileStub();
         doReturn(Set.of(definition)).when(finder)
@@ -1474,6 +1485,7 @@ class BundleValidationTest {
             throws IOException {
         Mode mode = Mode.DEVELOPMENT_BUNDLE;
         setupMode(mode);
+        options.withUnbundledJsDefinitionsAllowed(true);
         createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
         createProjectFrontendFileStub();
         doReturn(Set.of()).when(finder).getAnnotatedClasses(JsDefinition.class);
@@ -1488,10 +1500,10 @@ class BundleValidationTest {
         stats.putObject(BundleValidationUtil.JS_DEFINITION_NAMES_STATS_KEY);
         setupFrontendUtilsMock(stats);
 
-        Logger logger = Mockito.spy(Logger.class);
+        Logger logger = spy(Logger.class);
         boolean needsBuild;
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
-                LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
             loggerFactory.when(
                     () -> LoggerFactory.getLogger(BundleValidationUtil.class))
                     .thenReturn(logger);
@@ -1501,8 +1513,8 @@ class BundleValidationTest {
 
         // With the policy mode off, the server sends them as strings instead
         assertFalse(needsBuild);
-        Mockito.verify(logger).info(Mockito.contains("as a string"),
-                Mockito.eq(DetailEvent.class.getName()));
+        verify(logger).info(contains("as a string"),
+                eq(DetailEvent.class.getName()));
     }
 
     @DomEvent(value = "detail-change", filter = "event.detail.count > 1")
@@ -3567,6 +3579,25 @@ class BundleValidationTest {
     interface DynamicImportJs extends JsInvokers {
         @JsExpression("import('./views/lit-view.ts').then(view => view.render(this))")
         void render();
+    }
+
+    @JsDefinition
+    interface SnippetJs extends JsSnippets {
+        @JsExpression("console.log($0)")
+        JsFunction createLogger(String prefix);
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./views/lit-view.ts")
+    interface ModuleInvokersJs extends JsModuleInvokers {
+        void render(Element element);
+    }
+
+    @JsDefinition
+    interface ExecutionContextJs extends JsInvokers {
+        @JsExpression("$executionContext.stopApplication()")
+        @JsWithExecutionContext
+        void stop();
     }
 
     @JsDefinition

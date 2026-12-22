@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -392,6 +393,26 @@ class BundleUtilsTest {
 
         assertTrue(BundleUtils.lacksJsFunction("dead", configuration),
                 "the bundle is not rebuilt while the application runs, so its stats should not be read again for every call");
+    }
+
+    @ParameterizedTest
+    // Invalid JSON, another root than an object, and no function list
+    @ValueSource(strings = { "{", "[]", "{}" })
+    void lacksJsFunction_unreadableDevelopmentBundleStats_nothingMissingReadOnce(
+            String content, @TempDir File projectFolder) throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(
+                Mode.DEVELOPMENT_BUNDLE, projectFolder);
+        File stats = new File(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"),
+                "config/stats.json");
+        stats.getParentFile().mkdirs();
+        Files.writeString(stats.toPath(), content);
+
+        assertFalse(BundleUtils.lacksJsFunction("dead", configuration));
+
+        writeDevBundleStats(projectFolder, "f00d");
+        assertFalse(BundleUtils.lacksJsFunction("dead", configuration),
+                "the stats should be read once, also when they can not be used");
     }
 
     private static DeploymentConfiguration developmentConfiguration(Mode mode,

@@ -1998,9 +1998,28 @@ class TaskGenerateJsDefinitionsTest {
                         false),
                 // A module of a Vite plugin
                 Arguments.of("return import('virtual:my-module');", true),
-                // Computed, so only the developer knows
-                Arguments.of("return import(`./${$0}.js`);", false),
-                Arguments.of("// import('lit')\nreturn null;", false),
+                Arguments.of("return import(`lit`);", true),
+                Arguments.of("return import('file:///a.js');", true),
+                // Protocol-relative, the browser loads it from the page scheme
+                Arguments.of("return import('//cdn.example.com/x.js');", false),
+                Arguments.of(
+                        "return import(/* @vite-ignore */ '/VAADIN/a.js');",
+                        false),
+                // Computed, which the build resolves and the browser would
+                // resolve against the page
+                Arguments.of("return import(`./${$0}.js`);", true),
+                Arguments.of("return import($0);", true),
+                // The quote in the regular expression literal hides the import
+                // from the blanking of strings
+                Arguments.of(
+                        "const s = $0.replace(/'/g, ''); return (await import('lit')).html;",
+                        true),
+                // A string compiled as a function can not use import.meta
+                Arguments.of("return import.meta.url;", true),
+                Arguments.of("return import.meta.env.DEV;", true),
+                // Errs on the side of the bundle
+                Arguments.of("// import('lit')\nreturn null;", true),
+                Arguments.of("return $0.import(1) + myimport.meta;", false),
                 Arguments.of("return 1;", false));
     }
 
@@ -2014,6 +2033,30 @@ class TaskGenerateJsDefinitionsTest {
                 Set.of(JsCall.functionId(
                         PartlyImportingJs.class.getMethod("loadLit"))),
                 rendered.requiringBundle());
+    }
+
+    @Test
+    void render_eventDataAndFilterUsingImportMeta_requireTheBundle() {
+        TaskGenerateJsDefinitions.Rendered rendered = TaskGenerateJsDefinitions
+                .render(List.of(), List.of(ImportMetaEvent.class), true);
+
+        assertEquals(
+                Set.of(BundledEventData.getFunctionId(
+                        "import.meta.env.DEV && event.isTrusted")),
+                rendered.requiringBundle());
+        assertTrue(
+                rendered.functionIds()
+                        .containsKey(BundledEventData
+                                .getFunctionId("event.detail.count + 1")),
+                "the value runs as a string, so it is rendered but not kept on the bundle");
+    }
+
+    @DomEvent(value = "import-meta", filter = "import.meta.env.DEV && event.isTrusted")
+    public static class ImportMetaEvent extends ComponentEvent<Component> {
+        public ImportMetaEvent(Component source, boolean fromClient,
+                @EventData("event.detail.count + 1") int count) {
+            super(source, fromClient);
+        }
     }
 
     @Test
@@ -2068,10 +2111,10 @@ class TaskGenerateJsDefinitionsTest {
 
     @ParameterizedTest
     @MethodSource("importsOnlyTheBuildResolves")
-    void hasImportOnlyTheBuildResolves_trueForEveryLiteralPathTheBrowserCannotLoad(
+    void needsBundle_trueForEveryImportTheBrowserCannotLoadAndImportMeta(
             String expression, boolean expected) {
-        assertEquals(expected, TaskGenerateJsDefinitions
-                .hasImportOnlyTheBuildResolves(expression), expression);
+        assertEquals(expected,
+                TaskGenerateJsDefinitions.needsBundle(expression), expression);
     }
 
     @Test

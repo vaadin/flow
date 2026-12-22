@@ -1114,12 +1114,11 @@ public final class BundleValidationUtil {
      * do not list the identifiers is accepted only if it was built from the
      * same generated file.
      * <p>
-     * In development mode, a bundle that lacks a function is still accepted
-     * when the server can send its JavaScript as a string instead, which it
-     * does when the Content Security Policy mode is off, see
-     * {@link TaskGenerateJsDefinitions.Rendered#requiringBundle()}. That does
-     * not depend on the Content Security Policy mode, so that the outcome is
-     * the same however the application is started.
+     * In development mode with the Content Security Policy mode off, see
+     * {@link Options#isUnbundledJsDefinitionsAllowed()}, a bundle that lacks a
+     * function is still accepted when the server can send its JavaScript as a
+     * string instead, see
+     * {@link TaskGenerateJsDefinitions.Rendered#requiringBundle()}.
      */
     private static boolean jsDefinitionsChanged(Options options,
             JsonNode statsJson) {
@@ -1145,7 +1144,8 @@ public final class BundleValidationUtil {
                             .map(JsonNode::asString).toList());
             // JavaScript that the server sends as a string when the bundle
             // lacks it does not need a new development bundle
-            boolean unbundledAllowed = !options.isProductionMode();
+            boolean unbundledAllowed = !options.isProductionMode()
+                    && options.isUnbundledJsDefinitionsAllowed();
             Set<String> missingFrom = new TreeSet<>();
             Set<String> sentAsStrings = new TreeSet<>();
             rendered.functionIds().forEach((id, declaredBy) -> {
@@ -1161,7 +1161,7 @@ public final class BundleValidationUtil {
             });
             if (!sentAsStrings.isEmpty()) {
                 getLogger().info(
-                        "The bundle does not carry JavaScript declared by {}, which is sent to the browser as a string when the Content Security Policy mode is off",
+                        "The bundle does not carry JavaScript declared by {}, which is sent to the browser as a string, as the Content Security Policy mode is off",
                         String.join(", ", sentAsStrings));
             }
             if (!missingFrom.isEmpty()) {

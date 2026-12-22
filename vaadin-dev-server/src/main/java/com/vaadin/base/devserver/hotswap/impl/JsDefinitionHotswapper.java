@@ -62,20 +62,20 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * made after the change runs the JavaScript the bundle was built with. If the
  * redefinition renamed or added a method, the call finds no function.
  * <p>
- * A method whose JavaScript has a dynamic <code>import()</code> of a path only
- * the build resolves, such as a <code>./</code> path, is also reported. Only a
- * new bundle makes such JavaScript work. With the Content Security Policy mode
- * {@code off}, the server still sends the changed JavaScript as a string, and
- * the call fails in the browser on the unresolved module until the application
- * is restarted. With another mode, the call finds no function.
+ * A method whose JavaScript only works from the bundle, such as one with a
+ * dynamic <code>import()</code> of a path only the build resolves or with
+ * <code>import.meta</code>, is also reported. Only a new bundle makes such
+ * JavaScript work. With the Content Security Policy mode {@code off}, the
+ * server still sends the changed JavaScript as a string, and the call fails in
+ * the browser until the application is restarted. With another mode, the call
+ * finds no function.
  * <p>
  * The server sends the JavaScript of other definitions as a string when the
  * bundle lacks it and the Content Security Policy mode is {@code off}. Then a
  * call made after the change runs the new JavaScript, and the change is not
  * reported. With another mode, the string is not sent, so the call finds no
- * function. A restart does not help, since the startup check does not rebuild
- * the bundle for such a definition. So the change is reported with the advice
- * to use the frontend dev server.
+ * function until a restart, whose startup check rebuilds the bundle for it with
+ * that mode. So the change is reported.
  * <p>
  * With the frontend dev server running, the file the functions are generated
  * into is written again from what the interfaces now declare. The dev server
@@ -362,7 +362,7 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      */
     void warnAboutDefinitionsNotSentAsStrings(List<Class<?>> definitions) {
         warn("The JavaScript declared by {} is not in the development bundle. The Content Security Policy mode does not allow sending it as a string, so a call made through the definition finds no function. "
-                + "A restart does not rebuild the bundle for it. Run the application with the frontend dev server to use the changed JavaScript.",
+                + "Restart the application, which rebuilds the bundle with it, or run the application with the frontend dev server to use the changed JavaScript without a restart.",
                 definitions);
     }
 

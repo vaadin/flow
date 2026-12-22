@@ -78,7 +78,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -407,8 +409,8 @@ class JsDefinitionHotswapperTest {
             boolean warnEnabled) {
         Logger logger = mock(Logger.class);
         when(logger.isWarnEnabled()).thenReturn(warnEnabled);
-        try (MockedStatic<LoggerFactory> loggerFactory = Mockito
-                .mockStatic(LoggerFactory.class, Mockito.CALLS_REAL_METHODS)) {
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
             loggerFactory.when(
                     () -> LoggerFactory.getLogger(JsDefinitionHotswapper.class))
                     .thenReturn(logger);
@@ -417,7 +419,7 @@ class JsDefinitionHotswapperTest {
         }
 
         verify(logger, times(warnEnabled ? 1 : 0)).warn(
-                contains("Run the application with the frontend dev server"),
+                contains("Restart the application, which rebuilds the bundle"),
                 eq(GreeterJs.class.getName() + ", "
                         + ImportingGreeterJs.class.getName()));
     }
