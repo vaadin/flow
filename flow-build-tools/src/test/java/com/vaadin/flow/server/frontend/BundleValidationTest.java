@@ -1459,7 +1459,7 @@ class BundleValidationTest {
                 // The browser loads a URL on its own
                 Arguments.of(dev, UrlImportJs.class, true, false),
                 // Marked as needing the bundle
-                Arguments.of(dev, TranspiledJs.class, true, true));
+                Arguments.of(dev, BuildConstantJs.class, true, true));
     }
 
     @ParameterizedTest
@@ -3615,9 +3615,10 @@ class BundleValidationTest {
     }
 
     @JsDefinition
-    interface TranspiledJs extends JsInvokers {
-        @JsExpression(value = "this.value = $0 ?? 'none'", requiresBundle = true)
-        void setValue(String value);
+    interface BuildConstantJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
     }
 
     @JsDefinition

@@ -570,32 +570,40 @@ class DevLoopRedefinerTest {
 
     @JsDefinition
     interface PlainValueJs extends JsInvokers {
-        @JsExpression("this.value = $0")
-        void setValue(String value);
+        @JsExpression("this.hidden = !VITE_ENABLED")
+        void hide();
     }
 
     @JsDefinition
     interface MarkedValueJs extends JsInvokers {
-        @JsExpression(value = "this.value = $0", requiresBundle = true)
-        void setValue(String value);
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
     }
 
     @JsDefinition
     interface EditedMarkedValueJs extends JsInvokers {
-        @JsExpression(value = "this.value = $0 ?? 'none'", requiresBundle = true)
-        void setValue(String value);
+        @JsExpression(value = "this.hidden = VITE_ENABLED", requiresBundle = true)
+        void hide();
     }
 
     @Test
-    void frontendDependencies_stringsAllowed_keepsWhatRequiresTheBundle() {
+    void frontendDependencies_stringsAllowed_keepsWhatRequiresTheBundle()
+            throws NoSuchMethodException {
         // Marking a function changes what the browser runs it from, and an
         // edit of a marked one needs a new bundle
-        String marked = DevLoopRedefiner
-                .frontendDependencies(MarkedValueJs.class, true);
-        assertNotEquals(marked, DevLoopRedefiner
+        assertEquals("", DevLoopRedefiner
                 .frontendDependencies(PlainValueJs.class, true));
-        assertNotEquals(marked, DevLoopRedefiner
-                .frontendDependencies(EditedMarkedValueJs.class, true));
+        assertEquals(
+                "jsdefinition:" + JsCall
+                        .functionId(MarkedValueJs.class.getMethod("hide")),
+                DevLoopRedefiner.frontendDependencies(MarkedValueJs.class,
+                        true));
+        assertEquals(
+                "jsdefinition:" + JsCall.functionId(
+                        EditedMarkedValueJs.class.getMethod("hide")),
+                DevLoopRedefiner.frontendDependencies(EditedMarkedValueJs.class,
+                        true));
     }
 
     @Test

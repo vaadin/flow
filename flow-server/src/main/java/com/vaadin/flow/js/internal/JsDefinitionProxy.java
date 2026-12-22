@@ -347,7 +347,9 @@ public final class JsDefinitionProxy {
      *             be generated or, for a definition that extends
      *             {@link JsModuleInvokers}, do not name exactly one module as
      *             <code>this</code>, or extends {@link JsModuleInvokers} and is
-     *             annotated with {@link JsStringFallback}
+     *             annotated with {@link JsStringFallback}, or is annotated with
+     *             {@link JsStringFallback} and has a method that sets
+     *             {@link JsExpression#requiresBundle()}
      */
     public static Kind checkDefinition(Class<?> definitionType) {
         if (!definitionType.isInterface()) {
@@ -500,7 +502,7 @@ public final class JsDefinitionProxy {
      * case for a definition that extends {@link JsInvokers} or
      * {@link JsSnippets}, unless a method that declares JavaScript gets
      * imports, which only the build resolves, or an execution context, which
-     * only a generated function gets, or is annotated with
+     * only a generated function gets, or sets
      * {@link JsExpression#requiresBundle()}. A definition that extends
      * {@link JsModuleInvokers} runs with a module that only the build imports.
      * <p>
@@ -792,6 +794,18 @@ public final class JsDefinitionProxy {
                 // A string is matched by the text of the expression, which a
                 // method of the same name on the element never is
                 unmatchable.add(method.getName());
+            } else if (fallback && method.getAnnotation(JsExpression.class)
+                    .requiresBundle()) {
+                // The string the method stands in for runs as it is written,
+                // and the call of a fallback is only matched to it when it can
+                // run as a string
+                throw new IllegalArgumentException(definitionType.getName()
+                        + " is annotated with @JsStringFallback, which does"
+                        + " not apply to a method that requires the bundle,"
+                        + " but has " + method.getName()
+                        + " with @JsExpression(requiresBundle = true). Remove"
+                        + " requiresBundle, or declare the method in an"
+                        + " interface without @JsStringFallback");
             } else if (!snippets
                     && method.getReturnType() == JavaScriptResult.class
                     && typedResultType(method, definitionType, types) == null) {

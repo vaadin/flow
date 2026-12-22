@@ -70,15 +70,15 @@ import com.vaadin.flow.dom.Element;
  * frontend folder of the project or in <code>META-INF/frontend</code> of a jar.
  * The build fails when no such file is found. The build does not rewrite any
  * other path. Such a path still needs the bundle unless the browser loads it by
- * itself, as described for {@link #requiresBundle()}. The build does not
- * recognize regular expression literals, so a quote or <code>//</code> inside
- * one can hide an import that follows it.
+ * itself, as described for {@link JsDefinition}. The build does not recognize
+ * regular expression literals, so a quote or <code>//</code> inside one can
+ * hide an import that follows it.
  * <p>
  * When the bundle lacks the JavaScript of a method, it may be sent to the
  * browser as a string instead, as described for {@link JsDefinition}. The
  * browser then runs the expression as it is written. Set
  * {@link #requiresBundle()} for an expression that the build has to process,
- * such as one with syntax that has to be transpiled.
+ * such as one that reads a constant that the build replaces.
  *
  * @see Element#executeJs(Class)
  * @see JsSnippets#of(Class)
@@ -99,19 +99,27 @@ public @interface JsExpression {
     /**
      * Whether the expression only works as the build writes it into the bundle,
      * so that it is never sent to the browser as a string. Set it for an
-     * expression that the build has to process, such as one with syntax that
-     * has to be transpiled for the supported browsers. It applies to the whole
-     * interface: when one method sets it, every call of every method of the
-     * interface needs the bundle.
+     * expression that the build has to process, such as one that reads a global
+     * constant that the Vite configuration replaces with <code>define</code>.
+     * The browser does not know such a constant.
      * <p>
-     * An expression with <code>import.meta</code> needs the bundle too. So does
-     * one with a dynamic <code>import()</code>, unless its path is a literal
-     * that starts with <code>/</code> or is an <code>http:</code>,
-     * <code>https:</code>, <code>data:</code> or <code>blob:</code> URL. Only
-     * the build resolves a <code>./</code> path or an npm package name. A
-     * computed path also needs the bundle, but the build leaves it as it is
-     * written. The build finds these on its own, for that method only, so the
-     * attribute is not needed for them.
+     * It applies to the whole definition, not only to the method, since the
+     * server decides per definition whether its calls can be sent as strings.
+     * So when one method sets it, every method of the interface needs the
+     * bundle, and so does every method of an interface that extends it. The
+     * bundle is rebuilt for the marked method anyway, and it then has the other
+     * methods too.
+     * <p>
+     * An interface annotated with {@link JsStringFallback} can not set it. On
+     * an interface that extends {@link JsModuleInvokers}, it has no effect, as
+     * every call of such an interface needs the bundle. An
+     * {@link com.vaadin.flow.component.EventData} value or a
+     * {@link com.vaadin.flow.component.DomEvent#filter()} can not be marked.
+     * <p>
+     * The attribute is not needed for <code>import.meta</code> or for a dynamic
+     * <code>import()</code> that the browser can not load by itself, as
+     * described for {@link JsDefinition}. The build finds these, and then only
+     * that method needs the bundle.
      *
      * @return <code>true</code> if the expression always runs from the bundle,
      *         <code>false</code> by default

@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -431,16 +432,20 @@ class JsDefinitionHotswapperTest {
             "WARN, true, false" })
     void mixedDefinition_onlyStringMethodChanged_notReportedAndWarnedPerFunction(
             ContentSecurityPolicyMode mode, boolean bundleHasStringFunction,
-            boolean warned) throws IOException {
+            boolean warned) throws IOException, NoSuchMethodException {
         hotswapper.everyDefinitionNeedsTheBundle = false;
         ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
                 .setContentSecurityPolicyMode(mode);
         writeGeneratedDefinitionsFor(MixedGreeterJs.class);
         editGeneratedDefinitions("'current'", "'previous'");
+        // The bundle was built with the function that needs it
+        Set<String> bundled = new HashSet<>(Set.of(
+                JsCall.functionId(MixedGreeterJs.class.getMethod("greet"))));
         if (bundleHasStringFunction) {
-            hotswapper.bundledFunctionIds = TaskGenerateJsDefinitions
-                    .findFunctionsRunningWithoutBundle(MixedGreeterJs.class);
+            bundled.addAll(TaskGenerateJsDefinitions
+                    .findFunctionsRunningWithoutBundle(MixedGreeterJs.class));
         }
+        hotswapper.bundledFunctionIds = bundled;
 
         classesChanged(MixedGreeterJs.class);
 
@@ -449,6 +454,34 @@ class JsDefinitionHotswapperTest {
         assertEquals(
                 warned ? List.of(MixedGreeterJs.class.getName()) : List.of(),
                 hotswapper.notSentAsStrings);
+    }
+
+    @JsDefinition
+    interface BuildConstantJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    // Adding the attribute leaves the text of the function in the file as it
+    // was, while the bundle lacks the function, which ran as a string before
+    @ParameterizedTest
+    @CsvSource({ "false, true", "true, false" })
+    void requiresBundleAddedByHotswap_reportedWhenTheBundleLacksIt(
+            boolean bundled, boolean reported)
+            throws IOException, NoSuchMethodException {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        writeGeneratedDefinitionsFor(BuildConstantJs.class);
+        if (bundled) {
+            hotswapper.bundledFunctionIds = Set.of(
+                    JsCall.functionId(BuildConstantJs.class.getMethod("hide")));
+        }
+
+        classesChanged(BuildConstantJs.class);
+
+        assertEquals(
+                reported ? List.of(BuildConstantJs.class.getName()) : List.of(),
+                hotswapper.reported);
     }
 
     @ParameterizedTest

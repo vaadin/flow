@@ -917,6 +917,27 @@ class JsDefinitionProxyTest {
                 exception.getMessage());
     }
 
+    @JsDefinition
+    @JsStringFallback
+    interface BundledFallbacksJs extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @Test
+    void checkDefinition_stringFallbackRequiringTheBundle_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(BundledFallbacksJs.class));
+
+        assertEquals(BundledFallbacksJs.class.getName()
+                + " is annotated with @JsStringFallback, which does not apply"
+                + " to a method that requires the bundle, but has hide with"
+                + " @JsExpression(requiresBundle = true). Remove"
+                + " requiresBundle, or declare the method in an interface"
+                + " without @JsStringFallback", exception.getMessage());
+    }
+
     @Test
     void create_methodWithoutDeclaredJavaScript_throws() {
         IllegalArgumentException exception = assertThrows(
@@ -1377,9 +1398,19 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
-    interface TranspiledJs extends JsInvokers {
-        @JsExpression(value = "this.value = $0 ?? 'none';", requiresBundle = true)
-        void setValue(String value);
+    interface BuildConstantJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+
+        @JsExpression("this.hidden = false")
+        void show();
+    }
+
+    @JsDefinition
+    interface ExtendingBuildConstantJs extends BuildConstantJs {
+        @JsExpression("this.focus()")
+        void focus();
     }
 
     static Stream<Arguments> sentAsExpression() {
@@ -1406,8 +1437,13 @@ class JsDefinitionProxyTest {
                 // Calls what only the bundle imports
                 Arguments.of(ModuleChildJs.class, "refresh",
                         ContentSecurityPolicyMode.OFF, false, false),
-                // Declared to need what the build does with it
-                Arguments.of(TranspiledJs.class, "setValue",
+                // Declared to need what the build does with it, which applies
+                // to the other methods and to an extending definition too
+                Arguments.of(BuildConstantJs.class, "hide",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(BuildConstantJs.class, "show",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ExtendingBuildConstantJs.class, "focus",
                         ContentSecurityPolicyMode.OFF, false, false));
     }
 
