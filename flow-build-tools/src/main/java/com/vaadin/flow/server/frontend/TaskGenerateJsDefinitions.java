@@ -1295,15 +1295,27 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * The identifiers of the functions of the given JavaScript definition that
      * only work from the bundle, see {@link Rendered#requiringBundle()}. They
      * are the identifiers the build gives them, also for a method that stands
-     * in for a string.
+     * in for a string. A definition with a method whose imports name a module
+     * that can not be found has none, like in
+     * {@link #findMissingFromGeneratedFile(Options, Collection)}: the error
+     * about the module tells about it, as a restart does not apply it until the
+     * module is there.
      *
+     * @param options
+     *            where the modules the definition imports are looked for, not
+     *            <code>null</code>
      * @param definition
      *            the JavaScript definition, not <code>null</code>
      * @return the identifiers, empty when there are none
      */
-    public static Set<String> findFunctionsRequiringBundle(
+    public static Set<String> findFunctionsRequiringBundle(Options options,
             Class<?> definition) {
-        return render(List.of(definition), List.of(), false).requiringBundle();
+        Rendered rendered = render(List.of(definition), List.of(), false,
+                createImportResolver(options, false));
+        if (!rendered.issues().unresolved().isEmpty()) {
+            return Set.of();
+        }
+        return rendered.requiringBundle();
     }
 
     /**

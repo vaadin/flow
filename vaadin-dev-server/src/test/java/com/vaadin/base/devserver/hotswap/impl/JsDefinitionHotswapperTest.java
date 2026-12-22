@@ -299,11 +299,14 @@ class JsDefinitionHotswapperTest {
      * hotswapper looks for it, which is what a browser would be running.
      */
     private void writeGeneratedDefinitionsFor(Class<?> definition) {
-        Options options = new Options(mock(Lookup.class),
+        TaskGenerateJsDefinitions.updateJsDefinitions(options(),
+                List.of(definition));
+    }
+
+    private Options options() {
+        return new Options(mock(Lookup.class),
                 new ClassFinder.DefaultClassFinder(getClass().getClassLoader()),
                 null).withFrontendDirectory(frontendFolder);
-        TaskGenerateJsDefinitions.updateJsDefinitions(options,
-                List.of(definition));
     }
 
     /**
@@ -498,7 +501,7 @@ class JsDefinitionHotswapperTest {
         Set<String> bundled = new HashSet<>(TaskGenerateJsDefinitions
                 .findFunctionsRunningWithoutBundle(MixedGreeterJs.class));
         bundled.addAll(TaskGenerateJsDefinitions
-                .findFunctionsRequiringBundle(MixedGreeterJs.class));
+                .findFunctionsRequiringBundle(options(), MixedGreeterJs.class));
         hotswapper.bundledFunctionIds = bundled;
 
         classesChanged(MixedGreeterJs.class);
@@ -615,6 +618,16 @@ class JsDefinitionHotswapperTest {
                 .getMethod("showGreeting", String.class));
         assertFalse(readGeneratedDefinitions().contains(functionId),
                 "the dev server would fail on the import");
+    }
+
+    @Test
+    void definitionImportingAModuleNotFound_withoutDevServer_notReported() {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+
+        classesChanged(MissingModuleGreeterJs.class);
+
+        assertTrue(hotswapper.reported.isEmpty(),
+                "a restart stops on the module too: " + hotswapper.reported);
     }
 
     @Test
@@ -906,7 +919,8 @@ class JsDefinitionHotswapperTest {
         hotswapper.everyDefinitionNeedsTheBundle = false;
         writeGeneratedDefinitionsFor(ImportingFallbackJs.class);
         Set<String> buildIds = TaskGenerateJsDefinitions
-                .findFunctionsRequiringBundle(ImportingFallbackJs.class);
+                .findFunctionsRequiringBundle(options(),
+                        ImportingFallbackJs.class);
         Method greet = ImportingFallbackJs.class.getMethod("greet");
         String callId = JsCall.functionId(greet);
         hotswapper.bundledFunctionIds = switch (bundledId) {

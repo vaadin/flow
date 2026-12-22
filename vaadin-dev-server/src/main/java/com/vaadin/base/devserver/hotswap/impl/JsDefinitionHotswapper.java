@@ -188,7 +188,8 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             // it ran as a string before
             requiringBundle.addAll(definitions.stream()
                     .filter(type -> !requiringBundle.contains(type)
-                            && lacksFunctionRequiringBundle(type, service))
+                            && lacksFunctionRequiringBundle(options, type,
+                                    service))
                     .toList());
             if (service.getDeploymentConfiguration()
                     .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
@@ -346,12 +347,12 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
      * Checks whether the development bundle lacks a function of the given
      * definition that only works from the bundle.
      */
-    private boolean lacksFunctionRequiringBundle(Class<?> definition,
-            VaadinService service) {
+    private boolean lacksFunctionRequiringBundle(Options options,
+            Class<?> definition, VaadinService service) {
         // The identifiers the build gives the functions, which differ from
         // those of the calls for a method that stands in for a string
         return TaskGenerateJsDefinitions
-                .findFunctionsRequiringBundle(definition).stream()
+                .findFunctionsRequiringBundle(options, definition).stream()
                 .anyMatch(id -> lacksJsFunction(id, service));
     }
 
