@@ -35,7 +35,7 @@
     {
       "name": "vaadin.content-security-policy-override",
       "type": "com.vaadin.flow.server.ContentSecurityPolicyMode",
-      "description": "Content Security Policy mode that the application runs with.",
+      "description": "Changes the Content Security Policy mode at runtime, as far as the mode the application was built with allows.",
       "defaultValue": "off"
     },
     {
