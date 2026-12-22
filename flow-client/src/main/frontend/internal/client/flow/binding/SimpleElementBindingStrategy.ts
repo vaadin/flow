@@ -1611,7 +1611,7 @@ function compileIfMissingFromBundle(key: string, settings: SnippetSettings, tree
   } catch (error) {
     Console.error(
       `No JavaScript in the bundle for the @EventData value or @DomEvent filter "${expression}", and compiling it in the browser failed, so the event is not sent. ` +
-        "A Content Security Policy without 'unsafe-eval' blocks compiling it. A development bundle is not rebuilt for an @EventData value or @DomEvent filter, as the server can send it as a string, so in development mode use the frontend development server. " +
+        "A Content Security Policy without 'unsafe-eval' blocks compiling it. In development mode, restart the application, which rebuilds the development bundle with it when the Content Security Policy mode is not off, or use the frontend development server. " +
         'In production mode, build the frontend again. A value the build does not reach, such as one used only through reflection, needs @Uses on a reached class.'
     );
     throw error;

@@ -37,6 +37,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
@@ -96,6 +97,7 @@ import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -1435,31 +1437,34 @@ class BundleValidationTest {
     }
 
     static Stream<Arguments> unbundledDefinitions() {
-        // The missing definition, whether the Content Security Policy mode is
-        // off, and whether the bundle is rebuilt for it
+        // The mode, the missing definition, whether the Content Security
+        // Policy mode is off, and whether the bundle is rebuilt for it
+        Mode dev = Mode.DEVELOPMENT_BUNDLE;
         return Stream.of(
                 // Development mode sends its JavaScript as a string instead
-                Arguments.of(BundledJs.class, true, false),
-                Arguments.of(SnippetJs.class, true, false),
+                Arguments.of(dev, BundledJs.class, true, false),
+                Arguments.of(dev, SnippetJs.class, true, false),
                 // Unless the policy mode keeps strings from being sent
-                Arguments.of(BundledJs.class, false, true),
-                Arguments.of(SnippetJs.class, false, true),
+                Arguments.of(dev, BundledJs.class, false, true),
+                Arguments.of(dev, SnippetJs.class, false, true),
+                // A production build ignores the setting
+                Arguments.of(Mode.PRODUCTION_PRECOMPILED_BUNDLE,
+                        BundledJs.class, true, true),
                 // Imports a module that only the build resolves
-                Arguments.of(ImportingAppModuleJs.class, true, true),
-                Arguments.of(ModuleInvokersJs.class, true, true),
-                Arguments.of(DynamicImportJs.class, true, true),
+                Arguments.of(dev, ImportingAppModuleJs.class, true, true),
+                Arguments.of(dev, ModuleInvokersJs.class, true, true),
+                Arguments.of(dev, DynamicImportJs.class, true, true),
                 // The client passes the execution context to bundled code only
-                Arguments.of(ExecutionContextJs.class, true, true),
+                Arguments.of(dev, ExecutionContextJs.class, true, true),
                 // The browser loads a URL on its own
-                Arguments.of(UrlImportJs.class, true, false));
+                Arguments.of(dev, UrlImportJs.class, true, false));
     }
 
     @ParameterizedTest
     @MethodSource("unbundledDefinitions")
-    void definitionMissingFromDevelopmentBundle_rebuiltUnlessItCanRunAsString(
-            Class<?> definition, boolean policyOff, boolean expectedNeedsBuild)
-            throws IOException {
-        Mode mode = Mode.DEVELOPMENT_BUNDLE;
+    void definitionMissingFromBundle_rebuiltUnlessItCanRunAsStringInDevelopmentMode(
+            Mode mode, Class<?> definition, boolean policyOff,
+            boolean expectedNeedsBuild) throws IOException {
         setupMode(mode);
         options.withUnbundledJsDefinitionsAllowed(policyOff);
         createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
@@ -1480,12 +1485,13 @@ class BundleValidationTest {
                 BundleValidationUtil.needsBuild(options, depScanner, mode));
     }
 
-    @Test
-    void eventDataAndFilterMissingFromDevelopmentBundle_sentAsStringsNotRebuilt()
-            throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void eventDataAndFilterMissingFromDevelopmentBundle_sentAsStringsOnlyWhenPolicyOff(
+            boolean policyOff) throws IOException {
         Mode mode = Mode.DEVELOPMENT_BUNDLE;
         setupMode(mode);
-        options.withUnbundledJsDefinitionsAllowed(true);
+        options.withUnbundledJsDefinitionsAllowed(policyOff);
         createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
         createProjectFrontendFileStub();
         doReturn(Set.of()).when(finder).getAnnotatedClasses(JsDefinition.class);
@@ -1512,8 +1518,8 @@ class BundleValidationTest {
         }
 
         // With the policy mode off, the server sends them as strings instead
-        assertFalse(needsBuild);
-        verify(logger).info(contains("as a string"),
+        assertEquals(!policyOff, needsBuild);
+        verify(logger, times(policyOff ? 1 : 0)).info(contains("as a string"),
                 eq(DetailEvent.class.getName()));
     }
 

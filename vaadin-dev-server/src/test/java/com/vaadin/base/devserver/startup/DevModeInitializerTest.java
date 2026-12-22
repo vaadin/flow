@@ -316,13 +316,17 @@ class DevModeInitializerTest extends DevModeInitializerTestBase {
                 captureNodeTasksOptions().isUnbundledJsDefinitionsAllowed());
     }
 
-    @Test
-    void contentSecurityPolicy_servletsNotListed_readFromTheApplication()
-            throws Exception {
+    @ParameterizedTest
+    @CsvSource({ "OFF, true", "STRICT, false" })
+    void contentSecurityPolicy_servletsNotListed_readFromTheApplication(
+            String policy, boolean allowed) throws Exception {
+        when(appConfig.getStringProperty(InitParameters.CONTENT_SECURITY_POLICY,
+                "OFF")).thenReturn(policy);
         when(servletContext.getServletRegistrations())
                 .thenThrow(UnsupportedOperationException.class);
 
-        assertTrue(captureNodeTasksOptions().isUnbundledJsDefinitionsAllowed());
+        assertEquals(allowed,
+                captureNodeTasksOptions().isUnbundledJsDefinitionsAllowed());
     }
 
     private Options captureNodeTasksOptions() throws Exception {

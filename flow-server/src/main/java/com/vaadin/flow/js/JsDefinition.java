@@ -89,8 +89,9 @@ import com.vaadin.flow.dom.JsFunction;
  * check at startup does not rebuild the development bundle for JavaScript that
  * can be sent as a string. With another mode, it rebuilds the bundle for it.
  * Development mode reads the mode from
- * {@link com.vaadin.flow.server.InitParameters#CONTENT_SECURITY_POLICY} until a
- * later version replaces that property there with an override property.
+ * {@link com.vaadin.flow.server.InitParameters#CONTENT_SECURITY_POLICY}, also
+ * from a servlet init parameter. A later version replaces it with an override
+ * property.
  * <p>
  * The browser does not transpile the string. A dynamic <code>import()</code> in
  * it must use a literal URL the browser can load, such as an absolute path.
@@ -99,8 +100,8 @@ import com.vaadin.flow.dom.JsFunction;
  * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. Only the
  * build resolves another path, such as a <code>./</code> path, a package name
  * or a computed path. A string compiled by the browser can not use
- * <code>import.meta</code> either. The build keeps a method with such an import
- * or with <code>import.meta</code> on the bundle, also when they are only in a
+ * <code>import.meta</code> either. A method with such an import or with
+ * <code>import.meta</code> needs the bundle, also when they are only in a
  * comment or a string. In development mode without the frontend development
  * server, the bundle check at startup rebuilds the development bundle for such
  * a method. After a hotswap, the bundle is not rebuilt until the next start. In

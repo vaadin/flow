@@ -31,7 +31,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -396,10 +395,12 @@ class BundleUtilsTest {
     }
 
     @ParameterizedTest
-    // Invalid JSON, another root than an object, and no function list
-    @ValueSource(strings = { "{", "[]", "{}" })
-    void lacksJsFunction_unreadableDevelopmentBundleStats_nothingMissingReadOnce(
-            String content, @TempDir File projectFolder) throws IOException {
+    // Invalid JSON and another root than an object can not be read, and
+    // stats without a function list list nothing
+    @CsvSource(delimiter = '|', value = { "{|true", "[]|true", "{}|false" })
+    void lacksJsFunction_unusableDevelopmentBundleStats_nothingMissingReadOnce(
+            String content, boolean warned, @TempDir File projectFolder)
+            throws IOException {
         DeploymentConfiguration configuration = developmentConfiguration(
                 Mode.DEVELOPMENT_BUNDLE, projectFolder);
         File stats = new File(
@@ -407,12 +408,21 @@ class BundleUtilsTest {
                 "config/stats.json");
         stats.getParentFile().mkdirs();
         Files.writeString(stats.toPath(), content);
+        Logger logger = mock(Logger.class);
 
-        assertFalse(BundleUtils.lacksJsFunction("dead", configuration));
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(() -> LoggerFactory.getLogger(BundleUtils.class))
+                    .thenReturn(logger);
+            assertFalse(BundleUtils.lacksJsFunction("dead", configuration));
 
-        writeDevBundleStats(projectFolder, "f00d");
-        assertFalse(BundleUtils.lacksJsFunction("dead", configuration),
-                "the stats should be read once, also when they can not be used");
+            writeDevBundleStats(projectFolder, "f00d");
+            assertFalse(BundleUtils.lacksJsFunction("dead", configuration),
+                    "the stats should be read once, also when they can not be used");
+        }
+
+        verify(logger, times(warned ? 1 : 0)).warn(
+                contains("Could not read the stats"), any(Throwable.class));
     }
 
     private static DeploymentConfiguration developmentConfiguration(Mode mode,
