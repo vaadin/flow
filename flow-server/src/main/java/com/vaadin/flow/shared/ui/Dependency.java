@@ -24,6 +24,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.POJONode;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.dom.JsFunction;
@@ -200,10 +201,10 @@ public class Dependency implements Serializable {
      *            the function that loads the dependency, not {@code null}
      * @throws IllegalArgumentException
      *             if the function captures an element or a component, attached
-     *             or not, directly or in a collection, a map, an array or a
-     *             captured function or other snippet, or an attached one in a
-     *             bean property: the browser loads dependencies before it
-     *             applies the changes of the same round trip, and a detached
+     *             or not, directly or in a collection, a map, an array, a JSON
+     *             tree or a captured function or other snippet, or an attached
+     *             one in a bean property: the browser loads dependencies before
+     *             it applies the changes of the same round trip, and a detached
      *             element cannot be referenced
      * @since 25.4
      */
@@ -241,6 +242,11 @@ public class Dependency implements Serializable {
                 .findDeclaredCall(snippet) instanceof JsCall call) {
             return call.flattenArguments().stream()
                     .anyMatch(Dependency::capturesElement);
+        }
+        if (value instanceof POJONode pojo) {
+            // A Java object put into a JSON tree, such as a snippet or an
+            // element, which a JSON tree as an Iterable does not look into
+            return capturesElement(pojo.getPojo());
         }
         if (value instanceof Iterable<?> iterable) {
             for (Object item : iterable) {

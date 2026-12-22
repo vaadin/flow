@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.js;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
@@ -683,5 +684,28 @@ public record JsCall(Class<?> definitionType, String methodName,
                             : List.of()));
         }
         return List.copyOf(declared);
+    }
+
+    /**
+     * Writes the call so that a JSON argument keeps the Java objects that
+     * server code put into it, such as a declared snippet, since a call can be
+     * kept in the session by a call that waits, an initializer or a snippet.
+     *
+     * @return the serialized form of the call
+     */
+    @Serial
+    private Object writeReplace() {
+        return new SerializedCall(definitionType, methodName,
+                JacksonCodec.toSerializableArguments(arguments));
+    }
+
+    private record SerializedCall(Class<?> definitionType, String methodName,
+            List<@Nullable Object> arguments) implements Serializable {
+
+        @Serial
+        private Object readResolve() {
+            return new JsCall(definitionType, methodName,
+                    JacksonCodec.fromSerializableArguments(arguments));
+        }
     }
 }
