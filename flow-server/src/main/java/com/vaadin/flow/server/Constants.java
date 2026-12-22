@@ -55,8 +55,7 @@ public final class Constants implements Serializable {
     public static final String POLYFILLS_DEFAULT_VALUE = "";
 
     /**
-     * Default path for the frontend statistics json file. It can be modified by
-     * setting the system property "statistics.file.path".
+     * Default path for the frontend statistics json file.
      * 
      * @since 2.0
      */

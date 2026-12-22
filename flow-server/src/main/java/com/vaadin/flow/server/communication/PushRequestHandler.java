@@ -173,6 +173,18 @@ public class PushRequestHandler
     static AtmosphereFramework initAtmosphere(
             final ServletConfig vaadinServletConfig) {
         AtmosphereFramework atmosphere = new AtmosphereFramework(false, false) {
+            {
+                // Enables session support like the init parameter does.
+                // Unlike the parameter, it doesn't make upstream Atmosphere
+                // warn about the missing SessionSupport listener, which Flow
+                // doesn't need. Marking it as specified keeps init from
+                // turning it off, e.g. when the WebSocket support parameter
+                // is set. A session support servlet or context init
+                // parameter set by the app still takes precedence.
+                isSessionSupportSpecified = true;
+                config.setSupportSession(true);
+            }
+
             @Override
             protected void analytics() {
                 // Overridden to disable version number check
@@ -193,8 +205,6 @@ public class PushRequestHandler
                 UUIDBroadcasterCache.class.getName());
         atmosphere.addInitParameter(ApplicationConfig.ANNOTATION_PROCESSOR,
                 VoidAnnotationProcessor.class.getName());
-        atmosphere.addInitParameter(ApplicationConfig.PROPERTY_SESSION_SUPPORT,
-                "true");
         // A push request never needs a new HTTP session: without one there is
         // no Vaadin session to push to. Creating one for a request whose
         // session has expired would hand the client a fresh session, which

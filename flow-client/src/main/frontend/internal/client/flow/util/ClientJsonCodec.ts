@@ -26,7 +26,7 @@
 
 import type { StateNode } from '../StateNode';
 import type { StateTree } from '../StateTree';
-import { describeMissingFunction, findDeclaredSnippet } from './DeclaredJavaScript';
+import { compileSnippetSource, describeMissingFunction, findDeclaredSnippet } from './DeclaredJavaScript';
 
 type JsFunction = (...args: unknown[]) => unknown;
 
@@ -193,6 +193,16 @@ function decodeJsFunction(tree: StateTree, fnObject: Record<string, unknown>, or
       throw new Error(`@v-fn 'id' must be a string in ${originalJson}`);
     }
     return evaluateDeclaredSnippet(id, captures);
+  }
+
+  // A declared function that the bundle lacks is sent as the source of the
+  // function the bundle would register for it
+  const source = fnObject.src;
+  if (source !== undefined) {
+    if (typeof source !== 'string') {
+      throw new Error(`@v-fn 'src' must be a string in ${originalJson}`);
+    }
+    return compileSnippetSource(source)(...captures);
   }
 
   const body = fnObject.body;

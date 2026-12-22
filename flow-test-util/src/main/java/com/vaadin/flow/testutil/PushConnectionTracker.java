@@ -48,10 +48,11 @@ import com.vaadin.flow.shared.ui.Transport;
  * <p>
  * The performance log has to be enabled with {@link #enable(ChromeOptions)}
  * when the browser is created, e.g. in
- * {@link ChromeBrowserTest#updateHeadlessChromeOptions(ChromeOptions)}. Only a
- * local Chrome is supported, and {@link ChromeBrowserTest} does not apply those
- * options when it runs on a hub or with a debugger attached. There, every
- * method that reads the log fails with the reason; see {@link #isAvailable()}.
+ * {@link ChromeBrowserTest#updateHeadlessChromeOptions(ChromeOptions)}, which
+ * applies to a local headless Chrome and to Chrome on a hub.
+ * {@link ChromeBrowserTest} does not apply those options when it runs with a
+ * debugger attached. There, every method that reads the log fails with the
+ * reason; see {@link #isAvailable()}.
  */
 public class PushConnectionTracker {
 
@@ -59,9 +60,8 @@ public class PushConnectionTracker {
     private static final String TRANSPORT_PARAMETER = "X-Atmosphere-Transport";
     private static final String NOT_AVAILABLE = "the browser does not record "
             + "the performance log. Push connections can only be tracked in a "
-            + "local Chrome created with PushConnectionTracker.enable(), "
-            + "which ChromeBrowserTest skips on a hub or with a debugger "
-            + "attached.";
+            + "Chrome created with PushConnectionTracker.enable(), which "
+            + "ChromeBrowserTest skips with a debugger attached.";
 
     private final WebDriver driver;
     private final List<String> transports = new ArrayList<>();
@@ -175,9 +175,8 @@ public class PushConnectionTracker {
      * @param expected
      *            the transport push should use, not {@code null}
      * @throws IllegalStateException
-     *             if the browser does not record the performance log, e.g. on a
-     *             hub or with a debugger attached, so the transport cannot be
-     *             checked
+     *             if the browser does not record the performance log, e.g. with
+     *             a debugger attached, so the transport cannot be checked
      * @see #isAvailable()
      */
     public void assertOnlyTransport(Transport expected) {
