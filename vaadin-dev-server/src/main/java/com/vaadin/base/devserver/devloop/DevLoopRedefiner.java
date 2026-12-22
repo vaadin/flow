@@ -66,6 +66,7 @@ import com.vaadin.flow.internal.BrowserLiveReload;
 import com.vaadin.flow.internal.BrowserLiveReloadAccessor;
 import com.vaadin.flow.internal.DevModeHandler;
 import com.vaadin.flow.internal.DevModeHandlerManager;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ThemeUtils;
 import com.vaadin.flow.js.JsCall;
@@ -1507,7 +1508,7 @@ final class DevLoopRedefiner {
         if (type.isInterface()) {
             for (Method method : ReflectTools.getCurrentPublicMethods(type)) {
                 if (JsCall.declaredExpression(method) != null) {
-                    String fingerprint = fingerprintOf(method);
+                    String fingerprint = fingerprintOf(type, method);
                     if (!sentAsStrings.contains(fingerprint)) {
                         // The attribute leaves the identifier as it is, and
                         // an interface that a definition only extends is
@@ -1659,9 +1660,11 @@ final class DevLoopRedefiner {
      * JavaScript definition, which covers everything the generated function is
      * made of: for a snippet, the names it is called with as well.
      */
-    private static String fingerprintOf(Method method) {
+    private static String fingerprintOf(Class<?> type, Method method) {
         try {
-            return JsCall.functionId(method);
+            // The identifier the build gives the function, which differs from
+            // that of the call for a method that stands in for a string
+            return JsStringFallbacks.functionId(type, method);
         } catch (IllegalArgumentException e) {
             // Names the build can not generate a function with: what was
             // declared is still what tells one edit from another, and the

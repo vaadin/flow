@@ -924,6 +924,31 @@ class JsDefinitionProxyTest {
         void hide();
     }
 
+    interface BundledParent extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface InheritingFallbacksJs extends BundledParent {
+    }
+
+    @Test
+    void checkDefinition_stringFallbackInheritingRequiresBundle_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(InheritingFallbacksJs.class));
+
+        assertEquals(InheritingFallbacksJs.class.getName()
+                + " is annotated with @JsStringFallback, which does not apply"
+                + " to a method that requires the bundle, but has hide,"
+                + " declared by " + BundledParent.class.getName() + ", with"
+                + " @JsExpression(requiresBundle = true). Remove"
+                + " requiresBundle, or call the method through an interface"
+                + " without @JsStringFallback", exception.getMessage());
+    }
+
     @Test
     void checkDefinition_stringFallbackRequiringTheBundle_throws() {
         IllegalArgumentException exception = assertThrows(

@@ -628,11 +628,37 @@ class DevLoopRedefinerTest {
     }
 
     @Test
-    void frontendDependencies_parentInterfaceGetsRequiresBundle_changes() {
-        assertNotEquals(
-                DevLoopRedefiner.frontendDependencies(PlainParent.class, true),
-                DevLoopRedefiner.frontendDependencies(MarkedParent.class,
-                        true));
+    void frontendDependencies_parentInterfaceGetsRequiresBundle_changes()
+            throws NoSuchMethodException {
+        String fingerprint = "jsdefinition:"
+                + JsCall.functionId(PlainParent.class.getMethod("hide"));
+        assertEquals(fingerprint,
+                DevLoopRedefiner.frontendDependencies(PlainParent.class, true));
+        assertEquals(fingerprint + ":requiresBundle", DevLoopRedefiner
+                .frontendDependencies(MarkedParent.class, true));
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface PlainFallbacks extends JsInvokers {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface EditedPlainFallbacks extends JsInvokers {
+        @JsExpression("this.blur()")
+        void focus();
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_leavesOutFallbackFunctions() {
+        // A fallback function has the identifier the build gives it
+        assertEquals("jsstringfallback", DevLoopRedefiner
+                .frontendDependencies(PlainFallbacks.class, true));
+        assertEquals("jsstringfallback", DevLoopRedefiner
+                .frontendDependencies(EditedPlainFallbacks.class, true));
     }
 
     @Test

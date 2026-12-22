@@ -17,6 +17,7 @@ package com.vaadin.base.devserver.hotswap.impl;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +51,7 @@ import org.slf4j.LoggerFactory;
 import com.vaadin.base.devserver.hotswap.HotswapClassEvent;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ReflectionCache;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
@@ -494,8 +496,12 @@ class JsDefinitionHotswapperTest {
                 .setContentSecurityPolicyMode(mode);
         writeGeneratedDefinitionsFor(MixedGreeterJs.class);
         editGeneratedDefinitions("module.greet(this)", "module.greet()");
-        hotswapper.bundledFunctionIds = TaskGenerateJsDefinitions
-                .findFunctionsRunningWithoutBundle(MixedGreeterJs.class);
+        // The bundle has every function, so only the file tells the change
+        Set<String> bundled = new HashSet<>(TaskGenerateJsDefinitions
+                .findFunctionsRunningWithoutBundle(MixedGreeterJs.class));
+        bundled.addAll(TaskGenerateJsDefinitions
+                .findFunctionsRequiringBundle(MixedGreeterJs.class));
+        hotswapper.bundledFunctionIds = bundled;
 
         classesChanged(MixedGreeterJs.class);
 
@@ -886,22 +892,40 @@ class JsDefinitionHotswapperTest {
                 "a class that declares no JavaScript is not a frontend change");
     }
 
-    @Test
-    void stringFallbackChanged_bundleHasItsFunctions_notReported()
-            throws IOException {
+    @JsDefinition
+    @JsStringFallback
+    interface ImportingFallbackJs extends JsInvokers {
+        @JsExpression("import('./greeting.js').then(module => module.greet(this))")
+        void greet();
+    }
+
+    // The bundle has the function that needs it under the identifier the
+    // build gives it, which differs from that of the call for a fallback
+    @ParameterizedTest
+    @CsvSource({ "BUILD, false", "NONE, true", "CALL, true" })
+    void stringFallbackChanged_reportedOnlyWhenTheBundleLacksTheBuildFunction(
+            String bundledId, boolean reported)
+            throws IOException, NoSuchMethodException {
         hotswapper.everyDefinitionNeedsTheBundle = false;
-        writeGeneratedDefinitionsFor(FallbackJs.class);
-        // The functions of a fallback have the identifiers the build gives
-        // them, not those of the calls
-        Set<String> bundled = new HashSet<>(TaskGenerateJsDefinitions
-                .findFunctionsRunningWithoutBundle(FallbackJs.class));
-        bundled.addAll(TaskGenerateJsDefinitions
-                .findFunctionsRequiringBundle(FallbackJs.class));
-        hotswapper.bundledFunctionIds = bundled;
+        writeGeneratedDefinitionsFor(ImportingFallbackJs.class);
+        Set<String> buildIds = TaskGenerateJsDefinitions
+                .findFunctionsRequiringBundle(ImportingFallbackJs.class);
+        Method greet = ImportingFallbackJs.class.getMethod("greet");
+        String callId = JsCall.functionId(greet);
+        assertEquals(Set.of(
+                JsStringFallbacks.functionId(ImportingFallbackJs.class, greet)),
+                buildIds);
+        assertFalse(buildIds.contains(callId), buildIds::toString);
+        hotswapper.bundledFunctionIds = switch (bundledId) {
+        case "BUILD" -> buildIds;
+        case "CALL" -> Set.of(callId);
+        default -> Set.of();
+        };
 
-        classesChanged(FallbackJs.class);
+        classesChanged(ImportingFallbackJs.class);
 
-        assertEquals(List.of(), hotswapper.reported);
+        assertEquals(reported ? List.of(ImportingFallbackJs.class.getName())
+                : List.of(), hotswapper.reported);
     }
 
     @Test
