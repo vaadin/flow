@@ -490,8 +490,8 @@ it, and by its function id otherwise.
   [`CONVENTIONS.md`](../CONVENTIONS.md#client-side-javascript) asks for in
   new framework code, because of the properties above: it works without
   `unsafe-eval`, sends no JavaScript code over the wire at runtime when
-  bundled, as framework definitions always are, and keeps Java names off
-  the wire.
+  bundled, as framework definitions are in the pre-compiled bundles, and
+  keeps Java names off the wire.
 - **A value concatenated into an expression is a leak.** Every distinct
   expression string becomes a pool entry that is never evicted, so an
   expression with a value baked in adds one per call for the lifetime of

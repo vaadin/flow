@@ -444,9 +444,6 @@ public final class BundleUtils {
                 .get(configuration);
         if (cached == null) {
             cached = loadDevBundleJsFunctionIds(configuration);
-            if (cached == null) {
-                return false;
-            }
             devBundleJsFunctionIds.put(configuration, cached);
         }
         Set<String> bundledIds = cached.ids();
@@ -455,10 +452,10 @@ public final class BundleUtils {
 
     /**
      * Reads which functions the browser gets from the development bundle of the
-     * given application, or <code>null</code> when that can not be read now, so
-     * that the next call tries again.
+     * given application. Stats that can not be read are logged once, and then
+     * no function is told missing.
      */
-    private static @Nullable DevBundleJsFunctionIds loadDevBundleJsFunctionIds(
+    private static DevBundleJsFunctionIds loadDevBundleJsFunctionIds(
             AbstractConfiguration configuration) {
         if (configuration.getMode() != Mode.DEVELOPMENT_BUNDLE) {
             // The development server serves every function
@@ -473,10 +470,13 @@ public final class BundleUtils {
             }
             return new DevBundleJsFunctionIds(readJsFunctionIds(
                     JacksonUtils.readTree(FileIOUtils.urlToString(stats))));
-        } catch (IOException e) {
-            getLogger().debug(
-                    "Could not read the stats of the development bundle", e);
-            return null;
+        } catch (IOException | RuntimeException e) {
+            // Invalid JSON or another root than an object throws an unchecked
+            // exception
+            getLogger().warn(
+                    "Could not read the stats of the development bundle, so JavaScript that it lacks is not sent as a string",
+                    e);
+            return new DevBundleJsFunctionIds(null);
         }
     }
 

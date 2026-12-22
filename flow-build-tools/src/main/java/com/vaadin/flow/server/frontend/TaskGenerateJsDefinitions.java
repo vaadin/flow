@@ -225,6 +225,14 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final Pattern URL_SCHEME = Pattern
             .compile("(?i)(?:https?|data|blob):");
 
+    // Every import( and import.meta in the raw JavaScript, also one in a
+    // comment, a string or after a regular expression literal, which the
+    // blanking of comments and strings can not tell apart
+    private static final Pattern ANY_IMPORT_CALL = Pattern
+            .compile("(?<![\\w$.])import\\s*\\(");
+    private static final Pattern IMPORT_META = Pattern
+            .compile("(?<![\\w$.])import\\s*\\.\\s*meta(?![\\w$])");
+
     // A name as nameOf renders it, with the interface it names in the group
     private static final Pattern DEFINITION_NAME = Pattern.compile(
             "^window\\.Vaadin\\.Flow\\.jsDefinitionNames\\[\"[^\"]*\"\\] = \"([^\"/]+)\\.[^.\"/]+/\\d+\";$",
@@ -316,9 +324,14 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      *            that a build rendering the file more than once logs it once
      * @param requiringBundle
      *            the identifiers of the functions whose JavaScript only works
-     *            from the bundle, which the server never sends as a string; the
-     *            others can be sent as a string when the bundle lacks them and
-     *            the Content Security Policy mode allows it
+     *            from the bundle, so the bundle must include them; the others
+     *            can be sent as a string when the bundle lacks them and the
+     *            Content Security Policy mode allows it. At runtime the server
+     *            checks only whether a definition can run without the bundle at
+     *            all. It does not check the JavaScript itself. So when the
+     *            bundle lacks a function that only works from the bundle, such
+     *            as one with a dynamic import that only the build resolves, the
+     *            server still sends that function as a string
      */
     record Rendered(String content, Map<String, String> functionIds,
             Map<String, List<String>> names, List<String> imports,
@@ -1140,7 +1153,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                     declaringClassOf.get(functionId),
                     withNames ? declaredBy.get(functionId) : null,
                     String.join(System.lineSeparator(), lines), List.of(), null,
-                    List.of(), false));
+                    List.of(), needsBundle(expression)));
         });
         return functions;
     }
@@ -1247,38 +1260,65 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * The JavaScript definitions of the given ones that declare JavaScript that
-     * only works from the bundle, which the server never sends as a string, see
-     * {@link Rendered#requiringBundle()}. That is the case for a definition
-     * that can not run without the bundle at all, and for one with a dynamic
-     * import of a literal path that only the build resolves, see
-     * {@link #hasImportOnlyTheBuildResolves(String)}.
+     * The JavaScript definitions of the given ones with a function whose
+     * JavaScript only works from the bundle and that the generated file does
+     * not carry, see {@link Rendered#requiringBundle()}. That is every function
+     * of a definition that can not run without the bundle at all, and one whose
+     * JavaScript only works from the bundle, see {@link #needsBundle(String)}.
+     * A definition that also has functions that run as a string is returned
+     * only when a function that needs the bundle is missing from the file.
      *
+     * @param options
+     *            where the generated file is, not <code>null</code>
      * @param definitions
      *            the JavaScript definitions to check, not <code>null</code>
-     * @return those that need the bundle or declare no JavaScript that can be
-     *         rendered, empty when none does
+     * @return those with such a function, and those that declare no JavaScript
+     *         that can be rendered, empty when there are none
      */
-    public static List<Class<?>> findRequiringBundle(
+    public static List<Class<?>> findRequiringBundle(Options options,
             Collection<Class<?>> definitions) {
+        String generated = readGeneratedFile(options);
+        ImportResolver importResolver = createImportResolver(options, false);
         return definitions.stream().filter(definition -> {
-            Rendered rendered = render(List.of(definition), List.of(), false);
+            List<RenderedFunction> functions = renderFunctions(definition, true,
+                    importResolver, invalid -> {
+                    });
             // One that is left out as invalid is kept, so it is not taken
             // for one that runs without the bundle
-            return rendered.functionIds().isEmpty()
-                    || !rendered.requiringBundle().isEmpty();
+            return functions.isEmpty() || functions.stream().anyMatch(
+                    function -> function.requiresBundle() && (generated == null
+                            || !generated.contains(function.text())));
         }).toList();
     }
 
     /**
+     * The identifiers of the functions of the given JavaScript definition whose
+     * JavaScript can be sent as a string when the bundle lacks it, see
+     * {@link Rendered#requiringBundle()}.
+     *
+     * @param definition
+     *            the JavaScript definition, not <code>null</code>
+     * @return the identifiers, empty when there are none
+     */
+    public static Set<String> findFunctionsRunningWithoutBundle(
+            Class<?> definition) {
+        Rendered rendered = render(List.of(definition), List.of(), false);
+        Set<String> ids = new LinkedHashSet<>(rendered.functionIds().keySet());
+        ids.removeAll(rendered.requiringBundle());
+        return ids;
+    }
+
+    /**
      * The JavaScript definitions of the given ones whose JavaScript the
-     * generated file does not carry, which is the JavaScript a browser can run
-     * of them. Logs why a definition is left out and which modules can not be
-     * found. A definition with a method whose imports name a module that can
-     * not be found is told by that error, which a build stops with, rather than
-     * returned, as a restart does not apply it until the module is there. The
-     * error says to restart once the module is added, as only a build puts its
-     * JavaScript into the bundle.
+     * generated file does not carry. For a definition that only works from the
+     * bundle, that is what a browser can run of it. A development bundle may
+     * lack the JavaScript of other definitions that the file carries. Logs why
+     * a definition is left out and which modules can not be found. A definition
+     * with a method whose imports name a module that can not be found is told
+     * by that error, which a build stops with, rather than returned, as a
+     * restart does not apply it until the module is there. The error says to
+     * restart once the module is added, as only a build puts its JavaScript
+     * into the bundle.
      *
      * @param options
      *            where the file is, not <code>null</code>
@@ -1636,7 +1676,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
         }
         boolean snippets = kind == Kind.SNIPPETS;
         boolean runsWithoutBundle = JsDefinitionProxy
-                .canRunWithoutBundle(definition, kind);
+                .collectRunsWithoutBundle(definition, kind);
         List<Method> methods = new ArrayList<>();
         // Not getMethods(), whose inherited methods keep the annotations they
         // had before the interface declaring them was hotswapped
@@ -1734,7 +1774,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                         functionId, quote(nameOf(definition, method))));
             }
             boolean requiresBundle = !runsWithoutBundle
-                    || hasImportOnlyTheBuildResolves(declared);
+                    || needsBundle(declared);
             functions.add(new RenderedFunction(rawId, definition.getName(),
                     withNames ? nameOf(definition, method) : null,
                     String.join(System.lineSeparator(), function), importPaths,
@@ -1780,20 +1820,37 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * Tells whether the given JavaScript has a dynamic import of a literal path
-     * that only the build resolves, which fails in the browser when the
-     * JavaScript is sent as a string. That is every path but an absolute path
-     * or an <code>http:</code>, <code>https:</code>, <code>data:</code> or
+     * Tells whether the given JavaScript only works from the bundle, so that it
+     * fails in the browser when it is sent as a string. That is the case when
+     * it uses <code>import.meta</code>, which a string compiled as a function
+     * can not, or has a dynamic import whose module is not a literal absolute
+     * path or <code>http:</code>, <code>https:</code>, <code>data:</code> or
      * <code>blob:</code> URL. Examples are a <code>./</code> path, the name of
-     * an npm package and a <code>virtual:</code> module of a Vite plugin.
+     * an npm package, a <code>virtual:</code> module of a Vite plugin and a
+     * computed path, which the build resolves and the browser would resolve
+     * against the page. The check errs on the side of the bundle: an
+     * <code>import(</code> or <code>import.meta</code> in a comment or a string
+     * counts too.
      *
      * @param expression
      *            the JavaScript, not <code>null</code>
-     * @return <code>true</code> if the JavaScript has such an import
+     * @return <code>true</code> if the JavaScript only works from the bundle
      */
-    static boolean hasImportOnlyTheBuildResolves(String expression) {
-        return findLiteralDynamicImports(expression).stream()
-                .map(DynamicImport::path).anyMatch(path -> !path.startsWith("/")
+    static boolean needsBundle(String expression) {
+        if (IMPORT_META.matcher(expression).find()) {
+            return true;
+        }
+        long importCalls = ANY_IMPORT_CALL.matcher(expression).results()
+                .count();
+        if (importCalls == 0) {
+            return false;
+        }
+        List<String> paths = findLiteralDynamicImports(expression).stream()
+                .map(DynamicImport::path).toList();
+        // An import the literal ones do not account for is computed, or
+        // hidden by what the blanking took for a string
+        return paths.size() != importCalls
+                || paths.stream().anyMatch(path -> !path.startsWith("/")
                         && !URL_SCHEME.matcher(path).lookingAt());
     }
 

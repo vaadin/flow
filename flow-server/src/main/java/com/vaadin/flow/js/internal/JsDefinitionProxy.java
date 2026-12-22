@@ -697,7 +697,7 @@ public final class JsDefinitionProxy {
      *            <code>null</code>
      * @return <code>true</code> if the definition can run without the bundle
      */
-    public static boolean canRunWithoutBundle(Class<?> definitionType,
+    public static boolean collectRunsWithoutBundle(Class<?> definitionType,
             Kind kind) {
         if (kind == Kind.MODULE_CALLS) {
             return false;
@@ -918,12 +918,12 @@ public final class JsDefinitionProxy {
         if (kind == Kind.SNIPPETS) {
             return new Definition(kind, Map.of(),
                     new CallOwners(Map.of(), List.of(), List.of()), List.of(),
-                    canRunWithoutBundle(definitionType, kind));
+                    collectRunsWithoutBundle(definitionType, kind));
         }
         return new Definition(kind, collectResultTypes(definitionType),
                 collectCallOwners(definitionType),
                 collectShorthandMethods(definitionType),
-                canRunWithoutBundle(definitionType, kind));
+                collectRunsWithoutBundle(definitionType, kind));
     }
 
     private static List<String> collectShorthandMethods(

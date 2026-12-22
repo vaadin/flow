@@ -286,11 +286,12 @@ string, and prefer TypeScript for new files. See
 `guidelines/browser-integration.md` for which of the three homes to use.
 
 Prefer declared JavaScript — an interface annotated with `@JsDefinition` —
-over an expression string for new framework code. Framework definitions are
-always in the frontend bundle. So they run under a content security policy
+over an expression string for new framework code. The pre-compiled bundles
+carry the framework definitions. So they run under a content security policy
 without `unsafe-eval` and send no JavaScript code over the wire at runtime.
 They also keep Java names off the wire. With the Content Security Policy mode
-`off`, an application definition the bundle lacks is sent as code. See
+`off`, a definition the bundle lacks is sent as code. A development bundle
+that is not rebuilt can lack a new or changed framework definition. See
 `guidelines/wire-protocol.md`.
 
 Keep client-side global state and helper functions under `window.Vaadin.Flow`,

@@ -394,6 +394,37 @@ class BundleUtilsTest {
                 "the bundle is not rebuilt while the application runs, so its stats should not be read again for every call");
     }
 
+    @ParameterizedTest
+    // Invalid JSON and another root than an object can not be read, and
+    // stats without a function list list nothing
+    @CsvSource(delimiter = '|', value = { "{|true", "[]|true", "{}|false" })
+    void lacksJsFunction_unusableDevelopmentBundleStats_nothingMissingReadOnce(
+            String content, boolean warned, @TempDir File projectFolder)
+            throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(
+                Mode.DEVELOPMENT_BUNDLE, projectFolder);
+        File stats = new File(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"),
+                "config/stats.json");
+        stats.getParentFile().mkdirs();
+        Files.writeString(stats.toPath(), content);
+        Logger logger = mock(Logger.class);
+
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(() -> LoggerFactory.getLogger(BundleUtils.class))
+                    .thenReturn(logger);
+            assertFalse(BundleUtils.lacksJsFunction("dead", configuration));
+
+            writeDevBundleStats(projectFolder, "f00d");
+            assertFalse(BundleUtils.lacksJsFunction("dead", configuration),
+                    "the stats should be read once, also when they can not be used");
+        }
+
+        verify(logger, times(warned ? 1 : 0)).warn(
+                contains("Could not read the stats"), any(Throwable.class));
+    }
+
     private static DeploymentConfiguration developmentConfiguration(Mode mode,
             File projectFolder) {
         DeploymentConfiguration configuration = mock(
