@@ -240,9 +240,9 @@ export class Flow {
 
   // flag used to inform Testbench whether a server route is in progress
   private isActive = false;
-  // Counts the started server round trips, so that a late idle report can
-  // tell whether another one has started since
-  private loadingRounds = 0;
+  // Moves back to the entry of the active view after the server postponed a
+  // navigation; Flow counts as active until they have finished
+  private returnsInProgress = 0;
 
   // Settles the server round trip in progress when the UI stops, as no answer
   // will come for it.
@@ -316,7 +316,7 @@ export class Flow {
     $wnd.Vaadin.Flow = $wnd.Vaadin.Flow || {};
     $wnd.Vaadin.Flow.clients = {
       TypeScript: {
-        isActive: () => this.isActive
+        isActive: () => this.isActive || this.returnsInProgress > 0
       }
     };
 
@@ -363,19 +363,14 @@ export class Flow {
   loadingStarted() {
     // Make Testbench know that server request is in progress
     this.isActive = true;
-    this.loadingRounds += 1;
     $wnd.Vaadin.connectionState.loadingStarted();
   }
 
   loadingFinished() {
-    this.reportIdle();
-    $wnd.Vaadin.connectionState.loadingFinished();
-  }
-
-  // Make Testbench know that server request has finished
-  private reportIdle() {
+    // Make Testbench know that server request has finished
     this.isActive = false;
     notifyActivityChanged();
+    $wnd.Vaadin.connectionState.loadingFinished();
   }
 
   private addNavigationTriggerListener() {
@@ -491,7 +486,6 @@ export class Flow {
       this.traversal = undefined;
       // Resolves when the browser is back on the entry of the active view
       let returned: Promise<void> | undefined;
-      let returning = false;
       let connected = false;
       return new Promise((resolve) => {
         this.loadingStarted();
@@ -505,8 +499,8 @@ export class Flow {
             // that the server makes in the same round trip wait until the
             // browser is there.
             holdHistoryCalls();
-            // serverPaused may have reported Flow idle; stay active until the
-            // view is shown, so that readiness checks do not pass during the move
+            // serverPaused reported Flow idle; stay active until the view is
+            // shown, so that readiness checks do not pass during the move
             this.isActive = true;
             const moved = cancel ? returned : returned.then(() => this.traverseTo(traversal?.to));
             moved.then(() => {
@@ -528,26 +522,16 @@ export class Flow {
           // navigation that this one replaced and answers for both
           const stepsBack = !returned && traversal ? this.stepsBack(traversal, targetUrl) : 0;
           if (stepsBack !== 0) {
-            const rounds = this.loadingRounds;
-            returning = true;
+            this.returnsInProgress += 1;
             returned = this.traverse(stepsBack).then(() => {
-              returning = false;
+              this.returnsInProgress -= 1;
               if (!connected) {
                 releaseHistoryCalls();
-                // Unless another round trip has started during the move
-                if (this.loadingRounds === rounds) {
-                  this.reportIdle();
-                }
               }
+              notifyActivityChanged();
             });
           }
-          if (returning) {
-            // Stay active until the browser is back on the entry of the
-            // active view, so that readiness checks do not pass during the move
-            $wnd.Vaadin.connectionState.loadingFinished();
-          } else {
-            this.loadingFinished();
-          }
+          this.loadingFinished();
         };
 
         if (this.isUiTerminated()) {
