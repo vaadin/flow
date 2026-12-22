@@ -470,8 +470,7 @@ class JsDefinitionHotswapperTest {
     @ParameterizedTest
     @CsvSource({ "false, true", "true, false" })
     void requiresBundleAddedByHotswap_reportedWhenTheBundleLacksIt(
-            boolean bundled, boolean reported)
-            throws IOException, NoSuchMethodException {
+            boolean bundled, boolean reported) throws NoSuchMethodException {
         hotswapper.everyDefinitionNeedsTheBundle = false;
         writeGeneratedDefinitionsFor(BuildConstantJs.class);
         if (bundled) {

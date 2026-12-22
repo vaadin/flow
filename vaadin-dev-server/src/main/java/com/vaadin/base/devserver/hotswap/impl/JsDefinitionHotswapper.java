@@ -186,10 +186,10 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             // A function the hotswap marks with requiresBundle keeps its text,
             // so the file still carries it, while the bundle may lack it, as
             // it ran as a string before
-            definitions.stream()
+            requiringBundle.addAll(definitions.stream()
                     .filter(type -> !requiringBundle.contains(type)
                             && lacksFunctionRequiringBundle(type, service))
-                    .forEach(requiringBundle::add);
+                    .toList());
             if (service.getDeploymentConfiguration()
                     .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
                 // No string is sent, so what counts is what the bundle has. The
