@@ -1098,6 +1098,9 @@ describe('Flow', () => {
         const { container, navigation, targetUrl, historyLength } = await navigateInHistory(delta, activeFirst);
 
         sinon.spy($wnd.Vaadin.connectionState, 'loadingFinished');
+        const activeWhenNotified: boolean[] = [];
+        const listener = () => activeWhenNotified.push($wnd.Vaadin.Flow.clients.TypeScript.isActive());
+        window.addEventListener(ACTIVITY_CHANGED_EVENT, listener);
         container.serverPaused();
         // Busy until the browser is back on the active entry, while the
         // loading indicator finishes right away
@@ -1105,7 +1108,10 @@ describe('Flow', () => {
         sinon.assert.calledOnce($wnd.Vaadin.connectionState.loadingFinished);
         await waitForUrl(activeUrl);
         await settle();
+        window.removeEventListener(ACTIVITY_CHANGED_EVENT, listener);
         expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.false;
+        // Readiness checks hear about it once the browser is back
+        expect(activeWhenNotified[activeWhenNotified.length - 1]).to.be.false;
         container.serverConnected(true);
         expect((await navigationResult(navigation)).cancel).to.be.true;
         expect(window.location.pathname).to.equal(activeUrl);
