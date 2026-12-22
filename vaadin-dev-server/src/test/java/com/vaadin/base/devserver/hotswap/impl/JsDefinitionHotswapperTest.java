@@ -17,6 +17,7 @@ package com.vaadin.base.devserver.hotswap.impl;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -431,16 +433,20 @@ class JsDefinitionHotswapperTest {
             "WARN, true, false" })
     void mixedDefinition_onlyStringMethodChanged_notReportedAndWarnedPerFunction(
             ContentSecurityPolicyMode mode, boolean bundleHasStringFunction,
-            boolean warned) throws IOException {
+            boolean warned) throws IOException, NoSuchMethodException {
         hotswapper.everyDefinitionNeedsTheBundle = false;
         ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
                 .setContentSecurityPolicyMode(mode);
         writeGeneratedDefinitionsFor(MixedGreeterJs.class);
         editGeneratedDefinitions("'current'", "'previous'");
+        // The bundle was built with the function that needs it
+        Set<String> bundled = new HashSet<>(Set.of(
+                JsCall.functionId(MixedGreeterJs.class.getMethod("greet"))));
         if (bundleHasStringFunction) {
-            hotswapper.bundledFunctionIds = TaskGenerateJsDefinitions
-                    .findFunctionsRunningWithoutBundle(MixedGreeterJs.class);
+            bundled.addAll(TaskGenerateJsDefinitions
+                    .findFunctionsRunningWithoutBundle(MixedGreeterJs.class));
         }
+        hotswapper.bundledFunctionIds = bundled;
 
         classesChanged(MixedGreeterJs.class);
 
@@ -449,6 +455,33 @@ class JsDefinitionHotswapperTest {
         assertEquals(
                 warned ? List.of(MixedGreeterJs.class.getName()) : List.of(),
                 hotswapper.notSentAsStrings);
+    }
+
+    @JsDefinition
+    interface BuildConstantJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    // Adding the attribute leaves the text of the function in the file as it
+    // was, while the bundle lacks the function, which ran as a string before
+    @ParameterizedTest
+    @CsvSource({ "false, true", "true, false" })
+    void requiresBundleAddedByHotswap_reportedWhenTheBundleLacksIt(
+            boolean bundled, boolean reported) throws NoSuchMethodException {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        writeGeneratedDefinitionsFor(BuildConstantJs.class);
+        if (bundled) {
+            hotswapper.bundledFunctionIds = Set.of(
+                    JsCall.functionId(BuildConstantJs.class.getMethod("hide")));
+        }
+
+        classesChanged(BuildConstantJs.class);
+
+        assertEquals(
+                reported ? List.of(BuildConstantJs.class.getName()) : List.of(),
+                hotswapper.reported);
     }
 
     @ParameterizedTest
@@ -461,8 +494,12 @@ class JsDefinitionHotswapperTest {
                 .setContentSecurityPolicyMode(mode);
         writeGeneratedDefinitionsFor(MixedGreeterJs.class);
         editGeneratedDefinitions("module.greet(this)", "module.greet()");
-        hotswapper.bundledFunctionIds = TaskGenerateJsDefinitions
-                .findFunctionsRunningWithoutBundle(MixedGreeterJs.class);
+        // The bundle has every function, so only the file tells the change
+        Set<String> bundled = new HashSet<>(TaskGenerateJsDefinitions
+                .findFunctionsRunningWithoutBundle(MixedGreeterJs.class));
+        bundled.addAll(TaskGenerateJsDefinitions
+                .findFunctionsRequiringBundle(MixedGreeterJs.class));
+        hotswapper.bundledFunctionIds = bundled;
 
         classesChanged(MixedGreeterJs.class);
 
@@ -578,6 +615,30 @@ class JsDefinitionHotswapperTest {
                 .getMethod("showGreeting", String.class));
         assertFalse(readGeneratedDefinitions().contains(functionId),
                 "the dev server would fail on the import");
+    }
+
+    @JsDefinition
+    interface MixedMissingModuleJs extends JsInvokers {
+        @JsExpression("import('./missing-greeting.js').then(module => module.greet(this))")
+        void greet();
+
+        @JsExpression("this.title = 'current'")
+        void setTitle();
+    }
+
+    @ParameterizedTest
+    @EnumSource(ContentSecurityPolicyMode.class)
+    void definitionImportingAModuleNotFound_withoutDevServer_notReported(
+            ContentSecurityPolicyMode mode) {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        ((MockDeploymentConfiguration) service.getDeploymentConfiguration())
+                .setContentSecurityPolicyMode(mode);
+
+        classesChanged(MixedMissingModuleJs.class);
+
+        // The bundle lacks both functions, but a restart stops on the module
+        assertEquals(List.of(), hotswapper.reported);
+        assertEquals(List.of(), hotswapper.notSentAsStrings);
     }
 
     @Test
@@ -851,6 +912,37 @@ class JsDefinitionHotswapperTest {
 
         assertTrue(hotswapper.reported.isEmpty(),
                 "a class that declares no JavaScript is not a frontend change");
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface ImportingFallbackJs extends JsInvokers {
+        @JsExpression("import('./greeting.js').then(module => module.greet(this))")
+        void greet();
+    }
+
+    // The bundle has the function that needs it under the identifier the
+    // build gives it, which differs from that of the call for a fallback
+    @ParameterizedTest
+    @CsvSource({ "BUILD, false", "NONE, true", "CALL, true" })
+    void stringFallbackChanged_reportedOnlyWhenTheBundleLacksTheBuildFunction(
+            String bundledId, boolean reported) throws NoSuchMethodException {
+        hotswapper.everyDefinitionNeedsTheBundle = false;
+        writeGeneratedDefinitionsFor(ImportingFallbackJs.class);
+        Set<String> buildIds = TaskGenerateJsDefinitions
+                .findFunctionsRequiringBundle(ImportingFallbackJs.class);
+        Method greet = ImportingFallbackJs.class.getMethod("greet");
+        String callId = JsCall.functionId(greet);
+        hotswapper.bundledFunctionIds = switch (bundledId) {
+        case "BUILD" -> buildIds;
+        case "CALL" -> Set.of(callId);
+        default -> Set.of();
+        };
+
+        classesChanged(ImportingFallbackJs.class);
+
+        assertEquals(reported ? List.of(ImportingFallbackJs.class.getName())
+                : List.of(), hotswapper.reported);
     }
 
     @Test

@@ -917,6 +917,52 @@ class JsDefinitionProxyTest {
                 exception.getMessage());
     }
 
+    @JsDefinition
+    @JsStringFallback
+    interface BundledFallbacksJs extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    interface BundledParent extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface InheritingFallbacksJs extends BundledParent {
+    }
+
+    @Test
+    void checkDefinition_stringFallbackInheritingRequiresBundle_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(InheritingFallbacksJs.class));
+
+        assertEquals(InheritingFallbacksJs.class.getName()
+                + " is annotated with @JsStringFallback, which does not apply"
+                + " to a method that requires the bundle, but has hide,"
+                + " declared by " + BundledParent.class.getName() + ", with"
+                + " @JsExpression(requiresBundle = true). Remove"
+                + " requiresBundle, or call the method through an interface"
+                + " without @JsStringFallback", exception.getMessage());
+    }
+
+    @Test
+    void checkDefinition_stringFallbackRequiringTheBundle_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(BundledFallbacksJs.class));
+
+        assertEquals(BundledFallbacksJs.class.getName()
+                + " is annotated with @JsStringFallback, which does not apply"
+                + " to a method that requires the bundle, but has hide with"
+                + " @JsExpression(requiresBundle = true). Remove"
+                + " requiresBundle, or call the method through an interface"
+                + " without @JsStringFallback", exception.getMessage());
+    }
+
     @Test
     void create_methodWithoutDeclaredJavaScript_throws() {
         IllegalArgumentException exception = assertThrows(
@@ -1376,6 +1422,22 @@ class JsDefinitionProxyTest {
         void log();
     }
 
+    @JsDefinition
+    interface BuildConstantJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+
+        @JsExpression("this.hidden = false")
+        void show();
+    }
+
+    @JsDefinition
+    interface ExtendingBuildConstantJs extends BuildConstantJs {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
     static Stream<Arguments> sentAsExpression() {
         return Stream.of(
                 Arguments.of(GreeterJs.class, "showGreeting",
@@ -1399,6 +1461,14 @@ class JsDefinitionProxyTest {
                         ContentSecurityPolicyMode.OFF, false, false),
                 // Calls what only the bundle imports
                 Arguments.of(ModuleChildJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                // Declared to need what the build does with it, which applies
+                // to the other methods and to an extending definition too
+                Arguments.of(BuildConstantJs.class, "hide",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(BuildConstantJs.class, "show",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ExtendingBuildConstantJs.class, "focus",
                         ContentSecurityPolicyMode.OFF, false, false));
     }
 

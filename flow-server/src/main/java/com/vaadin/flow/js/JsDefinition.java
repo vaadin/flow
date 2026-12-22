@@ -82,8 +82,9 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link JsFunction#of(String, Object...)} sends one. This applies to an
  * interface that extends {@link JsInvokers} or {@link JsSnippets}. None of the
  * interfaces that declare its methods, inherited ones included, may have a
- * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
- * bundle, and so does every call of an interface that extends
+ * {@link JsDefinitionImport}, and none of its methods may set
+ * {@link JsExpression#requiresBundle()}. Otherwise every call of the interface
+ * needs the bundle, and so does every call of an interface that extends
  * {@link JsModuleInvokers}. In development mode with the mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, the bundle
  * check at startup does not rebuild the development bundle for JavaScript that

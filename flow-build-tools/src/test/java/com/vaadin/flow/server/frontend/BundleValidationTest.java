@@ -1457,7 +1457,9 @@ class BundleValidationTest {
                 // The client passes the execution context to bundled code only
                 Arguments.of(dev, ExecutionContextJs.class, true, true),
                 // The browser loads a URL on its own
-                Arguments.of(dev, UrlImportJs.class, true, false));
+                Arguments.of(dev, UrlImportJs.class, true, false),
+                // Marked as needing the bundle
+                Arguments.of(dev, BuildConstantJs.class, true, true));
     }
 
     @ParameterizedTest
@@ -3610,6 +3612,13 @@ class BundleValidationTest {
     interface UrlImportJs extends JsInvokers {
         @JsExpression("import('/VAADIN/static/a.js').then(a => a.render(this))")
         void render();
+    }
+
+    @JsDefinition
+    interface BuildConstantJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
     }
 
     @JsDefinition
