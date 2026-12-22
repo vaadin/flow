@@ -803,8 +803,12 @@ public final class JsDefinitionProxy {
                         + " is annotated with @JsStringFallback, which does"
                         + " not apply to a method that requires the bundle,"
                         + " but has " + method.getName()
+                        + (method.getDeclaringClass() == definitionType ? ""
+                                : (", declared by "
+                                        + method.getDeclaringClass().getName()
+                                        + ","))
                         + " with @JsExpression(requiresBundle = true). Remove"
-                        + " requiresBundle, or declare the method in an"
+                        + " requiresBundle, or call the method through an"
                         + " interface without @JsStringFallback");
             } else if (!snippets
                     && method.getReturnType() == JavaScriptResult.class

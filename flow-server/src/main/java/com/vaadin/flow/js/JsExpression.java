@@ -106,9 +106,7 @@ public @interface JsExpression {
      * It applies to the whole definition, not only to the method, since the
      * server decides per definition whether its calls can be sent as strings.
      * So when one method sets it, every method of the interface needs the
-     * bundle, and so does every method of an interface that extends it. The
-     * bundle is rebuilt for the marked method anyway, and it then has the other
-     * methods too.
+     * bundle, and so does every method of an interface that extends it.
      * <p>
      * An interface annotated with {@link JsStringFallback} can not set it. On
      * an interface that extends {@link JsModuleInvokers}, it has no effect, as

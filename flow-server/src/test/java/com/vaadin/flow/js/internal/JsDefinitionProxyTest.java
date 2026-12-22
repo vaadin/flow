@@ -934,7 +934,7 @@ class JsDefinitionProxyTest {
                 + " is annotated with @JsStringFallback, which does not apply"
                 + " to a method that requires the bundle, but has hide with"
                 + " @JsExpression(requiresBundle = true). Remove"
-                + " requiresBundle, or declare the method in an interface"
+                + " requiresBundle, or call the method through an interface"
                 + " without @JsStringFallback", exception.getMessage());
     }
 

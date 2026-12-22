@@ -604,6 +604,11 @@ class DevLoopRedefinerTest {
                         EditedMarkedValueJs.class.getMethod("hide")),
                 DevLoopRedefiner.frontendDependencies(EditedMarkedValueJs.class,
                         true));
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(MarkedValueJs.class,
+                        true),
+                DevLoopRedefiner.frontendDependencies(EditedMarkedValueJs.class,
+                        true));
     }
 
     @Test
