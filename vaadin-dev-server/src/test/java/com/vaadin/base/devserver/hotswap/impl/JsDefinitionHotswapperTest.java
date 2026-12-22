@@ -903,8 +903,7 @@ class JsDefinitionHotswapperTest {
     @ParameterizedTest
     @CsvSource({ "BUILD, false", "NONE, true", "CALL, true" })
     void stringFallbackChanged_reportedOnlyWhenTheBundleLacksTheBuildFunction(
-            String bundledId, boolean reported)
-            throws IOException, NoSuchMethodException {
+            String bundledId, boolean reported) throws NoSuchMethodException {
         hotswapper.everyDefinitionNeedsTheBundle = false;
         writeGeneratedDefinitionsFor(ImportingFallbackJs.class);
         Set<String> buildIds = TaskGenerateJsDefinitions
