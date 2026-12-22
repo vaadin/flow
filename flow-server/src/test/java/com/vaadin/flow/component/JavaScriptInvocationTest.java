@@ -98,12 +98,33 @@ class JavaScriptInvocationTest {
                 () -> new JavaScriptInvocation(call, context, expression));
     }
 
+    @Test
+    void serialize_callWithContext_contextAndElementKept() {
+        JsCall call = new JsCall(TestJs.class, "reset", List.of());
+        JsFunction context = JsFunctions.elementProperty("$connector");
+        Element element = new Element("div");
+        JavaScriptInvocation invocation = new JavaScriptInvocation(call,
+                context, call.getExpression(), element);
+
+        // A call with a context waits for its element to be attached, and
+        // the session can be serialized meanwhile
+        JavaScriptInvocation copy = SerializationUtils.roundtrip(invocation);
+
+        assertNotNull(copy.getContext());
+        assertEquals(JacksonCodec.encodeWithTypeInfo(context),
+                JacksonCodec.encodeWithTypeInfo(copy.getContext()));
+        assertEquals(call.getFunctionId(), copy.getJsCall().getFunctionId());
+        Element elementCopy = (Element) copy.getParameters().get(0);
+        assertEquals("div", elementCopy.getTag());
+    }
+
     @JsDefinition
     interface TestJs extends JsInvokers {
         @JsExpression("this.reset()")
         void reset();
     }
 
+    @Test
     void serialize_treeWithSnippets_sentTheSameAfterSerialization() {
         ObjectNode options = optionsWithFunctions();
         JavaScriptInvocation invocation = new JavaScriptInvocation(
