@@ -1544,10 +1544,10 @@ final class DevLoopRedefiner {
         // by the same kind of hash
         if (type.isAnnotationPresent(DomEvent.class)
                 && ComponentEvent.class.isAssignableFrom(type)) {
-            eventDataFingerprints(type).stream()
+            imports.addAll(eventDataFingerprints(type).stream()
                     .filter(fingerprint -> !sentAsStrings.contains(fingerprint
                             .substring(fingerprint.indexOf(':') + 1)))
-                    .forEach(imports::add);
+                    .toList());
         }
         for (NpmPackage npmPackage : type
                 .getDeclaredAnnotationsByType(NpmPackage.class)) {
