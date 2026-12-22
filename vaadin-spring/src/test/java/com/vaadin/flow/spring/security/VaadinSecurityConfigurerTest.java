@@ -23,6 +23,10 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -34,6 +38,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -47,6 +52,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -94,9 +100,11 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.context.web.WebAppConfiguration;
 
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.internal.hilla.FileRouterRequestUtil;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
@@ -205,21 +213,22 @@ class VaadinSecurityConfigurerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({ "strict, , true", "warn, strict, true", "warn, , false",
-            "strict, , false", "off, , false" })
+    @CsvSource({ "strict, , true, true", "warn, strict, true, true",
+            "warn, , true, false", "off, , true, false",
+            // Development mode ignores the build mode
+            "strict, , false, false",
+            // Vaadin refuses to start with an override the build does not
+            // allow
+            "strict, warn, true, true" })
     void contentSecurityPolicy_buildMode_policyIsEnforcedOnlyInStrictProductionMode(
-            String buildMode, String override, boolean enforced)
-            throws Exception {
+            String buildMode, String override, boolean productionMode,
+            boolean enforced) throws Exception {
         ApplicationConfiguration config = setContentSecurityPolicyMode(override,
-                true);
+                productionMode);
         lenient()
                 .when(config.getStringProperty(
                         InitParameters.CONTENT_SECURITY_POLICY, null))
                 .thenReturn(buildMode);
-        if (!enforced && "strict".equals(buildMode)) {
-            // The build mode does not count in development mode
-            when(config.isProductionMode()).thenReturn(false);
-        }
         configurer.contentSecurityPolicy();
 
         MockHttpServletResponse servedResponse = serveAndGetHeaders();
@@ -293,6 +302,30 @@ class VaadinSecurityConfigurerTest {
         assertThat(servedResponse.getHeaderNames()).containsExactly(CSP_HEADER);
         assertThat(servedResponse.getHeader(CSP_HEADER))
                 .matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "strict, true", "off, false" })
+    void contentSecurityPolicy_vaadinConfigurationNotCreatedYet_buildModeIsRead(
+            String buildMode, boolean enforced, @TempDir Path classes)
+            throws Exception {
+        servletContext
+                .removeAttribute(ApplicationConfiguration.class.getName());
+        Path buildInfo = classes.resolve(
+                Constants.VAADIN_SERVLET_RESOURCES + FrontendUtils.TOKEN_FILE);
+        Files.createDirectories(buildInfo.getParent());
+        Files.writeString(buildInfo,
+                "{ \"productionMode\": true, \"contentSecurityPolicy\": \""
+                        + buildMode + "\" }");
+        ((DefaultResourceLoader) applicationContext).setClassLoader(
+                new URLClassLoader(new URL[] { classes.toUri().toURL() },
+                        null));
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeaderNames()).containsExactly(
+                enforced ? CSP_HEADER : CSP_REPORT_ONLY_HEADER);
     }
 
     @Test

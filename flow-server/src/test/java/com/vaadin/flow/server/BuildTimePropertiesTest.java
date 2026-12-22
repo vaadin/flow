@@ -194,28 +194,18 @@ class BuildTimePropertiesTest {
     }
 
     @Test
-    void getContentSecurityPolicyMode_unknownValue_throws() {
-        AbstractConfiguration configuration = configuration(false, null,
-                "stirct");
+    void getContentSecurityPolicyMode_unknownBuildValue_throws() {
+        AbstractConfiguration configuration = configuration(true, "stirct",
+                null);
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class, () -> BuildTimeProperties
                         .getContentSecurityPolicyMode(configuration));
         assertTrue(exception.getMessage().contains("'stirct'"),
                 exception.getMessage());
-    }
-
-    @Test
-    void check_contentSecurityPolicyAtRuntime_throwsAndNamesAlternatives() {
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
-                () -> BuildTimeProperties.check(Map.of(),
-                        name -> InitParameters.CONTENT_SECURITY_POLICY
-                                .equals(name) ? "strict" : null));
-        assertTrue(exception.getMessage().contains(
-                "'" + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE + "'"),
-                exception.getMessage());
-        assertTrue(exception.getMessage().contains("Maven or Gradle plugin"),
+        assertTrue(
+                exception.getMessage().contains(
+                        "'" + InitParameters.CONTENT_SECURITY_POLICY + "'"),
                 exception.getMessage());
     }
 

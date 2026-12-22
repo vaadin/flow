@@ -279,6 +279,16 @@ class BuildFrontendUtilTest {
     }
 
     @Test
+    void propagateBuildInfo_contentSecurityPolicyNotWritten() throws Exception {
+        when(adapter.contentSecurityPolicy())
+                .thenReturn(ContentSecurityPolicyMode.STRICT);
+        File tokenFile = prepareAndAssertTokenFile();
+
+        assertFalse(JacksonUtils.readTree(Files.readString(tokenFile.toPath()))
+                .has(InitParameters.CONTENT_SECURITY_POLICY));
+    }
+
+    @Test
     void propagateBuildInfo_npmAllowExoticVersions_writtenOnlyWhenEnabled()
             throws Exception {
         File tokenFile = prepareAndAssertTokenFile();

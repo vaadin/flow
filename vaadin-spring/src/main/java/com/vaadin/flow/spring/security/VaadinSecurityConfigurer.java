@@ -17,6 +17,10 @@ package com.vaadin.flow.spring.security;
 
 import jakarta.servlet.ServletContext;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -68,14 +72,19 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatchers;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.internal.AnnotationReader;
+import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.StrictContentSecurityPolicy;
 import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.internal.RouteUtil;
+import com.vaadin.flow.server.AbstractConfiguration;
 import com.vaadin.flow.server.BuildTimeProperties;
+import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.ContentSecurityPolicy;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.HandlerHelper;
@@ -1088,15 +1097,55 @@ public final class VaadinSecurityConfigurer
         if (config != null) {
             return BuildTimeProperties.getContentSecurityPolicyMode(config);
         }
-        // Read the override, as the configuration that has the build value
-        // is not created yet
-        String value = getContentSecurityPolicyOverride();
-        return value == null ? ContentSecurityPolicyMode.OFF
-                : Stream.of(ContentSecurityPolicyMode.values())
-                        .filter(constant -> constant.name()
-                                .equalsIgnoreCase(value))
-                        .findFirst()
-                        .orElseThrow(() -> new IllegalArgumentException(value));
+        // Read what the configuration reads, as it is not created yet: the
+        // build info file of the application and the override
+        JsonNode buildInfo = readBuildInfo();
+        String override = getContentSecurityPolicyOverride();
+        return BuildTimeProperties
+                .getContentSecurityPolicyMode(new AbstractConfiguration() {
+                    @Override
+                    public boolean isProductionMode() {
+                        return buildInfo.path(
+                                InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE)
+                                .asBoolean(false);
+                    }
+
+                    @Override
+                    public String getStringProperty(String name,
+                            String defaultValue) {
+                        String value = InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE
+                                .equals(name)
+                                        ? override
+                                        : buildInfo.has(name)
+                                                ? buildInfo.get(name).asString()
+                                                : null;
+                        return value != null ? value : defaultValue;
+                    }
+
+                    @Override
+                    public boolean getBooleanProperty(String name,
+                            boolean defaultValue) {
+                        return defaultValue;
+                    }
+                });
+    }
+
+    private JsonNode readBuildInfo() {
+        ClassLoader classLoader = Optional
+                .ofNullable(getApplicationContext().getClassLoader())
+                .orElse(VaadinSecurityConfigurer.class.getClassLoader());
+        URL resource = classLoader.getResource(
+                Constants.VAADIN_SERVLET_RESOURCES + FrontendUtils.TOKEN_FILE);
+        if (resource != null) {
+            try (InputStream stream = resource.openStream()) {
+                return JacksonUtils.readTree(new String(stream.readAllBytes(),
+                        StandardCharsets.UTF_8));
+            } catch (IOException | RuntimeException e) {
+                LOGGER.debug("Could not read the build info file {}", resource,
+                        e);
+            }
+        }
+        return JacksonUtils.createObjectNode();
     }
 
     private String getContentSecurityPolicyOverride() {

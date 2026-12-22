@@ -469,6 +469,8 @@ class DefaultApplicationConfigurationFactoryTest {
         assertTrue(exception.getMessage().contains(
                 "'" + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE + "'"),
                 exception.getMessage());
+        assertTrue(exception.getMessage().contains("Maven or Gradle plugin"),
+                exception.getMessage());
     }
 
     private VaadinContext mockTokenFileViaContextParam(String content)
