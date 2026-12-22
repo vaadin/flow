@@ -1,17 +1,10 @@
 /*
- * Copyright 2000-2026 Vaadin Ltd.
+ * Copyright (C) 2000-2026 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License"); you may not
- * use this file except in compliance with the License. You may obtain a copy of
- * the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
- * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
- * License for the specific language governing permissions and limitations under
- * the License.
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 package com.vaadin.flow.server;
 
@@ -43,28 +36,6 @@ public class DefaultDeploymentConfiguration
         extends PropertyDeploymentConfiguration {
 
     public static final String NOT_PRODUCTION_MODE_INFO = "\nVaadin is running in DEVELOPMENT mode - do not use for production deployments.";
-
-    static final String UNMAINTAINED_VERSION_WARNING = """
-
-             .:::::::::::::::::::::::  WARNING  :::::::::::::::::::::::.\s
-            ::'                                                       '::
-            ::                                                         ::
-            ::                  P L E A S E   N O T E                  ::
-            ::                                                         ::
-            ::                                                         ::
-            ::        This is an unmaintained version of Vaadin        ::
-            ::         that no longer receives security fixes.         ::
-            ::                                                         ::
-            ::     Upgrade to a maintained version, or learn about     ::
-            ::        extended maintenance for this version on         ::
-            ::                                                         ::
-            ::             https://vaadin.com/maintenance              ::
-            ::                                                         ::
-            ::                                                         ::
-            ::.                                                       .::
-             ':::::::::::::::::::::::  WARNING  :::::::::::::::::::::::'\s
-
-            """;
 
     private static final String DEPLOYMENT_WARNINGS = "Following issues were discovered with deployment configuration:";
 
@@ -188,9 +159,6 @@ public class DefaultDeploymentConfiguration
 
     private void logMessages() {
         Logger logger = LoggerFactory.getLogger(getClass().getName());
-        if (logger.isWarnEnabled()) {
-            logger.warn(UNMAINTAINED_VERSION_WARNING);
-        }
 
         if (!warnings.isEmpty()) {
             warnings.add(0, DEPLOYMENT_WARNINGS);

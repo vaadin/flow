@@ -1,17 +1,10 @@
 /*
- * Copyright 2000-2026 Vaadin Ltd.
+ * Copyright (C) 2000-2026 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License"); you may not
- * use this file except in compliance with the License. You may obtain a copy of
- * the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
- * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
- * License for the specific language governing permissions and limitations under
- * the License.
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 package com.vaadin.base.devserver;
 
@@ -37,16 +30,12 @@ import com.vaadin.flow.server.MockVaadinContext;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.pro.licensechecker.BuildType;
-import com.vaadin.pro.licensechecker.Capabilities;
 import com.vaadin.pro.licensechecker.LicenseChecker;
 import com.vaadin.pro.licensechecker.LicenseException;
 import com.vaadin.pro.licensechecker.PreTrial;
-import com.vaadin.pro.licensechecker.PreTrialCreationException;
-import com.vaadin.pro.licensechecker.PreTrialLicenseValidationException;
 import com.vaadin.pro.licensechecker.Product;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -60,9 +49,6 @@ class DebugWindowConnectionLicenseCheckTest {
     private static final Product TEST_PRODUCT = new Product(
             "commercial-component", "1.0.0");
     public static final String INVALID_LICENSE_ERROR = "Invalid license";
-    public static final String MISSING_KEY_ERROR = "Pre trial not started yet.";
-    public static final PreTrial TEST_PRE_TRIAL = new PreTrial("Test trial",
-            PreTrial.PreTrialState.START_ALLOWED, 5, 22);
 
     private final DebugWindowConnection reload = new DebugWindowConnection(
             getMockContext());
@@ -93,66 +79,21 @@ class DebugWindowConnectionLicenseCheckTest {
     }
 
     @Test
-    void checkLicense_noLicenseKeys_sendLicenseCheckFailed() {
-        DebugWindowMessage message = doLicenseCheck(
-                LicenseCheckResult.MISSING_KEYS);
-
-        assertEquals("license-check-nokey", message.getCommand());
-        assertTrue(message.getData() instanceof ProductAndMessage,
-                "Expected a ProductAndMessage object in response message");
-        ProductAndMessage productAndMessage = (ProductAndMessage) message
-                .getData();
-        assertTrue(productAndMessage.getMessage().contains(MISSING_KEY_ERROR));
-        assertEquals(TEST_PRODUCT.toString(),
-                productAndMessage.getProduct().toString());
-        assertEquals(TEST_PRODUCT.toString(),
-                productAndMessage.getProduct().toString());
-        assertNotNull(productAndMessage.getPreTrial(),
-                "Expected pre-trial info to be present");
-        assertEquals(TEST_PRE_TRIAL.toString(),
-                productAndMessage.getPreTrial().toString());
-    }
-
-    @Test
-    void startPreTrial_preTrialAllowed_sendPreTrialInfo() {
-        DebugWindowMessage message = doStartPreTrial(
-                PreTrial.PreTrialState.START_ALLOWED);
-        assertEquals("license-pretrial-started", message.getCommand());
-        assertTrue(message.getData() instanceof PreTrial,
-                "Expected a PreTrial object in response message");
-        PreTrial preTrial = (PreTrial) message.getData();
-        assertEquals(TEST_PRE_TRIAL.toString(), preTrial.toString());
-    }
-
-    @Test
-    void startPreTrial_preTrialRunning_sendPreTrialInfo() {
-        DebugWindowMessage message = doStartPreTrial(
-                PreTrial.PreTrialState.RUNNING);
-        assertEquals("license-pretrial-started", message.getCommand());
-        assertTrue(message.getData() instanceof PreTrial,
-                "Expected a PreTrial object in response message");
-        PreTrial preTrial = (PreTrial) message.getData();
-        assertEquals(TEST_PRE_TRIAL.toString(), preTrial.toString());
-    }
-
-    @Test
-    void startPreTrial_preTrialExpired_sendPreTrialExpiredFailure() {
-        DebugWindowMessage message = doStartPreTrial(
-                PreTrial.PreTrialState.EXPIRED);
-        assertEquals("license-pretrial-expired", message.getCommand());
-    }
-
-    @Test
-    void startPreTrial_preTrialNotAllowed_sendPreTrialNotAllowedFailure() {
-        DebugWindowMessage message = doStartPreTrial(null);
-        assertEquals("license-pretrial-failed", message.getCommand());
-    }
-
-    @Test
-    void startPreTrial_genericError_sendPreTrialNotAllowedFailure() {
-        DebugWindowMessage message = doStartPreTrial(
-                PreTrial.PreTrialState.ACCESS_DENIED);
-        assertEquals("license-pretrial-failed", message.getCommand());
+    void startPreTrial_disabled_neverStartsTrialAndReportsFailure() {
+        receiver.messages.clear();
+        ObjectNode command = OBJECT_MAPPER.createObjectNode();
+        command.put("command", "startPreTrialLicense");
+        try (MockedStatic<LicenseChecker> licenseChecker = Mockito
+                .mockStatic(LicenseChecker.class, Answers.RETURNS_MOCKS)) {
+            reload.onMessage(receiver.resource, command.toString());
+            // Pre-trial is disabled: the trial-start service must never run
+            licenseChecker.verify(LicenseChecker::startPreTrial,
+                    Mockito.never());
+        }
+        assertEquals(1, receiver.messages.size());
+        assertEquals("license-pretrial-failed",
+                receiver.messages.get(0).getCommand());
+        receiver.messages.clear();
     }
 
     @Test
@@ -228,7 +169,7 @@ class DebugWindowConnectionLicenseCheckTest {
     }
 
     private enum LicenseCheckResult {
-        VALID, INVALID, MISSING_KEYS
+        VALID, INVALID
     }
 
     private DebugWindowMessage doLicenseCheck(
@@ -237,26 +178,6 @@ class DebugWindowConnectionLicenseCheckTest {
         command.put("command", "checkLicense");
         command.putPOJO("data", TEST_PRODUCT);
         return sendAndReceive(command, mockCheckLicense(licenseCheckResult));
-    }
-
-    private DebugWindowMessage doStartPreTrial(
-            PreTrial.PreTrialState preTrialState) {
-        ObjectNode command = OBJECT_MAPPER.createObjectNode();
-        command.put("command", "startPreTrialLicense");
-        return sendAndReceive(command, licenseChecker -> licenseChecker
-                .when(LicenseChecker::startPreTrial).then(i -> {
-                    if (preTrialState == null) {
-                        throw new PreTrialCreationException("BOOM!!!!");
-                    }
-                    return switch (preTrialState) {
-                    case START_ALLOWED -> TEST_PRE_TRIAL;
-                    case RUNNING -> TEST_PRE_TRIAL;
-                    case EXPIRED -> throw new PreTrialCreationException.Expired(
-                            "Trial expired");
-                    case ACCESS_DENIED -> throw new PreTrialCreationException(
-                            "Pre trial not allowed");
-                    };
-                }));
     }
 
     private DebugWindowMessage doDownloadKey(boolean success,
@@ -309,18 +230,13 @@ class DebugWindowConnectionLicenseCheckTest {
     private Consumer<MockedStatic<LicenseChecker>> mockCheckLicense(
             LicenseCheckResult licenseCheckResult) {
         return licenseChecker -> {
-            licenseChecker
-                    .when(() -> LicenseChecker.checkLicense(anyString(),
-                            anyString(), Mockito.any(BuildType.class),
-                            Mockito.isNull(), Mockito.any(Capabilities.class)))
+            licenseChecker.when(
+                    () -> LicenseChecker.checkLicense(anyString(), anyString(),
+                            Mockito.any(BuildType.class), Mockito.isNull()))
                     .then(i -> {
                         switch (licenseCheckResult) {
                         case INVALID ->
                             throw new LicenseException(INVALID_LICENSE_ERROR);
-                        case MISSING_KEYS -> {
-                            throw new PreTrialLicenseValidationException(
-                                    TEST_PRE_TRIAL);
-                        }
                         default -> {
                         }
                         }

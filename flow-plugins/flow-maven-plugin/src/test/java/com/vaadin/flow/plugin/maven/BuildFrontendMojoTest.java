@@ -1,23 +1,15 @@
 /*
- * Copyright 2000-2026 Vaadin Ltd.
+ * Copyright (C) 2000-2026 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License"); you may not
- * use this file except in compliance with the License. You may obtain a copy of
- * the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
- * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
- * License for the specific language governing permissions and limitations under
- * the License.
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 package com.vaadin.flow.plugin.maven;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -72,9 +64,8 @@ import com.vaadin.flow.server.frontend.EndpointGeneratorTaskFactory;
 import com.vaadin.flow.server.frontend.FrontendTools;
 import com.vaadin.flow.server.frontend.installer.NodeInstaller;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
-import com.vaadin.pro.licensechecker.LicenseException;
+import com.vaadin.pro.licensechecker.MissingLicenseKeyException;
 
-import static com.vaadin.flow.server.Constants.COMMERCIAL_BANNER_TOKEN;
 import static com.vaadin.flow.server.Constants.PACKAGE_JSON;
 import static com.vaadin.flow.server.Constants.TARGET;
 import static com.vaadin.flow.server.Constants.VAADIN_SERVLET_RESOURCES;
@@ -625,52 +616,32 @@ class BuildFrontendMojoTest {
     }
 
     @Test
-    void commercialComponent_noLicenseKey_commercialBannerEnabled_buildsWithCommercialBannerFlag()
-            throws Throwable {
-
-        ObjectNode initialBuildInfo = JacksonUtils.createObjectNode();
-        tokenFile.getParentFile().mkdirs();
-        Files.writeString(tokenFile.toPath(),
-                initialBuildInfo.toPrettyString() + "\n",
-                StandardCharsets.UTF_8);
-
-        DefaultArtifact commercialComponent = createCommercialComponent();
-        mojo.project.getArtifacts().add(commercialComponent);
+    void commercialWithBanner_enabled_isIgnored() throws Throwable {
         ReflectionUtils.setVariableValueInObject(mojo, "commercialWithBanner",
                 true);
-
-        runWithoutLicenseKeys(() -> {
-            mojo.execute();
-
-            String json = Files.readString(tokenFile.toPath(),
-                    StandardCharsets.UTF_8);
-            ObjectNode buildInfo = JacksonUtils.readTree(json);
-            assertTrue(buildInfo.get(COMMERCIAL_BANNER_TOKEN).booleanValue(),
-                    "Commercial banner build token not written on token file");
-        });
+        assertFalse(mojo.isCommercialBannerEnabled());
+        runWithoutLicenseKeys(this::assertBuildFailsWithMissingLicenseKey);
     }
 
     @Test
-    void commercialComponent_noLicenseKey_commercialBannerNotEnabled_buildFails()
-            throws Throwable {
-        DefaultArtifact commercialComponent = createCommercialComponent();
-        mojo.project.getArtifacts().add(commercialComponent);
+    void bundleNotBuilt_noLicenseKey_buildFails() throws Throwable {
+        // generateBundle is false, so the frontend bundle is not built, as
+        // when the default bundle or an existing bundle is used
+        runWithoutLicenseKeys(this::assertBuildFailsWithMissingLicenseKey);
+    }
 
-        runWithoutLicenseKeys(() -> {
-            Throwable exception = assertThrows(MojoFailureException.class,
-                    mojo::execute);
+    private void assertBuildFailsWithMissingLicenseKey() {
+        Throwable exception = assertThrows(MojoFailureException.class,
+                mojo::execute);
+        exception = exception.getCause();
+        // Checking exception type by name because classes are loaded from
+        // different classloaders
+        while (exception != null && !exception.getClass().getName()
+                .equals(MissingLicenseKeyException.class.getName())) {
             exception = exception.getCause();
-            // Checking exception type by name because classes are loaded from
-            // different classloaders
-            while (exception != null && !exception.getClass().getName()
-                    .equals(LicenseException.class.getName())) {
-                exception = exception.getCause();
-            }
-            assertNotNull(exception,
-                    "Expected the build to fail because of LicenseException, but not found in stack trace");
-            assertTrue(exception.getMessage()
-                    .contains(InitParameters.COMMERCIAL_WITH_BANNER));
-        });
+        }
+        assertNotNull(exception,
+                "Expected the build to fail because of MissingLicenseKeyException, but not found in stack trace");
     }
 
     @Test
@@ -898,18 +869,6 @@ class BuildFrontendMojoTest {
             }
             return Collections.emptyList();
         }
-    }
-
-    private DefaultArtifact createCommercialComponent()
-            throws URISyntaxException {
-        DefaultArtifactHandler artifactHandler = new DefaultArtifactHandler();
-        artifactHandler.setAddedToClasspath(true);
-        DefaultArtifact commercialComponent = new DefaultArtifact(
-                "com.vaadin.testing", "commercial-component", "1.0", "compile",
-                "jar", null, artifactHandler);
-        commercialComponent.setFile(new File(
-                getClass().getResource("/commercial-addon-1.0.0.jar").toURI()));
-        return commercialComponent;
     }
 
     private void runWithoutLicenseKeys(Executable test) throws Throwable {

@@ -1,17 +1,10 @@
 /*
- * Copyright 2000-2026 Vaadin Ltd.
+ * Copyright (C) 2000-2026 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License"); you may not
- * use this file except in compliance with the License. You may obtain a copy of
- * the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
- * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
- * License for the specific language governing permissions and limitations under
- * the License.
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 
 package com.vaadin.gradle
@@ -19,17 +12,17 @@ package com.vaadin.gradle
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import kotlin.test.assertContains
-import kotlin.test.assertTrue
 import com.vaadin.flow.gradle.AbstractGradleTest
 import com.vaadin.flow.gradle.expectTaskOutcome
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.AfterClass
+import org.junit.Assume
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.ClassRule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import kotlin.test.expect
 
 class BuildWithoutLicenseTest : AbstractGradleTest() {
 
@@ -93,67 +86,25 @@ class BuildWithoutLicenseTest : AbstractGradleTest() {
 
     @Test
     fun testBuildFrontendInProductionMode_buildFails() {
-
+        // This Vaadin version always requires a license, so a production
+        // frontend build without a license key fails at the build-time license
+        // check (before commercial component validation is even reached).
         val result = testProject.buildAndFail(
             "-Duser.home=${testingHomeFolder}",
             "-Pvaadin.productionMode",
             "vaadinBuildFrontend"
         )
-        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.FAILED)
-        assertContains(
-            result.output,
-            "Commercial features require a subscription."
-        )
-        assertContains(result.output, "* vaadin-commercial-component")
-        assertContains(result.output, "commercialWithBanner")
+        result.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.FAILED)
+        expect(true, result.output) {
+            result.output.contains("MissingLicenseKeyException")
+        }
     }
 
     @Test
-    fun testBuildFrontendInProductionMode_commercialBannerBuildDisabled_buildFails() {
-        testProject.buildFile.appendText(
-            """
-            vaadin {
-                commercialWithBanner = false
-            }
-        """.trimIndent()
-        )
-        val result = testProject.buildAndFail(
-            "-Duser.home=${testingHomeFolder}",
-            "-Pvaadin.productionMode",
-            "vaadinBuildFrontend"
-        )
-        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.FAILED)
-        assertContains(
-            result.output,
-            "Commercial features require a subscription."
-        )
-        assertContains(result.output, "* vaadin-commercial-component")
-        assertContains(result.output, "commercialWithBanner")
-    }
-
-    @Test
-    fun testBuildFrontendInProductionMode_commercialBannerBuildEnabledBySystemProperty_buildSucceeds() {
-
-        val result = testProject.build(
-            "-Duser.home=${testingHomeFolder}",
-            "-Dvaadin.commercialWithBanner",
-            "-Pvaadin.productionMode",
-            "vaadinBuildFrontend"
-        )
-        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.SUCCESS)
-        assertContains(result.output, "Application commercial banner enabled")
-
-        assertTrue { buildInfo.exists() }
-        val buildInfoJson = buildInfo.readText()
-        assertContains(
-            buildInfoJson,
-            Regex("(?s).*\"commercialBanner\\.enable\"\\s*:\\s*true.*"),
-            "commercialBanner.enable token missing or incorrect in ${buildInfo.absolutePath}: ${buildInfoJson}"
-        )
-    }
-
-    @Test
-    fun testBuildFrontendInProductionMode_commercialBannerBuildEnabled_buildSucceeds() {
+    fun testBuildFrontendInProductionMode_commercialBannerEnabled_buildFails() {
+        // The commercial banner is permanently disabled in this Vaadin version,
+        // so enabling it has no effect: a production build without a license
+        // key still fails at the build-time license check.
         testProject.buildFile.appendText(
             """
             vaadin {
@@ -161,42 +112,109 @@ class BuildWithoutLicenseTest : AbstractGradleTest() {
             }
         """.trimIndent()
         )
-        val result = testProject.build(
+        val result = testProject.buildAndFail(
             "-Duser.home=${testingHomeFolder}",
             "-Pvaadin.productionMode",
             "vaadinBuildFrontend"
         )
-        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.SUCCESS)
-        assertContains(result.output, "Application commercial banner enabled")
-
-        assertTrue { buildInfo.exists() }
-        val buildInfoJson = buildInfo.readText()
-        assertContains(
-            buildInfoJson,
-            Regex("(?s).*\"commercialBanner\\.enable\"\\s*:\\s*true.*"),
-            "commercialBanner.enable token missing or incorrect in ${buildInfo.absolutePath}: ${buildInfoJson}"
-        )
+        result.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.FAILED)
+        expect(true, result.output) {
+            result.output.contains("MissingLicenseKeyException")
+        }
     }
 
     @Test
-    fun testBuildFrontendInProductionMode_commercialBannerBuildEnabledByGradleProperty_buildSucceeds() {
-        val result = testProject.build(
+    fun testBuildFrontendInProductionMode_bundleNotBuilt_buildFails() {
+        // The frontend bundle is not built, as when the default bundle or an
+        // existing bundle is used, but the license is still checked
+        testProject.buildFile.writeText(
+            testProject.buildFile.readText()
+                .replace("implementation name:'commercial-addon'", "")
+        )
+        testProject.buildFile.appendText(
+            """
+            vaadin {
+                generateBundle = false
+            }
+        """.trimIndent()
+        )
+        val result = testProject.buildAndFail(
             "-Duser.home=${testingHomeFolder}",
-            "-Pvaadin.commercialWithBanner",
             "-Pvaadin.productionMode",
             "vaadinBuildFrontend"
         )
-        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.SUCCESS)
-        assertContains(result.output, "Application commercial banner enabled")
+        result.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.FAILED)
+        expect(true, result.output) {
+            result.output.contains("MissingLicenseKeyException")
+        }
+    }
 
-        assertTrue { buildInfo.exists() }
-        val buildInfoJson = buildInfo.readText()
-        assertContains(
-            buildInfoJson,
-            Regex("(?s).*\"commercialBanner\\.enable\"\\s*:\\s*true.*"),
-            "commercialBanner.enable token missing or incorrect in ${buildInfo.absolutePath}: ${buildInfoJson}"
+    @Test
+    fun testBuildFrontendInProductionMode_licenseRemovedAfterBuild_buildFails() {
+        // vaadinBuildFrontend is up-to-date on a second build with unchanged
+        // inputs, but the license is still checked on every build
+        val realProKey = File(realUserHome, ".vaadin/proKey")
+        Assume.assumeTrue("Needs a license key in $realProKey", realProKey.isFile)
+        testProject.buildFile.writeText(
+            testProject.buildFile.readText()
+                .replace("implementation name:'commercial-addon'", "")
         )
+        val proKey = File(testingHomeFolder, ".vaadin/proKey")
+        proKey.parentFile.mkdirs()
+        try {
+            realProKey.copyTo(proKey, true)
+            val first = testProject.build(
+                "-Duser.home=${testingHomeFolder}",
+                "-Pvaadin.productionMode",
+                "vaadinBuildFrontend",
+                checkTasksSuccessful = false
+            )
+            first.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.SUCCESS)
+            first.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.SUCCESS)
+            val second = testProject.build(
+                "-Duser.home=${testingHomeFolder}",
+                "-Pvaadin.productionMode",
+                "vaadinBuildFrontend",
+                checkTasksSuccessful = false
+            )
+            second.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.SUCCESS)
+            second.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.UP_TO_DATE)
+        } finally {
+            proKey.delete()
+        }
+        val result = testProject.buildAndFail(
+            "-Duser.home=${testingHomeFolder}",
+            "-Pvaadin.productionMode",
+            "vaadinBuildFrontend"
+        )
+        result.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.FAILED)
+        expect(true, result.output) {
+            result.output.contains("MissingLicenseKeyException")
+        }
+    }
 
+    @Test
+    fun testBuildFrontendRequiredInDevelopmentMode_licenseNotChecked() {
+        // Development mode skips vaadinBuildFrontend, and the production
+        // license check with it, also when the task is wired into the build
+        testProject.buildFile.writeText(
+            testProject.buildFile.readText()
+                .replace("implementation name:'commercial-addon'", "")
+        )
+        testProject.buildFile.appendText(
+            """
+            tasks.named('jar') {
+                dependsOn('vaadinBuildFrontend')
+            }
+        """.trimIndent()
+        )
+        val result = testProject.build(
+            "-Duser.home=${testingHomeFolder}",
+            "jar",
+            checkTasksSuccessful = false
+        )
+        result.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.SKIPPED)
+        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.SKIPPED)
     }
 
     companion object {
