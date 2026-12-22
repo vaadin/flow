@@ -128,6 +128,10 @@ internal class BuildFrontendInputProperties(
         config.forceProductionBuild
 
     @Input
+    fun getContentSecurityPolicy(): Provider<String> =
+        config.contentSecurityPolicy
+
+    @Input
     fun getReactEnable(): Provider<Boolean> = config.reactEnable
 
     @Input

@@ -56,20 +56,34 @@ public class InitParameters implements Serializable {
     public static final String SERVLET_PARAMETER_SYNC_ID_CHECK = "syncIdCheck";
     public static final String SERVLET_PARAMETER_SEND_URLS_AS_PARAMETERS = "sendUrlsAsParameters";
     /**
-     * Former configuration parameter name for the Content Security Policy mode
-     * of the application. The runtime no longer reads it: setting it at runtime
-     * stops the startup. Use {@link #CONTENT_SECURITY_POLICY_OVERRIDE} instead.
+     * Name of the build setting for the Content Security Policy mode of the
+     * application. The permitted values are {@code off} (the default),
+     * {@code warn} and {@code strict}, see {@link ContentSecurityPolicyMode}.
+     * It is set in the Vaadin Maven or Gradle plugin, or with the
+     * {@code vaadin.build.content-security-policy} property of a Quarkus build.
+     * The production build writes it to the build info file, and the
+     * application runs with it in production mode. Development mode ignores it.
+     * <p>
+     * Setting it at runtime stops the startup. Use
+     * {@link #CONTENT_SECURITY_POLICY_OVERRIDE} to change the mode at runtime.
      *
      * @since 25.4
      */
     public static final String CONTENT_SECURITY_POLICY = "contentSecurityPolicy";
     /**
-     * Configuration parameter name for the Content Security Policy mode that
-     * the application runs with. The permitted values are {@code off},
-     * {@code warn} and {@code strict}, see {@link ContentSecurityPolicyMode}.
-     * Values are case-insensitive; any other value fails the deployment
-     * configuration with an {@link IllegalArgumentException}. Without it, the
-     * application runs with {@code off}.
+     * Configuration parameter name for changing the Content Security Policy
+     * mode at runtime. The permitted values are {@code off}, {@code warn} and
+     * {@code strict}, see {@link ContentSecurityPolicyMode}. Values are
+     * case-insensitive; any other value fails the deployment configuration with
+     * an {@link IllegalArgumentException}.
+     * <p>
+     * In development mode, it sets the mode, which is {@code off} without it.
+     * In production mode, the application runs with the mode of the build, see
+     * {@link #CONTENT_SECURITY_POLICY}. The override can change it only when
+     * the application was built with {@code warn}. Built with {@code off} or
+     * {@code strict}, any other value stops the startup with an
+     * {@link IllegalStateException}. Without a mode in the build info file, the
+     * override sets the mode in production mode too.
      */
     public static final String CONTENT_SECURITY_POLICY_OVERRIDE = "contentSecurityPolicyOverride";
     /**

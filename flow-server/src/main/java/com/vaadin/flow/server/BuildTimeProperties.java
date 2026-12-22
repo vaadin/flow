@@ -144,10 +144,13 @@ public final class BuildTimeProperties implements Serializable {
     // the build configuration
     private static final Map<String, String> FORBIDDEN_ADVICE = Map.of(
             InitParameters.CONTENT_SECURITY_POLICY,
-            "To set the Content Security Policy mode at runtime, use '"
-                    + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE
-                    + "' instead, and remove '"
+            "Set the Content Security Policy mode with the '"
                     + InitParameters.CONTENT_SECURITY_POLICY
+                    + "' setting of the Vaadin Maven or Gradle plugin, or "
+                    + "the 'vaadin.build.content-security-policy' property "
+                    + "of a Quarkus build. To change the mode at runtime, use '"
+                    + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE
+                    + "'. Remove '" + InitParameters.CONTENT_SECURITY_POLICY
                     + "' from the runtime configuration.");
 
     private BuildTimeProperties() {
@@ -313,6 +316,67 @@ public final class BuildTimeProperties implements Serializable {
             result.put(name, buildValue);
         });
         return result;
+    }
+
+    /**
+     * Gets the Content Security Policy mode that the application runs with.
+     * <p>
+     * In production mode, the mode is the one the application was built with,
+     * see {@link InitParameters#CONTENT_SECURITY_POLICY}. The
+     * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE} property can
+     * change it at runtime, as far as the build mode allows:
+     * <ul>
+     * <li>built with {@code off}: only {@code off}</li>
+     * <li>built with {@code warn}: any mode</li>
+     * <li>built with {@code strict}: only {@code strict}</li>
+     * </ul>
+     * Without a build value, the override sets the mode. Development mode
+     * ignores the build value. Without an override, the mode is the build value
+     * in production mode, and {@code off} otherwise.
+     *
+     * @param configuration
+     *            the configuration to read the values from, not {@code null}
+     * @return the Content Security Policy mode, not {@code null}
+     * @throws IllegalArgumentException
+     *             if a value is not a Content Security Policy mode
+     * @throws IllegalStateException
+     *             if the build value does not allow the override
+     */
+    public static ContentSecurityPolicyMode getContentSecurityPolicyMode(
+            AbstractConfiguration configuration) {
+        ContentSecurityPolicyMode override = readMode(configuration,
+                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE);
+        ContentSecurityPolicyMode built = configuration.isProductionMode()
+                ? readMode(configuration,
+                        InitParameters.CONTENT_SECURITY_POLICY)
+                : null;
+        if (built == null) {
+            return override != null ? override : ContentSecurityPolicyMode.OFF;
+        }
+        if (override == null || override == built
+                || built == ContentSecurityPolicyMode.WARN) {
+            return override != null ? override : built;
+        }
+        throw new IllegalStateException(String.format(
+                "The '%s' property is '%s', but the application was built "
+                        + "with the Content Security Policy mode '%s', "
+                        + "which allows only '%s' at runtime. "
+                        + "Build the application with the mode 'warn' to "
+                        + "choose the mode at runtime, or remove the property.",
+                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE,
+                toValue(override), toValue(built), toValue(built)));
+    }
+
+    private static @Nullable ContentSecurityPolicyMode readMode(
+            AbstractConfiguration configuration, String name) {
+        String value = configuration.getStringProperty(name, null);
+        return value == null ? null
+                : DefaultDeploymentConfiguration.parseEnum(
+                        ContentSecurityPolicyMode.class, name, value);
+    }
+
+    private static String toValue(ContentSecurityPolicyMode mode) {
+        return mode.name().toLowerCase(Locale.ENGLISH);
     }
 
     private static String describe(String runtimeValue) {

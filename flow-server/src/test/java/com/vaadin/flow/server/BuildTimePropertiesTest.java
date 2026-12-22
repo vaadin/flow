@@ -37,6 +37,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 class BuildTimePropertiesTest {
 
@@ -152,6 +153,83 @@ class BuildTimePropertiesTest {
 
         assertEquals(expected, BuildTimeProperties
                 .getRuntimeValue(systemProperty, parameters::get, NAME));
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {
+            // Development mode ignores the build value
+            "false, strict, null, OFF", "false, off, Strict, STRICT",
+            // Without a build value, the override sets the mode
+            "true, null, null, OFF", "true, null, warn, WARN",
+            // Without an override, the build value is used
+            "true, strict, null, STRICT", "true, WARN, null, WARN",
+            // The override may repeat the build value
+            "true, off, OFF, OFF", "true, strict, strict, STRICT",
+            // A build with warn allows any mode
+            "true, warn, off, OFF", "true, warn, strict, STRICT" })
+    void getContentSecurityPolicyMode_allowedValues(boolean productionMode,
+            String buildValue, String override,
+            ContentSecurityPolicyMode expected) {
+        assertEquals(expected, BuildTimeProperties.getContentSecurityPolicyMode(
+                configuration(productionMode, buildValue, override)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "off, warn", "off, strict", "strict, off", "strict, warn" })
+    void getContentSecurityPolicyMode_overrideNotAllowedByBuild_throws(
+            String buildValue, String override) {
+        AbstractConfiguration configuration = configuration(true, buildValue,
+                override);
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class, () -> BuildTimeProperties
+                        .getContentSecurityPolicyMode(configuration));
+        assertTrue(exception.getMessage().contains(
+                "'" + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE + "'"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains("'" + override + "'"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains("'" + buildValue + "'"),
+                exception.getMessage());
+    }
+
+    @Test
+    void getContentSecurityPolicyMode_unknownValue_throws() {
+        AbstractConfiguration configuration = configuration(false, null,
+                "stirct");
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> BuildTimeProperties
+                        .getContentSecurityPolicyMode(configuration));
+        assertTrue(exception.getMessage().contains("'stirct'"),
+                exception.getMessage());
+    }
+
+    @Test
+    void check_contentSecurityPolicyAtRuntime_throwsAndNamesAlternatives() {
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> BuildTimeProperties.check(Map.of(),
+                        name -> InitParameters.CONTENT_SECURITY_POLICY
+                                .equals(name) ? "strict" : null));
+        assertTrue(exception.getMessage().contains(
+                "'" + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE + "'"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains("Maven or Gradle plugin"),
+                exception.getMessage());
+    }
+
+    private static AbstractConfiguration configuration(boolean productionMode,
+            String buildValue, String override) {
+        AbstractConfiguration configuration = mock(AbstractConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(productionMode);
+        when(configuration.getStringProperty(
+                InitParameters.CONTENT_SECURITY_POLICY, null))
+                .thenReturn(buildValue);
+        when(configuration.getStringProperty(
+                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, null))
+                .thenReturn(override);
+        return configuration;
     }
 
     private static void assertMessageContains(String message, String... parts) {

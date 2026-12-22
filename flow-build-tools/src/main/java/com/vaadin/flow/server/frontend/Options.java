@@ -551,15 +551,16 @@ public class Options implements Serializable {
     }
 
     /**
-     * Sets whether the development bundle check accepts a bundle that lacks
-     * JavaScript of {@code @JsDefinition} interfaces, event data and event
-     * filters that can be sent to the browser as a string. That is the case
-     * when the application runs with the Content Security Policy mode
-     * {@code off}. A production build ignores this setting.
+     * Sets whether the bundle check accepts a bundle that lacks JavaScript of
+     * {@code @JsDefinition} interfaces, event data and event filters that can
+     * be sent to the browser as a string. That is the case when the application
+     * runs with the Content Security Policy mode {@code off}: in development
+     * mode, the mode of the runtime, and in a production build, the mode of the
+     * build.
      *
      * @param unbundledJsDefinitionsAllowed
-     *            <code>true</code> to accept a development bundle that lacks
-     *            JavaScript that can run without it
+     *            <code>true</code> to accept a bundle that lacks JavaScript
+     *            that can run without it
      * @return the builder, for chaining
      */
     public Options withUnbundledJsDefinitionsAllowed(
@@ -963,12 +964,12 @@ public class Options implements Serializable {
     }
 
     /**
-     * Gets whether the development bundle check accepts a bundle that lacks
-     * JavaScript that can be sent as a string, see
+     * Gets whether the bundle check accepts a bundle that lacks JavaScript that
+     * can be sent as a string, see
      * {@link #withUnbundledJsDefinitionsAllowed(boolean)}.
      *
-     * @return <code>true</code> to accept a development bundle that lacks
-     *         JavaScript that can run without it
+     * @return <code>true</code> to accept a bundle that lacks JavaScript that
+     *         can run without it
      */
     public boolean isUnbundledJsDefinitionsAllowed() {
         return unbundledJsDefinitionsAllowed;

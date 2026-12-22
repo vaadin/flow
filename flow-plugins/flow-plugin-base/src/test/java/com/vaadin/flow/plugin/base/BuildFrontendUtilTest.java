@@ -31,6 +31,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -42,6 +43,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Answers;
 import org.mockito.InOrder;
 import org.mockito.MockedConstruction;
@@ -57,12 +61,15 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.PwaConfiguration;
 import com.vaadin.flow.server.frontend.EndpointGeneratorTaskFactory;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
 import com.vaadin.flow.server.frontend.FrontendBuildUtils;
 import com.vaadin.flow.server.frontend.FrontendTools;
+import com.vaadin.flow.server.frontend.NodeTasks;
+import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.TaskGenerateEndpoint;
 import com.vaadin.flow.server.frontend.TaskGenerateOpenAPI;
 import com.vaadin.flow.server.frontend.TaskRunNpmInstall;
@@ -121,6 +128,8 @@ class BuildFrontendUtilTest {
                 .thenReturn(new File(baseDir, "src/main/frontend/generated"));
         when(adapter.projectBaseDirectory()).thenReturn(tmpDir);
         when(adapter.applicationIdentifier()).thenReturn("TEST_APP_ID");
+        when(adapter.contentSecurityPolicy())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
         when(adapter.optimizeBundle()).thenReturn(true);
         ClassFinder classFinder = new ClassFinder.DefaultClassFinder(
                 getClass().getClassLoader());
@@ -357,7 +366,8 @@ class BuildFrontendUtilTest {
                 Set.of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
                         InitParameters.SERVLET_PARAMETER_INITIAL_UIDL,
                         InitParameters.REACT_ENABLE,
-                        InitParameters.APPLICATION_IDENTIFIER),
+                        InitParameters.APPLICATION_IDENTIFIER,
+                        InitParameters.CONTENT_SECURITY_POLICY),
                 new HashSet<>(JacksonUtils.getKeys(buildInfoJsonProd)),
                 "Unexpected entries in the production token file");
     }
@@ -375,6 +385,57 @@ class BuildFrontendUtilTest {
                 buildInfoJsonProd.get(InitParameters.APPLICATION_IDENTIFIER)
                         .asString(),
                 "Wrong application identifier in token file");
+    }
+
+    @ParameterizedTest
+    @EnumSource(ContentSecurityPolicyMode.class)
+    void updateBuildFile_tokenExisting_contentSecurityPolicyAdded(
+            ContentSecurityPolicyMode mode) throws Exception {
+        when(adapter.contentSecurityPolicy()).thenReturn(mode);
+        File tokenFile = prepareAndAssertTokenFile();
+
+        BuildFrontendUtil.updateBuildFile(adapter, false, false);
+        JsonNode buildInfoJsonProd = JacksonUtils
+                .readTree(Files.readString(tokenFile.toPath()));
+        assertEquals(mode.name().toLowerCase(Locale.ENGLISH), buildInfoJsonProd
+                .get(InitParameters.CONTENT_SECURITY_POLICY).asString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "OFF, true", "WARN, false", "STRICT, false" })
+    void runNodeUpdater_contentSecurityPolicy_unbundledJsDefinitionsAllowedOnlyWhenOff(
+            ContentSecurityPolicyMode mode, boolean allowed) throws Exception {
+        setupPluginAdapterDefaults();
+        when(adapter.contentSecurityPolicy()).thenReturn(mode);
+        FrontendDependenciesScanner frontendDependencies = mock(
+                FrontendDependenciesScanner.class);
+        List<Options> captured = new ArrayList<>();
+        try (MockedConstruction<NodeTasks> ignored = mockConstruction(
+                NodeTasks.class, (nodeTasks, context) -> captured
+                        .add((Options) context.arguments().get(0)))) {
+            BuildFrontendUtil.runNodeUpdater(adapter, frontendDependencies);
+        }
+
+        assertEquals(allowed,
+                captured.get(0).isUnbundledJsDefinitionsAllowed());
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = { "null, OFF", "' ', OFF",
+            "Strict, STRICT", "warn, WARN" })
+    void parseContentSecurityPolicy_caseInsensitiveWithDefault(String value,
+            ContentSecurityPolicyMode expected) {
+        assertEquals(expected,
+                BuildFrontendUtil.parseContentSecurityPolicy(value));
+    }
+
+    @Test
+    void parseContentSecurityPolicy_unknownValue_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> BuildFrontendUtil.parseContentSecurityPolicy("stirct"));
+        assertTrue(exception.getMessage().contains("'stirct'"),
+                exception.getMessage());
     }
 
     @Test

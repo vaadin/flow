@@ -1,6 +1,6 @@
 # test-csp-strict-spring-security
 
-Integration tests for the `contentSecurityPolicyOverride=strict` setting in an application that also
+Integration tests for the `contentSecurityPolicy=strict` build setting in an application that also
 uses Spring Security, where the `Content-Security-Policy` of the application is
 configured in Spring Security.
 

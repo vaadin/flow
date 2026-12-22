@@ -183,6 +183,10 @@ public class AbstractConfigurationFactory implements Serializable {
             params.put(REACT_ENABLE,
                     String.valueOf(buildInfo.get(REACT_ENABLE).booleanValue()));
         }
+        if (buildInfo.has(InitParameters.CONTENT_SECURITY_POLICY)) {
+            params.put(InitParameters.CONTENT_SECURITY_POLICY, buildInfo
+                    .get(InitParameters.CONTENT_SECURITY_POLICY).asString());
+        }
         if (buildInfo.has(APPLICATION_IDENTIFIER)) {
             params.put(APPLICATION_IDENTIFIER,
                     buildInfo.get(APPLICATION_IDENTIFIER).asString());

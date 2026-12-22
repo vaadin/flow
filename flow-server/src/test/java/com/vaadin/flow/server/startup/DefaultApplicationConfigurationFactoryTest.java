@@ -44,6 +44,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.BuildTimeProperties.BuildValues;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinConfig;
@@ -428,6 +429,19 @@ class DefaultApplicationConfigurationFactoryTest {
         };
 
         assertTrue(factory.create(context).isProductionMode());
+    }
+
+    @Test
+    void create_contentSecurityPolicyInBuildInfo_modeOfTheBuildIsUsed()
+            throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam(
+                "{ \"productionMode\": true, \"contentSecurityPolicy\": \"strict\" }");
+
+        ApplicationConfiguration configuration = new DefaultApplicationConfigurationFactory()
+                .create(context);
+
+        assertEquals(ContentSecurityPolicyMode.STRICT, BuildTimeProperties
+                .getContentSecurityPolicyMode(configuration));
     }
 
     @ParameterizedTest

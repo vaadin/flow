@@ -10,7 +10,7 @@
   <packaging>jar</packaging>
   <name>Flow strict Content Security Policy tests</name>
   <description>Integration tests that run a production-mode Spring Boot
-    application with contentSecurityPolicyOverride=strict: the browser enforces the nonce-based policy
+    application with contentSecurityPolicy=strict build setting: the browser enforces the nonce-based policy
     that Vaadin sends, and the tests check that each scenario works without a
     policy violation. Runs on JUnit 6 (Jupiter).</description>
 
@@ -113,6 +113,12 @@
       <plugin>
         <groupId>com.vaadin</groupId>
         <artifactId>flow-maven-plugin</artifactId>
+        <!-- A fixed value instead of the ${vaadin.contentSecurityPolicyOverride} that the flow-tests
+             parent passes, so that -Dvaadin.contentSecurityPolicyOverride=... for the whole suite does not
+             change the one setting this module is about -->
+        <configuration>
+          <contentSecurityPolicy>strict</contentSecurityPolicy>
+        </configuration>
         <executions>
           <execution>
             <goals>
@@ -128,8 +134,7 @@
         <artifactId>spring-boot-maven-plugin</artifactId>
         <version>${spring.boot.version}</version>
         <!-- A fixed value instead of the ${vaadin.contentSecurityPolicyOverride} that the flow-tests
-             parent passes, so that -Dvaadin.contentSecurityPolicyOverride=... for the whole suite does not
-             change the one setting this module is about -->
+             parent passes, the same as the mode of the build -->
         <configuration>
           <systemPropertyVariables>
             <vaadin.contentSecurityPolicyOverride>strict</vaadin.contentSecurityPolicyOverride>

@@ -178,7 +178,7 @@ class VaadinSecurityConfigurerTest {
         setContentSecurityPolicyMode("strict", true);
     }
 
-    private void setContentSecurityPolicyMode(String mode,
+    private ApplicationConfiguration setContentSecurityPolicyMode(String mode,
             boolean productionMode) {
         ApplicationConfiguration config = mock(ApplicationConfiguration.class);
         lenient()
@@ -188,6 +188,7 @@ class VaadinSecurityConfigurerTest {
         lenient().when(config.isProductionMode()).thenReturn(productionMode);
         new VaadinServletContext(servletContext)
                 .setAttribute(ApplicationConfiguration.class, config);
+        return config;
     }
 
     @AfterEach
@@ -201,6 +202,34 @@ class VaadinSecurityConfigurerTest {
 
         assertThat(serveAndGetHeaders().getHeaders(CSP_HEADER)).singleElement()
                 .asString().matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "strict, , true", "warn, strict, true", "warn, , false",
+            "strict, , false", "off, , false" })
+    void contentSecurityPolicy_buildMode_policyIsEnforcedOnlyInStrictProductionMode(
+            String buildMode, String override, boolean enforced)
+            throws Exception {
+        ApplicationConfiguration config = setContentSecurityPolicyMode(override,
+                true);
+        lenient()
+                .when(config.getStringProperty(
+                        InitParameters.CONTENT_SECURITY_POLICY, null))
+                .thenReturn(buildMode);
+        if (!enforced && "strict".equals(buildMode)) {
+            // The build mode does not count in development mode
+            when(config.isProductionMode()).thenReturn(false);
+        }
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse
+                .getHeaders(enforced ? CSP_HEADER : CSP_REPORT_ONLY_HEADER))
+                .singleElement().asString().matches(DEFAULT_CSP_PATTERN);
+        assertThat(servedResponse
+                .getHeaders(enforced ? CSP_REPORT_ONLY_HEADER : CSP_HEADER))
+                .isEmpty();
     }
 
     @ParameterizedTest
@@ -239,8 +268,8 @@ class VaadinSecurityConfigurerTest {
         var offModeWarnings = appender.list.stream()
                 .filter(event -> event.getLevel() == Level.WARN)
                 .map(ILoggingEvent::getFormattedMessage)
-                .filter(message -> message.contains(
-                        "vaadin.contentSecurityPolicyOverride is 'off'"));
+                .filter(message -> message
+                        .contains("Content Security Policy mode is 'off'"));
         assertThat(offModeWarnings).hasSize(warningLogged ? 1 : 0);
     }
 
