@@ -1292,17 +1292,21 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     }
 
     /**
-     * The identifiers of the functions of the given JavaScript definition whose
-     * JavaScript can be sent as a string when the bundle lacks it, see
-     * {@link Rendered#requiringBundle()}.
+     * The identifiers of the functions that can be sent as a string when the
+     * bundle lacks them, see {@link Rendered#requiringBundle()}. For a
+     * JavaScript definition, these are its functions. For a DOM event type,
+     * they are its {@link com.vaadin.flow.component.EventData} values and its
+     * {@link com.vaadin.flow.component.DomEvent#filter()}.
      *
-     * @param definition
-     *            the JavaScript definition, not <code>null</code>
+     * @param type
+     *            the JavaScript definition or the DOM event type, not
+     *            <code>null</code>
      * @return the identifiers, empty when there are none
      */
-    public static Set<String> findFunctionsRunningWithoutBundle(
-            Class<?> definition) {
-        Rendered rendered = render(List.of(definition), List.of(), false);
+    public static Set<String> findFunctionsRunningWithoutBundle(Class<?> type) {
+        Rendered rendered = ComponentEvent.class.isAssignableFrom(type)
+                ? render(List.of(), List.of(type), false)
+                : render(List.of(type), List.of(), false);
         Set<String> ids = new LinkedHashSet<>(rendered.functionIds().keySet());
         ids.removeAll(rendered.requiringBundle());
         return ids;

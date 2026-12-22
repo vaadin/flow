@@ -1419,24 +1419,33 @@ public final class JsDefinitionProxy {
     }
 
     /**
-     * Gets the call that declared the given snippet, if it is an implementation
-     * of a snippet type of the application, which is sent to the client as the
-     * function the call names and the arguments of the call.
+     * Gets the call of the {@link JsSnippets} method that declared the given
+     * snippet. The client looks up the function that the call names in the
+     * bundle and runs it with the arguments of the call. This works for every
+     * snippet that a {@link JsSnippets} method returns: a {@link JsFunction}, a
+     * {@link DomEventFilter}, a {@link DomEventData}, and an implementation of
+     * an interface that extends {@link JsSnippet}, whichever artifact declares
+     * that interface.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
      * @param snippet
      *            the snippet, not <code>null</code>
-     * @return the declaring call, or <code>null</code> if the snippet is of one
-     *         of the snippet types of Flow
+     * @return the declaring call, or <code>null</code> if no {@link JsSnippets}
+     *         method declared the snippet, such as a {@link JsFunction} with a
+     *         body
      */
     public static @Nullable JsCall findDeclaredCall(JsSnippet snippet) {
-        if (Proxy.isProxyClass(snippet.getClass())
+        return switch (snippet) {
+        case JsFunction function -> function.getDeclaredCall();
+        case DomEventFilter filter -> filter.getDeclaredCall();
+        case DomEventData<?> data -> data.getDeclaredCall();
+        default -> Proxy.isProxyClass(snippet.getClass())
                 && Proxy.getInvocationHandler(
-                        snippet) instanceof DeclaredSnippetHandler handler) {
-            return handler.call();
-        }
-        return null;
+                        snippet) instanceof DeclaredSnippetHandler handler
+                                ? handler.call()
+                                : null;
+        };
     }
 
     /**
