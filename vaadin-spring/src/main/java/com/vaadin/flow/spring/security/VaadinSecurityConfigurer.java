@@ -1072,7 +1072,7 @@ public final class VaadinSecurityConfigurer
             // Vaadin refuses to start with an unknown or not allowed mode,
             // and says why
             LOGGER.debug("Enforcing the policy, as the Content Security "
-                    + "Policy mode is not valid", e);
+                    + "Policy mode is unknown or not allowed by the build", e);
             return false;
         }
         if (mode == ContentSecurityPolicyMode.OFF) {
