@@ -46,6 +46,7 @@ import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
@@ -572,6 +573,117 @@ class DevLoopRedefinerTest {
                 @EventData("import.meta.env.PROD") boolean dev) { // NOSONAR
             super(source, fromClient);
         }
+    }
+
+    @JsDefinition
+    interface PlainValueJs extends JsInvokers {
+        @JsExpression("this.hidden = !VITE_ENABLED")
+        void hide();
+    }
+
+    @JsDefinition
+    interface MarkedValueJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @JsDefinition
+    interface EditedMarkedValueJs extends JsInvokers {
+        @JsExpression(value = "this.hidden = VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_keepsWhatRequiresTheBundle()
+            throws NoSuchMethodException {
+        // Marking a function changes what the browser runs it from, and an
+        // edit of a marked one needs a new bundle
+        assertEquals("", DevLoopRedefiner
+                .frontendDependencies(PlainValueJs.class, true));
+        assertEquals(
+                "jsdefinition:"
+                        + JsCall.functionId(
+                                MarkedValueJs.class.getMethod("hide"))
+                        + ":requiresBundle",
+                DevLoopRedefiner.frontendDependencies(MarkedValueJs.class,
+                        true));
+        assertEquals(
+                "jsdefinition:"
+                        + JsCall.functionId(
+                                EditedMarkedValueJs.class.getMethod("hide"))
+                        + ":requiresBundle",
+                DevLoopRedefiner.frontendDependencies(EditedMarkedValueJs.class,
+                        true));
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(MarkedValueJs.class,
+                        true),
+                DevLoopRedefiner.frontendDependencies(EditedMarkedValueJs.class,
+                        true));
+    }
+
+    // Not a definition, so its functions are generated as part of the
+    // definitions that extend it, which are not redefined along with it
+    interface PlainParent extends JsInvokers {
+        @JsExpression("this.hidden = !VITE_ENABLED")
+        void hide();
+    }
+
+    interface MarkedParent extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @Test
+    void frontendDependencies_parentInterfaceGetsRequiresBundle_changes()
+            throws NoSuchMethodException {
+        String fingerprint = "jsdefinition:"
+                + JsCall.functionId(PlainParent.class.getMethod("hide"));
+        assertEquals(fingerprint,
+                DevLoopRedefiner.frontendDependencies(PlainParent.class, true));
+        assertEquals(fingerprint + ":requiresBundle", DevLoopRedefiner
+                .frontendDependencies(MarkedParent.class, true));
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface PlainFallbacks extends JsInvokers {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface EditedPlainFallbacks extends JsInvokers {
+        @JsExpression("this.blur()")
+        void focus();
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_leavesOutFallbackFunctions() {
+        // A fallback function has the identifier the build gives it
+        assertEquals("jsstringfallback", DevLoopRedefiner
+                .frontendDependencies(PlainFallbacks.class, true));
+        assertEquals("jsstringfallback", DevLoopRedefiner
+                .frontendDependencies(EditedPlainFallbacks.class, true));
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface ElementMethodFallbacks extends JsInvokers {
+        void blur();
+    }
+
+    @Test
+    void frontendDependencies_fallbackMethodWithoutExpression_fingerprintedByWhatItRuns()
+            throws NoSuchMethodException {
+        // Such a method calls the element method of its name
+        assertEquals("jsdefinition:"
+                + JsStringFallbacks.functionId(ElementMethodFallbacks.class,
+                        ElementMethodFallbacks.class.getMethod("blur"))
+                + ";jsstringfallback",
+                DevLoopRedefiner.frontendDependencies(
+                        ElementMethodFallbacks.class, false));
     }
 
     @Test

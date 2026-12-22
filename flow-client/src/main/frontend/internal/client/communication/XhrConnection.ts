@@ -189,6 +189,11 @@ export class XhrConnection {
 
   readonly #registry: Registry;
 
+  // The request waiting for its response, and the payload it carries.
+  #activeXhr: XMLHttpRequest | null = null;
+
+  #activePayload: Payload | null = null;
+
   constructor(registry: Registry) {
     this.#registry = registry;
     window.addEventListener(
@@ -229,6 +234,8 @@ export class XhrConnection {
 
     const payloadJson = stringify(payload);
     const xhr = new XMLHttpRequest();
+    this.#activeXhr = xhr;
+    this.#activePayload = payload;
     // Mirrors Xhr.request and its Handler: the ready-state handler is the only
     // asynchronous failure path and reports a null exception, and it is cleared
     // once it has fired (clearOnReadyStateChange). A non-null exception comes
@@ -237,6 +244,7 @@ export class XhrConnection {
     // twice, because that event follows the DONE ready-state change.
     xhr.onreadystatechange = () => {
       if (xhr.readyState === XMLHttpRequest.DONE) {
+        this.#clearActiveXhr(xhr);
         if (xhr.status === 200) {
           responseHandler.onSuccess(xhr);
           xhr.onreadystatechange = null;
@@ -255,6 +263,7 @@ export class XhrConnection {
       xhr.send(payloadJson);
     } catch (error) {
       Console.error(error);
+      this.#clearActiveXhr(xhr);
       responseHandler.onFail(xhr, error as Error);
       xhr.onreadystatechange = null;
     }
@@ -269,6 +278,40 @@ export class XhrConnection {
         }
       };
       setTimeout(retry, retryTimeout);
+    }
+  }
+
+  /**
+   * Aborts the request that is waiting for its response, if any, without
+   * reporting it to the connection state handler.
+   *
+   * A request sent while the network is gone does not always fail: when the
+   * connection is not reset, its packets are just lost, and the request waits
+   * for a response that never comes while every later message waits for it.
+   *
+   * @returns the payload of the aborted request, or `null` if no request was
+   *          waiting for its response
+   */
+  abortActiveRequest(): Payload | null {
+    const xhr = this.#activeXhr;
+    const payload = this.#activePayload;
+    if (xhr === null) {
+      return null;
+    }
+    this.#clearActiveXhr(xhr);
+    // abort() completes the request synchronously, which the ready-state
+    // handler would report as a response with status 0.
+    xhr.onreadystatechange = null;
+    xhr.abort();
+    return payload;
+  }
+
+  #clearActiveXhr(xhr: XMLHttpRequest): void {
+    // A request that is re-sent replaces the active one, so the earlier one
+    // completing must not clear it.
+    if (this.#activeXhr === xhr) {
+      this.#activeXhr = null;
+      this.#activePayload = null;
     }
   }
 

@@ -19,6 +19,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.HashMap;
@@ -2107,6 +2108,43 @@ class TaskGenerateJsDefinitionsTest {
                         .functionId(PartlyImportingJs.class.getMethod("one"))),
                 TaskGenerateJsDefinitions.findFunctionsRunningWithoutBundle(
                         PartlyImportingJs.class));
+    }
+
+    @Test
+    void findFunctionsRequiringBundle_leavesOutWhatRunsWithoutIt()
+            throws NoSuchMethodException {
+        assertEquals(
+                Set.of(JsCall.functionId(
+                        PartlyImportingJs.class.getMethod("loadLit"))),
+                TaskGenerateJsDefinitions
+                        .findFunctionsRequiringBundle(PartlyImportingJs.class));
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    public interface ImportingFallbacks extends JsInvokers {
+        @JsExpression("return import('lit');")
+        Object loadLit();
+    }
+
+    @Test
+    void findFunctionsRequiringBundle_stringFallback_givesTheBuildIdentifier()
+            throws NoSuchMethodException {
+        // A fallback function has an identifier of its own, not the call's
+        Method loadLit = ImportingFallbacks.class.getMethod("loadLit");
+        Set<String> ids = TaskGenerateJsDefinitions
+                .findFunctionsRequiringBundle(ImportingFallbacks.class);
+        assertEquals(Set.of(JsStringFallbacks
+                .functionId(ImportingFallbacks.class, loadLit)), ids);
+        assertNotEquals(Set.of(JsCall.functionId(loadLit)), ids);
+    }
+
+    @Test
+    void findImportingMissingModule_onlyWhatImportsAModuleNotFound() {
+        assertEquals(List.of(MissingDynamicImportJs.class),
+                TaskGenerateJsDefinitions.findImportingMissingModule(options,
+                        List.of(PartlyImportingJs.class,
+                                MissingDynamicImportJs.class)));
     }
 
     @Test
