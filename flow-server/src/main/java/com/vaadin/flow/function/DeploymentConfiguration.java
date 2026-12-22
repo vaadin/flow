@@ -411,8 +411,8 @@ public interface DeploymentConfiguration
      * policy.
      * <p>
      * The mode can be configured with the
-     * {@link InitParameters#CONTENT_SECURITY_POLICY} configuration parameter.
-     * By default, it returns {@link ContentSecurityPolicyMode#OFF}.
+     * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE} configuration
+     * parameter. By default, it returns {@link ContentSecurityPolicyMode#OFF}.
      * <p>
      * See {@link ContentSecurityPolicyMode} for what each mode does.
      *

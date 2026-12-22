@@ -675,7 +675,7 @@ public final class VaadinSecurityConfigurer
     /**
      * Configures Spring Security to send the Content Security Policy that a
      * Vaadin page needs when the application runs with
-     * {@code vaadin.contentSecurityPolicy=strict}.
+     * {@code vaadin.contentSecurityPolicyOverride=strict}.
      * <p>
      * The policy is the one Vaadin sends in the strict mode when Spring
      * Security has none. Its {@code script-src} directive allows scripts by the
@@ -690,15 +690,15 @@ public final class VaadinSecurityConfigurer
      * <p>
      * Spring Security only enforces the policy, with a
      * {@code Content-Security-Policy} header, in production mode with
-     * {@code vaadin.contentSecurityPolicy=strict}. In development mode and with
-     * {@code vaadin.contentSecurityPolicy=warn}, it is sent as a
-     * {@code Content-Security-Policy-Report-Only} header. Vaadin then runs
+     * {@code vaadin.contentSecurityPolicyOverride=strict}. In development mode
+     * and with {@code vaadin.contentSecurityPolicyOverride=warn}, it is sent as
+     * a {@code Content-Security-Policy-Report-Only} header. Vaadin then runs
      * JavaScript in ways the policy blocks, so the browser only reports them.
-     * With {@code vaadin.contentSecurityPolicy=off}, which is the default, the
-     * policy is report-only too, and a warning is logged when the filter chain
-     * is built. When the filter chain is built before Vaadin knows whether it
-     * runs in production mode, as in a war deployment, the policy of the strict
-     * mode is enforced.
+     * With {@code vaadin.contentSecurityPolicyOverride=off}, which is the
+     * default, the policy is report-only too, and a warning is logged when the
+     * filter chain is built. When the filter chain is built before Vaadin knows
+     * whether it runs in production mode, as in a war deployment, the policy of
+     * the strict mode is enforced.
      *
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)
@@ -713,8 +713,8 @@ public final class VaadinSecurityConfigurer
     /**
      * Configures Spring Security to send the Content Security Policy that a
      * Vaadin page needs when the application runs with
-     * {@code vaadin.contentSecurityPolicy=strict}, with the changes of the
-     * given customizer.
+     * {@code vaadin.contentSecurityPolicyOverride=strict}, with the changes of
+     * the given customizer.
      * <p>
      * The customizer gets the policy described in
      * {@link #contentSecurityPolicy()} and adds what the application needs:
@@ -745,9 +745,9 @@ public final class VaadinSecurityConfigurer
     /**
      * Configures Spring Security to send the Content Security Policy that a
      * Vaadin page needs when the application runs with
-     * {@code vaadin.contentSecurityPolicy=strict}, with the changes of the
-     * given customizers. The policy is enforced or report-only as described in
-     * {@link #contentSecurityPolicy()}.
+     * {@code vaadin.contentSecurityPolicyOverride=strict}, with the changes of
+     * the given customizers. The policy is enforced or report-only as described
+     * in {@link #contentSecurityPolicy()}.
      * <p>
      * The second customizer sets the other options of the Content Security
      * Policy of Spring Security, such as the requests the policy is sent for:
@@ -1052,7 +1052,7 @@ public final class VaadinSecurityConfigurer
     /**
      * Tells whether the Content Security Policy is sent as report-only, as
      * Vaadin sends its own policy: it is only enforced in production mode with
-     * {@code vaadin.contentSecurityPolicy=strict}.
+     * {@code vaadin.contentSecurityPolicyOverride=strict}.
      */
     private boolean isContentSecurityPolicyReportOnly() {
         ApplicationConfiguration config = getApplicationConfiguration();
@@ -1068,9 +1068,9 @@ public final class VaadinSecurityConfigurer
         }
         if (mode == ContentSecurityPolicyMode.OFF) {
             LOGGER.warn("VaadinSecurityConfigurer.contentSecurityPolicy() is "
-                    + "used while vaadin.contentSecurityPolicy is 'off', so "
+                    + "used while vaadin.contentSecurityPolicyOverride is 'off', so "
                     + "the policy is sent as report-only. Set "
-                    + "vaadin.contentSecurityPolicy to 'warn' to find what "
+                    + "vaadin.contentSecurityPolicyOverride to 'warn' to find what "
                     + "the policy would block, and to 'strict' to enforce "
                     + "it in production mode.");
             return true;
@@ -1087,14 +1087,15 @@ public final class VaadinSecurityConfigurer
 
     private String getContentSecurityPolicyModeValue(
             ApplicationConfiguration config) {
-        String name = InitParameters.CONTENT_SECURITY_POLICY;
+        String name = InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE;
         if (config != null) {
             return config.getStringProperty(name, null);
         }
         // Read what the configuration reads, as it is not created yet
         Environment env = getApplicationContext().getEnvironment();
         // Both spellings of the Spring property, as SpringUtil reads them
-        String value = env.getProperty("vaadin.content-security-policy");
+        String value = env
+                .getProperty("vaadin.content-security-policy-override");
         if (value == null) {
             value = env.getProperty("vaadin." + name);
         }

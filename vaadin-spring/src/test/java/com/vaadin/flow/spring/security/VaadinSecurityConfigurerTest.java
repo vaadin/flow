@@ -183,7 +183,7 @@ class VaadinSecurityConfigurerTest {
         ApplicationConfiguration config = mock(ApplicationConfiguration.class);
         lenient()
                 .when(config.getStringProperty(
-                        InitParameters.CONTENT_SECURITY_POLICY, null))
+                        InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, null))
                 .thenReturn(mode);
         lenient().when(config.isProductionMode()).thenReturn(productionMode);
         new VaadinServletContext(servletContext)
@@ -239,15 +239,15 @@ class VaadinSecurityConfigurerTest {
         var offModeWarnings = appender.list.stream()
                 .filter(event -> event.getLevel() == Level.WARN)
                 .map(ILoggingEvent::getFormattedMessage)
-                .filter(message -> message
-                        .contains("vaadin.contentSecurityPolicy is 'off'"));
+                .filter(message -> message.contains(
+                        "vaadin.contentSecurityPolicyOverride is 'off'"));
         assertThat(offModeWarnings).hasSize(warningLogged ? 1 : 0);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "vaadin.content-security-policy",
+    @ValueSource(strings = { "vaadin.content-security-policy-override",
             // A context parameter of the servlet context
-            "contentSecurityPolicy" })
+            "contentSecurityPolicyOverride" })
     void contentSecurityPolicy_vaadinConfigurationNotCreatedYet_strictModeIsEnforced(
             String property) throws Exception {
         // As in a war deployment, where the servlet context starts after the

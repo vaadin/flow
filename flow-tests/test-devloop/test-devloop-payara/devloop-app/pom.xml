@@ -214,7 +214,7 @@
               <value>-Dvaadin.frontend.hotdeploy=false</value>
             </option>
             <option>
-              <value>-Dvaadin.contentSecurityPolicy=${vaadin.contentSecurityPolicy}</value>
+              <value>-Dvaadin.contentSecurityPolicyOverride=${vaadin.contentSecurityPolicyOverride}</value>
             </option>
             <option>
               <value>-Dvaadin.devmode.hostsAllowed=${vaadin.devmode.hostsAllowed}</value>

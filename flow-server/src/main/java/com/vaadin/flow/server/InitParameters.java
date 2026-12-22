@@ -56,15 +56,22 @@ public class InitParameters implements Serializable {
     public static final String SERVLET_PARAMETER_SYNC_ID_CHECK = "syncIdCheck";
     public static final String SERVLET_PARAMETER_SEND_URLS_AS_PARAMETERS = "sendUrlsAsParameters";
     /**
-     * Configuration parameter name for the Content Security Policy mode of the
-     * application. The permitted values are {@code off} (the default),
-     * {@code warn} and {@code strict}, see {@link ContentSecurityPolicyMode}.
-     * Values are case-insensitive; any other value fails the deployment
-     * configuration with an {@link IllegalArgumentException}.
+     * Former configuration parameter name for the Content Security Policy mode
+     * of the application. The runtime no longer reads it: setting it at runtime
+     * stops the startup. Use {@link #CONTENT_SECURITY_POLICY_OVERRIDE} instead.
      *
      * @since 25.4
      */
     public static final String CONTENT_SECURITY_POLICY = "contentSecurityPolicy";
+    /**
+     * Configuration parameter name for the Content Security Policy mode that
+     * the application runs with. The permitted values are {@code off},
+     * {@code warn} and {@code strict}, see {@link ContentSecurityPolicyMode}.
+     * Values are case-insensitive; any other value fails the deployment
+     * configuration with an {@link IllegalArgumentException}. Without it, the
+     * application runs with {@code off}.
+     */
+    public static final String CONTENT_SECURITY_POLICY_OVERRIDE = "contentSecurityPolicyOverride";
     /**
      * Configuration parameter name for the value of the {@code X-Frame-Options}
      * HTTP response header sent with the application page. The header lets the
