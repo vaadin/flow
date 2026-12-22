@@ -20,9 +20,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
@@ -251,38 +256,74 @@ class PnpmWorkspaceFileTest {
                         + "own entries with it");
     }
 
-    @Test
-    void severalDocuments_leaveFileUntouched() throws Exception {
-        // A stream of documents cannot be represented as one editable document,
-        // and overwriting it would throw away everything but the first.
-        String original = """
-                overrides:
-                  dep: 1.0.0
-                ---
-                packages:
-                  - "packages/*"
-                """;
+    static Stream<Arguments> uneditableFiles() {
+        return Stream.of(
+                // A stream of documents cannot be represented as one editable
+                // document, and overwriting it would throw away everything but
+                // the first.
+                Arguments.of("""
+                        overrides:
+                          dep: 1.0.0
+                        ---
+                        packages:
+                          - "packages/*"
+                        """, "'---'"),
+                // The overrides block is the very same node as 'shared', so
+                // editing its entries would silently rewrite that key as well.
+                Arguments.of("""
+                        shared: &shared
+                          dep: 1.0.0
+                        overrides: *shared
+                        """, "'overrides:'"), Arguments.of("""
+                        overrides: {dep: 1.0.0}
+                        """, "'overrides:'"),
+                // An entry appended after the document end marker would start
+                // a second document.
+                Arguments.of("""
+                        packages:
+                          - "packages/*"
+                        ...
+                        """, "change more than the overrides"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("uneditableFiles")
+    void uneditableFile_leftUntouchedWithWarningNamingCause(String original,
+            String cause) throws Exception {
         Files.writeString(workspaceFile().toPath(), original,
                 StandardCharsets.UTF_8);
 
-        PnpmWorkspaceFile workspace = new PnpmWorkspaceFile(projectRoot);
-        assertFalse(workspace.canPersist(),
-                "Callers must be able to see that overrides cannot be stored, "
-                        + "as otherwise they redo the work on every build");
-        workspace.setOverrides(Map.of("@vaadin/button", "25.2.6"));
+        Logger logger = spy(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(PnpmWorkspaceFile.class))
+                    .thenReturn(logger);
+            PnpmWorkspaceFile workspace = new PnpmWorkspaceFile(projectRoot);
+            assertFalse(workspace.canPersist(),
+                    "Callers must be able to see that overrides cannot be "
+                            + "stored, as otherwise they redo the work on "
+                            + "every build or lose overrides they migrate");
+            workspace.setOverrides(Map.of("@vaadin/button", "25.2.6"));
 
-        assertFalse(workspace.save());
+            assertFalse(workspace.save(),
+                    "A file that cannot be edited safely is no change");
+        }
         assertEquals(original, content(), "File must be left untouched");
+        ArgumentCaptor<Object> reason = ArgumentCaptor.forClass(Object.class);
+        verify(logger).warn(contains("Cannot write dependency overrides"),
+                eq(workspaceFile()), reason.capture());
+        assertTrue(String.valueOf(reason.getValue()).contains(cause),
+                "The warning must name the cause: " + reason.getValue());
     }
 
     @Test
-    void aliasedOverrides_leavesFileUntouched() throws Exception {
-        // The overrides block is the very same node as 'shared', so editing its
-        // entries would silently rewrite that key as well.
+    void wantedKeyHeldInUnmanagedShape_leftUntouchedWithWarning()
+            throws Exception {
         String original = """
-                shared: &shared
-                  dep: 1.0.0
-                overrides: *shared
+                overrides:
+                  nested:
+                    'glob': "10.4.5"
                 """;
         Files.writeString(workspaceFile().toPath(), original,
                 StandardCharsets.UTF_8);
@@ -294,17 +335,46 @@ class PnpmWorkspaceFileTest {
                     () -> LoggerFactory.getLogger(PnpmWorkspaceFile.class))
                     .thenReturn(logger);
             PnpmWorkspaceFile workspace = new PnpmWorkspaceFile(projectRoot);
-            workspace.setOverrides(Map.of("@vaadin/button", "25.2.6"));
-
+            workspace.setOverrides(Map.of("nested", "1.0.0"));
             assertFalse(workspace.save(),
-                    "An overrides block that cannot be edited safely is no change");
+                    "An entry Flow leaves alone is not a pending change");
         }
-        assertEquals(original, content(), "File must be left untouched");
-        ArgumentCaptor<Object> reason = ArgumentCaptor.forClass(Object.class);
-        verify(logger).warn(contains("Cannot write dependency overrides"),
-                eq(workspaceFile()), reason.capture());
-        assertTrue(String.valueOf(reason.getValue()).contains("alias"),
-                "The warning must name the cause: " + reason.getValue());
+        assertEquals(original, content(), "The user's entry must be kept");
+        verify(logger).warn(contains("Not locking the version"),
+                eq(Set.of("nested")), eq(workspaceFile()));
+    }
+
+    @Test
+    void byteOrderMarkAndHeaderComment_arePreserved() throws Exception {
+        Files.writeString(workspaceFile().toPath(),
+                "\uFEFFoverrides: # pinned on purpose\n  dep: 1.0.0",
+                StandardCharsets.UTF_8);
+
+        PnpmWorkspaceFile workspace = new PnpmWorkspaceFile(projectRoot);
+        workspace.setOverrides(Map.of("dep", "2.0.0"));
+        assertTrue(workspace.save());
+
+        assertEquals("\uFEFFoverrides: # pinned on purpose\n  dep: \"2.0.0\"\n",
+                content());
+    }
+
+    @Test
+    void newBlock_usesIndentationOfFile() throws Exception {
+        Files.writeString(workspaceFile().toPath(), """
+                packages:
+                    - "packages/*"
+                """, StandardCharsets.UTF_8);
+
+        PnpmWorkspaceFile workspace = new PnpmWorkspaceFile(projectRoot);
+        workspace.setOverrides(Map.of("dep", "1.0.0"));
+        assertTrue(workspace.save());
+
+        assertEquals("""
+                packages:
+                    - "packages/*"
+                overrides:
+                    "dep": "1.0.0"
+                """, content());
     }
 
     @Test

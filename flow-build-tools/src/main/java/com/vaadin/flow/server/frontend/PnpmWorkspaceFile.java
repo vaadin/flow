@@ -114,6 +114,14 @@ class PnpmWorkspaceFile {
     private static final Pattern NESTED_BLOCK_KEY = Pattern
             .compile("[^\\s#-].*:(?:[ \\t]+#.*)?[ \\t]*");
 
+    private static final String EDIT_CHANGES_MORE = "editing it as text would "
+            + "change more than the overrides";
+
+    /**
+     * A key for checking that an entry can be added, unlikely to be in use.
+     */
+    private static final String PROBE_KEY = "vaadin-flow-edit-check";
+
     private static final Set<String> NULL_VALUES = Set.of("~", "null", "Null",
             "NULL");
 
@@ -147,6 +155,7 @@ class PnpmWorkspaceFile {
         String reason;
         try {
             parsed = Layout.parse(originalContent);
+            parsed.checkEditable();
             reason = null;
         } catch (UnsupportedContentException e) {
             log().debug("Cannot edit {}", file, e);
@@ -172,10 +181,11 @@ class PnpmWorkspaceFile {
     /**
      * Tells whether {@link #save()} is able to write the overrides at all. It
      * is {@code false} for a file holding content that cannot be edited without
-     * risking the user's content, in which case the overrides Flow computed can
-     * never be stored. Callers have to treat that as "nothing to do" rather
-     * than as a pending change, as a pending change would have them redo the
-     * work on every build.
+     * risking the user's content, including one where adding or removing an
+     * entry would change anything else, in which case the overrides Flow
+     * computed can never be stored. Callers have to treat that as "nothing to
+     * do" rather than as a pending change, as a pending change would have them
+     * redo the work on every build.
      */
     boolean canPersist() {
         return layout != null;
@@ -199,8 +209,9 @@ class PnpmWorkspaceFile {
      * carries no configuration.
      * <p>
      * Nothing is written when the file cannot be edited safely, as
-     * {@link #canPersist()} tells, or when the edited text would not parse back
-     * to the intended content. Both are logged as a warning.
+     * {@link #canPersist()} tells, which is logged as a warning. The edited
+     * text is checked again before it is written, so an edit that would not
+     * parse back to the intended content is not written either.
      *
      * @return {@code true} if the file was written or deleted
      */
@@ -230,8 +241,7 @@ class PnpmWorkspaceFile {
         }
         String content = layout.render(lines);
         if (!layout.matchesAfterEdit(content, expected)) {
-            warnNotWritten(
-                    "editing it as text would change more than the overrides");
+            warnNotWritten(EDIT_CHANGES_MORE);
             return false;
         }
         if (lines.stream()
@@ -409,10 +419,11 @@ class PnpmWorkspaceFile {
             try {
                 document = YAML.readTree(text);
             } catch (JacksonException e) {
+                log().debug("Failed to parse the workspace file", e);
                 throw new UnsupportedContentException(
-                        "it does not hold a single valid YAML document, which a "
+                        "it is not a single valid YAML document, such as a "
                                 + "stream of several documents separated by "
-                                + "'---' causes");
+                                + "'---', or YAML with a syntax error");
             }
             if (document == null || document.isMissingNode()) {
                 // Nothing but comments, or no content at all.
@@ -490,6 +501,26 @@ class PnpmWorkspaceFile {
                 }
             }
             return DEFAULT_INDENT;
+        }
+
+        /**
+         * Checks that adding an entry and removing every entry Flow manages
+         * both change nothing but the overrides. Not doing this up front would
+         * have callers find out only when saving, after they moved overrides
+         * out of package.json for the file to hold.
+         */
+        void checkEditable() throws UnsupportedContentException {
+            Map<String, String> added = versions();
+            added.put(PROBE_KEY, "0.0.0");
+            for (Map<String, String> probe : List.of(added,
+                    Map.<String, String> of())) {
+                Map<String, String> expected = new LinkedHashMap<>();
+                List<String> edited = edit(probe, new LinkedHashSet<>(),
+                        expected);
+                if (!matchesAfterEdit(render(edited), expected)) {
+                    throw new UnsupportedContentException(EDIT_CHANGES_MORE);
+                }
+            }
         }
 
         Map<String, String> versions() {
