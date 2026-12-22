@@ -104,15 +104,13 @@ public @interface JsExpression {
      * interface: when one method sets it, every call of every method of the
      * interface needs the bundle.
      * <p>
-     * An expression with a dynamic <code>import()</code> of a literal path
-     * needs the bundle too, unless the path starts with <code>/</code> or is an
-     * <code>http:</code>, <code>https:</code>, <code>data:</code> or
-     * <code>blob:</code> URL. A <code>./</code> path or an npm package name
-     * needs it, since only the build resolves the path. The build finds such an
-     * import on its own, for that method only, so the attribute is not needed
-     * for it. The build does not look at a computed path. For a computed path,
-     * set the attribute: calls then always run from the bundle. The build still
-     * leaves the path as it is written.
+     * An expression with <code>import.meta</code>, or with a dynamic
+     * <code>import()</code>, needs the bundle too, unless the import has a
+     * literal path that starts with <code>/</code> or is an <code>http:</code>,
+     * <code>https:</code>, <code>data:</code> or <code>blob:</code> URL. A
+     * <code>./</code> path, an npm package name or a computed path needs it,
+     * since only the build resolves the path. The build finds these on its own,
+     * for that method only, so the attribute is not needed for them.
      *
      * @return <code>true</code> if the expression always runs from the bundle,
      *         <code>false</code> by default
