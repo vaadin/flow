@@ -1,17 +1,10 @@
 /*
- * Copyright 2000-2024 Vaadin Ltd.
+ * Copyright (C) 2000-2024 Vaadin Ltd
  *
- * Licensed under the Apache License, Version 2.0 (the "License"); you may not
- * use this file except in compliance with the License. You may obtain a copy of
- * the License at
+ * This program is available under Vaadin Commercial License and Service Terms.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
- * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
- * License for the specific language governing permissions and limitations under
- * the License.
+ * See <https://vaadin.com/commercial-license-and-service-terms> for the full
+ * license.
  */
 package com.vaadin.flow.plugin.base;
 
@@ -46,6 +39,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.ExecutionFailedException;
 import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.Version;
 import com.vaadin.flow.server.frontend.FileIOUtils;
 import com.vaadin.flow.server.frontend.FrontendTools;
 import com.vaadin.flow.server.frontend.FrontendToolsSettings;
@@ -518,6 +512,8 @@ public class BuildFrontendUtil {
             Map<String, String> environment, String... params)
             throws TimeoutException {
 
+        validateProductionLicense();
+
         File buildExecutable = new File(adapter.npmFolder(),
                 NODE_MODULES + executable);
         if (!buildExecutable.isFile()) {
@@ -563,6 +559,30 @@ public class BuildFrontendUtil {
                     String.format("Failed to run %s due to an error", toolName),
                     e);
         }
+    }
+
+    /**
+     * Validates the Flow license for a production build.
+     * <p>
+     * The check runs in strict offline mode, so it fails if the license server
+     * cannot be reached and no valid offline or server license key is
+     * available. If no license key is found, it fails immediately instead of
+     * opening a browser to download a key, because production builds usually
+     * run on CI servers.
+     * <p>
+     * Build tools must call this for every production build, also when the
+     * frontend bundle is not built because the default bundle or an existing
+     * bundle is used.
+     *
+     * @throws com.vaadin.pro.licensechecker.MissingLicenseKeyException
+     *             if no license key is found
+     * @throws com.vaadin.pro.licensechecker.LicenseException
+     *             if no valid license is available
+     */
+    public static void validateProductionLicense() {
+        LicenseChecker.setStrictOffline(true);
+        LicenseChecker.checkLicense("flow", Version.getFullVersion(),
+                BuildType.PRODUCTION, null);
     }
 
     /**
@@ -612,7 +632,7 @@ public class BuildFrontendUtil {
         for (Product component : commercialComponents) {
             try {
                 LicenseChecker.checkLicense(component.getName(),
-                        component.getVersion(), BuildType.PRODUCTION);
+                        component.getVersion(), BuildType.PRODUCTION, null);
             } catch (Exception e) {
                 try {
                     getLogger().debug(
