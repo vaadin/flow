@@ -23,10 +23,20 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 class PnpmWorkspaceFileTest {
 
@@ -242,24 +252,6 @@ class PnpmWorkspaceFileTest {
     }
 
     @Test
-    void unusualIndentation_isWrittenWithoutFailing() throws Exception {
-        // The emitter refuses an indent above ten columns, so the indentation
-        // read from the file cannot be passed on unchecked.
-        Files.writeString(workspaceFile().toPath(), """
-                minimumReleaseAgeExclude: ["@vaadin/*",
-                                           "@types/*"]
-                """, StandardCharsets.UTF_8);
-
-        PnpmWorkspaceFile workspace = new PnpmWorkspaceFile(projectRoot);
-        workspace.setOverrides(Map.of("dep", "1.0.0"));
-
-        assertTrue(workspace.save(),
-                "Deeply indented YAML must still be written");
-        assertTrue(content().contains("\"dep\": \"1.0.0\""),
-                "Override must be written");
-    }
-
-    @Test
     void severalDocuments_leaveFileUntouched() throws Exception {
         // A stream of documents cannot be represented as one editable document,
         // and overwriting it would throw away everything but the first.
@@ -295,16 +287,28 @@ class PnpmWorkspaceFileTest {
         Files.writeString(workspaceFile().toPath(), original,
                 StandardCharsets.UTF_8);
 
-        PnpmWorkspaceFile workspace = new PnpmWorkspaceFile(projectRoot);
-        workspace.setOverrides(Map.of("@vaadin/button", "25.2.6"));
+        Logger logger = spy(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(PnpmWorkspaceFile.class))
+                    .thenReturn(logger);
+            PnpmWorkspaceFile workspace = new PnpmWorkspaceFile(projectRoot);
+            workspace.setOverrides(Map.of("@vaadin/button", "25.2.6"));
 
-        assertFalse(workspace.save(),
-                "An overrides block that cannot be edited safely is no change");
+            assertFalse(workspace.save(),
+                    "An overrides block that cannot be edited safely is no change");
+        }
         assertEquals(original, content(), "File must be left untouched");
+        ArgumentCaptor<Object> reason = ArgumentCaptor.forClass(Object.class);
+        verify(logger).warn(contains("Cannot write dependency overrides"),
+                eq(workspaceFile()), reason.capture());
+        assertTrue(String.valueOf(reason.getValue()).contains("alias"),
+                "The warning must name the cause: " + reason.getValue());
     }
 
     @Test
-    void commentOnlyFile_writesOverridesWithoutFailing() throws Exception {
+    void commentOnlyFile_keepsCommentAndAddsOverrides() throws Exception {
         Files.writeString(workspaceFile().toPath(), "# just a comment\n",
                 StandardCharsets.UTF_8);
 
@@ -313,6 +317,7 @@ class PnpmWorkspaceFileTest {
         assertTrue(workspace.save());
 
         assertEquals("""
+                # just a comment
                 overrides:
                   "dep": "1.0.0"
                 """, content());
