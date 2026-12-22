@@ -240,6 +240,9 @@ export class Flow {
 
   // flag used to inform Testbench whether a server route is in progress
   private isActive = false;
+  // Counts the started server round trips, so that a late idle report can
+  // tell whether another one has started since
+  private loadingRounds = 0;
 
   // Settles the server round trip in progress when the UI stops, as no answer
   // will come for it.
@@ -360,6 +363,7 @@ export class Flow {
   loadingStarted() {
     // Make Testbench know that server request is in progress
     this.isActive = true;
+    this.loadingRounds += 1;
     $wnd.Vaadin.connectionState.loadingStarted();
   }
 
@@ -524,14 +528,16 @@ export class Flow {
           // navigation that this one replaced and answers for both
           const stepsBack = !returned && traversal ? this.stepsBack(traversal, targetUrl) : 0;
           if (stepsBack !== 0) {
-            const paused = this.container.serverPaused;
+            const rounds = this.loadingRounds;
             returning = true;
             returned = this.traverse(stepsBack).then(() => {
               returning = false;
-              // Unless the server answered or a newer navigation took over
-              if (!connected && this.container.serverPaused === paused) {
+              if (!connected) {
                 releaseHistoryCalls();
-                this.reportIdle();
+                // Unless another round trip has started during the move
+                if (this.loadingRounds === rounds) {
+                  this.reportIdle();
+                }
               }
             });
           }

@@ -1097,9 +1097,12 @@ describe('Flow', () => {
       it(`should return to the active entry while a ${name} navigation is postponed and stay there on cancel`, async () => {
         const { container, navigation, targetUrl, historyLength } = await navigateInHistory(delta, activeFirst);
 
+        sinon.spy($wnd.Vaadin.connectionState, 'loadingFinished');
         container.serverPaused();
-        // Busy until the browser is back on the active entry
+        // Busy until the browser is back on the active entry, while the
+        // loading indicator finishes right away
         expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.true;
+        sinon.assert.calledOnce($wnd.Vaadin.connectionState.loadingFinished);
         await waitForUrl(activeUrl);
         await settle();
         expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.false;
@@ -1143,9 +1146,29 @@ describe('Flow', () => {
 
       container.serverPaused();
       container.serverConnected(false);
+      expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.true;
       expect(await navigationResult(navigation)).to.equal(container);
+      expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.false;
       expect(window.location.pathname).to.equal(targetUrl);
       expect(routerPopstates).to.deep.equal([targetUrl]);
+    });
+
+    it('should stay active for a round trip that starts during the return to the active entry', async () => {
+      const { container } = await navigateInHistory(-1);
+
+      container.serverPaused();
+      // A navigation to a client view asks the server while Flow moves back
+      const leave = container.onBeforeLeave({ pathname: '/postponed-client', search: '' }, commands);
+      await waitForUrl(activeUrl);
+      await settle();
+      expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.true;
+      // History changes are applied again once the browser is back
+      window.history.replaceState(ownState, '', '/postponed-replaced');
+      expect(window.location.pathname).to.equal('/postponed-replaced');
+
+      container.serverConnected(false);
+      await navigationResult(leave);
+      expect($wnd.Vaadin.Flow.clients.TypeScript.isActive()).to.be.false;
     });
 
     it('should apply history changes made during the move to the target entry', async () => {
