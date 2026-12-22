@@ -268,9 +268,12 @@ string in `flow-client`, because a Content Security Policy without
 `unsafe-eval` blocks both. The forbiddenapis signatures in
 `forbidden-apis/string-javascript.txt` report the server APIs, and the ESLint
 rules `no-eval` and `@typescript-eslint/no-implied-eval` report `eval` and
-`new Function`. Only the code that keeps a string API working suppresses them,
-with `@SuppressForbidden` or an inline disable comment that names that API. A
-new API that takes JavaScript as a string gets a signature in the same file.
+`new Function`. Only two kinds of code suppress them, with
+`@SuppressForbidden` or an inline disable comment that names the reason: code
+that keeps a string API working, and code that sends or runs declared
+JavaScript that the bundle lacks while the Content Security Policy mode is
+`off`. A new API that takes JavaScript as a string gets a signature in the
+same file.
 
 Never build JSON by string concatenation. Use Jackson for construction.
 
@@ -283,10 +286,12 @@ string, and prefer TypeScript for new files. See
 `guidelines/browser-integration.md` for which of the three homes to use.
 
 Prefer declared JavaScript — an interface annotated with `@JsDefinition` —
-over an expression string for new framework code. It runs under a content
-security policy without `unsafe-eval`, sends no JavaScript code over the wire
-at runtime, since the code ships in the frontend bundle, and keeps Java names
-off the wire. See `guidelines/wire-protocol.md`.
+over an expression string for new framework code. Framework definitions are
+always in the frontend bundle. So they run under a content security policy
+without `unsafe-eval` and send no JavaScript code over the wire at runtime.
+They also keep Java names off the wire. With the Content Security Policy mode
+`off`, an application definition the bundle lacks is sent as code. See
+`guidelines/wire-protocol.md`.
 
 Keep client-side global state and helper functions under `window.Vaadin.Flow`,
 unless only `@JsDefinitionImport` definitions use them: such a module exports
@@ -306,6 +311,34 @@ calling it usually triggers a permission prompt.
 
 Update both sides in the same PR when a change touches the client-server
 protocol or a DOM event contract.
+
+Move the browser between the history entries that already exist, with
+`history.go()`, instead of writing a URL into an entry or pushing an entry the
+router did not ask for. Rewriting an entry loses the URL the user had there,
+and a pushed entry drops every entry ahead of it. See
+`guidelines/browser-integration.md`.
+
+Keep what belongs to a history entry in that entry's `history.state`, not in
+client memory, so that a reload leaves no entry behind with a wrong URL or
+state.
+
+Take a URL from the browser (`window.location` or the router's location),
+never one rebuilt from the server's location, which re-encodes and reorders
+the query and drops the fragment.
+
+A change made for one client router leaves the behaviour of the other
+unchanged. Turn code on or off for a router with an explicit option that the
+generated entry point passes, as `Flow.tsx` passes `trackHistory: false`, not
+by looking at what the router hands to Flow. Patch a browser global such as
+`history.pushState` only behind such an option, never unconditionally in
+client code both routers load. See `guidelines/browser-integration.md`.
+
+Tie client-side navigation state to the view that is shown, not to the latest
+navigation. A second back press or link click can start a navigation before
+the server has answered the first one.
+
+Give every wait for a browser event a timeout that releases what the wait
+holds. An event that never comes must not block the application.
 
 Prefer parameters over variants in anything the build generates for the
 client: one parameterized entry rather than one entry per case, since every
@@ -586,6 +619,13 @@ exercises the same area and extend it. Put a new one in the module
 [flow-tests/README.md](flow-tests/README.md) selects — `flow-tests/test-default/`
 for the default configuration. Exercise both the happy path and the error
 branch.
+
+Check a change to client-side routing or history against back, forward and a
+multi-step `history.go(-n)`; proceeding and cancelling a postponed navigation;
+a reload while a navigation is postponed; two navigations before the server
+answers; a URL with a query string and a fragment; and both router modes,
+React Router in `flow-tests/test-default/` and vaadin-router in
+`flow-tests/test-vaadin-router/`. See `guidelines/testing.md`.
 
 In an integration test, wait for the expected state with `waitUntil(...)` or
 `waitForElementPresent(...)` after an action that updates the page

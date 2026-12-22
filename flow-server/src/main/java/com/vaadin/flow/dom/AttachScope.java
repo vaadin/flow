@@ -95,7 +95,7 @@ class AttachScope implements Registration {
         }
         try {
             pending.remove();
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             /*
              * Mirrors DetachNotifier: a failing cleanup must not prevent the
              * rest of the detach handling from running.
