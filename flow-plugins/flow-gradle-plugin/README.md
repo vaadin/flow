@@ -75,6 +75,9 @@ All tasks provided by the plugin:
   then later picked up by `jar` and `war` tasks which then package the folder contents properly
   onto the classpath. Note that this task is not automatically hooked into `war`/`jar`/`assemble`/`build` and
   need to be invoked explicitly. Note: this task is only triggered automatically if `productionMode` is set to true.
+* `vaadinValidateLicense` checks the Vaadin license in production mode. `vaadinBuildFrontend` depends on it,
+  so the license is checked on every production build, also when the frontend bundle is up-to-date
+  or taken from the build cache. The build fails without a valid license key.
 
 ## Automatic Download of node.js and npm/pnpm
 

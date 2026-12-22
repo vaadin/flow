@@ -55,7 +55,8 @@ import org.gradle.api.tasks.bundling.Jar
  * Uses Gradle incremental builds feature, i.e. Gradle skips this task if
  * all the inputs (config parameters, classpath, frontend sources) and outputs
  * (production bundle) are up-to-date and have the same values as for previous
- * build.
+ * build. The license is checked by [VaadinValidateLicenseTask], which this task
+ * depends on, so the check runs also when this task is skipped.
  */
 @CacheableTask
 public abstract class VaadinBuildFrontendTask : DefaultTask() {
@@ -223,11 +224,6 @@ public abstract class VaadinBuildFrontendTask : DefaultTask() {
             // Propagate build info to the token file so that runNodeUpdater
             // and the frontend build have the configuration they need.
             BuildFrontendUtil.propagateBuildInfo(adapter.get())
-
-
-            // Validate before any other work: the frontend build also validates
-            // the license, but it is skipped when an existing bundle is used
-            BuildFrontendUtil.validateProductionLicense()
 
             val options = Options(null, adapter.get().classFinder, config.npmFolder.get())
                 .withFrontendDirectory(BuildFrontendUtil.getFrontendDirectory(adapter.get()))

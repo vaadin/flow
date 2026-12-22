@@ -45,8 +45,16 @@ public class FlowPlugin : Plugin<Project> {
             register("vaadinPrepareFrontend", VaadinPrepareFrontendTask::class.java) {
                 it.configure(config)
             }
+            val validateLicenseTask =
+                register("vaadinValidateLicense", VaadinValidateLicenseTask::class.java) {
+                    it.configure(config)
+                }
             register("vaadinBuildFrontend", VaadinBuildFrontendTask::class.java) {
                 it.configure(config)
+                // The license check is a separate task so that it runs also
+                // when vaadinBuildFrontend is up-to-date or taken from the
+                // build cache
+                it.dependsOn(validateLicenseTask)
             }
             register("vaadinConvertPolymer", VaadinConvertPolymerTask::class.java) {
                 it.configure(project, config)

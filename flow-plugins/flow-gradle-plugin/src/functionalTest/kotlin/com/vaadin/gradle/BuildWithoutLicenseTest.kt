@@ -16,6 +16,7 @@ import com.vaadin.flow.gradle.AbstractGradleTest
 import com.vaadin.flow.gradle.expectTaskOutcome
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.AfterClass
+import org.junit.Assume
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.ClassRule
@@ -93,7 +94,7 @@ class BuildWithoutLicenseTest : AbstractGradleTest() {
             "-Pvaadin.productionMode",
             "vaadinBuildFrontend"
         )
-        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.FAILED)
+        result.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.FAILED)
         expect(true, result.output) {
             result.output.contains("MissingLicenseKeyException")
         }
@@ -116,7 +117,7 @@ class BuildWithoutLicenseTest : AbstractGradleTest() {
             "-Pvaadin.productionMode",
             "vaadinBuildFrontend"
         )
-        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.FAILED)
+        result.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.FAILED)
         expect(true, result.output) {
             result.output.contains("MissingLicenseKeyException")
         }
@@ -142,10 +143,78 @@ class BuildWithoutLicenseTest : AbstractGradleTest() {
             "-Pvaadin.productionMode",
             "vaadinBuildFrontend"
         )
-        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.FAILED)
+        result.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.FAILED)
         expect(true, result.output) {
             result.output.contains("MissingLicenseKeyException")
         }
+    }
+
+    @Test
+    fun testBuildFrontendInProductionMode_licenseRemovedAfterBuild_buildFails() {
+        // vaadinBuildFrontend is up-to-date on a second build with unchanged
+        // inputs, but the license is still checked on every build
+        val realProKey = File(realUserHome, ".vaadin/proKey")
+        Assume.assumeTrue("Needs a license key in $realProKey", realProKey.isFile)
+        testProject.buildFile.writeText(
+            testProject.buildFile.readText()
+                .replace("implementation name:'commercial-addon'", "")
+        )
+        val proKey = File(testingHomeFolder, ".vaadin/proKey")
+        proKey.parentFile.mkdirs()
+        try {
+            realProKey.copyTo(proKey, true)
+            val first = testProject.build(
+                "-Duser.home=${testingHomeFolder}",
+                "-Pvaadin.productionMode",
+                "vaadinBuildFrontend",
+                checkTasksSuccessful = false
+            )
+            first.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.SUCCESS)
+            first.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.SUCCESS)
+            val second = testProject.build(
+                "-Duser.home=${testingHomeFolder}",
+                "-Pvaadin.productionMode",
+                "vaadinBuildFrontend",
+                checkTasksSuccessful = false
+            )
+            second.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.SUCCESS)
+            second.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.UP_TO_DATE)
+        } finally {
+            proKey.delete()
+        }
+        val result = testProject.buildAndFail(
+            "-Duser.home=${testingHomeFolder}",
+            "-Pvaadin.productionMode",
+            "vaadinBuildFrontend"
+        )
+        result.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.FAILED)
+        expect(true, result.output) {
+            result.output.contains("MissingLicenseKeyException")
+        }
+    }
+
+    @Test
+    fun testBuildFrontendRequiredInDevelopmentMode_licenseNotChecked() {
+        // Development mode skips vaadinBuildFrontend, and the production
+        // license check with it, also when the task is wired into the build
+        testProject.buildFile.writeText(
+            testProject.buildFile.readText()
+                .replace("implementation name:'commercial-addon'", "")
+        )
+        testProject.buildFile.appendText(
+            """
+            tasks.named('jar') {
+                dependsOn('vaadinBuildFrontend')
+            }
+        """.trimIndent()
+        )
+        val result = testProject.build(
+            "-Duser.home=${testingHomeFolder}",
+            "jar",
+            checkTasksSuccessful = false
+        )
+        result.expectTaskOutcome("vaadinValidateLicense", TaskOutcome.SKIPPED)
+        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.SKIPPED)
     }
 
     companion object {
