@@ -29,12 +29,23 @@ import com.vaadin.flow.component.PropertyDescriptors;
 import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.data.value.HasValueChangeMode;
 import com.vaadin.flow.data.value.ValueChangeMode;
+import com.vaadin.flow.shared.Registration;
 
 /**
  * Component representing an <code>&lt;input&gt;</code> element.
  * <p>
  * An empty form field. The type attribute selects the control (text, checkbox,
  * and so on).
+ * <p>
+ * When a keyboard shortcut is triggered while the input has focus, the input
+ * sends its value to the server before the shortcut listener runs. After that,
+ * it sends its value again when it loses focus. This happens in every value
+ * change mode, unless synchronization is turned off with
+ * {@code setValueChangeMode(null)}. So in {@link ValueChangeMode#ON_CHANGE
+ * ON_CHANGE} or {@link ValueChangeMode#ON_BLUR ON_BLUR} mode, a value change
+ * event can fire while the input still has focus, or on blur without a native
+ * {@code change} event. See
+ * {@link com.vaadin.flow.component.ShortcutRegistration}.
  *
  * @see <a href=
  *      "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input">MDN:
@@ -58,6 +69,9 @@ public class Input extends AbstractSinglePropertyField<Input, String>
 
     /** The value change mode currently applied to the element. */
     private ValueChangeMode currentMode;
+
+    /** Synchronizes the value right before a keyboard shortcut is sent. */
+    private Registration shortcutSyncRegistration;
 
     /**
      * Creates a new input without any specific type, with
@@ -209,6 +223,25 @@ public class Input extends AbstractSinglePropertyField<Input, String>
         setSynchronizedEvent(
                 ValueChangeMode.eventForMode(valueChangeMode, "input"));
         applyChangeTimeout();
+        updateShortcutSync();
+    }
+
+    /*
+     * A keyboard shortcut listener should see what the user has typed. In
+     * ON_CHANGE and ON_BLUR mode the value would otherwise be sent only when
+     * the input loses focus or the user commits it. The listener does not
+     * depend on the mode, so it is kept in every mode instead of being replaced
+     * whenever the mode changes.
+     */
+    private void updateShortcutSync() {
+        if (currentMode == null && shortcutSyncRegistration != null) {
+            shortcutSyncRegistration.remove();
+            shortcutSyncRegistration = null;
+        } else if (currentMode != null && shortcutSyncRegistration == null) {
+            shortcutSyncRegistration = getElement()
+                    .addEventListener("vaadin-sync", event -> {
+                    }).synchronizeProperty("value");
+        }
     }
 
     @Override
