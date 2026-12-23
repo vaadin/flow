@@ -36,7 +36,9 @@ import com.vaadin.flow.component.dependency.NpmPackage;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.plugin.base.BuildFrontendUtil;
 import com.vaadin.flow.plugin.base.PluginAdapterBuild;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.frontend.BundleValidationUtil;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
@@ -128,7 +130,7 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
      * This makes sure that the versions in package lock file will not be
      * overwritten and production builds are reproducible.
      */
-    @Parameter(property = InitParameters.CI_BUILD, defaultValue = "false")
+    @Parameter(property = BuildTimeProperties.CI_BUILD, defaultValue = "false")
     private boolean ciBuild;
 
     /**
@@ -138,8 +140,26 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
      * Created production bundle optimization is defined by
      * {@link #optimizeBundle} parameter.
      */
-    @Parameter(property = InitParameters.FORCE_PRODUCTION_BUILD, defaultValue = "false")
+    @Parameter(property = BuildTimeProperties.FORCE_PRODUCTION_BUILD, defaultValue = "false")
     private boolean forceProductionBuild;
+
+    /**
+     * The Content Security Policy mode that the application is built for:
+     * {@code off} (the default), {@code warn} or {@code strict}. The
+     * application runs with it in production mode, and the
+     * {@code vaadin.contentSecurityPolicyOverride} runtime property can change
+     * it only for a build with {@code warn}.
+     * <p>
+     * With {@code off}, JavaScript that the server can send to the browser as a
+     * string, such as the functions of a {@code @JsDefinition} interface, is no
+     * reason to build a production bundle. With another mode, the bundle has
+     * all JavaScript that the application uses.
+     * <p>
+     * The {@code vaadin.contentSecurityPolicy} user property sets it too.
+     */
+    @Parameter(property = "vaadin."
+            + BuildTimeProperties.CONTENT_SECURITY_POLICY, defaultValue = "off")
+    private String contentSecurityPolicy;
 
     /**
      * Control cleaning of generated frontend files when executing
@@ -147,7 +167,7 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
      *
      * Mainly this is wanted to be true which it is by default.
      */
-    @Parameter(property = InitParameters.CLEAN_BUILD_FRONTEND_FILES, defaultValue = "true")
+    @Parameter(property = BuildTimeProperties.CLEAN_BUILD_FRONTEND_FILES, defaultValue = "true")
     private boolean cleanFrontendFiles;
 
     /**
@@ -328,6 +348,12 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
     @Override
     public boolean forceProductionBuild() {
         return forceProductionBuild;
+    }
+
+    @Override
+    public ContentSecurityPolicyMode contentSecurityPolicy() {
+        return BuildFrontendUtil
+                .parseContentSecurityPolicy(contentSecurityPolicy);
     }
 
     @Override

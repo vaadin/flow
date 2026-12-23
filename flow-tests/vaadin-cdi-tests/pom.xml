@@ -139,7 +139,7 @@
           <systemPropertyVariables>
             <!-- ArchiveProvider turns it into a context parameter of each
                  deployment, as the containers take no shared JVM options -->
-            <vaadin.contentSecurityPolicy>${vaadin.contentSecurityPolicy}</vaadin.contentSecurityPolicy>
+            <vaadin.contentSecurityPolicyOverride>${vaadin.contentSecurityPolicyOverride}</vaadin.contentSecurityPolicyOverride>
           </systemPropertyVariables>
         </configuration>
       </plugin>

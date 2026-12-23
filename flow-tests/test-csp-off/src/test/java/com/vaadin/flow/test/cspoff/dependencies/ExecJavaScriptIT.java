@@ -125,6 +125,21 @@ public class ExecJavaScriptIT extends AbstractCspOffIT {
     }
 
     @BrowserTest
+    public void testJsonWithReservedKeys_receivedAsPlainData() {
+        open();
+
+        getButton("reservedKeysButton").click();
+
+        WebElement result = waitUntil(
+                d -> findElement(By.id("reservedKeysResult")));
+        Assertions.assertEquals(
+                "[" + ExecJavaScriptView.RESERVED_KEYS_JSON
+                        + ",{\"@v-node\":1,\"@@v-fn\":\"text\"}]",
+                result.getText());
+        checkLogsForErrors();
+    }
+
+    @BrowserTest
     public void testBeanSerialization() {
         open();
 

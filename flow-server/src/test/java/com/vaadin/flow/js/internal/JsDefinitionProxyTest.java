@@ -25,7 +25,9 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -38,6 +40,8 @@ import org.jspecify.annotations.NullUnmarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -45,6 +49,8 @@ import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.Shortcuts;
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.JavaScriptResult;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.component.page.PendingJavaScriptResult.JavaScriptException;
@@ -53,8 +59,10 @@ import com.vaadin.flow.dom.DomEventData;
 import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.internal.BundleUtils;
+import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
@@ -69,18 +77,27 @@ import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
 import com.vaadin.flow.js.OptionalElement;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.when;
 
 // The assertions read exception messages and results that the code under
 // test always provides
@@ -620,6 +637,31 @@ class JsDefinitionProxyTest {
     }
 
     @Test
+    void create_callOfAPackagePrivateDefinition_runsOnAnImplementation() {
+        // A driver of the client side in the package of the definition, such
+        // as a tester, replays the call on its own implementation. The case
+        // has to stay outside the package of JsCall, which can access a
+        // package-private definition of its own package without the fix.
+        proxy(GreeterJs.class).showGreeting("Hello");
+        List<String> greetings = new ArrayList<>();
+        GreeterJs implementation = new GreeterJs() {
+            @Override
+            public void showGreeting(String greeting) {
+                greetings.add(greeting);
+            }
+
+            @Override
+            public PendingJavaScriptResult readValue() {
+                throw new UnsupportedOperationException();
+            }
+        };
+
+        calls.get(0).invokeOn(implementation);
+
+        assertEquals(List.of("Hello"), greetings);
+    }
+
+    @Test
     void create_methodDeclaringAResult_answersWithWhatRanIt() {
         assertSame(result, proxy(GreeterJs.class).readValue(),
                 "a method that declares a result answers with the pending one");
@@ -875,6 +917,52 @@ class JsDefinitionProxyTest {
                 exception.getMessage());
     }
 
+    @JsDefinition
+    @JsStringFallback
+    interface BundledFallbacksJs extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    interface BundledParent extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface InheritingFallbacksJs extends BundledParent {
+    }
+
+    @Test
+    void checkDefinition_stringFallbackInheritingRequiresBundle_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(InheritingFallbacksJs.class));
+
+        assertEquals(InheritingFallbacksJs.class.getName()
+                + " is annotated with @JsStringFallback, which does not apply"
+                + " to a method that requires the bundle, but has hide,"
+                + " declared by " + BundledParent.class.getName() + ", with"
+                + " @JsExpression(requiresBundle = true). Remove"
+                + " requiresBundle, or call the method through an interface"
+                + " without @JsStringFallback", exception.getMessage());
+    }
+
+    @Test
+    void checkDefinition_stringFallbackRequiringTheBundle_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(BundledFallbacksJs.class));
+
+        assertEquals(BundledFallbacksJs.class.getName()
+                + " is annotated with @JsStringFallback, which does not apply"
+                + " to a method that requires the bundle, but has hide with"
+                + " @JsExpression(requiresBundle = true). Remove"
+                + " requiresBundle, or call the method through an interface"
+                + " without @JsStringFallback", exception.getMessage());
+    }
+
     @Test
     void create_methodWithoutDeclaredJavaScript_throws() {
         IllegalArgumentException exception = assertThrows(
@@ -1029,6 +1117,31 @@ class JsDefinitionProxyTest {
                 events.isKey("Enter").getDeclaredCall());
         assertEquals(new JsCall(EventJs.class, "attribute", List.of("id")),
                 events.attribute("id").getDeclaredCall());
+    }
+
+    @Test
+    void findDeclaredCall_everySnippetOfAJsSnippetsMethod_answersItsCall() {
+        EventJs events = JsDefinitionProxy.createSnippets(EventJs.class);
+        LoggerJs loggers = JsDefinitionProxy.createSnippets(LoggerJs.class);
+        TemplateJs templates = JsDefinitionProxy
+                .createSnippets(TemplateJs.class);
+
+        assertEquals(new JsCall(LoggerJs.class, "createLogger", List.of("A")),
+                JsDefinitionProxy.findDeclaredCall(loggers.createLogger("A")));
+        assertEquals(new JsCall(EventJs.class, "isKey", List.of("Enter")),
+                JsDefinitionProxy.findDeclaredCall(events.isKey("Enter")));
+        assertEquals(new JsCall(EventJs.class, "attribute", List.of("id")),
+                JsDefinitionProxy.findDeclaredCall(events.attribute("id")));
+        assertEquals(new JsCall(TemplateJs.class, "label", List.of("Name")),
+                JsDefinitionProxy.findDeclaredCall(templates.label("Name")));
+    }
+
+    @Test
+    void findDeclaredCall_snippetNotDeclared_answersNull() {
+        assertNull(
+                JsDefinitionProxy.findDeclaredCall(JsFunction.of("return 1;")));
+        assertNull(JsDefinitionProxy.findDeclaredCall(new JsSnippet() {
+        }));
     }
 
     @Test
@@ -1287,9 +1400,337 @@ class JsDefinitionProxyTest {
             MockedStatic<BundleUtils> bundleUtils, Class<?> definition) {
         ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                 .forClass(Supplier.class);
-        bundleUtils.verify(() -> BundleUtils
-                .checkJsFunctionsBundled(eq(definition), ids.capture()));
+        bundleUtils.verify(() -> BundleUtils.verifyJsFunctionsBundled(
+                eq(definition), ids.capture(), anyBoolean()));
         return Set.copyOf(ids.getValue().get());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<String> captureRequiredIds(
+            MockedStatic<BundleUtils> bundleUtils, Class<?> definition) {
+        ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
+                .forClass(Supplier.class);
+        bundleUtils.verify(() -> BundleUtils
+                .requireJsFunctionsBundled(eq(definition), ids.capture()));
+        return Set.copyOf(ids.getValue().get());
+    }
+
+    @JsDefinition
+    interface ContextJs extends JsInvokers {
+        @JsExpression("console.log($executionContext);")
+        @JsWithExecutionContext
+        void log();
+    }
+
+    @JsDefinition
+    interface BuildConstantJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+
+        @JsExpression("this.hidden = false")
+        void show();
+    }
+
+    @JsDefinition
+    interface ExtendingBuildConstantJs extends BuildConstantJs {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
+    static Stream<Arguments> sentAsExpression() {
+        return Stream.of(
+                Arguments.of(GreeterJs.class, "showGreeting",
+                        ContentSecurityPolicyMode.OFF, false, true),
+                // A snippet is sent as the function the bundle would have
+                Arguments.of(LoggerJs.class, "createLogger",
+                        ContentSecurityPolicyMode.OFF, false, true),
+                // The browser may not compile the string
+                Arguments.of(GreeterJs.class, "showGreeting",
+                        ContentSecurityPolicyMode.WARN, false, false),
+                Arguments.of(GreeterJs.class, "showGreeting",
+                        ContentSecurityPolicyMode.STRICT, false, false),
+                Arguments.of(GreeterJs.class, "showGreeting",
+                        ContentSecurityPolicyMode.OFF, true, false),
+                // Only the generated function gets the imports or the context
+                Arguments.of(ImportingJs.class, "init",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ImportingChildJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ContextJs.class, "log",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                // Calls what only the bundle imports
+                Arguments.of(ModuleChildJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                // Declared to need what the build does with it, which applies
+                // to the other methods and to an extending definition too
+                Arguments.of(BuildConstantJs.class, "hide",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(BuildConstantJs.class, "show",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ExtendingBuildConstantJs.class, "focus",
+                        ContentSecurityPolicyMode.OFF, false, false));
+    }
+
+    @ParameterizedTest
+    @MethodSource("sentAsExpression")
+    void isSentAsExpression_onlyUnbundledCallThatCanRunAsString(
+            Class<?> definition, String methodName,
+            ContentSecurityPolicyMode mode, boolean bundled, boolean expected) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
+        int parameterCount = Stream.of(definition.getMethods())
+                .filter(method -> method.getName().equals(methodName))
+                .findFirst().orElseThrow().getParameterCount();
+        JsCall call = new JsCall(definition, methodName,
+                Collections.nCopies(parameterCount, "value"));
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            bundleUtils
+                    .when(() -> BundleUtils.lacksJsFunction(
+                            call.getFunctionId(), configuration))
+                    .thenReturn(!bundled);
+
+            assertEquals(expected,
+                    JsDefinitionProxy.isSentAsExpression(call, configuration));
+        }
+    }
+
+    @Test
+    void renderSnippetSource_variadicSnippet_rendersTheFunctionOfTheBundle() {
+        JsCall snippet = new JsCall(VariadicSnippetsJs.class, "join",
+                List.of("-", new Object[] { "a", "b" }));
+
+        assertEquals("""
+                function ($0, ...$1) {
+                  return function (value) {
+                return [$0, ...$1, value].join('');
+                  };
+                }""", JsDefinitionProxy.renderSnippetSource(snippet));
+    }
+
+    @JsDefinition
+    interface VariadicSnippetsJs extends JsSnippets {
+        @JsExpression("return [$0, ...$1, value].join('');")
+        @JsFunctionParameterNames("value")
+        JsFunction join(String separator, String... parts);
+    }
+
+    @Test
+    void create_productionModeWithoutPolicy_checksOnlyWhatCannotRunAsString() {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(true);
+        when(configuration.getContentSecurityPolicyMode())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
+        VaadinService service = mock(VaadinService.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            VaadinService.setCurrent(service);
+            JsDefinitionProxy.create(GreeterJs.class,
+                    JsDefinitionProxy.Role.ELEMENT, call -> null);
+            JsDefinitionProxy.create(ImportingJs.class,
+                    JsDefinitionProxy.Role.ELEMENT, call -> null);
+            JsSnippets.of(LoggerJs.class);
+
+            // A missing function of the first and the last is sent as its
+            // JavaScript, so only the second is reported when the bundle
+            // lacks it
+            bundleUtils.verify(() -> BundleUtils
+                    .checkJsFunctionsBundled(eq(GreeterJs.class), any()),
+                    never());
+            bundleUtils.verify(
+                    () -> BundleUtils
+                            .checkJsFunctionsBundled(eq(LoggerJs.class), any()),
+                    never());
+            bundleUtils.verify(() -> BundleUtils
+                    .checkJsFunctionsBundled(eq(ImportingJs.class), any()));
+            bundleUtils.verify(
+                    () -> BundleUtils.requireJsFunctionsBundled(any(), any()),
+                    never());
+        } finally {
+            CurrentInstance.clearAll();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentSecurityPolicyMode.class, names = { "WARN",
+            "STRICT" })
+    void create_productionModeWithPolicy_requiresTheBundleForEveryInvokersProxy(
+            ContentSecurityPolicyMode mode) throws NoSuchMethodException {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(true);
+        when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
+        VaadinService service = mock(VaadinService.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            IllegalStateException missing = new IllegalStateException(
+                    "missing");
+            bundleUtils.when(
+                    () -> BundleUtils.requireJsFunctionsBundled(any(), any()))
+                    .thenThrow(missing);
+            VaadinService.setCurrent(service);
+
+            // Could be sent as a string in the OFF mode, and fails again for
+            // the next proxy rather than only for the first
+            for (int i = 0; i < 2; i++) {
+                assertSame(missing,
+                        assertThrows(IllegalStateException.class,
+                                () -> JsDefinitionProxy.create(GreeterJs.class,
+                                        JsDefinitionProxy.Role.ELEMENT,
+                                        call -> null)));
+            }
+            // A snippet is checked where it is used instead, as it is often
+            // created in a static initializer
+            JsDefinitionProxy.createSnippets(LoggerJs.class);
+            assertThrows(IllegalStateException.class,
+                    () -> JsDefinitionProxy.create(FocusFallbacks.class,
+                            JsDefinitionProxy.Role.ELEMENT, call -> null));
+
+            bundleUtils.verify(() -> BundleUtils
+                    .requireJsFunctionsBundled(eq(GreeterJs.class), any()),
+                    times(2));
+            bundleUtils.verify(() -> BundleUtils
+                    .requireJsFunctionsBundled(eq(LoggerJs.class), any()),
+                    never());
+            // Checks the identifiers that the calls are sent with
+            Method focus = FocusFallbacks.class.getMethod("focus");
+            assertEquals(
+                    Set.of(JsStringFallbacks.functionId(FocusFallbacks.class,
+                            focus)),
+                    captureRequiredIds(bundleUtils, FocusFallbacks.class));
+            bundleUtils.verify(
+                    () -> BundleUtils.checkJsFunctionsBundled(any(), any()),
+                    never());
+        } finally {
+            CurrentInstance.clearAll();
+        }
+    }
+
+    @JsDefinition
+    interface InitJs extends JsSnippets {
+        @JsExpression("return null;")
+        JsFunction init();
+    }
+
+    static Stream<Arguments> snippetUses() {
+        LoggerJs logger = JsSnippets.of(LoggerJs.class);
+        EventJs events = JsSnippets.of(EventJs.class);
+        TemplateJs template = JsSnippets.of(TemplateJs.class);
+        InitJs init = JsSnippets.of(InitJs.class);
+        JsFunction function = logger.createLogger("x");
+        TemplateSnippet snippet = template.label("x");
+        DomEventData<String> data = events.attribute("id");
+        DomEventFilter filter = events.isKey("Enter");
+        JsFunction initializer = init.init();
+        return Stream.of(
+                Arguments.of("call argument", function.getDeclaredCall(),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                function)),
+                Arguments.of("in a list",
+                        JsDefinitionProxy.findDeclaredCall(snippet),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                List.of(snippet))),
+                Arguments.of("in a map",
+                        JsDefinitionProxy.findDeclaredCall(snippet),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                Map.of("key", snippet))),
+                Arguments.of("in an array",
+                        JsDefinitionProxy.findDeclaredCall(snippet),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                (Object) new Object[] { snippet })),
+                Arguments.of("capture of a function",
+                        JsDefinitionProxy.findDeclaredCall(snippet),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                JsFunction.of("return $0;", snippet))),
+                Arguments.of("argument of another snippet",
+                        JsDefinitionProxy.findDeclaredCall(snippet),
+                        (Runnable) () -> new Element("div").executeJs("$0",
+                                template.echo(snippet))),
+                Arguments.of("event data", data.getDeclaredCall(),
+                        (Runnable) () -> new Element("div")
+                                .addEventListener("click", event -> {
+                                }).addEventData(data)),
+                Arguments.of("event filter", filter.getDeclaredCall(),
+                        (Runnable) () -> new Element("div")
+                                .addEventListener("click", event -> {
+                                }).setFilterExpression(filter)),
+                Arguments.of("initializer", initializer.getDeclaredCall(),
+                        (Runnable) () -> new Element("div")
+                                .addJsInitializer(initializer)),
+                Arguments.of("dynamic import", initializer.getDeclaredCall(),
+                        (Runnable) () -> new UI().getPage()
+                                .addDynamicImport(initializer)),
+                Arguments.of("shortcut element locator",
+                        initializer.getDeclaredCall(),
+                        (Runnable) () -> Shortcuts
+                                .setShortcutListenOnElementLocator(initializer,
+                                        new UI())));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("snippetUses")
+    void useSnippet_productionModeWithPolicy_requiresItsFunction(String name,
+            JsCall missing, Runnable use) {
+        Class<?> definition = missing.definitionType();
+        runWithMissingFunction(ContentSecurityPolicyMode.WARN, true,
+                missing.getFunctionId(), () -> {
+                    IllegalStateException exception = assertThrows(
+                            IllegalStateException.class, use::run);
+                    assertTrue(
+                            exception.getMessage().contains("@Uses("
+                                    + definition.getSimpleName() + ".class)"),
+                            exception.getMessage());
+                });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "STRICT, true, true", "OFF, true, false",
+            "WARN, false, false" })
+    void requireSnippetsBundled_onlyInProductionModeWithPolicy(
+            ContentSecurityPolicyMode mode, boolean productionMode,
+            boolean throwsException) {
+        JsFunction function = JsSnippets.of(LoggerJs.class).createLogger("x");
+        runWithMissingFunction(mode, productionMode,
+                function.getDeclaredCall().getFunctionId(), () -> {
+                    if (throwsException) {
+                        assertThrows(IllegalStateException.class,
+                                () -> JsDefinitionProxy
+                                        .requireSnippetsBundled(function));
+                    } else {
+                        JsDefinitionProxy.requireSnippetsBundled(function);
+                    }
+                });
+    }
+
+    /**
+     * Runs the given checks with a current service in the given modes and a
+     * bundle that lacks only the function with the given identifier.
+     */
+    private static void runWithMissingFunction(ContentSecurityPolicyMode mode,
+            boolean productionMode, String missingId, Runnable checks) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(productionMode);
+        when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
+        VaadinService service = mock(VaadinService.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        when(service.getClassLoader())
+                .thenReturn(JsDefinitionProxyTest.class.getClassLoader());
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            bundleUtils.when(() -> BundleUtils.lacksJsFunction(any()))
+                    .thenAnswer(invocation -> missingId
+                            .equals(invocation.getArgument(0)));
+            VaadinService.setCurrent(service);
+            checks.run();
+        } finally {
+            CurrentInstance.clearAll();
+        }
     }
 
     @Test

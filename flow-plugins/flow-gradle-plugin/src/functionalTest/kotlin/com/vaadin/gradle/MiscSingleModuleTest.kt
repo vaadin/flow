@@ -18,6 +18,7 @@ package com.vaadin.flow.gradle
 
 import com.vaadin.flow.internal.JacksonUtils
 import com.vaadin.flow.internal.StringUtil
+import com.vaadin.flow.server.BuildTimeProperties
 import com.vaadin.flow.server.InitParameters
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.TaskOutcome
@@ -100,7 +101,22 @@ class MiscSingleModuleTest : AbstractGradleTest() {
         doTestWarProjectProductionMode("*.gz")
     }
 
-    fun doTestWarProjectProductionMode(compressedExtension: String = "*.br") {
+    @Test
+    fun testWarProjectProductionModeWithContentSecurityPolicyProperty() {
+        doTestWarProjectProductionMode(
+            extraArgs = arrayOf("-Pvaadin.${BuildTimeProperties.CONTENT_SECURITY_POLICY}=strict")
+        )
+        val tokenJson = testProject.builtWar.zipReadEntry("WEB-INF/classes/META-INF/VAADIN/config/flow-build-info.json")
+        val tokenFileContent = JacksonUtils.readTree(tokenJson!!)
+        expect("strict") {
+            tokenFileContent.get(BuildTimeProperties.CONTENT_SECURITY_POLICY).stringValue()
+        }
+    }
+
+    fun doTestWarProjectProductionMode(
+        compressedExtension: String = "*.br",
+        extraArgs: Array<String> = arrayOf()
+    ) {
         testProject.buildFile.writeText(
                 """
             plugins {
@@ -122,7 +138,7 @@ class MiscSingleModuleTest : AbstractGradleTest() {
         )
 
         val build: BuildResult =
-                testProject.build("-Pvaadin.productionMode", "build")
+                testProject.build("-Pvaadin.productionMode", *extraArgs, "build")
         // vaadinBuildFrontend should have been executed automatically
         build.expectTaskSucceded("vaadinBuildFrontend")
 
@@ -1451,6 +1467,94 @@ class MiscSingleModuleTest : AbstractGradleTest() {
         result = testProject.build("-Pvaadin.productionMode", "vaadinBuildFrontend", debug = true)
         expect(true) { result.output.contains(
             "Task ':vaadinBuildFrontend' is not up-to-date") }
+    }
+
+    /**
+     * The archive must package the build info of the build that produced it,
+     * also when only a setting written to `flow-build-info.json` changes and
+     * the archive is otherwise up-to-date or in the build cache.
+     */
+    @Test
+    fun buildFrontend_buildInfoChange_rebuildsArchive() {
+        // A build cache of its own, so entries from other tests or earlier
+        // runs can't hit
+        val buildCachePath = createTempDirectory("junit-vaadin-gradle-buildcache")
+            .toFile().absolutePath.replace('\\', '/')
+        testProject.settingsFile.writeText(
+            """
+            buildCache {
+                local {
+                    directory = '$buildCachePath'
+                }
+            }
+            """.trimIndent()
+        )
+        fun writeBuildFile(eagerServerLoad: Boolean, applicationIdentifier: String) {
+            testProject.buildFile.writeText(
+                """
+                plugins {
+                    id 'java'
+                    id("com.vaadin.flow")
+                }
+                repositories {
+                    mavenLocal()
+                    mavenCentral()
+                    maven { url = 'https://maven.vaadin.com/vaadin-prereleases' }
+                }
+                vaadin {
+                    eagerServerLoad = $eagerServerLoad
+                    applicationIdentifier = '$applicationIdentifier'
+                }
+                dependencies {
+                    implementation("com.vaadin:flow:$flowVersion")
+                    implementation("org.slf4j:slf4j-simple:$slf4jVersion")
+                    implementation("jakarta.servlet:jakarta.servlet-api:6.0.0")
+                }
+                // Plain Jar tasks are not cacheable by default
+                tasks.named('jar') { outputs.cacheIf { true } }
+            """.trimIndent()
+            )
+        }
+        fun buildAndExpectArchive(eagerServerLoad: Boolean, applicationIdentifier: String): BuildResult {
+            writeBuildFile(eagerServerLoad, applicationIdentifier)
+            val result = testProject.build(
+                "--build-cache", "--configuration-cache",
+                "-Pvaadin.productionMode", "jar", checkTasksSuccessful = false
+            )
+            val buildInfo = JacksonUtils.readTree(testProject.builtJar
+                .zipReadEntry("META-INF/VAADIN/config/flow-build-info.json")!!)
+            expect(eagerServerLoad) {
+                buildInfo.get(InitParameters.SERVLET_PARAMETER_INITIAL_UIDL).booleanValue()
+            }
+            expect(applicationIdentifier) {
+                buildInfo.get(InitParameters.APPLICATION_IDENTIFIER).stringValue()
+            }
+            return result
+        }
+
+        buildAndExpectArchive(false, "app-one")
+        // Nothing changed: the build info must not make the archive rebuild
+        var result = buildAndExpectArchive(false, "app-one")
+        result.expectTaskOutcome("jar", TaskOutcome.UP_TO_DATE)
+        buildAndExpectArchive(true, "app-one")
+        // Back to the first value without a clean: stats.json is the same as
+        // after the previous build, so only the build info differs
+        buildAndExpectArchive(false, "app-one")
+        // Not an input of the frontend bundle at all
+        result = buildAndExpectArchive(false, "app-two")
+        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.SUCCESS)
+
+        // Build cache: an archive cached for other build info must not be
+        // restored
+        File(testProject.dir, "build").deleteRecursively()
+        result = buildAndExpectArchive(true, "app-two")
+        expect(false) {
+            result.task(":jar")?.outcome == TaskOutcome.FROM_CACHE
+        }
+        // ...while one cached for the same build info is
+        File(testProject.dir, "build").deleteRecursively()
+        result = buildAndExpectArchive(false, "app-two")
+        result.expectTaskOutcome("jar", TaskOutcome.FROM_CACHE)
     }
 
     @Test

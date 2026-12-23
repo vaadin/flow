@@ -15,6 +15,11 @@
  */
 package com.vaadin.flow.component.internal;
 
+import java.io.IOException;
+import java.io.InvalidObjectException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serial;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -87,6 +92,7 @@ import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.router.AfterNavigationListener;
 import com.vaadin.flow.router.BeforeEnterListener;
 import com.vaadin.flow.router.BeforeLeaveEvent.ContinueNavigationAction;
@@ -145,7 +151,9 @@ public class UIInternals implements Serializable {
      */
     public static class JavaScriptInvocation implements Serializable {
         private final String expression;
-        private final List<Object> parameters = new ArrayList<>();
+        // Written by writeObject, so that a JSON parameter keeps the Java
+        // objects that server code put into it
+        private transient List<Object> parameters = new ArrayList<>();
         private final @Nullable JsCall jsCall;
 
         /**
@@ -193,6 +201,7 @@ public class UIInternals implements Serializable {
             for (Object argument : parameters) {
                 // Throws IAE for unsupported types
                 JacksonCodec.encodeWithTypeInfo(argument);
+                JsDefinitionProxy.requireSnippetsBundled(argument);
             }
 
             this.expression = expression;
@@ -230,6 +239,30 @@ public class UIInternals implements Serializable {
          */
         public @Nullable JsCall getJsCall() {
             return jsCall;
+        }
+
+        /*
+         * An invocation waits for its response, or for its element to be
+         * attached, and the session can be serialized meanwhile. The parameters
+         * are written so that a JSON parameter keeps the Java objects that
+         * server code put into it. The call writes its own arguments the same
+         * way.
+         */
+
+        @Serial
+        private void writeObject(ObjectOutputStream out) throws IOException {
+            out.defaultWriteObject();
+            out.writeObject(JacksonCodec.toSerializableArguments(parameters));
+        }
+
+        @Serial
+        private void readObject(ObjectInputStream in)
+                throws IOException, ClassNotFoundException {
+            in.defaultReadObject();
+            if (!(in.readObject() instanceof List<?> written)) {
+                throw new InvalidObjectException("The parameters are missing");
+            }
+            parameters = JacksonCodec.fromSerializableArguments(written);
         }
     }
 
@@ -308,6 +341,8 @@ public class UIInternals implements Serializable {
     private Location locationForRefresh = null;
 
     private ContinueNavigationAction continueNavigationAction = null;
+
+    private int preservedChainSourceUIId = -1;
 
     // Both only have a value while the router handles a navigation, which
     // happens within one request, so they are not serialized
@@ -1303,6 +1338,37 @@ public class UIInternals implements Serializable {
      */
     public void moveElementsFrom(UI otherUI) {
         internalsHandler.moveToNewUI(otherUI, ui);
+    }
+
+    /**
+     * Gets the id of the UI that this UI last took a preserved navigation chain
+     * from.
+     * <p>
+     * The router hands the navigation chain of a
+     * {@link com.vaadin.flow.router.PreserveOnRefresh} route over to a new UI
+     * of the same browser window, e.g. when the page is reloaded. Integrations
+     * that keep state for the components of the chain use this to move that
+     * state along with the components.
+     *
+     * @return the id of the UI that the preserved navigation chain was taken
+     *         from, or {@code -1} if this UI has not taken a preserved chain
+     *         from another UI
+     */
+    public int getPreservedChainSourceUIId() {
+        return preservedChainSourceUIId;
+    }
+
+    /**
+     * Records that this UI has taken the preserved navigation chain of another
+     * UI. Called by the router when it hands the chain over.
+     *
+     * @param sourceUIId
+     *            the id of the UI that the preserved navigation chain was taken
+     *            from
+     * @see #getPreservedChainSourceUIId()
+     */
+    public void setPreservedChainSourceUIId(int sourceUIId) {
+        preservedChainSourceUIId = sourceUIId;
     }
 
     /**

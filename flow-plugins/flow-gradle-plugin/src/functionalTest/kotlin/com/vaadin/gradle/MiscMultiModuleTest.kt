@@ -286,6 +286,9 @@ class MiscMultiModuleTest : AbstractGradleTest() {
 
                 vaadin {
                     eagerServerLoad = false
+                    // with the default off, the bundle may leave out
+                    // JavaScript that the server can send as a string
+                    contentSecurityPolicy = "strict"
                 }
             }
             """.trimIndent()

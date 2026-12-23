@@ -42,6 +42,7 @@ import com.vaadin.flow.internal.Platform;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.plugin.base.BuildFrontendUtil;
 import com.vaadin.flow.plugin.base.PluginAdapterBuild;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.frontend.installer.NodeInstaller;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 import com.vaadin.flow.server.scanner.ReflectionsClassFinder;
@@ -145,6 +146,11 @@ class QuarkusPluginAdapter implements PluginAdapterBuild {
     @Override
     public boolean forceProductionBuild() {
         return config.forceProductionBuild();
+    }
+
+    @Override
+    public ContentSecurityPolicyMode contentSecurityPolicy() {
+        return config.contentSecurityPolicy();
     }
 
     @Override

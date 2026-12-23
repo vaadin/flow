@@ -15,7 +15,12 @@
  */
 package com.vaadin.flow.quarkus.it.customservlet;
 
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URI;
+
 import io.quarkus.test.junit.QuarkusIntegrationTest;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.openqa.selenium.By;
 
@@ -24,7 +29,8 @@ import com.vaadin.flow.test.AbstractChromeIT;
 /**
  * Verifies in a browser that an application whose Vaadin servlet is mapped to
  * {@code /app/*} loads its frontend bundle, handles events and receives Push
- * messages under that prefix.
+ * messages under that prefix. The application is built with the Content
+ * Security Policy mode {@code strict} and started without an override.
  */
 @QuarkusIntegrationTest
 public class CustomServletIT extends AbstractChromeIT {
@@ -32,6 +38,25 @@ public class CustomServletIT extends AbstractChromeIT {
     @Override
     protected String getTestPath() {
         return "/app/";
+    }
+
+    @Test
+    void contentSecurityPolicyBuildProperty_policyIsEnforced()
+            throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) URI
+                .create(getRootURL() + getTestPath()).toURL().openConnection();
+        try {
+            Assertions.assertEquals(200, connection.getResponseCode());
+            String policy = connection
+                    .getHeaderField("Content-Security-Policy");
+            Assertions.assertNotNull(policy,
+                    "The policy of the strict mode is not enforced");
+            Assertions.assertTrue(policy.contains("'nonce-"), policy);
+            Assertions.assertNull(connection
+                    .getHeaderField("Content-Security-Policy-Report-Only"));
+        } finally {
+            connection.disconnect();
+        }
     }
 
     @Test

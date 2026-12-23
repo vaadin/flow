@@ -17,7 +17,6 @@ package com.vaadin.flow.spring.scopes;
 
 import jakarta.servlet.ServletContext;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -32,7 +31,10 @@ import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.ExtendedClientDetails;
 import com.vaadin.flow.router.AfterNavigationEvent;
+import com.vaadin.flow.router.BeforeEnterEvent;
+import com.vaadin.flow.router.PreserveOnRefresh;
 import com.vaadin.flow.router.internal.AfterNavigationHandler;
+import com.vaadin.flow.router.internal.BeforeEnterHandler;
 import com.vaadin.flow.server.UIInitEvent;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinServletContext;
@@ -43,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -57,6 +60,12 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
 
     @Tag(Tag.A)
     public static class AnotherNavigationTarget extends Component {
+
+    }
+
+    @Tag(Tag.A)
+    @PreserveOnRefresh
+    public static class PreservedNavigationTarget extends Component {
 
     }
 
@@ -134,15 +143,10 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
     }
 
     @Test
-    void refresh_uiWithTheSameWindowName_beanInScopeIsDestroyedAfterRefresh() {
+    void refresh_preserveOnRefreshTarget_beanIsReusedAndDestroyedOnNavigationAway() {
         UI ui = mockUI();
 
         UI anotherUI = makeAnotherUI(ui);
-
-        ExtendedClientDetails details = mock(ExtendedClientDetails.class);
-        when(details.getWindowName()).thenReturn("bar");
-        ui.getInternals().setExtendedClientDetails(details);
-        anotherUI.getInternals().setExtendedClientDetails(details);
 
         ui.getSession().addUI(ui);
         ui.getSession().addUI(anotherUI);
@@ -154,24 +158,24 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
         AtomicInteger count = new AtomicInteger();
         scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
 
-        new VaadinRouteScope.NavigationListenerRegistrar()
-                .uiInit(new UIInitEvent(ui, ui.getSession().getService()));
+        navigateTo(ui, new PreservedNavigationTarget());
 
-        navigateTo(ui, new NavigationTarget());
-
-        putObjectIntoScope(scope);
-
-        // close the first UI
-        ui.getSession().removeUI(ui);
-
-        // the bean is not removed since there is a "preserved" UI
-        assertEquals(0, count.get());
+        ObjectFactory<?> factory = putObjectIntoScope(scope);
 
         UI.setCurrent(anotherUI);
-
         scope = initScope(anotherUI);
+        handOverPreservedChain(ui, anotherUI);
+        navigateTo(anotherUI, new PreservedNavigationTarget());
 
-        // the bean is not removed since there is a "preserved" UI
+        // the refreshed UI gets the same bean
+        scope.get("foo", factory);
+        verify(factory, times(1)).getObject();
+
+        // the bean is not removed with the first UI since the refreshed UI
+        // hosts it
+        UI.setCurrent(ui);
+        ui.getSession().removeUI(ui);
+        UI.setCurrent(anotherUI);
         assertEquals(0, count.get());
 
         navigateTo(anotherUI, new AnotherNavigationTarget());
@@ -179,6 +183,201 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
         // the bean is removed since navigation away from it's owner navigation
         // target
         assertEquals(1, count.get());
+    }
+
+    @Test
+    void preservedChain_staleUIClosedWithoutHandOver_openUIKeepsItsBeans() {
+        UI ui = mockUI();
+
+        UI anotherUI = makeAnotherUI(ui);
+
+        // Same window name and a closing UI with a preserved chain: what the
+        // scope used to treat as a hand-over
+        setWindowName("bar", ui, anotherUI);
+
+        VaadinSession session = ui.getSession();
+        session.addUI(ui);
+        session.addUI(anotherUI);
+
+        mockServletContext(ui);
+
+        VaadinRouteScope scope = initScope(ui);
+
+        AtomicInteger count = new AtomicInteger();
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
+
+        navigateTo(ui, new PreservedNavigationTarget());
+        ObjectFactory<?> factory = putObjectIntoScope(scope);
+
+        // The tab crashed and is reloaded to a location without a cached
+        // chain, so Flow builds a new chain and leaves the previous UI open
+        // with its own components
+        UI.setCurrent(anotherUI);
+        VaadinRouteScope anotherScope = initScope(anotherUI);
+        navigateTo(anotherUI, new PreservedNavigationTarget());
+
+        AtomicInteger anotherCount = new AtomicInteger();
+        anotherScope.registerDestructionCallback("foo",
+                anotherCount::getAndIncrement);
+        anotherScope.get("foo", factory);
+        verify(factory, times(2)).getObject();
+
+        // The stale UI is closed for another reason, e.g. by application code
+        ui.close();
+        anotherScope.get("foo", factory);
+        navigateTo(anotherUI, new PreservedNavigationTarget());
+        anotherScope.get("foo", factory);
+        verify(factory, times(2)).getObject();
+        assertEquals(0, anotherCount.get());
+
+        // The beans of the stale UI are destroyed with that UI
+        assertEquals(0, count.get());
+        UI.setCurrent(ui);
+        session.removeUI(ui);
+        assertEquals(1, count.get());
+        assertEquals(0, anotherCount.get());
+    }
+
+    @Test
+    void preservedChain_handedOverToUIWithOwnBeans_ownBeansAreDestroyed() {
+        UI ui = mockUI();
+
+        UI anotherUI = makeAnotherUI(ui);
+
+        VaadinSession session = ui.getSession();
+        session.addUI(ui);
+        session.addUI(anotherUI);
+
+        mockServletContext(ui);
+
+        VaadinRouteScope scope = initScope(ui);
+
+        AtomicInteger count = new AtomicInteger();
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
+
+        navigateTo(ui, new PreservedNavigationTarget());
+        ObjectFactory<?> factory = putObjectIntoScope(scope);
+
+        // The new UI first shows a chain of its own, e.g. while Flow fetches
+        // the window name before it can hand the preserved chain over
+        UI.setCurrent(anotherUI);
+        VaadinRouteScope anotherScope = initScope(anotherUI);
+        navigateTo(anotherUI, new PreservedNavigationTarget());
+
+        AtomicInteger anotherCount = new AtomicInteger();
+        anotherScope.registerDestructionCallback("foo",
+                anotherCount::getAndIncrement);
+        anotherScope.get("foo", factory);
+        verify(factory, times(2)).getObject();
+
+        // The handed over chain replaces the chain of the new UI, so its own
+        // beans go out of scope and the preserved beans follow the chain
+        handOverPreservedChain(ui, anotherUI);
+        navigateTo(anotherUI, new PreservedNavigationTarget());
+        anotherScope.get("foo", factory);
+        verify(factory, times(2)).getObject();
+        assertEquals(1, anotherCount.get());
+
+        UI.setCurrent(ui);
+        session.removeUI(ui);
+        assertEquals(0, count.get());
+    }
+
+    @Test
+    void preservedChain_sourceUIStaysOpen_handOverIsTakenOnce() {
+        UI ui = mockUI();
+
+        UI anotherUI = makeAnotherUI(ui);
+
+        VaadinSession session = ui.getSession();
+        session.addUI(ui);
+        session.addUI(anotherUI);
+
+        mockServletContext(ui);
+
+        VaadinRouteScope scope = initScope(ui);
+        navigateTo(ui, new PreservedNavigationTarget());
+        ObjectFactory<?> factory = putObjectIntoScope(scope);
+
+        // The router hands the chain over without closing the source UI, as
+        // when a layout keeps the route target detached
+        UI.setCurrent(anotherUI);
+        VaadinRouteScope anotherScope = initScope(anotherUI);
+        anotherUI.getInternals().setPreservedChainSourceUIId(ui.getUIId());
+        navigateTo(anotherUI, new PreservedNavigationTarget());
+        AtomicInteger anotherCount = new AtomicInteger();
+        anotherScope.registerDestructionCallback("foo",
+                anotherCount::getAndIncrement);
+        anotherScope.get("foo", factory);
+        verify(factory, times(1)).getObject();
+
+        // The source UI gets new beans for a chain of its own
+        UI.setCurrent(ui);
+        navigateTo(ui, new PreservedNavigationTarget());
+        scope.get("foo", factory);
+        verify(factory, times(2)).getObject();
+
+        // The new UI keeps the beans it took over
+        UI.setCurrent(anotherUI);
+        anotherScope.get("foo", factory);
+        verify(factory, times(2)).getObject();
+        assertEquals(0, anotherCount.get());
+    }
+
+    @Test
+    void preservedChain_previousUIStillOpenAndChainNotHandedOver_newUIGetsOwnBeans() {
+        UI ui = mockUI();
+
+        UI anotherUI = makeAnotherUI(ui);
+
+        VaadinSession session = ui.getSession();
+        session.addUI(ui);
+        session.addUI(anotherUI);
+
+        mockServletContext(ui);
+
+        VaadinRouteScope scope = initScope(ui);
+
+        AtomicInteger count = new AtomicInteger();
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
+
+        navigateTo(ui, new PreservedNavigationTarget());
+        ObjectFactory<?> factory = putObjectIntoScope(scope);
+
+        // The tab crashed and is reloaded to a location of the same route that
+        // has no cached chain, e.g. with other route parameters, so Flow builds
+        // a new chain and leaves the previous UI open with its own components.
+        UI.setCurrent(anotherUI);
+        VaadinRouteScope anotherScope = initScope(anotherUI);
+        navigateTo(anotherUI, new PreservedNavigationTarget());
+
+        AtomicInteger anotherCount = new AtomicInteger();
+        anotherScope.registerDestructionCallback("foo",
+                anotherCount::getAndIncrement);
+        anotherScope.get("foo", factory);
+        verify(factory, times(2)).getObject();
+
+        // A refresh hands the chain of the new UI over to a third UI while the
+        // previous UI is still open: the third UI gets the beans of the
+        // chain it shows
+        UI thirdUI = makeAnotherUI(anotherUI);
+        session.addUI(thirdUI);
+        UI.setCurrent(thirdUI);
+        VaadinRouteScope thirdScope = initScope(thirdUI);
+        handOverPreservedChain(anotherUI, thirdUI);
+        navigateTo(thirdUI, new PreservedNavigationTarget());
+        thirdScope.get("foo", factory);
+        verify(factory, times(2)).getObject();
+
+        UI.setCurrent(anotherUI);
+        session.removeUI(anotherUI);
+        assertEquals(0, anotherCount.get());
+
+        // The beans of the previous UI are destroyed with that UI
+        UI.setCurrent(ui);
+        session.removeUI(ui);
+        assertEquals(1, count.get());
+        assertEquals(0, anotherCount.get());
     }
 
     @Test
@@ -228,64 +427,10 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
     }
 
     @Test
-    void detachUI_refreshedUIDetachedFirst_beanIsDestroyedWithoutReportingError() {
-        UI ui = mockUI();
-
-        UI anotherUI = makeAnotherUI(ui);
-
-        ExtendedClientDetails details = mock(ExtendedClientDetails.class);
-        when(details.getWindowName()).thenReturn("bar");
-        ui.getInternals().setExtendedClientDetails(details);
-        anotherUI.getInternals().setExtendedClientDetails(details);
-
-        VaadinSession session = ui.getSession();
-        session.addUI(ui);
-        session.addUI(anotherUI);
-
-        mockServletContext(ui);
-
-        VaadinRouteScope scope = initScope(ui);
-
-        AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", count::getAndIncrement);
-
-        navigateTo(ui, new NavigationTarget());
-
-        putObjectIntoScope(scope);
-
-        // Refresh: a request on the new UI re-points the store to it, while the
-        // store's detach listener stays on the first UI.
-        UI.setCurrent(anotherUI);
-        initScope(anotherUI);
-
-        List<Throwable> reportedErrors = new ArrayList<>();
-        when(session.getErrorHandler())
-                .thenReturn(event -> reportedErrors.add(event.getThrowable()));
-
-        // Session expiration removes the UIs one by one. The refreshed UI, the
-        // one the store points at, goes first and loses its session.
-        session.removeUI(anotherUI);
-
-        // Detaching the UI that carries the store's detach listener must not
-        // fail, and must destroy the bean since the browser window is left
-        // without a UI.
-        UI.setCurrent(ui);
-        session.removeUI(ui);
-
-        assertEquals(List.of(), reportedErrors);
-        assertEquals(1, count.get());
-    }
-
-    @Test
     void detachUI_refreshedUIDetachedLast_beanIsDestroyedWhenRefreshedUIIsDetached() {
         UI ui = mockUI();
 
         UI anotherUI = makeAnotherUI(ui);
-
-        ExtendedClientDetails details = mock(ExtendedClientDetails.class);
-        when(details.getWindowName()).thenReturn("bar");
-        ui.getInternals().setExtendedClientDetails(details);
-        anotherUI.getInternals().setExtendedClientDetails(details);
 
         VaadinSession session = ui.getSession();
         session.addUI(ui);
@@ -298,16 +443,16 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
         AtomicInteger count = new AtomicInteger();
         scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
 
-        navigateTo(ui, new NavigationTarget());
+        navigateTo(ui, new PreservedNavigationTarget());
 
         putObjectIntoScope(scope);
 
-        // Refresh: a request on the new UI re-points the store to it, while the
-        // store's detach listener stays on the first UI.
         UI.setCurrent(anotherUI);
         initScope(anotherUI);
+        handOverPreservedChain(ui, anotherUI);
+        navigateTo(anotherUI, new PreservedNavigationTarget());
 
-        // The stale UI is closed later on, e.g. by the inactive UI cleanup.
+        // The previous UI is removed later on, e.g. at the end of the request
         UI.setCurrent(ui);
         session.removeUI(ui);
 
@@ -322,6 +467,13 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
     }
 
     private void navigateTo(UI ui, Component component) {
+        BeforeEnterEvent beforeEnterEvent = mock(BeforeEnterEvent.class);
+        doReturn(component.getClass()).when(beforeEnterEvent)
+                .getNavigationTarget();
+        when(beforeEnterEvent.getLayouts()).thenReturn(List.of());
+        ui.getNavigationListeners(BeforeEnterHandler.class)
+                .forEach(listener -> listener.beforeEnter(beforeEnterEvent));
+
         AfterNavigationEvent event = mock(AfterNavigationEvent.class);
         when(event.getActiveChain())
                 .thenReturn(Collections.singletonList(component));
@@ -329,6 +481,23 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
                 .getNavigationListeners(AfterNavigationHandler.class);
         navigationListeners
                 .forEach(listener -> listener.afterNavigation(event));
+    }
+
+    private void setWindowName(String windowName, UI... uis) {
+        ExtendedClientDetails details = mock(ExtendedClientDetails.class);
+        when(details.getWindowName()).thenReturn(windowName);
+        for (UI ui : uis) {
+            ui.getInternals().setExtendedClientDetails(details);
+        }
+    }
+
+    /**
+     * Does what the router does when it hands the preserved navigation chain of
+     * the previous UI over to the new UI on a refresh.
+     */
+    private void handOverPreservedChain(UI previousUI, UI newUI) {
+        newUI.getInternals().setPreservedChainSourceUIId(previousUI.getUIId());
+        previousUI.close();
     }
 
     private ObjectFactory<?> putObjectIntoScope(VaadinRouteScope scope) {

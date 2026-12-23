@@ -17,6 +17,10 @@ package com.vaadin.flow.spring.security;
 
 import jakarta.servlet.ServletContext;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -68,13 +72,19 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatchers;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.JsonNode;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.internal.AnnotationReader;
+import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.StrictContentSecurityPolicy;
 import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.internal.RouteUtil;
+import com.vaadin.flow.server.AbstractConfiguration;
+import com.vaadin.flow.server.BuildTimeProperties;
+import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.ContentSecurityPolicy;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.HandlerHelper;
@@ -674,8 +684,8 @@ public final class VaadinSecurityConfigurer
 
     /**
      * Configures Spring Security to send the Content Security Policy that a
-     * Vaadin page needs when the application runs with
-     * {@code vaadin.contentSecurityPolicy=strict}.
+     * Vaadin page needs when the application runs with the Content Security
+     * Policy mode {@code strict}.
      * <p>
      * The policy is the one Vaadin sends in the strict mode when Spring
      * Security has none. Its {@code script-src} directive allows scripts by the
@@ -689,16 +699,16 @@ public final class VaadinSecurityConfigurer
      * policy is added and the default headers stay off.
      * <p>
      * Spring Security only enforces the policy, with a
-     * {@code Content-Security-Policy} header, in production mode with
-     * {@code vaadin.contentSecurityPolicy=strict}. In development mode and with
-     * {@code vaadin.contentSecurityPolicy=warn}, it is sent as a
+     * {@code Content-Security-Policy} header, in production mode with the
+     * Content Security Policy mode {@code strict}. In development mode and with
+     * the Content Security Policy mode {@code warn}, it is sent as a
      * {@code Content-Security-Policy-Report-Only} header. Vaadin then runs
      * JavaScript in ways the policy blocks, so the browser only reports them.
-     * With {@code vaadin.contentSecurityPolicy=off}, which is the default, the
-     * policy is report-only too, and a warning is logged when the filter chain
-     * is built. When the filter chain is built before Vaadin knows whether it
-     * runs in production mode, as in a war deployment, the policy of the strict
-     * mode is enforced.
+     * With the Content Security Policy mode {@code off}, which is the default,
+     * the policy is report-only too, and a warning is logged when the filter
+     * chain is built. When the filter chain is built before Vaadin knows
+     * whether it runs in production mode, as in a war deployment, the policy of
+     * the strict mode is enforced.
      *
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)
@@ -712,9 +722,8 @@ public final class VaadinSecurityConfigurer
 
     /**
      * Configures Spring Security to send the Content Security Policy that a
-     * Vaadin page needs when the application runs with
-     * {@code vaadin.contentSecurityPolicy=strict}, with the changes of the
-     * given customizer.
+     * Vaadin page needs when the application runs with the Content Security
+     * Policy mode {@code strict}, with the changes of the given customizer.
      * <p>
      * The customizer gets the policy described in
      * {@link #contentSecurityPolicy()} and adds what the application needs:
@@ -744,9 +753,9 @@ public final class VaadinSecurityConfigurer
 
     /**
      * Configures Spring Security to send the Content Security Policy that a
-     * Vaadin page needs when the application runs with
-     * {@code vaadin.contentSecurityPolicy=strict}, with the changes of the
-     * given customizers. The policy is enforced or report-only as described in
+     * Vaadin page needs when the application runs with the Content Security
+     * Policy mode {@code strict}, with the changes of the given customizers.
+     * The policy is enforced or report-only as described in
      * {@link #contentSecurityPolicy()}.
      * <p>
      * The second customizer sets the other options of the Content Security
@@ -1052,25 +1061,25 @@ public final class VaadinSecurityConfigurer
     /**
      * Tells whether the Content Security Policy is sent as report-only, as
      * Vaadin sends its own policy: it is only enforced in production mode with
-     * {@code vaadin.contentSecurityPolicy=strict}.
+     * the Content Security Policy mode {@code strict}.
      */
     private boolean isContentSecurityPolicyReportOnly() {
         ApplicationConfiguration config = getApplicationConfiguration();
-        String value = getContentSecurityPolicyModeValue(config);
-        ContentSecurityPolicyMode mode = value == null
-                ? ContentSecurityPolicyMode.OFF
-                : Stream.of(ContentSecurityPolicyMode.values()).filter(
-                        constant -> constant.name().equalsIgnoreCase(value))
-                        .findFirst().orElse(null);
-        if (mode == null) {
-            // Vaadin refuses to start with an unknown mode, and says why
+        ContentSecurityPolicyMode mode;
+        try {
+            mode = getContentSecurityPolicyMode(config);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            // Vaadin refuses to start with an unknown or not allowed mode,
+            // and says why
+            LOGGER.debug("Enforcing the policy, as the Content Security "
+                    + "Policy mode is unknown or not allowed by the build", e);
             return false;
         }
         if (mode == ContentSecurityPolicyMode.OFF) {
             LOGGER.warn("VaadinSecurityConfigurer.contentSecurityPolicy() is "
-                    + "used while vaadin.contentSecurityPolicy is 'off', so "
+                    + "used while the Content Security Policy mode is 'off', so "
                     + "the policy is sent as report-only. Set "
-                    + "vaadin.contentSecurityPolicy to 'warn' to find what "
+                    + "the mode to 'warn' to find what "
                     + "the policy would block, and to 'strict' to enforce "
                     + "it in production mode.");
             return true;
@@ -1085,16 +1094,71 @@ public final class VaadinSecurityConfigurer
         return config != null && !config.isProductionMode();
     }
 
-    private String getContentSecurityPolicyModeValue(
+    private ContentSecurityPolicyMode getContentSecurityPolicyMode(
             ApplicationConfiguration config) {
-        String name = InitParameters.CONTENT_SECURITY_POLICY;
         if (config != null) {
-            return config.getStringProperty(name, null);
+            return BuildTimeProperties.getContentSecurityPolicyMode(config);
         }
-        // Read what the configuration reads, as it is not created yet
+        // Read what the configuration reads, as it is not created yet: the
+        // build info file of the application and the override
+        JsonNode buildInfo = readBuildInfo();
+        String override = getContentSecurityPolicyOverride();
+        return BuildTimeProperties
+                .getContentSecurityPolicyMode(new AbstractConfiguration() {
+                    @Override
+                    public boolean isProductionMode() {
+                        return buildInfo.path(
+                                InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE)
+                                .asBoolean(false);
+                    }
+
+                    @Override
+                    public String getStringProperty(String name,
+                            String defaultValue) {
+                        String value;
+                        if (InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE
+                                .equals(name)) {
+                            value = override;
+                        } else if (buildInfo.has(name)) {
+                            value = buildInfo.get(name).asString();
+                        } else {
+                            value = null;
+                        }
+                        return value != null ? value : defaultValue;
+                    }
+
+                    @Override
+                    public boolean getBooleanProperty(String name,
+                            boolean defaultValue) {
+                        return defaultValue;
+                    }
+                });
+    }
+
+    private JsonNode readBuildInfo() {
+        ClassLoader classLoader = Optional
+                .ofNullable(getApplicationContext().getClassLoader())
+                .orElse(VaadinSecurityConfigurer.class.getClassLoader());
+        URL resource = classLoader.getResource(
+                Constants.VAADIN_SERVLET_RESOURCES + FrontendUtils.TOKEN_FILE);
+        if (resource != null) {
+            try (InputStream stream = resource.openStream()) {
+                return JacksonUtils.readTree(new String(stream.readAllBytes(),
+                        StandardCharsets.UTF_8));
+            } catch (IOException | RuntimeException e) {
+                LOGGER.debug("Could not read the build info file {}", resource,
+                        e);
+            }
+        }
+        return JacksonUtils.createObjectNode();
+    }
+
+    private String getContentSecurityPolicyOverride() {
+        String name = InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE;
         Environment env = getApplicationContext().getEnvironment();
         // Both spellings of the Spring property, as SpringUtil reads them
-        String value = env.getProperty("vaadin.content-security-policy");
+        String value = env
+                .getProperty("vaadin.content-security-policy-override");
         if (value == null) {
             value = env.getProperty("vaadin." + name);
         }
