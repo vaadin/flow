@@ -140,8 +140,8 @@ public final class BuildTimeProperties implements Serializable {
      *            what to do instead of setting the property at runtime, used in
      *            the messages, not {@code null}
      */
-    // The nested type has no @NullMarked of its own: the analysis reports
-    // every nested type of a @NullMarked class as redundantly annotated
+    // Sonar reports nested types as redundantly null-marked (S6665),
+    // although only the enclosing class is @NullMarked
     @SuppressWarnings("java:S6665")
     record RuntimeRule(RuntimeOverride override,
             String advice) implements Serializable {
