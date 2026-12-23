@@ -128,6 +128,9 @@ jobs:
         run: |
           mkdir -p ~/.vaadin/
           echo '{"username":"'$(echo $TB_LICENSE | cut -d / -f1)'","proKey":"'$(echo $TB_LICENSE | cut -d / -f2)'"}' > ~/.vaadin/proKey
+      - name: Check Java license headers
+        # The profiles add the modules that are not part of the default build.
+        run: mvn -B -ntp -T 2C -fae -Pbenchmark,bun,it-shared-spring-modules,nightly,tomcat com.mycila:license-maven-plugin:check
       - name: Compile and Install Flow
         # -Pcoverage only so that the JaCoCo plugin the unit-tests jobs run
         # enters the cache this job saves: those jobs restore it with an exact
