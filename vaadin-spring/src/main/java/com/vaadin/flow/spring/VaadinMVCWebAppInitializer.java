@@ -25,6 +25,8 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import org.atmosphere.cpr.ApplicationConfig;
+import org.springframework.core.convert.ConversionFailedException;
+import org.springframework.core.convert.support.DefaultConversionService;
 import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.WebApplicationInitializer;
@@ -39,6 +41,11 @@ import com.vaadin.flow.server.Constants;
  * <p>
  * Extend this class in your Spring MVC application and provide your
  * configuration classes via the {@link #getConfigurationClasses()} method.
+ * <p>
+ * The Vaadin servlet is loaded when the application starts, so that the Spring
+ * Security integration can find it before the first request. Set the
+ * {@code vaadin.load-on-startup} property to {@code false} to load it on the
+ * first request instead.
  *
  * @author Vaadin Ltd
  *
@@ -88,9 +95,31 @@ public abstract class VaadinMVCWebAppInitializer
 
         registration.setInitParameters(initParameters);
 
-        registration.setAsyncSupported(
-                Boolean.TRUE.toString().equals(env.getProperty(
-                        "vaadin.asyncSupported", Boolean.TRUE.toString())));
+        registration.setAsyncSupported(isEnabled(env, "asyncSupported"));
+        // Spring Security checks need the initialized servlet, also before
+        // the first request reaches it
+        registration.setLoadOnStartup(isEnabled(env, "loadOnStartup") ? 1 : -1);
+    }
+
+    /**
+     * Reads a boolean Vaadin property with the same value conversion as Spring
+     * Boot, so {@code TRUE}, {@code on} or {@code yes} also count as true. A
+     * missing or empty value counts as true.
+     *
+     * @throws IllegalArgumentException
+     *             if the value is not a boolean
+     */
+    private static boolean isEnabled(Environment env, String parameterName) {
+        String value = SpringUtil.getVaadinProperty(env, parameterName);
+        try {
+            return !Boolean.FALSE.equals(DefaultConversionService
+                    .getSharedInstance().convert(value, Boolean.class));
+        } catch (ConversionFailedException e) {
+            throw new IllegalArgumentException(String.format(
+                    "Invalid value '%s' for the property '%s', expected a boolean value such as 'true' or 'false'",
+                    value,
+                    SpringUtil.getVaadinPropertyName(env, parameterName)), e);
+        }
     }
 
     static String makeContextRelative(String url) {
