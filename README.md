@@ -24,4 +24,6 @@ Since [Vaadin platform 23.0](https://github.com/vaadin/platform), Flow major and
 | 25.2   | 25.2                                                          | commercially supported  | 25.2                                                    | 21+  | 24      | Jakarta EE 11        | 4           |
 | 25.3   | 25.3                                                          | LATEST release          | 25.3                                                    | 21+  | 24–26   | Jakarta EE 11        | 4           |
 | 25.4   | 25.4                                                          | pre-release             | 25.4                                                    | 21+  | 26      | Jakarta EE 11        | 4           |
-| main   | 25.5                                                          | in development          | 25.5                                                    | 21+  | 26      | Jakarta EE 11        | 4           |
+| main   | 25.5                                                          | in development          | 25.5                                                    | 21+  | 26      | Jakarta EE 10+ ¹     | 4           |
+
+¹ Applications that use Spring Boot 4 need Jakarta EE 11 (Servlet 6.1), which Spring Framework 7 requires. The Jakarta EE 10 baseline applies to plain servlet and CDI deployments.
