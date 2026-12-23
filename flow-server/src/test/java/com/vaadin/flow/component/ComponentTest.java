@@ -808,6 +808,33 @@ public class ComponentTest {
     }
 
     @Test
+    public void detachEventGetUI_whenSiblingIsRemovedInDetachHook_returnsUI() {
+        UI ui = new UI();
+        TestComponentContainer container = new TestComponentContainer();
+        TestComponentContainer dialog = new TestComponentContainer();
+        TestComponent inner = new TestComponent();
+
+        dialog.add(inner);
+        TestComponent view = new TestComponent() {
+            @Override
+            protected void onDetach(DetachEvent event) {
+                dialog.removeFromParent();
+            }
+        };
+
+        List<UI> seen = new ArrayList<>();
+        inner.addDetachListener(event -> seen.add(event.getUI()));
+
+        container.add(dialog);
+        container.add(view);
+        ui.add(container);
+
+        ui.remove(container);
+
+        assertEquals(List.of(ui), seen);
+    }
+
+    @Test
     public void testDetach_failingListeners_allListenersInvokedAndExceptionHandled() {
         Set<Throwable> expectedExceptions = new HashSet<>();
         Set<Throwable> handledExceptions = new HashSet<>();
