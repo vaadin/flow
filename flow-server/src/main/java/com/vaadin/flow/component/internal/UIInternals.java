@@ -342,6 +342,8 @@ public class UIInternals implements Serializable {
 
     private ContinueNavigationAction continueNavigationAction = null;
 
+    private int preservedChainSourceUIId = -1;
+
     // Both only have a value while the router handles a navigation, which
     // happens within one request, so they are not serialized
     private transient int navigationDepth;
@@ -1336,6 +1338,37 @@ public class UIInternals implements Serializable {
      */
     public void moveElementsFrom(UI otherUI) {
         internalsHandler.moveToNewUI(otherUI, ui);
+    }
+
+    /**
+     * Gets the id of the UI that this UI last took a preserved navigation chain
+     * from.
+     * <p>
+     * The router hands the navigation chain of a
+     * {@link com.vaadin.flow.router.PreserveOnRefresh} route over to a new UI
+     * of the same browser window, e.g. when the page is reloaded. Integrations
+     * that keep state for the components of the chain use this to move that
+     * state along with the components.
+     *
+     * @return the id of the UI that the preserved navigation chain was taken
+     *         from, or {@code -1} if this UI has not taken a preserved chain
+     *         from another UI
+     */
+    public int getPreservedChainSourceUIId() {
+        return preservedChainSourceUIId;
+    }
+
+    /**
+     * Records that this UI has taken the preserved navigation chain of another
+     * UI. Called by the router when it hands the chain over.
+     *
+     * @param sourceUIId
+     *            the id of the UI that the preserved navigation chain was taken
+     *            from
+     * @see #getPreservedChainSourceUIId()
+     */
+    public void setPreservedChainSourceUIId(int sourceUIId) {
+        preservedChainSourceUIId = sourceUIId;
     }
 
     /**
