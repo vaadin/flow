@@ -439,11 +439,14 @@ class VaadinServletTest {
         return context;
     }
 
-    private static VaadinServlet createServletWithService() {
+    private VaadinServlet createServletWithService() {
         return new VaadinServlet() {
             @Override
             protected VaadinServletService createServletService() {
-                return mock(VaadinServletService.class);
+                VaadinServletService service = mock(VaadinServletService.class);
+                when(service.getDeploymentConfiguration())
+                        .thenReturn(configuration);
+                return service;
             }
 
             @Override
