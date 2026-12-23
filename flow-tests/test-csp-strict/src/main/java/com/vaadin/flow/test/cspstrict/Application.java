@@ -24,7 +24,7 @@ import com.vaadin.flow.component.page.Push;
 /**
  * Spring Boot entry point for the strict Content Security Policy test module.
  * The application runs in production mode with
- * {@code vaadin.contentSecurityPolicy=strict}, see
+ * {@code vaadin.contentSecurityPolicyOverride=strict}, see
  * {@code application.properties}, so every page is served with Vaadin's
  * nonce-based policy and the browser enforces it.
  * <p>

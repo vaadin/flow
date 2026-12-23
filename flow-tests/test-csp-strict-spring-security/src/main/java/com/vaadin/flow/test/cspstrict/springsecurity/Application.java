@@ -20,8 +20,9 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
  * Spring Boot entry point for the module that runs
- * {@code vaadin.contentSecurityPolicy=strict} together with Spring Security.
- * The application runs in production mode, see {@code application.properties}.
+ * {@code vaadin.contentSecurityPolicyOverride=strict} together with Spring
+ * Security. The application runs in production mode, see
+ * {@code application.properties}.
  */
 @SpringBootApplication
 public class Application {

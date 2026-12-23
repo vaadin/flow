@@ -29,7 +29,11 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.experimental.CoreFeatureFlagProvider;
 import com.vaadin.experimental.FeatureFlags;
@@ -37,6 +41,8 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.server.BuildTimeProperties;
+import com.vaadin.flow.server.BuildTimeProperties.BuildValues;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.Mode;
@@ -48,14 +54,21 @@ import static com.vaadin.flow.server.Constants.VAADIN_SERVLET_RESOURCES;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DefaultApplicationConfigurationFactoryTest {
+
+    private static final String PRODUCTION_MODE_SYSTEM_PROPERTY = "vaadin."
+            + InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE;
 
     @TempDir
     Path temporaryFolder;
@@ -354,6 +367,94 @@ class DefaultApplicationConfigurationFactoryTest {
         when(context.getAttribute(Lookup.class)).thenReturn(lookup);
 
         return resourceProvider;
+    }
+
+    // Development mode is covered too: the frontend build always writes the
+    // mode it built for, also "productionMode": false
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void create_systemPropertyDiffersFromBuildValue_buildValueIsUsedAndErrorLogged(
+            boolean buildValue) throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam(
+                "{ \"productionMode\": " + buildValue + " }");
+        Logger logger = mock(Logger.class);
+
+        System.setProperty(PRODUCTION_MODE_SYSTEM_PROPERTY,
+                String.valueOf(!buildValue));
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BuildTimeProperties.class))
+                    .thenReturn(logger);
+            ApplicationConfiguration configuration = new DefaultApplicationConfigurationFactory()
+                    .create(context);
+
+            assertEquals(buildValue, configuration.isProductionMode());
+        } finally {
+            System.clearProperty(PRODUCTION_MODE_SYSTEM_PROPERTY);
+        }
+        verify(logger).error(anyString(), anyString());
+        verify(context).setAttribute(BuildValues.class,
+                new BuildValues(
+                        Map.of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
+                                String.valueOf(buildValue))));
+    }
+
+    @Test
+    void create_noBuildValue_systemPropertyIsUsed() throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam("{}");
+
+        System.setProperty(PRODUCTION_MODE_SYSTEM_PROPERTY, "true");
+        try {
+            ApplicationConfiguration configuration = new DefaultApplicationConfigurationFactory()
+                    .create(context);
+
+            assertTrue(configuration.isProductionMode());
+        } finally {
+            System.clearProperty(PRODUCTION_MODE_SYSTEM_PROPERTY);
+        }
+    }
+
+    @Test
+    void create_noBuildValue_overriddenRuntimeValueIsUsed() throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam("{}");
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory() {
+            @Override
+            protected String getRuntimeValue(VaadinContext context,
+                    String name) {
+                return InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE
+                        .equals(name) ? "true" : null;
+            }
+        };
+
+        assertTrue(factory.create(context).isProductionMode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void create_contentSecurityPolicySystemProperty_stopsStartupAndNamesOverride(
+            boolean productionMode) throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam(
+                "{ \"productionMode\": " + productionMode + " }");
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+
+        System.setProperty("vaadin." + InitParameters.CONTENT_SECURITY_POLICY,
+                "strict");
+        IllegalStateException exception;
+        try {
+            exception = assertThrows(IllegalStateException.class,
+                    () -> factory.create(context));
+        } finally {
+            System.clearProperty(
+                    "vaadin." + InitParameters.CONTENT_SECURITY_POLICY);
+        }
+        assertTrue(
+                exception.getMessage().contains(
+                        "'" + InitParameters.CONTENT_SECURITY_POLICY + "'"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains(
+                "'" + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE + "'"),
+                exception.getMessage());
     }
 
     private VaadinContext mockTokenFileViaContextParam(String content)

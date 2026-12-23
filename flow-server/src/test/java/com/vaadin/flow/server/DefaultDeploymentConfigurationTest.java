@@ -380,10 +380,10 @@ class DefaultDeploymentConfigurationTest {
 
     @ParameterizedTest
     @CsvSource({ "off, OFF", "warn, WARN", "strict, STRICT", "Strict, STRICT" })
-    void contentSecurityPolicyMode_configurableViaPropertyParameter(
+    void contentSecurityPolicyMode_configurableViaOverrideParameter(
             String value, ContentSecurityPolicyMode expected) {
         Properties init = new Properties();
-        init.put(InitParameters.CONTENT_SECURITY_POLICY, value);
+        init.put(InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, value);
         DefaultDeploymentConfiguration config = createDeploymentConfig(init);
 
         assertEquals(expected, config.getContentSecurityPolicyMode());
@@ -392,12 +392,16 @@ class DefaultDeploymentConfigurationTest {
     @Test
     void contentSecurityPolicyMode_unrecognizedValue_throws() {
         Properties init = new Properties();
-        init.put(InitParameters.CONTENT_SECURITY_POLICY, "stirct");
+        init.put(InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, "stirct");
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 () -> createDeploymentConfig(init));
         assertTrue(exception.getMessage().contains("'stirct'"),
+                exception.getMessage());
+        assertTrue(
+                exception.getMessage().contains(
+                        InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("'off', 'warn', 'strict'"),
                 exception.getMessage());

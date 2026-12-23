@@ -494,8 +494,7 @@ public class IndexHtmlRequestHandlerTest {
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class, () -> indexHtmlRequestHandler
                         .synchronizedHandleRequest(session, request, response));
-        assertTrue(
-                exception.getMessage().contains("contentSecurityPolicy=strict"),
+        assertTrue(exception.getMessage().contains("mode 'strict'"),
                 exception.getMessage());
         verify(response, never()).setHeader(eq("Content-Security-Policy"),
                 any());
@@ -503,9 +502,8 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-            "WARN | true | contentSecurityPolicy=warn",
-            "WARN | false | contentSecurityPolicy=warn",
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "WARN | true | mode 'warn'", "WARN | false | mode 'warn'",
             "STRICT | false | development mode" })
     public void serveIndexHtml_reportOnlyPolicyAndEnforcedHeaderAlreadyPresent_keepsItAndWarnsOnce(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
@@ -537,7 +535,7 @@ public class IndexHtmlRequestHandlerTest {
         // The strict mode in production refuses this page, so the developer
         // is told before getting there
         verify(logger).warn(anyString(), eq("Content-Security-Policy"),
-                contains(keptIn), eq("contentSecurityPolicy"));
+                contains(keptIn));
     }
 
     @ParameterizedTest
@@ -571,11 +569,10 @@ public class IndexHtmlRequestHandlerTest {
 
         verify(logger).warn(anyString(),
                 eq("Content-Security-Policy-Report-Only"),
-                eq("contentSecurityPolicy"),
                 eq(contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT)));
         // No enforced header, so nothing to warn about for the strict mode
         verify(logger, never()).warn(anyString(), eq("Content-Security-Policy"),
-                any(), any());
+                any());
 
         verify(response, never())
                 .setHeader(eq("Content-Security-Policy-Report-Only"), any());
@@ -841,6 +838,15 @@ public class IndexHtmlRequestHandlerTest {
         assertEquals("", initialUidlScript.attr("initial"));
     }
 
+    private static void assertInitialScriptWithEmptyUidl(
+            Element initialUidlScript) {
+        // window.Vaadin.Flow must exist before the ready script assigns to it
+        assertEquals("window.Vaadin = window.Vaadin || {};"
+                + "window.Vaadin.Flow = window.Vaadin.Flow || {};"
+                + BootstrapHandler.READY_JS + "window.Vaadin.TypeScript= {};",
+                initialUidlScript.childNode(0).toString());
+    }
+
     @Test
     public void oldBrowserCheck_usesOnlySyntaxThatOldBrowsersParse()
             throws IOException {
@@ -881,9 +887,7 @@ public class IndexHtmlRequestHandlerTest {
         Element initialUidlScript = findScript(scripts,
                 INITIAL_UIDL_SEARCH_STRING);
 
-        assertEquals(
-                "window.Vaadin = window.Vaadin || {};window.Vaadin.TypeScript= {};",
-                initialUidlScript.childNode(0).toString());
+        assertInitialScriptWithEmptyUidl(initialUidlScript);
         assertEquals("", initialUidlScript.attr("initial"));
     }
 
@@ -955,9 +959,7 @@ public class IndexHtmlRequestHandlerTest {
         Elements scripts = document.head().getElementsByTag("script");
         Element initialUidlScript = findScript(scripts,
                 INITIAL_UIDL_SEARCH_STRING);
-        assertEquals(
-                "window.Vaadin = window.Vaadin || {};window.Vaadin.TypeScript= {};",
-                initialUidlScript.childNode(0).toString());
+        assertInitialScriptWithEmptyUidl(initialUidlScript);
         assertEquals("", initialUidlScript.attr("initial"));
         assertNull(UI.getCurrent());
     }

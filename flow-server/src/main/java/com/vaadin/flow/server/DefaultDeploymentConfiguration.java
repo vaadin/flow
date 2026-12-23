@@ -468,10 +468,11 @@ public class DefaultDeploymentConfiguration
 
     private void checkContentSecurityPolicyMode() {
         contentSecurityPolicyMode = getApplicationOrSystemProperty(
-                InitParameters.CONTENT_SECURITY_POLICY,
+                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE,
                 ContentSecurityPolicyMode.OFF,
                 value -> parseEnum(ContentSecurityPolicyMode.class,
-                        InitParameters.CONTENT_SECURITY_POLICY, value));
+                        InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE,
+                        value));
     }
 
     /**

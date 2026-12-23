@@ -181,7 +181,7 @@
                  <systemProperties>. The dev loop's own flags cannot carry it:
                  tomee-plugin.args is the channel it takes for its agents. -->
             <vaadin.frontend.hotdeploy>false</vaadin.frontend.hotdeploy>
-            <vaadin.contentSecurityPolicy>${vaadin.contentSecurityPolicy}</vaadin.contentSecurityPolicy>
+            <vaadin.contentSecurityPolicyOverride>${vaadin.contentSecurityPolicyOverride}</vaadin.contentSecurityPolicyOverride>
             <vaadin.devmode.hostsAllowed>${vaadin.devmode.hostsAllowed}</vaadin.devmode.hostsAllowed>
           </systemVariables>
         </configuration>
