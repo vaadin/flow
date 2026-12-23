@@ -486,17 +486,15 @@ class DefaultApplicationConfigurationFactoryTest {
                 .getContentSecurityPolicyMode(configuration));
     }
 
-    @Test
-    void create_contentSecurityPolicyContextParameter_isNotUsed()
+    @ParameterizedTest
+    @ValueSource(strings = { "contentSecurityPolicy", "contentsecuritypolicy" })
+    void create_contentSecurityPolicyContextParameter_isNotUsed(String name)
             throws IOException {
         VaadinContext context = mockTokenFileViaContextParam(
                 "{ \"productionMode\": true }");
-        when(context.getContextParameterNames()).thenReturn(
-                Collections.enumeration(List.of(FrontendUtils.PARAM_TOKEN_FILE,
-                        BuildTimeProperties.CONTENT_SECURITY_POLICY)));
-        when(context.getContextParameter(
-                BuildTimeProperties.CONTENT_SECURITY_POLICY))
-                .thenReturn("strict");
+        when(context.getContextParameterNames()).thenReturn(Collections
+                .enumeration(List.of(FrontendUtils.PARAM_TOKEN_FILE, name)));
+        when(context.getContextParameter(name)).thenReturn("strict");
 
         ApplicationConfiguration configuration = new DefaultApplicationConfigurationFactory()
                 .create(context);

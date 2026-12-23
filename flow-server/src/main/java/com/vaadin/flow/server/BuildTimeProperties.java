@@ -30,13 +30,15 @@ import org.slf4j.LoggerFactory;
  * Names of the properties that configure how the application is built, and the
  * rules for build-time properties that the runtime must not change.
  * <p>
- * Only the Flow build tools read the properties named by the constants of this
- * class, and only while they build the application. Setting them at runtime has
- * no effect. Runtime configuration parameters are in {@link InitParameters}.
+ * The Flow build tools read the properties named by the constants of this class
+ * while they build the application. Runtime configuration parameters are in
+ * {@link InitParameters}.
  * <p>
- * Some {@link InitParameters} are decided by the build, which writes them to
- * the build info file, and the runtime must use the value from the build.
- * {@link #check(Map, Function)} handles a runtime value of such a property.
+ * Some properties are decided by the build, which writes them to the build info
+ * file, and the runtime must use the value from the build: the
+ * {@link InitParameters#SERVLET_PARAMETER_PRODUCTION_MODE} parameter and the
+ * {@link #CONTENT_SECURITY_POLICY} build setting. {@link #check(Map, Function)}
+ * handles a runtime value of such a property.
  * <p>
  * Only add name constants here for properties that the runtime never reads from
  * its own configuration: properties that only the build tools read, and build
@@ -94,7 +96,8 @@ public final class BuildTimeProperties implements Serializable {
      * <p>
      * The runtime does not use a value from its own configuration. In
      * production mode, a value that differs from the build value stops the
-     * startup. Otherwise the value is ignored and a warning is logged.
+     * startup. In development mode, or without a build value, the value is
+     * ignored and a warning is logged.
      * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE} changes the mode
      * at runtime.
      */
@@ -207,7 +210,7 @@ public final class BuildTimeProperties implements Serializable {
      * @return the property names, without the {@code vaadin.} prefix, not
      *         {@code null}
      */
-    public static Set<String> getNamesDecidedByBuild() {
+    static Set<String> getNamesDecidedByBuild() {
         return RUNTIME_RULES.keySet();
     }
 
@@ -261,13 +264,15 @@ public final class BuildTimeProperties implements Serializable {
      * change against their build values, and gets the value to use for each of
      * them.
      * <p>
-     * The value to use is the build value when there is one, and the runtime
-     * value otherwise. A property with neither value is not in the result.
-     * Depending on the property, a runtime value that differs from the build
-     * value is logged as an error and the build value is used, or the startup
-     * stops. The runtime value of {@link #CONTENT_SECURITY_POLICY} is never
-     * used: in production mode, a value that differs from the build value stops
-     * the startup, and otherwise a warning is logged.
+     * The value to use is the build value when there is one. Without a build
+     * value, it is the runtime value, except for
+     * {@link #CONTENT_SECURITY_POLICY}, whose runtime value is never used. A
+     * property without a value to use is not in the result. Depending on the
+     * property, a runtime value that differs from the build value is logged as
+     * an error and the build value is used, or the startup stops. For
+     * {@link #CONTENT_SECURITY_POLICY}, the startup stops only in production
+     * mode; in development mode, or without a build value, a runtime value is
+     * logged as a warning.
      * <p>
      * The properties have boolean or enum values. So two values are the same
      * when they differ only in case or surrounding white space, and an empty

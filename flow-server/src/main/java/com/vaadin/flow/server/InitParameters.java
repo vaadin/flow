@@ -63,8 +63,8 @@ public class InitParameters implements Serializable {
      * application runs with it in production mode. Development mode ignores it.
      * <p>
      * A value in the runtime configuration is not used. In production mode, a
-     * value that differs from the build value stops the startup. Otherwise a
-     * warning is logged.
+     * value that differs from the build value stops the startup. In development
+     * mode, or without a build value, a warning is logged.
      *
      * @since 25.4
      * @deprecated Set the mode with the {@code contentSecurityPolicy} setting

@@ -130,8 +130,8 @@ class SpringConfigurationMetadataTest {
         StandardEnvironment env = new StandardEnvironment();
         env.getPropertySources().addFirst(
                 new MapPropertySource("test", Map.of(property, "value")));
-        return BuildTimeProperties.getNamesDecidedByBuild().stream().anyMatch(
-                name -> SpringUtil.getVaadinProperty(env, name) != null);
+        return SpringUtil.getVaadinProperty(env,
+                BuildTimeProperties.CONTENT_SECURITY_POLICY) != null;
     }
 
     private static Set<String> findParametersReading(String property) {

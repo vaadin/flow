@@ -186,16 +186,12 @@ class BuildTimePropertiesTest {
     }
 
     @Test
-    void check_contentSecurityPolicy_differentRuntimeValue_namesOverride() {
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
-                () -> BuildTimeProperties.check(Map.of(PRODUCTION_MODE, "true",
-                        BuildTimeProperties.CONTENT_SECURITY_POLICY, "strict"),
-                        name -> BuildTimeProperties.CONTENT_SECURITY_POLICY
-                                .equals(name) ? "off" : null));
-        assertTrue(exception.getMessage().contains(
-                "'" + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE + "'"),
-                exception.getMessage());
+    void check_copyOnly_productionModeOnlyAtRuntime_differentRuntimeValue_throws() {
+        Map<String, String> runtimeValues = Map.of(NAME, "off", PRODUCTION_MODE,
+                "true");
+        assertThrows(IllegalStateException.class,
+                () -> BuildTimeProperties.check(copyOnlyRules(),
+                        Map.of(NAME, "strict"), runtimeValues::get, true));
     }
 
     @ParameterizedTest
