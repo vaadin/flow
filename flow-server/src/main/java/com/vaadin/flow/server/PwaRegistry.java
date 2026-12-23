@@ -35,7 +35,6 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -48,6 +47,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.PwaIconLocator;
 import com.vaadin.flow.internal.ResourceContentHash;
 import com.vaadin.flow.internal.UrlUtil;
 import com.vaadin.flow.server.communication.PwaHandler;
@@ -142,10 +142,8 @@ public class PwaRegistry implements Serializable {
         }
         long start = System.currentTimeMillis();
 
-        // Load base logo from servlet context if available
-        // fall back to local image if unavailable
-        URL logo = getResourceUrl(servletContext,
-                pwaConfiguration.relIconPath());
+        ResourceProvider resourceProvider = getResourceProvider(servletContext);
+        URL logo = findIcon(servletContext, resourceProvider);
         baseImageUrl = logo != null ? logo
                 : BootstrapHandler.class.getResource("default-logo.png");
 
@@ -154,7 +152,7 @@ public class PwaRegistry implements Serializable {
                         pwaConfiguration.relOfflinePath())
                 : null;
 
-        icons = initializeIcons(servletContext);
+        icons = initializeIcons(resourceProvider);
 
         // Load offline page as string, from servlet context if
         // available, fall back to default page
@@ -188,19 +186,59 @@ public class PwaRegistry implements Serializable {
         return resourceUrl;
     }
 
-    private List<PwaIcon> initializeIcons(ServletContext servletContext) {
-        Optional<ResourceProvider> optionalResourceProvider = Optional
-                .ofNullable(new VaadinServletContext(servletContext)
-                        .getAttribute(Lookup.class))
-                .map(lookup -> lookup.lookup(ResourceProvider.class));
+    /**
+     * Gets the resource provider of the application, or {@code null} when there
+     * is none.
+     */
+    private static ResourceProvider getResourceProvider(
+            ServletContext servletContext) {
+        Lookup lookup = new VaadinServletContext(servletContext)
+                .getAttribute(Lookup.class);
+        return lookup == null ? null : lookup.lookup(ResourceProvider.class);
+    }
+
+    /**
+     * Finds the base image of the icons on the classpath only, in the same
+     * locations as the production build that pre-generates the icons, so that
+     * development and production show the same icons.
+     */
+    private URL findIcon(ServletContext servletContext,
+            ResourceProvider resourceProvider) throws MalformedURLException {
+        String iconPath = pwaConfiguration.getIconPath();
+        // The class loader is only for when there is no resource provider, not
+        // a fallback for what the provider does not find
+        URL icon = PwaIconLocator.find(iconPath,
+                path -> resourceProvider != null
+                        ? resourceProvider.getApplicationResource(path)
+                        : PwaRegistry.class.getClassLoader().getResource(path));
+        if (icon != null) {
+            return icon;
+        }
+        List<String> locations = PwaIconLocator.getLocations(iconPath);
+        if (VaadinServletService.getStaticResource(servletContext,
+                pwaConfiguration.relIconPath()) != null) {
+            getLogger().warn(
+                    "PWA icon '{}' is in the servlet context but not on the classpath, so the default icon is used instead. "
+                            + "PWA icons are read from the classpath only, at {}: move the file to one of these under src/main/resources.",
+                    iconPath, locations);
+        } else if (!PwaConfiguration.DEFAULT_ICON.equals(iconPath)) {
+            getLogger().warn(
+                    "PWA icon '{}' cannot be found on the classpath at {}, so the default icon is used instead.",
+                    iconPath, locations);
+        }
+        return null;
+    }
+
+    private List<PwaIcon> initializeIcons(ResourceProvider resourceProvider) {
         for (PwaIcon icon : getIconTemplates(pwaConfiguration.getIconPath())) {
             icon.setRegistry(this);
             // Try to find a pre-generated image
             String iconPath = Constants.VAADIN_WEBAPP_RESOURCES
                     + Constants.VAADIN_PWA_ICONS
                     + icon.getRelHref().substring(1);
-            optionalResourceProvider.ifPresent(
-                    provider -> tryLoadGeneratedIcon(provider, icon, iconPath));
+            if (resourceProvider != null) {
+                tryLoadGeneratedIcon(resourceProvider, icon, iconPath);
+            }
             if (icon.isAvailable()) {
                 icons.add(icon);
             }
