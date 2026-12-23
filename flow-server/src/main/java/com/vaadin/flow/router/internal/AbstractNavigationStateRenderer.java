@@ -205,8 +205,8 @@ public abstract class AbstractNavigationStateRenderer
 
         final ArrayList<HasElement> chain = new ArrayList<>();
 
-        final boolean preserveOnRefreshTarget = RouteUtil
-                .isPreserveOnRefreshTarget(routeTargetType, routeLayoutTypes);
+        final boolean preserveOnRefreshTarget = isPreserveOnRefreshTarget(
+                routeTargetType, routeLayoutTypes);
 
         if (populateChain(chain, preserveOnRefreshTarget, event)) {
             return HttpStatusCode.OK.getCode();
@@ -1086,6 +1086,15 @@ public abstract class AbstractNavigationStateRenderer
             return;
         }
 
+        // The chain is taken from the UI it is attached to, also when a layout
+        // keeps the route target detached
+        maybePrevUI
+                .or(() -> root.getElement().getComponent()
+                        .flatMap(Component::getUI))
+                .filter(chainUI -> !chainUI.equals(ui))
+                .ifPresent(chainUI -> ui.getInternals()
+                        .setPreservedChainSourceUIId(chainUI.getUIId()));
+
         // Remove the top-level component from the tree
         root.getElement().removeFromTree(false);
 
@@ -1180,6 +1189,14 @@ public abstract class AbstractNavigationStateRenderer
                         .orElseGet(lookForTitleInTarget));
 
         navigationEvent.getUI().getPage().setTitle(title);
+    }
+
+    private static boolean isPreserveOnRefreshTarget(
+            Class<? extends Component> routeTargetType,
+            List<Class<? extends RouterLayout>> routeLayoutTypes) {
+        return routeTargetType.isAnnotationPresent(PreserveOnRefresh.class)
+                || routeLayoutTypes.stream().anyMatch(layoutType -> layoutType
+                        .isAnnotationPresent(PreserveOnRefresh.class));
     }
 
     private static boolean isPreservePartialTarget(

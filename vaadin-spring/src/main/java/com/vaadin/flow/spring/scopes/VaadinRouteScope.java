@@ -32,14 +32,12 @@ import com.vaadin.flow.component.ComponentEventListener;
 import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.UI;
-import com.vaadin.flow.component.page.ExtendedClientDetails;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.router.AfterNavigationEvent;
 import com.vaadin.flow.router.AfterNavigationListener;
 import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.BeforeEnterListener;
 import com.vaadin.flow.router.RouterLayout;
-import com.vaadin.flow.router.internal.RouteUtil;
 import com.vaadin.flow.server.UIInitEvent;
 import com.vaadin.flow.server.UIInitListener;
 import com.vaadin.flow.server.VaadinSession;
@@ -84,31 +82,22 @@ public class VaadinRouteScope extends AbstractScope {
         }
 
         /**
-         * Moves the store of the UI whose preserved navigation chain the given
-         * UI has been handed, so that the beans follow their owner components.
+         * Moves the store of the UI whose preserved navigation chain the router
+         * handed over to the given UI, so that the beans follow their owner
+         * components.
          * <p>
-         * Flow closes the previous UI of a browser window exactly when it hands
-         * its preserved chain over to a new UI, and a {@code
-         * PreserveOnRefresh} UI is not closed when its page unloads. Any other
-         * UI of the window that is still open keeps its own components, e.g.
-         * one left behind by a crashed tab, so its beans are not shared.
-         * <p>
-         * Flow needs the window name to hand a preserved chain over, so it
-         * repeats the navigation once the name is known, and the store is taken
-         * over then.
+         * Any other UI keeps its own store, also another UI of the same browser
+         * window that is still open, e.g. one left behind by a crashed tab.
          */
         private void takeOverHandedOverStore(UI ui) {
-            String windowName = getWindowName(ui);
-            if (windowName == null || !isPreserveOnRefreshChain(ui)) {
+            int sourceUIId = ui.getInternals().getPreservedChainSourceUIId();
+            if (sourceUIId == -1) {
                 return;
             }
-            RouteBeanStore handedOver = routeStores.values().stream().filter(
-                    store -> isHandedOver(store.currentUI, ui, windowName))
-                    .findFirst().orElse(null);
+            RouteBeanStore handedOver = routeStores.remove(sourceUIId);
             if (handedOver == null) {
                 return;
             }
-            routeStores.remove(handedOver.currentUI.getUIId());
             RouteBeanStore ownStore = routeStores.remove(ui.getUIId());
             if (ownStore != null) {
                 // The handed over chain replaces the chain this UI had, so the
@@ -118,25 +107,6 @@ public class VaadinRouteScope extends AbstractScope {
             }
             handedOver.setUI(ui);
             routeStores.put(ui.getUIId(), handedOver);
-        }
-
-        private static boolean isHandedOver(UI previousUI, UI ui,
-                String windowName) {
-            return previousUI != ui && previousUI.isClosing()
-                    && windowName.equals(getWindowName(previousUI))
-                    && isPreserveOnRefreshChain(previousUI);
-        }
-
-        private static String getWindowName(UI ui) {
-            ExtendedClientDetails details = ui.getInternals()
-                    .getExtendedClientDetails();
-            return details.getWindowName();
-        }
-
-        private static boolean isPreserveOnRefreshChain(UI ui) {
-            NavigationListener listener = ComponentUtil.getData(ui,
-                    NavigationListener.class);
-            return listener != null && listener.isPreserveOnRefreshChain();
         }
 
         private void destroy() {
@@ -226,12 +196,6 @@ public class VaadinRouteScope extends AbstractScope {
         boolean hasNavigationOwner(RouteScopeOwner owner) {
             return owner == null || hasOwnerType(currentNavigationTarget, owner)
                     || layoutsContainsOwner(owner);
-        }
-
-        boolean isPreserveOnRefreshChain() {
-            return currentNavigationTarget != null
-                    && RouteUtil.isPreserveOnRefreshTarget(
-                            currentNavigationTarget, currentLayouts);
         }
 
         void storeOwner(String name, RouteScopeOwner owner) {
