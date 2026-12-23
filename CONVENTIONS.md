@@ -288,9 +288,10 @@ security policy without `unsafe-eval`, sends no JavaScript code over the wire
 at runtime, since the code ships in the frontend bundle, and keeps Java names
 off the wire. See `guidelines/wire-protocol.md`.
 
-Make a `@JsDefinition` interface public, also one that only Flow uses. A
-test that runs without a browser implements it to reproduce a call with
-`JsCall.invokeOn`, which needs a public interface. This applies to invoker
+Prefer a public `@JsDefinition` interface, also for one that only Flow uses.
+A browserless test can then implement it in any package to simulate the
+client-side behavior with `JsCall.invokeOn`. A package-private interface can
+only be simulated from its own package. This applies to invoker
 and snippet definitions alike: a `DomEventFilter` or `DomEventData` carries
 its call too.
 Mark an interface that is not application API "For internal use only. May be
