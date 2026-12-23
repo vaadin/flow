@@ -289,22 +289,73 @@ abstract class AbstractUpdateImports implements Runnable {
 
     /**
      * Finds which of the given modules of {@link JsDefinition} interfaces the
-     * imports of the application and its chunks register, as written by the
-     * last run of this task.
+     * imports of the application and of its app shell, and optionally of its
+     * chunks, register, as written by the last run of this task.
      *
      * @param frontendDirectory
      *            the frontend folder of the project, not <code>null</code>
      * @param paths
      *            the modules, by the path the generated files import them by,
      *            not <code>null</code>
+     * @param withChunks
+     *            whether a module that only a chunk of a lazy route registers
+     *            counts
      * @return those of the given modules that are registered
      */
     static Set<String> findRegisteredJsDefinitionModules(File frontendDirectory,
-            Collection<String> paths) {
+            Collection<String> paths, boolean withChunks) {
+        String content = readGeneratedImports(frontendDirectory, withChunks);
+        return paths.stream()
+                .filter(path -> content.indexOf(
+                        renderJsDefinitionModuleRegistration(path)) >= 0)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * Finds which of the given modules the imports of the application and of
+     * its app shell, and optionally of its chunks, import, as written by the
+     * last run of this task.
+     *
+     * @param frontendDirectory
+     *            the frontend folder of the project, not <code>null</code>
+     * @param paths
+     *            the modules, by the path the generated files import them by,
+     *            with the query a CSS import is made with, not
+     *            <code>null</code>
+     * @param withChunks
+     *            whether a module that only a chunk of a lazy route imports
+     *            counts
+     * @return those of the given modules that are imported
+     */
+    static Set<String> findImportedModules(File frontendDirectory,
+            Collection<String> paths, boolean withChunks) {
+        String content = readGeneratedImports(frontendDirectory, withChunks);
+        return paths.stream().filter(
+                path -> content.contains(String.format(IMPORT_TEMPLATE, path))
+                        || content.contains(" from '" + path + "';"))
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * Reads the imports that the application page loads - those of the
+     * application and of its app shell, and optionally of its chunks - as
+     * written by the last run of this task. A chunk is loaded only with the
+     * route it was generated for. A file that can not be read is left out.
+     */
+    private static String readGeneratedImports(File frontendDirectory,
+            boolean withChunks) {
         File imports = FrontendUtils.getFlowGeneratedImports(frontendDirectory);
-        List<File> files = new ArrayList<>(List.of(imports));
-        File[] chunks = new File(imports.getParentFile(), CHUNKS_FOLDER)
-                .listFiles();
+        // The page also loads the app shell imports, which hold the CSS of
+        // the app shell. The imports of exported web components are not
+        // loaded by the page, so they are left out.
+        List<File> files = new ArrayList<>(List.of(imports,
+                new File(
+                        FrontendUtils
+                                .getFrontendGeneratedFolder(frontendDirectory),
+                        FrontendUtils.APP_SHELL_IMPORTS_NAME)));
+        File[] chunks = withChunks
+                ? new File(imports.getParentFile(), CHUNKS_FOLDER).listFiles()
+                : null;
         if (chunks != null) {
             files.addAll(List.of(chunks));
         }
@@ -321,10 +372,7 @@ abstract class AbstractUpdateImports implements Runnable {
                         .debug("Could not read {}", file, e);
             }
         }
-        return paths.stream()
-                .filter(path -> content.indexOf(
-                        renderJsDefinitionModuleRegistration(path)) >= 0)
-                .collect(Collectors.toSet());
+        return content.toString();
     }
 
     protected void writeOutput(Map<File, List<String>> outputFiles) {
@@ -693,13 +741,19 @@ abstract class AbstractUpdateImports implements Runnable {
     protected abstract Logger getLogger();
 
     List<String> resolveModules(Collection<String> modules) {
-        return modules.stream()
-                .filter(module -> !module.startsWith(
-                        ApplicationConstants.CONTEXT_PROTOCOL_PREFIX)
-                        && !module.startsWith(
-                                ApplicationConstants.BASE_PROTOCOL_PREFIX))
-                .filter(module -> !UrlUtil.isExternal(module))
+        return modules.stream().filter(module -> !isLoadedAtRuntime(module))
                 .map(module -> resolveResource(module)).toList();
+    }
+
+    /**
+     * Whether the given module is left out of the generated imports because of
+     * its protocol, as the browser loads it from where it is when the page
+     * needs it.
+     */
+    static boolean isLoadedAtRuntime(String module) {
+        return module.startsWith(ApplicationConstants.CONTEXT_PROTOCOL_PREFIX)
+                || module.startsWith(ApplicationConstants.BASE_PROTOCOL_PREFIX)
+                || UrlUtil.isExternal(module);
     }
 
     private Collection<? extends String> resolveGeneratedModules(
