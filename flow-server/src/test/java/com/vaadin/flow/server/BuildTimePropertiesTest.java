@@ -189,9 +189,10 @@ class BuildTimePropertiesTest {
     void check_copyOnly_productionModeOnlyAtRuntime_differentRuntimeValue_throws() {
         Map<String, String> runtimeValues = Map.of(NAME, "off", PRODUCTION_MODE,
                 "true");
-        assertThrows(IllegalStateException.class,
-                () -> BuildTimeProperties.check(copyOnlyRules(),
-                        Map.of(NAME, "strict"), runtimeValues::get, true));
+        Map<String, RuntimeRule> rules = copyOnlyRules();
+        Map<String, String> buildInfo = Map.of(NAME, "strict");
+        assertThrows(IllegalStateException.class, () -> BuildTimeProperties
+                .check(rules, buildInfo, runtimeValues::get, true));
     }
 
     @ParameterizedTest

@@ -138,13 +138,17 @@ public final class BuildTimeProperties implements Serializable {
      *            what happens to a runtime value, not {@code null}
      * @param advice
      *            what to do instead of setting the property at runtime, used in
-     *            the messages, or {@code null} to use the default advice
+     *            the messages, not {@code null}
      */
     record RuntimeRule(RuntimeOverride override,
-            @Nullable String advice) implements Serializable {
+            String advice) implements Serializable {
 
+        /**
+         * Creates a rule whose messages advise to set the property in the build
+         * configuration.
+         */
         static RuntimeRule of(RuntimeOverride override) {
-            return new RuntimeRule(override, null);
+            return new RuntimeRule(override, DEFAULT_ADVICE);
         }
     }
 
@@ -323,8 +327,7 @@ public final class BuildTimeProperties implements Serializable {
         rules.forEach((name, rule) -> {
             String buildValue = buildInfo.get(name);
             String runtimeValue = runtimeValues.apply(name);
-            String advice = rule.advice() != null ? rule.advice()
-                    : DEFAULT_ADVICE;
+            String advice = rule.advice();
             if (runtimeValue == null) {
                 if (buildValue != null) {
                     result.put(name, buildValue);
