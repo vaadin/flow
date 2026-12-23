@@ -31,7 +31,7 @@ import org.atmosphere.cpr.AtmosphereFramework;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.vaadin.flow.server.VaadinServlet;
+import com.vaadin.flow.internal.VaadinServletRegistrationUtil;
 
 /**
  * Initializer class for JSR 356 websockets.
@@ -253,26 +253,8 @@ public class JSR356WebsocketInitializer implements ServletContextListener {
      */
     protected boolean isVaadinServlet(ServletRegistration servletRegistration,
             ServletContext servletContext) {
-        try {
-            String servletClassName = servletRegistration.getClassName();
-            // Must use servletContext class loader to load servlet class to
-            // work correctly in an OSGi environment (#1311)
-            Class<?> servletClass = servletContext.getClassLoader()
-                    .loadClass(servletClassName);
-            return VaadinServlet.class.isAssignableFrom(servletClass);
-        } catch (Exception e) {
-            // If the servlet class cannot be loaded or checked, it is not a
-            // Vaadin servlet we should initialize Atmosphere for. The OSGi
-            // class loading issue that previously required assuming everything
-            // is a VaadinServlet was fixed by using the servlet context class
-            // loader above (#1311). Assuming true here caused Atmosphere to be
-            // initialized for non-Vaadin servlets, e.g. on Liberty (#14889).
-            getLogger().debug(
-                    "Could not determine whether {} is a Vaadin servlet, "
-                            + "assuming it is not",
-                    servletRegistration.getName(), e);
-            return false;
-        }
+        return VaadinServletRegistrationUtil
+                .isVaadinServlet(servletRegistration, servletContext);
     }
 
     private static final Logger getLogger() {
