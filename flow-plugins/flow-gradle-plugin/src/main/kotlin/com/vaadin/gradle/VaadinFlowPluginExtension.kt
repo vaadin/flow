@@ -19,6 +19,7 @@ import java.io.File
 import java.io.Serializable
 import javax.inject.Inject
 import com.vaadin.flow.internal.StringUtil
+import com.vaadin.flow.server.BuildTimeProperties
 import com.vaadin.flow.server.Constants
 import com.vaadin.flow.server.InitParameters
 import com.vaadin.flow.server.frontend.FrontendTools
@@ -164,6 +165,9 @@ public abstract class VaadinFlowPluginExtension @Inject constructor(private val 
      * Example: "/usr/local/custom-node" or "C:\custom\node"
      *
      * Defaults to null (use default node resolution).
+     *
+     * Responds to the `-Pvaadin.node.folder` and `-Dvaadin.node.folder`
+     * properties.
      */
     public abstract val nodeFolder: Property<String>
 
@@ -349,6 +353,13 @@ public abstract class VaadinFlowPluginExtension @Inject constructor(private val 
      * Whether to exclude Vaadin web component npm packages in packages.json
      */
     public abstract val npmExcludeWebComponents: Property<Boolean>
+
+    /**
+     * Whether npm packages may be declared with an exotic version, such as a
+     * tarball URL or a git repository, rather than a registry version or a
+     * local path. Defaults to `false`.
+     */
+    public abstract val npmAllowExoticVersions: Property<Boolean>
 
     /**
      * Whether to ignore node/npm tool version checks or not. Defaults to
@@ -541,9 +552,13 @@ public class PluginEffectiveConfiguration(
         extension.requireHomeNodeExec
             .convention(false)
 
-    public val nodeFolder: Property<String> =
+    public val nodeFolder: Provider<String> =
         extension.nodeFolder
             .convention(null as String?)
+            .overrideWithSystemProperty(
+                project,
+                "vaadin.${InitParameters.NODE_FOLDER}"
+            )
 
     public val eagerServerLoad: Provider<Boolean> = extension.eagerServerLoad
         .convention(false)
@@ -625,7 +640,7 @@ public class PluginEffectiveConfiguration(
 
     public val ciBuild: Provider<Boolean> = extension.ciBuild
         .convention(false)
-        .overrideWithSystemPropertyFlag(project, InitParameters.CI_BUILD)
+        .overrideWithSystemPropertyFlag(project, BuildTimeProperties.CI_BUILD)
 
     public val skipDevBundleBuild: Property<Boolean> =
         extension.skipDevBundleBuild
@@ -636,7 +651,7 @@ public class PluginEffectiveConfiguration(
             .convention(false)
             .overrideWithSystemPropertyFlag(
                 project,
-                InitParameters.FORCE_PRODUCTION_BUILD
+                BuildTimeProperties.FORCE_PRODUCTION_BUILD
             )
 
     public val alwaysExecutePrepareFrontend: Property<Boolean> =
@@ -691,11 +706,14 @@ public class PluginEffectiveConfiguration(
     public val npmExcludeWebComponents: Provider<Boolean> = extension
         .npmExcludeWebComponents.convention(false)
 
+    public val npmAllowExoticVersions: Provider<Boolean> = extension
+        .npmAllowExoticVersions.convention(false)
+
     public val commercialWithBanner: Provider<Boolean> =
         extension.commercialWithBanner.convention(false)
             .overrideWithSystemPropertyFlag(
                 project,
-                "vaadin.${InitParameters.COMMERCIAL_WITH_BANNER}"
+                "vaadin.${BuildTimeProperties.COMMERCIAL_WITH_BANNER}"
             )
 
     public val toolsSettings: Provider<FrontendToolsSettings> = npmFolder.map {
@@ -783,7 +801,8 @@ public class PluginEffectiveConfiguration(
             "reactEnable=${reactEnable.get()}," +
             "cleanFrontendFiles=${cleanFrontendFiles.get()}," +
             "frontendExtraFileExtensions=${frontendExtraFileExtensions.get()}," +
-            "npmExcludeWebComponents=${npmExcludeWebComponents.get()}" +
+            "npmExcludeWebComponents=${npmExcludeWebComponents.get()}," +
+            "npmAllowExoticVersions=${npmAllowExoticVersions.get()}," +
             "commercialWithBanner=${commercialWithBanner.get()}" +
             ")"
 

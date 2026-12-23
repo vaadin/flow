@@ -1,4 +1,6 @@
 import { expect } from '@open-wc/testing';
+import sinon from 'sinon';
+import { Console } from '../../../../../main/frontend/internal/client/Console';
 import { UIState } from '../../../../../main/frontend/internal/client/UILifecycle';
 import { ExecuteJavaScriptProcessor } from '../../../../../main/frontend/internal/client/flow/ExecuteJavaScriptProcessor';
 import { ExistingElementMap } from '../../../../../main/frontend/internal/client/ExistingElementMap';
@@ -162,7 +164,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       run(['Hello', element, greeting]);
 
       expect(calls).to.have.lengthOf(1);
-      expect(calls[0].thisArg).to.equal(element);
+      expect(calls[0].thisArg).to.eql(element);
       expect(calls[0].args).to.eql(['Hello']);
     });
 
@@ -170,7 +172,9 @@ describe('ExecuteJavaScriptProcessor', () => {
       // What a page without unsafe-eval allows: both the call and its function
       // argument come from the bundle, so neither Function nor eval is needed
       const SNIPPET = 'c'.repeat(64);
+      let target: { text?: string } | undefined;
       registerDefinition(GREETING, function (this: unknown, greeter: unknown) {
+        target = this as { text?: string };
         (greeter as (this: unknown, name: string) => void).call(this, 'World');
       });
       const vaadinFlow = (window as DefinitionWindow).Vaadin!.Flow as Record<string, unknown>;
@@ -192,7 +196,7 @@ describe('ExecuteJavaScriptProcessor', () => {
         compiled.push(code);
         throw new EvalError('Refused to evaluate a string');
       };
-      const element: { tagName: string; text?: string } = { tagName: 'div' };
+      const element = { tagName: 'div' };
       try {
         run([{ '@v-fn': { id: SNIPPET, captures: ['Hello'] } }, element, greeting]);
       } finally {
@@ -202,7 +206,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       }
 
       expect(compiled).to.eql([]);
-      expect(element.text).to.equal('Hello World');
+      expect(target?.text).to.equal('Hello World');
     });
 
     it('runs a call that has nothing to run on without a this', () => {
@@ -230,6 +234,83 @@ describe('ExecuteJavaScriptProcessor', () => {
       await Promise.resolve();
 
       expect(resolved).to.eql(['answer']);
+    });
+
+    describe('an error in the function', () => {
+      let reported: unknown[];
+      let logged: unknown[];
+
+      beforeEach(() => {
+        reported = [];
+        logged = [];
+        sinon.stub(Console, 'reportStacktrace').callsFake((exception: unknown) => reported.push(exception));
+        sinon.stub(Console, 'error').callsFake((message: unknown) => logged.push(message));
+      });
+
+      afterEach(() => {
+        sinon.restore();
+      });
+
+      async function settle(): Promise<void> {
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+
+      const throwing = (error: Error) => (): never => {
+        throw error;
+      };
+      const rejecting = (error: Error) => async () => Promise.reject(error);
+
+      [throwing, rejecting].forEach((definition) => {
+        it(`is reported when ${definition === throwing ? 'thrown' : 'rejected'} and the call is not subscribed to`, async () => {
+          const error = new Error('boom');
+          registerDefinition(GREETING, definition(error), 'ErrorJs.throwError');
+
+          run([{ tagName: 'div' }, greeting]);
+          await settle();
+
+          expect(reported).to.eql([error]);
+          expect(logged).to.eql([
+            'Exception is thrown while running ErrorJs.throwError. Stacktrace will be dumped separately.'
+          ]);
+        });
+      });
+
+      function runSubscribed(definition: DefinitionFunction): { resolved: unknown[]; errors: unknown[] } {
+        registerDefinition(VALUE, definition, 'ErrorJs.value');
+        const resolved: unknown[] = [];
+        const errors: unknown[] = [];
+        run([
+          { tagName: 'div' },
+          (returned: unknown) => resolved.push(returned),
+          (e: unknown) => errors.push(e),
+          value
+        ]);
+        return { resolved, errors };
+      }
+
+      it('is reported and sent to the error channel when thrown and the call is subscribed to', async () => {
+        const error = new Error('boom');
+        const { resolved, errors } = runSubscribed(throwing(error));
+        await settle();
+
+        expect(reported).to.eql([error]);
+        expect(logged).to.have.lengthOf(1);
+        expect(resolved).to.eql([]);
+        expect(errors).to.eql(['Error: boom']);
+      });
+
+      it('is only sent to the error channel when rejected and the call is subscribed to', async () => {
+        // The server may expect the rejection, as for a denied permission,
+        // and executeJs(String) does not log it either
+        const { resolved, errors } = runSubscribed(rejecting(new Error('boom')));
+        await settle();
+
+        expect(errors).to.eql(['Error: boom']);
+        expect(resolved).to.eql([]);
+        expect(reported).to.eql([]);
+        expect(logged).to.eql([]);
+      });
     });
 
     it('does not run a call whose parameters do not match the function', () => {
@@ -285,7 +366,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       run(['greet', 'Alice', 'Bob', element, { f: GREETING, n: 3 }]);
 
       expect(calls).to.have.lengthOf(1);
-      expect(calls[0].thisArg).to.equal(element);
+      expect(calls[0].thisArg).to.eql(element);
       expect(calls[0].args).to.eql(['greet', ['Alice', 'Bob']]);
     });
 
@@ -339,7 +420,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       run(['greet', 'Alice', 'Bob', element, { f: GREETING, n: 3 }]);
 
       expect(calls).to.have.lengthOf(1);
-      expect(calls[0].thisArg).to.equal(element);
+      expect(calls[0].thisArg).to.eql(element);
       expect(calls[0].args).to.eql(['greet', ['Alice', 'Bob']]);
     });
 

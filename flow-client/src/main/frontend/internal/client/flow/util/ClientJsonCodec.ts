@@ -26,7 +26,7 @@
 
 import type { StateNode } from '../StateNode';
 import type { StateTree } from '../StateTree';
-import { describeMissingFunction, findDeclaredSnippet } from './DeclaredJavaScript';
+import { compileSnippetSource, describeMissingFunction, findDeclaredSnippet } from './DeclaredJavaScript';
 
 type JsFunction = (...args: unknown[]) => unknown;
 
@@ -124,17 +124,26 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * Returns a native JS object that can store decoded values including DOM
  * elements.
  *
- * Mirrors the Java, which writes each decoded value back into the incoming
- * object and returns that same instance; a caller holding a reference to the
- * input observes the decoded values in place.
+ * The server prefixes every key of user data that starts with `@` with another
+ * `@` so that it cannot be confused with an internal data type, and one `@` is
+ * removed here from every key that starts with two of them. The decoded values
+ * go into a new object rather than the incoming one, so that decoding the same
+ * JSON again, as a deferred invocation does, removes the prefix only once.
  *
  * Private in Java; covered through the public `decodeWithTypeInfo` surface.
  */
 function decodeObjectWithTypeInfo(tree: StateTree, jsonObject: Record<string, unknown>): Record<string, unknown> {
+  const decoded: Record<string, unknown> = {};
   for (const key of Object.keys(jsonObject)) {
-    jsonObject[key] = decodeWithTypeInfo(tree, jsonObject[key]);
+    // Defined rather than assigned so that a `__proto__` key stays a property
+    Object.defineProperty(decoded, key.startsWith('@@') ? key.substring(1) : key, {
+      value: decodeWithTypeInfo(tree, jsonObject[key]),
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
   }
-  return jsonObject;
+  return decoded;
 }
 
 /**
@@ -158,7 +167,7 @@ function decodeArrayWithTypeInfo(tree: StateTree, jsonArray: unknown[]): unknown
  * to the error channel of an invocation that calls the value, or only to the
  * console when, for instance, an event listener calls it.
  */
-function evaluateDeclaredSnippet(functionId: string, captures: unknown[]): unknown {
+export function evaluateDeclaredSnippet(functionId: string, captures: unknown[]): unknown {
   const snippet = findDeclaredSnippet(functionId);
   if (snippet === undefined) {
     const message = describeMissingFunction(functionId);
@@ -184,6 +193,16 @@ function decodeJsFunction(tree: StateTree, fnObject: Record<string, unknown>, or
       throw new Error(`@v-fn 'id' must be a string in ${originalJson}`);
     }
     return evaluateDeclaredSnippet(id, captures);
+  }
+
+  // A declared function that the bundle lacks is sent as the source of the
+  // function the bundle would register for it
+  const source = fnObject.src;
+  if (source !== undefined) {
+    if (typeof source !== 'string') {
+      throw new Error(`@v-fn 'src' must be a string in ${originalJson}`);
+    }
+    return compileSnippetSource(source)(...captures);
   }
 
   const body = fnObject.body;
@@ -214,8 +233,44 @@ function decodeJsFunction(tree: StateTree, fnObject: Record<string, unknown>, or
   paramsAndCode.push(body);
 
   // Manifests a server-sent JS function, mirroring the Java NativeFunction.
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the string JsFunction.of, remove with it
   const fn = new Function(...paramsAndCode) as JsFunction;
   return applyCaptures(fn, captures);
+}
+
+/**
+ * Returns a copy of the value where each `@v-node` reference to a state node
+ * that is not in the tree is replaced by null.
+ */
+function copyWithoutRemovedNodes(tree: StateTree, value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => copyWithoutRemovedNodes(tree, item));
+  }
+  if (!isPlainObject(value)) {
+    return value;
+  }
+  const nodeId = value['@v-node'];
+  if (typeof nodeId === 'number' && tree.getNode(nodeId) === null) {
+    return null;
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyWithoutRemovedNodes(tree, item)]));
+}
+
+/**
+ * Decodes a copy of a value encoded on the server, like
+ * {@link decodeWithTypeInfo}, with two differences:
+ * - A reference to a state node that is not in the tree decodes to null. It
+ *   does not throw.
+ * - The given value is not changed. Use this for a value that is decoded more
+ *   than once, for example the captures of an event listener, which are
+ *   decoded for every event.
+ *
+ * @param tree - the state tree to use for resolving nodes and elements
+ * @param json - the JSON value to decode
+ * @returns the decoded value
+ */
+export function decodeCopyWithTypeInfo(tree: StateTree, json: unknown): unknown {
+  return decodeWithTypeInfo(tree, copyWithoutRemovedNodes(tree, json));
 }
 
 /**

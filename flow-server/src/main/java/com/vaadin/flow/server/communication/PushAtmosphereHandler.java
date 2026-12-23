@@ -18,6 +18,7 @@ package com.vaadin.flow.server.communication;
 import java.io.IOException;
 import java.io.Serializable;
 
+import org.atmosphere.cpr.ApplicationConfig;
 import org.atmosphere.cpr.AtmosphereRequest;
 import org.atmosphere.cpr.AtmosphereResource;
 import org.atmosphere.cpr.AtmosphereResourceEvent;
@@ -51,7 +52,13 @@ public class PushAtmosphereHandler extends AbstractReflectorAtmosphereHandler
     @Override
     public void onStateChange(AtmosphereResourceEvent event)
             throws IOException {
-        super.onStateChange(event);
+        // Flow never sets a message to write on close, so any message on a
+        // closing event is a broadcast that is being written concurrently to
+        // the same socket. Writing it again collides with that write (Tomcat:
+        // "TEXT_FULL_WRITING") and the client is gone anyway.
+        if (!event.isCancelled() && !event.isClosedByClient()) {
+            super.onStateChange(event);
+        }
         if (pushHandler == null) {
             getLogger().warn(
                     "AtmosphereHandler.onStateChange called before PushHandler has been set. This should really not happen");
@@ -73,11 +80,46 @@ public class PushAtmosphereHandler extends AbstractReflectorAtmosphereHandler
 
         AtmosphereRequest req = resource.getRequest();
 
+        if (!isPushPath(resource)) {
+            getLogger().debug(
+                    "Closing WebSocket connection opened at {} instead of the push path",
+                    req.getRequestURI());
+            try {
+                resource.close();
+            } catch (IOException e) {
+                getLogger().debug("Failed to close WebSocket connection", e);
+            }
+            return;
+        }
+
         if (req.getMethod().equalsIgnoreCase("GET")) {
             onConnect(resource);
         } else if (req.getMethod().equalsIgnoreCase("POST")) {
             onMessage(resource);
         }
+    }
+
+    /**
+     * Checks whether a WebSocket connection was opened at the push path itself.
+     * Atmosphere can also register its WebSocket endpoint for paths below the
+     * push path, but the push client never connects to those. When the push
+     * path is configured as the JSR 356 mapping path, Atmosphere passes the
+     * path below it as the path info of a WebSocket request, which is
+     * {@code null}, empty or {@code /} for the push path itself.
+     *
+     * @param resource
+     *            the resource to check
+     * @return {@code false} if the resource is a WebSocket connection opened
+     *         below the configured push path, {@code true} otherwise
+     */
+    private static boolean isPushPath(AtmosphereResource resource) {
+        if (resource.transport() != AtmosphereResource.TRANSPORT.WEBSOCKET
+                || resource.getAtmosphereConfig().getInitParameter(
+                        ApplicationConfig.JSR356_MAPPING_PATH) == null) {
+            return true;
+        }
+        String pathInfo = resource.getRequest().getPathInfo();
+        return pathInfo == null || pathInfo.isEmpty() || pathInfo.equals("/");
     }
 
     /**
@@ -120,10 +162,32 @@ public class PushAtmosphereHandler extends AbstractReflectorAtmosphereHandler
                     && throwable.getMessage() != null && throwable.getMessage()
                             .contains("Connection remotely closed")) {
                 getLogger().debug("Push connection remotely closed", throwable);
+            } else if (isWebSocketWriteRejectedAfterFailedWrite(event,
+                    throwable)) {
+                getLogger().debug(
+                        "Push connection lost while a message was being written",
+                        throwable);
             } else {
                 getLogger().error("Exception in push connection", throwable);
             }
             pushHandler.connectionLost(event);
+        }
+
+        /**
+         * Checks whether the websocket container rejected a write because an
+         * earlier complete message write on the connection never finished.
+         * Tomcat keeps the endpoint in the {@code TEXT_FULL_WRITING} (or
+         * {@code BINARY_FULL_WRITING}) state after a write fails, for instance
+         * because the client went away, and rejects every further write on that
+         * connection with this {@link IllegalStateException}.
+         */
+        private boolean isWebSocketWriteRejectedAfterFailedWrite(
+                AtmosphereResourceEvent event, Throwable throwable) {
+            return throwable instanceof IllegalStateException
+                    && throwable.getMessage() != null
+                    && throwable.getMessage().contains("_FULL_WRITING]")
+                    && event.getResource() != null && event.getResource()
+                            .transport() == AtmosphereResource.TRANSPORT.WEBSOCKET;
         }
     }
 }

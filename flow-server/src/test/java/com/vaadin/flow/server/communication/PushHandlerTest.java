@@ -15,11 +15,14 @@
  */
 package com.vaadin.flow.server.communication;
 
+import jakarta.servlet.http.HttpSession;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,13 +36,18 @@ import org.atmosphere.cpr.AtmosphereResource.TRANSPORT;
 import org.atmosphere.cpr.AtmosphereResourceEvent;
 import org.atmosphere.cpr.AtmosphereResourceImpl;
 import org.atmosphere.cpr.AtmosphereResponse;
+import org.atmosphere.cpr.Broadcaster;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.di.Instantiator;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.BrowserLiveReload;
 import com.vaadin.flow.internal.BrowserLiveReloadAccessor;
+import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.MessageDigestUtil;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.MockVaadinSession;
@@ -51,6 +59,7 @@ import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.VaadinSession;
+import com.vaadin.flow.server.communication.AtmospherePushConnection.PushMessage;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.shared.ApplicationConstants;
 import com.vaadin.flow.shared.communication.PushMode;
@@ -67,6 +76,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.anyLong;
 import static org.mockito.Mockito.atLeastOnce;
@@ -149,8 +159,73 @@ class PushHandlerTest {
     }
 
     @Test
-    void callWithUi_handlingFails_requestEndedEventReportsFailure()
+    void onMessage_clientAsksToResynchronize_fullStateIsPushedWithResyncFlag()
             throws Exception {
+        AtomicReference<UI> currentUi = new AtomicReference<>();
+        AtomicReference<VaadinSession> currentSession = new AtomicReference<>();
+        MockVaadinServletService service = new MockVaadinServletService() {
+            @Override
+            public VaadinSession findVaadinSession(VaadinRequest request) {
+                VaadinSession session = currentSession.get();
+                VaadinSession.setCurrent(session);
+                return session;
+            }
+
+            @Override
+            public UI findUI(VaadinRequest request) {
+                UI ui = currentUi.get();
+                UI.setCurrent(ui);
+                return ui;
+            }
+        };
+        MockVaadinSession session = new MockVaadinSession(service);
+        currentSession.set(session);
+
+        AtmosphereResource resource = mock(AtmosphereResource.class);
+        AtmosphereRequest request = mock(AtmosphereRequest.class);
+        HttpSession httpSession = mock(HttpSession.class);
+        when(httpSession.getAttributeNames())
+                .thenReturn(Collections.emptyEnumeration());
+        when(request.getSession(true)).thenReturn(httpSession);
+        Broadcaster broadcaster = mock(Broadcaster.class);
+        when(resource.getRequest()).thenReturn(request);
+        when(resource.getBroadcaster()).thenReturn(broadcaster);
+        when(resource.uuid()).thenReturn("1");
+        when(resource.transport()).thenReturn(TRANSPORT.WEBSOCKET);
+
+        session.runWithLock(() -> {
+            UI ui = new MockUI(session);
+            currentUi.set(ui);
+            ui.getPushConfiguration().setPushMode(PushMode.AUTOMATIC);
+            AtmospherePushConnection pushConnection = new AtmospherePushConnection(
+                    ui);
+            pushConnection.connect(resource);
+            ui.getInternals().setPushConnection(pushConnection);
+
+            String message = "{\"csrfToken\":\"" + ui.getCsrfToken()
+                    + "\",\"rpc\":[],\"syncId\":0,\"clientId\":0,\""
+                    + ApplicationConstants.RESYNCHRONIZE_ID + "\":true}";
+            when(request.getReader())
+                    .thenReturn(reader(message.length() + "|" + message));
+            return null;
+        });
+
+        new PushHandler(service).onMessage(resource);
+
+        // Without the resync flag the client ignores the response while it
+        // waits for the resync, and the UI stops updating.
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(broadcaster).broadcast(captor.capture(), eq(resource));
+        String pushed = ((PushMessage) captor.getValue()).message;
+        assertTrue(pushed.contains(
+                "\"" + ApplicationConstants.RESYNCHRONIZE_ID + "\":true"),
+                pushed);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void callWithUi_handlingFails_requestEndedEventReportsFailureWithoutCurrentUI(
+            boolean unlockFails) throws Exception {
         AtomicReference<UI> currentUi = new AtomicReference<>();
         AtomicReference<VaadinSession> currentSession = new AtomicReference<>();
         MockVaadinServletService service = new MockVaadinServletService() {
@@ -166,12 +241,24 @@ class PushHandlerTest {
                 return currentUi.get();
             }
         };
-        MockVaadinSession session = new MockVaadinSession(service);
+        AtomicBoolean failUnlock = new AtomicBoolean();
+        MockVaadinSession session = new MockVaadinSession(service) {
+            @Override
+            public void unlock() {
+                super.unlock();
+                if (failUnlock.get()) {
+                    // An unlock failure is logged, not thrown
+                    throw new IllegalStateException("unlock");
+                }
+            }
+        };
         currentSession.set(session);
         session.runWithLock(() -> {
             currentUi.set(new MockUI(session));
             return null;
         });
+        // A websocket message thread starts without current instances
+        CurrentInstance.clearAll();
         AtmosphereResource resource = mockWebsocketResource("1");
         Map<String, Object> attributes = new HashMap<>();
         AtmosphereRequest request = resource.getRequest();
@@ -181,8 +268,13 @@ class PushHandlerTest {
                 i.getArgument(1))).when(request)
                 .setAttribute(anyString(), any());
         List<RequestEndedEvent> ended = new ArrayList<>();
-        service.getEventBus().addListener(RequestEndedEvent.class, ended::add);
+        AtomicReference<UI> currentInListener = new AtomicReference<>();
+        service.getEventBus().addListener(RequestEndedEvent.class, event -> {
+            ended.add(event);
+            currentInListener.set(UI.getCurrent());
+        });
         IllegalStateException failure = new IllegalStateException("BOOM");
+        failUnlock.set(unlockFails);
 
         new PushHandler(service).callWithUi(resource, (r, ui) -> {
             throw failure;
@@ -191,6 +283,8 @@ class PushHandlerTest {
         assertEquals(1, ended.size());
         assertSame(failure, ended.get(0).getFailure().orElseThrow());
         assertTrue(ended.get(0).getResponse().isEmpty());
+        // The UI found under the lock is not current after the unlock
+        assertNull(currentInListener.get());
     }
 
     @Test
@@ -636,7 +730,7 @@ class PushHandlerTest {
 
             assertNull(VaadinSession.getCurrent());
         } finally {
-            VaadinSession.setCurrent(null);
+            CurrentInstance.clearAll();
         }
     }
 
@@ -646,8 +740,10 @@ class PushHandlerTest {
         try {
             mockConnectionLost(new MockVaadinSession(), true);
             assertNotNull(VaadinSession.getCurrent());
+            // The UI found under the lock is not current after the unlock
+            assertNull(UI.getCurrent());
         } finally {
-            VaadinSession.setCurrent(null);
+            CurrentInstance.clearAll();
         }
     }
 
@@ -872,7 +968,8 @@ class PushHandlerTest {
 
             @Override
             public UI findUI(VaadinRequest request) {
-                return null;
+                // Sets the UI as current, like the real findUI
+                return new MockUI(session);
             }
         };
         setProductionMode(service, false);

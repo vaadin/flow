@@ -33,6 +33,7 @@ import org.junit.Test;
 
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.shared.Registration;
+import com.vaadin.tests.util.TestUtil;
 
 public class VaadinServiceEventBusTest {
 
@@ -176,7 +177,7 @@ public class VaadinServiceEventBusTest {
         List<String> calls = new ArrayList<>();
         Exception checked = new Exception("checked");
         eventBus.addListener(TestEvent.class, event -> {
-            sneakyThrow(checked);
+            TestUtil.sneakyThrow(checked);
         });
         eventBus.addListener(TestEvent.class, event -> calls.add("second"));
 
@@ -185,12 +186,6 @@ public class VaadinServiceEventBusTest {
 
         Assert.assertEquals(List.of(checked), errors);
         Assert.assertEquals(List.of("second"), calls);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <E extends Throwable> void sneakyThrow(Throwable throwable)
-            throws E {
-        throw (E) throwable;
     }
 
     @Test

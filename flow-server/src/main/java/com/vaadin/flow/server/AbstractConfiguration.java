@@ -209,7 +209,9 @@ public interface AbstractConfiguration extends Serializable {
      * Only available in development mode.
      * <p>
      * For Maven this is typically {@code target/classes/} and for Gradle -
-     * {@code build/resources/main/}.
+     * {@code build/resources/main/}. When the build folder is not configured,
+     * as in a Gradle project before the Vaadin plugin has written its build
+     * info file, the Gradle resources folder is found from the classpath.
      *
      * @return the folder inside build folder where resources are placed, or
      *         {@code null} if the project folder is unknown.
@@ -226,10 +228,16 @@ public interface AbstractConfiguration extends Serializable {
         if (gradleOutputResources.exists()) {
             // Gradle
             return gradleOutputResources;
-        } else {
-            // Maven
-            return new File(buildFolder, "classes/");
         }
+        // Gradle without the build info file, which is what names the build
+        // folder: read it from the classpath instead of assuming target/
+        File gradleResourcesFromClasspath = FileIOUtils
+                .getGradleResourceFolderFromClasspath();
+        if (gradleResourcesFromClasspath != null) {
+            return gradleResourcesFromClasspath;
+        }
+        // Maven
+        return new File(buildFolder, "classes/");
     }
 
     /**
@@ -268,12 +276,23 @@ public interface AbstractConfiguration extends Serializable {
             return path.toAbsolutePath().toFile();
         } else {
             throw new IllegalStateException(String.format(
-                    "Failed to determine project directory for dev mode. "
-                            + "Directory '%s' does not look like a Maven or "
-                            + "Gradle project. Ensure that you have run the "
-                            + "prepare-frontend Maven goal, which generates "
-                            + "'flow-build-info.json', prior to deploying your "
-                            + "application",
+                    """
+                            Failed to determine project directory for dev mode. Directory '%s' does not look like a Maven or Gradle project.
+
+                            If you run a packaged application, such as a WAR or an executable JAR,
+                            it was packaged without the Vaadin production build.
+                            Without that build, Vaadin runs in development mode.
+
+                            To run the production build when packaging:
+
+                            Maven: add the 'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'
+                            Gradle: apply the 'com.vaadin' plugin and build with '-Pvaadin.productionMode=true'
+
+                            See https://vaadin.com/docs/latest/flow/production/production-build for more details.
+
+                            If you want development mode, run the application from its project instead,
+                            for example from the IDE or with 'mvn spring-boot:run', 'mvn jetty:run' or 'gradle bootRun'.
+                            """,
                     path.toString()));
         }
     }

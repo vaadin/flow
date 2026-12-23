@@ -15,23 +15,37 @@
  */
 package com.vaadin.flow.js;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Pattern;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.node.ArrayNode;
 
 import com.vaadin.flow.dom.Element;
+import com.vaadin.flow.internal.ConstantPoolKey;
+import com.vaadin.flow.internal.JacksonCodec;
+import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.JsStringFallbacks;
+import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
 import com.vaadin.flow.internal.StringUtil;
+import com.vaadin.flow.js.internal.JsDefinitionImports;
+import com.vaadin.flow.js.internal.JsIdentifiers;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 
 /**
@@ -40,11 +54,13 @@ import com.vaadin.flow.js.internal.JsWithExecutionContext;
  * <p>
  * The call is what is scheduled, and what a driver of the client side that can
  * not run JavaScript sees in the pending invocation queue. A browser is sent
- * less than this: the identifier of the function to run and the arguments,
- * never the JavaScript itself, which it looks up in the bundle, and never the
- * interface or the method, which stay on the server. Such a driver can dispatch
- * on the interface and the method, or hand the call to an implementation of the
- * same interface with {@link #invokeOn(Object)} and let Java dispatch it:
+ * less than this: the identifier of the function to run and the arguments. It
+ * looks the JavaScript up in the bundle, and only when the bundle lacks it may
+ * the JavaScript be sent instead, as described for {@link JsDefinition}. The
+ * interface and the method always stay on the server. Such a driver can
+ * dispatch on the interface and the method, or hand the call to an
+ * implementation of the same interface with {@link #invokeOn(Object)} and let
+ * Java dispatch it:
  *
  * <pre>
  * if (call.definitionType() == FocusJs.class) {
@@ -72,40 +88,13 @@ public record JsCall(Class<?> definitionType, String methodName,
         List<Object> arguments) implements Serializable {
 
     /**
-     * What a JavaScript identifier is made of. Unicode escapes, which an
-     * identifier may also contain, are left out: nothing written in Java needs
-     * them.
-     */
-    private static final Pattern IDENTIFIER = Pattern.compile(
-            "[\\p{L}\\p{Nl}_$][\\p{L}\\p{Nl}\\p{Mn}\\p{Mc}\\p{Nd}\\p{Pc}$]*");
-
-    /**
-     * What a captured argument is named in the generated function, which a
-     * parameter of the inner function would hide.
-     */
-    private static final Pattern CAPTURE_NAME = Pattern.compile("\\$\\d+");
-
-    /**
-     * The words that can not name a parameter of a function in a module, which
-     * is what the generated file is, as it runs in strict mode.
-     */
-    private static final Set<String> RESERVED_WORDS = Set.of("arguments",
-            "await", "break", "case", "catch", "class", "const", "continue",
-            "debugger", "default", "delete", "do", "else", "enum", "eval",
-            "export", "extends", "false", "finally", "for", "function", "if",
-            "implements", "import", "in", "instanceof", "interface", "let",
-            "new", "null", "package", "private", "protected", "public",
-            "return", "static", "super", "switch", "this", "throw", "true",
-            "try", "typeof", "var", "void", "while", "with", "yield");
-
-    /**
      * The methods of each JavaScript definition, each with the identifier of
      * the function it declares and the names a snippet is called with. Cached
      * since a call is resolved several times when it is sent, and resolving it
      * otherwise copies the methods of the interface, hashes the declared
      * JavaScript and checks the declared names every time. Keyed by any class,
-     * since a JavaScript definition is marked by an annotation rather than by a
-     * common supertype.
+     * since a JavaScript definition extends one of two marker interfaces rather
+     * than a common supertype.
      */
     private static final ReflectionCache<Object, List<DeclaredMethod>> declaredMethods = new ReflectionCache<>(
             JsCall::collectDeclaredMethods);
@@ -117,7 +106,7 @@ public record JsCall(Class<?> definitionType, String methodName,
      * declares none.
      */
     private record DeclaredMethod(Method method, @Nullable String functionId,
-            List<String> calledWithNames) {
+            List<String> functionParameterNames) {
     }
 
     /**
@@ -176,29 +165,44 @@ public record JsCall(Class<?> definitionType, String methodName,
      * {@link JsSnippet}, the generated function is not run by the call but
      * evaluated later by what the snippet is passed to, and it is generated
      * differently: it is not <code>async</code>, and it wraps the expression in
-     * a function taking the {@link JsCalledWith} parameters. What sets it apart
-     * is hashed with the JavaScript, so a snippet and a call that declare the
-     * same JavaScript are different functions, and so are two snippets called
-     * with different parameters. A method annotated with
+     * a function taking the {@link JsFunctionParameterNames} parameters. What
+     * sets it apart is hashed with the JavaScript, so a snippet and a call that
+     * declare the same JavaScript are different functions, and so are two
+     * snippets called with different parameters. A method annotated with
      * {@link JsWithExecutionContext} is generated with the execution context as
-     * a leading parameter, and is told apart the same way.
+     * a leading parameter, and is told apart the same way. The
+     * {@link JsDefinitionImport imports} of the interface that declares the
+     * method are hashed with it too, so the same JavaScript with other imports
+     * is another function.
      *
      * @param method
-     *            a method annotated with {@link JsExpression}, not
-     *            <code>null</code>
+     *            a method that {@link #declaredExpression(Method) declares
+     *            JavaScript}, not <code>null</code>
      * @return the function identifier, not <code>null</code>
      * @throws IllegalArgumentException
-     *             if the method is not annotated with {@link JsExpression}, or
-     *             declares parameter names that can not be generated
+     *             if the method declares no JavaScript, or declares parameter
+     *             names that can not be generated
      */
     public static String functionId(Method method) {
-        JsExpression annotation = method.getAnnotation(JsExpression.class);
-        if (annotation == null) {
+        String functionId = functionIdWithoutImports(method);
+        String imports = JsDefinitionImports.describe(
+                JsDefinitionImports.collect(method.getDeclaringClass()));
+        if (imports.isEmpty()) {
+            return functionId;
+        }
+        // Nothing else is hashed from what starts with "imports", and the
+        // identifier it ends with tells apart the kinds of function
+        return StringUtil.getHash("imports" + imports + ":" + functionId,
+                StandardCharsets.UTF_8);
+    }
+
+    private static String functionIdWithoutImports(Method method) {
+        String expression = declaredExpression(method);
+        if (expression == null) {
             throw new IllegalArgumentException("Method " + method.getName()
                     + " of " + method.getDeclaringClass().getName()
-                    + " is not annotated with @JsExpression");
+                    + " declares no JavaScript. Annotate it with @JsExpression");
         }
-        String expression = annotation.value();
         int parameterCount = method.getParameterCount();
         boolean variadic = method.isVarArgs();
         if (method.isAnnotationPresent(JsWithExecutionContext.class)) {
@@ -214,17 +218,112 @@ public record JsCall(Class<?> definitionType, String methodName,
         if (!JsSnippet.class.isAssignableFrom(method.getReturnType())) {
             return functionId(expression, parameterCount, variadic);
         }
-        List<String> calledWith = getCalledWithNames(method);
+        return snippetFunctionId(expression, getFunctionParameterNames(method),
+                parameterCount, variadic);
+    }
+
+    /**
+     * Gets the JavaScript that the given method of a JavaScript definition
+     * declares.
+     * <p>
+     * That is the value of {@link JsExpression} on the method. A method without
+     * the annotation that is declared in an interface extending
+     * {@link JsInvokers} or {@link JsModuleInvokers}, and that is neither a
+     * default nor a static method, declares a call of the method of the same
+     * name on <code>this</code>, which is the element or the module, with the
+     * arguments of the call, the last one spread for a variadic method, and the
+     * value of that call as its result. The arguments are referenced as
+     * <code>$0</code>, <code>$1</code> and so on, in the order of the
+     * parameters:
+     *
+     * <pre>
+     * void focus();
+     * // return this.focus();
+     *
+     * PendingJavaScriptResult checkVisibility(JsonNode options);
+     * // return this.checkVisibility($0);
+     *
+     * void setAttribute(String name, String value);
+     * // return this.setAttribute($0, $1);
+     *
+     * void append(Object... nodes);
+     * // return this.append(...$0);
+     *
+     * void insertAdjacent(String position, Object... nodes);
+     * // return this.insertAdjacent($0, ...$1);
+     * </pre>
+     *
+     * The array of a variadic method is passed as a single argument, so it is
+     * spread to give the element method one argument per value:
+     * <code>append(a, b)</code> runs <code>this.append(a, b)</code>, not
+     * <code>this.append([a, b])</code>.
+     * <p>
+     * Which interface declares the method is what counts, not the definition it
+     * is called through: a method that a definition inherits from an interface
+     * that extends neither {@link JsInvokers} nor {@link JsModuleInvokers}
+     * declares nothing without the annotation.
+     *
+     * @param method
+     *            a method of a JavaScript definition, not <code>null</code>
+     * @return the declared JavaScript, or <code>null</code> if the method
+     *         declares none
+     */
+    public static @Nullable String declaredExpression(Method method) {
+        JsExpression annotation = method.getAnnotation(JsExpression.class);
+        if (annotation != null) {
+            return annotation.value();
+        }
+        Class<?> declaringClass = method.getDeclaringClass();
+        if (!declaringClass.isInterface()
+                || !(JsInvokers.class.isAssignableFrom(declaringClass)
+                        || JsModuleInvokers.class
+                                .isAssignableFrom(declaringClass))
+                || method.isDefault()
+                || Modifier.isStatic(method.getModifiers())) {
+            return null;
+        }
+        String arguments = IntStream.range(0, method.getParameterCount())
+                .mapToObj(index -> (method.isVarArgs()
+                        && index == method.getParameterCount() - 1 ? "...$"
+                                : "$")
+                        + index)
+                .collect(Collectors.joining(", "));
+        return "return this." + method.getName() + "(" + arguments + ");";
+    }
+
+    /**
+     * Gets the identifier of the function that a method declaring a
+     * {@link JsSnippet} registers in the generated bundle, from what the method
+     * declares.
+     *
+     * @param expression
+     *            the declared JavaScript, not <code>null</code>
+     * @param parameterNames
+     *            the names of the parameters of the snippet function, as
+     *            {@link JsFunctionParameterNames} declares them, not
+     *            <code>null</code>
+     * @param parameterCount
+     *            the number of parameters of the declaring method, which are
+     *            the captures of the snippet
+     * @param variadic
+     *            whether its last parameter collects a variable number of
+     *            arguments
+     * @return the function identifier, not <code>null</code>
+     */
+    public static String snippetFunctionId(String expression,
+            List<String> parameterNames, int parameterCount, boolean variadic) {
         // A call is hashed from what starts with the parameter count, so a
         // snippet starting with anything else never shares its hash input
-        String kind = "(" + String.join(",", calledWith) + ")=>";
+        String kind = "(" + String.join(",", parameterNames) + ")=>";
         return StringUtil.getHash(kind + parameterCount + (variadic ? "*" : "")
                 + ":" + expression, StandardCharsets.UTF_8);
     }
 
     /**
      * Gets the names of the parameters that the function a snippet evaluates to
-     * is called with, as declared by {@link JsCalledWith} on the given method.
+     * is called with. They come from {@link JsFunctionParameterNames} on the
+     * given method. If the method has no such annotation, they come from the
+     * annotation on the snippet type that the method returns.
      * <p>
      * The names become parameters of the generated function, so each of them is
      * checked to be one that a function in a JavaScript module can declare and
@@ -232,26 +331,32 @@ public record JsCall(Class<?> definitionType, String methodName,
      *
      * @param method
      *            a method of a JavaScript definition, not <code>null</code>
-     * @return the parameter names in the order they are passed, empty when the
-     *         method is not annotated with {@link JsCalledWith}
+     * @return the parameter names in the order they are passed, empty when
+     *         neither the method nor the snippet type it returns is annotated
+     *         with {@link JsFunctionParameterNames}
      * @throws IllegalArgumentException
      *             if a name is not a JavaScript identifier, is a reserved word,
      *             names a captured argument or is declared twice
      */
-    public static List<String> getCalledWithNames(Method method) {
-        JsCalledWith annotation = method.getAnnotation(JsCalledWith.class);
+    public static List<String> getFunctionParameterNames(Method method) {
+        JsFunctionParameterNames annotation = method
+                .getAnnotation(JsFunctionParameterNames.class);
+        if (annotation == null) {
+            // A snippet type that is always called in the same way declares
+            // the names once, for all methods that return it
+            annotation = method.getReturnType()
+                    .getAnnotation(JsFunctionParameterNames.class);
+        }
         if (annotation == null) {
             return List.of();
         }
         List<String> names = List.of(annotation.value());
         for (String name : names) {
-            if (!IDENTIFIER.matcher(name).matches()
-                    || RESERVED_WORDS.contains(name)
-                    || CAPTURE_NAME.matcher(name).matches()) {
+            if (!JsIdentifiers.isParameterName(name)) {
                 throw new IllegalArgumentException("Method " + method.getName()
                         + " of " + method.getDeclaringClass().getName()
                         + " declares '" + name
-                        + "' in @JsCalledWith, which can not name a parameter."
+                        + "' in @JsFunctionParameterNames, which can not name a parameter."
                         + " Use a JavaScript identifier that is not a reserved"
                         + " word and not $0, $1, ..., which name the captured"
                         + " arguments");
@@ -260,7 +365,7 @@ public record JsCall(Class<?> definitionType, String methodName,
         if (Set.copyOf(names).size() != names.size()) {
             throw new IllegalArgumentException("Method " + method.getName()
                     + " of " + method.getDeclaringClass().getName()
-                    + " declares a name more than once in @JsCalledWith: "
+                    + " declares a name more than once in @JsFunctionParameterNames: "
                     + names);
         }
         return names;
@@ -287,10 +392,10 @@ public record JsCall(Class<?> definitionType, String methodName,
      * declares is called with.
      *
      * @return the parameter names, empty when the called method declares none
-     * @see #getCalledWithNames(Method)
+     * @see #getFunctionParameterNames(Method)
      */
-    public List<String> getCalledWithNames() {
-        return resolveMethod().calledWithNames();
+    public List<String> getFunctionParameterNames() {
+        return resolveMethod().functionParameterNames();
     }
 
     /**
@@ -317,6 +422,95 @@ public record JsCall(Class<?> definitionType, String methodName,
      */
     public boolean isVariadic() {
         return resolveMethod().method().isVarArgs();
+    }
+
+    /**
+     * Encodes the arguments of this call as the captures of a snippet. The
+     * captures are sent to the client together with the snippet.
+     * <p>
+     * A snippet calls this when it is created. So an error is thrown right
+     * away, not later when the snippet is used, in these cases:
+     * <ul>
+     * <li>the method does not declare a snippet, or</li>
+     * <li>an argument cannot be sent to the client.</li>
+     * </ul>
+     * A snippet that is sent more than once, such as one that an event listener
+     * uses, calls this again each time it is sent. An element is then sent with
+     * the id that it has at that time.
+     *
+     * @return the encoded captures, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if the called method does not declare a {@link JsSnippet}
+     * @throws RuntimeException
+     *             if any argument cannot be encoded to be sent to the client
+     */
+    public ArrayNode encodeSnippetCaptures() {
+        if (!isSnippet()) {
+            throw new IllegalArgumentException("Method " + methodName + " of "
+                    + definitionType.getName()
+                    + " does not declare a JsSnippet, so a call of it runs"
+                    + " JavaScript rather than declaring a snippet");
+        }
+        return flattenArguments().stream().map(JacksonCodec::encodeWithTypeInfo)
+                .collect(JacksonUtils.asArray());
+    }
+
+    /**
+     * Creates a short key that identifies a snippet created by this call: its
+     * function and its captures. Two snippets with the same key are treated as
+     * the same.
+     * <p>
+     * If all captures are plain values (see
+     * {@link #hasOnlyPlainSnippetCaptures()}), the key is made from the
+     * function and the values. Two calls of the same method with equal plain
+     * values then have the same key.
+     * <p>
+     * Any other capture, for example an element, may be encoded differently
+     * each time the snippet is sent: an element gets a new id when it moves to
+     * another UI. So for such captures, the key is made from a random value,
+     * and it is different for each call of this method.
+     *
+     * @return the key of the snippet, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             if the called method does not declare a {@link JsSnippet}
+     * @throws RuntimeException
+     *             if any argument cannot be encoded to be sent to the client
+     */
+    public String createSnippetKey() {
+        // Also checks that the captures can be sent
+        ArrayNode encoded = encodeSnippetCaptures();
+        String captures = hasOnlyPlainSnippetCaptures() ? encoded.toString()
+                : UUID.randomUUID().toString();
+        return ConstantPoolKey.calculateHash(getFunctionId() + captures);
+    }
+
+    /**
+     * Checks whether all captures of a snippet created by this call are plain
+     * values: strings, numbers of the boxed primitive types,
+     * <code>BigInteger</code> or <code>BigDecimal</code>, booleans, characters,
+     * enums or <code>null</code>. Plain values are encoded in the same way each
+     * time the snippet is sent. It is also <code>true</code> when there are no
+     * captures.
+     *
+     * @return <code>true</code> if all captures are plain values
+     */
+    public boolean hasOnlyPlainSnippetCaptures() {
+        return flattenArguments().stream().allMatch(JsCall::isPlainValue);
+    }
+
+    private static boolean isPlainValue(Object value) {
+        return value == null || value instanceof String
+                || isUnchangeableNumber(value) || value instanceof Boolean
+                || value instanceof Character || value instanceof Enum<?>;
+    }
+
+    // Not every Number: AtomicInteger, AtomicLong and the like can change
+    // after the snippet is created, but its key would not
+    private static boolean isUnchangeableNumber(Object value) {
+        return value instanceof Integer || value instanceof Long
+                || value instanceof Double || value instanceof Float
+                || value instanceof Short || value instanceof Byte
+                || value instanceof BigInteger || value instanceof BigDecimal;
     }
 
     /**
@@ -373,13 +567,14 @@ public record JsCall(Class<?> definitionType, String methodName,
     }
 
     /**
-     * Gets the JavaScript that this call runs in a browser, as declared by
-     * {@link JsExpression} on the called method.
+     * Gets the JavaScript that this call runs in a browser, as
+     * {@link #declaredExpression(Method) declared} by the called method.
      * <p>
-     * The expression is not sent to the client, which runs the function that
-     * the build generated from the same declaration. It is available here for
-     * the server side, for instance for a test that asserts what a browser
-     * would run.
+     * The expression is usually not sent to the client, which runs the function
+     * that the build generated from the same declaration. See
+     * {@link JsDefinition} for when it is sent. It is available here for the
+     * server side, for instance for a test that asserts what a browser would
+     * run.
      *
      * @return the JavaScript expression, not <code>null</code>
      */
@@ -388,23 +583,24 @@ public record JsCall(Class<?> definitionType, String methodName,
     }
 
     private String expressionOf(Method method) {
-        JsExpression annotation = method.getAnnotation(JsExpression.class);
-        if (annotation == null) {
+        String expression = declaredExpression(method);
+        if (expression == null) {
             throw notDeclaredException();
         }
-        return annotation.value();
+        return expression;
     }
 
     private IllegalStateException notDeclaredException() {
-        return new IllegalStateException(
-                "Method " + methodName + " of " + definitionType.getName()
-                        + " is not annotated with @JsExpression");
+        return new IllegalStateException("Method " + methodName + " of "
+                + definitionType.getName()
+                + " declares no JavaScript. Annotate it with @JsExpression");
     }
 
     /**
      * Runs this call on an implementation of the JavaScript definition, which
      * is how a driver of the client side reproduces it without running the
-     * JavaScript.
+     * JavaScript. The definition does not have to be public, as long as its
+     * package is open to Flow, which it is on the class path.
      *
      * @param implementation
      *            an implementation of {@link #definitionType()}, not
@@ -414,16 +610,23 @@ public record JsCall(Class<?> definitionType, String methodName,
      * @throws IllegalArgumentException
      *             if the implementation does not implement
      *             {@link #definitionType()}
+     * @throws IllegalStateException
+     *             if the method of the definition cannot be accessed, or the
+     *             implementation throws a checked exception
      */
+    // S3011: a definition does not have to be public, and an implementation
+    // in its package, such as a tester, implements one that is not
+    @SuppressWarnings("java:S3011")
     public Object invokeOn(Object implementation) {
         if (!definitionType.isInstance(implementation)) {
             throw new IllegalArgumentException(
                     implementation.getClass().getName() + " does not implement "
                             + definitionType.getName());
         }
+        Method method = resolveMethod().method();
+        method.trySetAccessible();
         try {
-            return resolveMethod().method().invoke(implementation,
-                    arguments.toArray());
+            return method.invoke(implementation, arguments.toArray());
         } catch (IllegalAccessException | InvocationTargetException e) {
             Throwable cause = e instanceof InvocationTargetException
                     ? e.getCause()
@@ -463,17 +666,46 @@ public record JsCall(Class<?> definitionType, String methodName,
     private static List<DeclaredMethod> collectDeclaredMethods(
             Class<?> definitionType) {
         List<DeclaredMethod> declared = new ArrayList<>();
-        for (Method method : definitionType.getMethods()) {
-            boolean declaresJavaScript = method
-                    .isAnnotationPresent(JsExpression.class);
+        // Not getMethods(), whose inherited methods keep the annotations they
+        // had before the interface declaring them was hotswapped
+        for (Method method : ReflectTools
+                .getCurrentPublicMethods(definitionType)) {
+            boolean declaresJavaScript = declaredExpression(method) != null;
             // Only a snippet wraps a function around its expression, so only
             // a snippet has names to check
             boolean declaresSnippet = declaresJavaScript
                     && JsSnippet.class.isAssignableFrom(method.getReturnType());
             declared.add(new DeclaredMethod(method,
-                    declaresJavaScript ? functionId(method) : null,
-                    declaresSnippet ? getCalledWithNames(method) : List.of()));
+                    declaresJavaScript
+                            ? JsStringFallbacks.functionId(definitionType,
+                                    method)
+                            : null,
+                    declaresSnippet ? getFunctionParameterNames(method)
+                            : List.of()));
         }
         return List.copyOf(declared);
+    }
+
+    /**
+     * Writes the call so that a JSON argument keeps the Java objects that
+     * server code put into it, such as a declared snippet, since a call can be
+     * kept in the session by a call that waits, an initializer or a snippet.
+     *
+     * @return the serialized form of the call
+     */
+    @Serial
+    private Object writeReplace() {
+        return new SerializedCall(definitionType, methodName,
+                JacksonCodec.toSerializableArguments(arguments));
+    }
+
+    private record SerializedCall(Class<?> definitionType, String methodName,
+            List<@Nullable Object> arguments) implements Serializable {
+
+        @Serial
+        private Object readResolve() {
+            return new JsCall(definitionType, methodName,
+                    JacksonCodec.fromSerializableArguments(arguments));
+        }
     }
 }

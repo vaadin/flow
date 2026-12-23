@@ -338,6 +338,8 @@ public class ServerRpcHandler implements Serializable {
      * @throws InvalidUIDLSecurityKeyException
      *             If the received security key does not match the one stored in
      *             the session.
+     * @throws MessageIdSyncException
+     *             If the client sends a message ID the server does not expect.
      */
     public void handleRpc(UI ui, Reader reader, VaadinRequest request)
             throws IOException, InvalidUIDLSecurityKeyException,
@@ -358,6 +360,8 @@ public class ServerRpcHandler implements Serializable {
      * @throws InvalidUIDLSecurityKeyException
      *             If the received security key does not match the one stored in
      *             the session.
+     * @throws MessageIdSyncException
+     *             If the client sends a message ID the server does not expect.
      * @since 24.5.6
      */
     public void handleRpc(UI ui, String message, VaadinRequest request)
@@ -525,6 +529,15 @@ public class ServerRpcHandler implements Serializable {
                 getLogger().debug(
                         "Eager UI close ignored for @PreserveOnRefresh view");
             } else {
+                PushConnection pushConnection = ui.getInternals()
+                        .getPushConnection();
+                if (pushConnection != null && pushConnection.isConnected()) {
+                    // The page is already gone, so disconnect push before
+                    // closing the UI. Otherwise closing queues a push message
+                    // that can't be delivered, and removing the closed UI
+                    // waits for it while holding the session lock.
+                    pushConnection.disconnect();
+                }
                 ui.close();
                 getLogger().debug("UI closed with a beacon request");
             }

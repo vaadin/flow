@@ -15,7 +15,10 @@
  */
 package com.vaadin.flow.quarkus.test;
 
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.builder.BuildChainBuilder;
+import io.quarkus.deployment.builditem.FeatureBuildItem;
+import io.quarkus.deployment.builditem.nativeimage.RuntimeInitializedPackageBuildItem;
+import io.quarkus.test.QuarkusExtensionTest;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.JavaArchive;
 import org.junit.jupiter.api.Test;
@@ -27,10 +30,31 @@ public class NativeBuildClassesInDefaultPackageTest {
 
     // Start unit test with your extension loaded
     @RegisterExtension
-    static final QuarkusUnitTest unitTest = new QuarkusUnitTest()
+    static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
             .setArchiveProducer(() -> ShrinkWrap.create(JavaArchive.class)
                     .addClass(loadClassFromDefaultPackage()))
-            .overrideConfigKey("quarkus.package.type", "native");
+            .overrideConfigKey("quarkus.native.enabled", "true")
+            .addBuildChainCustomizer(
+                    NativeBuildClassesInDefaultPackageTest::failUnlessNativeBuild);
+
+    // The build steps for native images only run when the configuration
+    // really enables a native build. Quarkus ignores a configuration key it no
+    // longer supports, so without this check the test would pass on a JVM
+    // build too.
+    private static void failUnlessNativeBuild(BuildChainBuilder builder) {
+        builder.addBuildStep(context -> {
+            boolean nativeStepsRan = context
+                    .consumeMulti(RuntimeInitializedPackageBuildItem.class)
+                    .stream().anyMatch(item -> "org.atmosphere.util.analytics"
+                            .equals(item.getPackageName()));
+            if (!nativeStepsRan) {
+                throw new IllegalStateException(
+                        "The Vaadin build steps for native images did not run");
+            }
+            context.produce(new FeatureBuildItem("native-build-check"));
+        }).consumes(RuntimeInitializedPackageBuildItem.class)
+                .produces(FeatureBuildItem.class).build();
+    }
 
     @Test
     public void classesInDefaultPackage_vaadinNativeSupport_scanShouldNotFail() {

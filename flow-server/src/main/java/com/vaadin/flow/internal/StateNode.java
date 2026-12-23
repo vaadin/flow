@@ -1271,7 +1271,7 @@ public class StateNode implements Serializable {
                     }
                 }
             }
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             // Application code, e.g. an overridden getParent() or toString(),
             // must not turn a log message into an error
             LoggerFactory.getLogger(StateNode.class)
@@ -1370,7 +1370,7 @@ public class StateNode implements Serializable {
      * Outside of the listeners this method is effectively the same as
      * {@link #isAttached()}.
      */
-    private boolean isRegistered() {
+    boolean isRegistered() {
         return isAttached() && getOwner().hasNode(this);
     }
 

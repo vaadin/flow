@@ -55,6 +55,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.PwaConfiguration;
@@ -269,6 +270,22 @@ class BuildFrontendUtilTest {
     }
 
     @Test
+    void propagateBuildInfo_npmAllowExoticVersions_writtenOnlyWhenEnabled()
+            throws Exception {
+        File tokenFile = prepareAndAssertTokenFile();
+        assertFalse(JacksonUtils.readTree(Files.readString(tokenFile.toPath()))
+                .has(InitParameters.NPM_ALLOW_EXOTIC_VERSIONS));
+
+        when(adapter.isNpmAllowExoticVersions()).thenReturn(true);
+        BuildFrontendUtil.propagateBuildInfo(adapter);
+
+        JsonNode buildInfo = JacksonUtils
+                .readTree(Files.readString(tokenFile.toPath()));
+        assertTrue(buildInfo.get(InitParameters.NPM_ALLOW_EXOTIC_VERSIONS)
+                .booleanValue());
+    }
+
+    @Test
     void prepareFrontend_shouldCleanUnusedGeneratedFiles() throws Exception {
         fillAdapter();
         File frontendGeneratedFolder = new File(
@@ -323,6 +340,7 @@ class BuildFrontendUtilTest {
         when(adapter.isPrepareFrontendCacheDisabled()).thenReturn(true);
         when(adapter.isFrontendHotdeploy()).thenReturn(true);
         when(adapter.isNpmExcludeWebComponents()).thenReturn(true);
+        when(adapter.isNpmAllowExoticVersions()).thenReturn(true);
         when(adapter.frontendExtraFileExtensions()).thenReturn(List.of("svg"));
 
         File tokenFile = prepareAndAssertTokenFile();
@@ -606,8 +624,8 @@ class BuildFrontendUtilTest {
                     "Exception should list all commercial products but "
                             + product + " is missing"));
             assertTrue(
-                    exception.getMessage()
-                            .contains(InitParameters.COMMERCIAL_WITH_BANNER),
+                    exception.getMessage().contains(
+                            BuildTimeProperties.COMMERCIAL_WITH_BANNER),
                     "Expected exception message to suggest usage of commercial banner build");
             assertFalse(adapter.frontendOutputDirectory().exists(),
                     "Expected output directory to be deleted but was not");
@@ -691,7 +709,9 @@ class BuildFrontendUtilTest {
             assertTrue(message.contains("provided"),
                     "Expected message to mention provided scope for add-on authors but was: "
                             + message);
-            assertTrue(message.contains(InitParameters.COMMERCIAL_WITH_BANNER),
+            assertTrue(
+                    message.contains(
+                            BuildTimeProperties.COMMERCIAL_WITH_BANNER),
                     "Expected message to still suggest the commercial banner build but was: "
                             + message);
             assertFalse(adapter.frontendOutputDirectory().exists(),
@@ -893,21 +913,11 @@ class BuildFrontendUtilTest {
     @Test
     @DisabledOnOs(OS.WINDOWS)
     void runVite_nonZeroExit_doesNotLeakEnvironment() throws Exception {
-        File fakeNode = new File(baseDir, "fake-node.sh");
-        Files.writeString(fakeNode.toPath(), """
+        FrontendTools frontendTools = mockFrontendToolsWithFakeNode("""
                 #!/bin/sh
                 echo TEST_OUTPUT_LINE
                 exit 7
                 """);
-        assertTrue(fakeNode.setExecutable(true));
-
-        File viteJs = new File(baseDir, "node_modules/vite/bin/vite.js");
-
-        FrontendTools frontendTools = mock(FrontendTools.class);
-        when(frontendTools.getNodeExecutable())
-                .thenReturn(fakeNode.getAbsolutePath());
-        when(frontendTools.getNpmPackageExecutable("vite", "vite", baseDir))
-                .thenReturn(viteJs.toPath());
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> BuildFrontendUtil.runVite(adapter, frontendTools));
@@ -923,6 +933,51 @@ class BuildFrontendUtilTest {
                 () -> "leaked env marker in: " + message);
         // No zt-exec exception should be chained as cause.
         assertEquals(null, ex.getCause());
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void runVite_removesBundleFilesOfPreviousBuild() throws Exception {
+        Path webapp = adapter.frontendOutputDirectory().toPath();
+        Path newChunk = webapp.resolve("VAADIN/build/indexhtml-NEW.js");
+        // The fake Vite build writes a chunk, which must survive the cleanup
+        FrontendTools frontendTools = mockFrontendToolsWithFakeNode("""
+                #!/bin/sh
+                mkdir -p "%1$s"
+                echo new > "%2$s"
+                """.formatted(newChunk.getParent(), newChunk));
+
+        Path staleChunk = webapp.resolve("VAADIN/build/indexhtml-OLD.js");
+        Path themeResource = webapp
+                .resolve("VAADIN/static/themes/my-theme/styles.css");
+        Files.createDirectories(staleChunk.getParent());
+        Files.writeString(staleChunk, "old");
+        Files.createDirectories(themeResource.getParent());
+        Files.writeString(themeResource, "theme");
+
+        BuildFrontendUtil.runVite(adapter, frontendTools);
+
+        assertFalse(Files.exists(staleChunk),
+                "Chunk of the previous build should be removed");
+        assertTrue(Files.exists(newChunk),
+                "Chunk written by the build should be kept");
+        assertTrue(Files.exists(themeResource),
+                "Resources outside VAADIN/build should be kept");
+    }
+
+    private FrontendTools mockFrontendToolsWithFakeNode(String script)
+            throws Exception {
+        File fakeNode = new File(baseDir, "fake-node.sh");
+        Files.writeString(fakeNode.toPath(), script);
+        assertTrue(fakeNode.setExecutable(true));
+
+        FrontendTools frontendTools = mock(FrontendTools.class);
+        when(frontendTools.getNodeExecutable())
+                .thenReturn(fakeNode.getAbsolutePath());
+        when(frontendTools.getNpmPackageExecutable("vite", "vite", baseDir))
+                .thenReturn(new File(baseDir, "node_modules/vite/bin/vite.js")
+                        .toPath());
+        return frontendTools;
     }
 
     private static String statsJsonWithCommercialComponents() {

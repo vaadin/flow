@@ -21,6 +21,7 @@
 // tracking decrement is scheduled right after the command so it runs once the
 // command has executed (FIFO timer order).
 
+import { notifyActivityChanged } from './ActivityNotifier';
 import type { Command } from './Command';
 
 /**
@@ -37,7 +38,31 @@ export class TrackingScheduler {
     setTimeout(command, 0);
     setTimeout(() => {
       this.#deferredCommandTrackers--;
+      if (this.#deferredCommandTrackers === 0) {
+        notifyActivityChanged();
+      }
     }, 0);
+  }
+
+  /**
+   * Tracks work that runs outside the scheduler, such as a browser callback,
+   * as queued until the returned function is called. Calling the returned
+   * function more than once has no further effect.
+   *
+   * @returns a function to call when the work has run
+   */
+  trackWork(): () => void {
+    this.#deferredCommandTrackers++;
+    let done = false;
+    return () => {
+      if (!done) {
+        done = true;
+        this.#deferredCommandTrackers--;
+        if (this.#deferredCommandTrackers === 0) {
+          notifyActivityChanged();
+        }
+      }
+    };
   }
 
   /**

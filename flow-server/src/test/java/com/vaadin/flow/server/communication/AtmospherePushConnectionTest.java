@@ -37,14 +37,21 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.MockVaadinSession;
+import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.communication.AtmospherePushConnection.PushMessage;
 import com.vaadin.flow.server.communication.AtmospherePushConnection.State;
+import com.vaadin.flow.shared.ApplicationConstants;
+import com.vaadin.flow.shared.JsonConstants;
+import com.vaadin.flow.shared.communication.PushMode;
 import com.vaadin.tests.util.MockUI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -125,6 +132,37 @@ class AtmospherePushConnectionTest {
                 new ByteArrayInputStream(baos.toByteArray())).readObject();
 
         assertEquals(State.DISCONNECTED, connection.getState());
+    }
+
+    @Test
+    void push_sessionDestroyedWhileCreatingMessage_sendsOnlySessionExpired()
+            throws Exception {
+        UI ui = connection.getUI();
+        vaadinSession.runWithLock(() -> {
+            ui.doInit(mock(VaadinRequest.class), vaadinSession.getNextUIid(),
+                    "foo");
+            vaadinSession.addUI(ui);
+            ui.getPushConfiguration().setPushMode(PushMode.AUTOMATIC);
+            ui.getInternals().setPushConnection(connection);
+            // Queued like when another thread invalidates the HTTP session
+            // while this one holds the session lock
+            vaadinSession.getService().fireSessionDestroy(vaadinSession);
+
+            connection.push(false);
+            return null;
+        });
+
+        assertNull(ui.getSession());
+        assertEquals(State.DISCONNECTED, connection.getState());
+        verify(resource).close();
+        // Only the message closing the UI is sent, before the connection is
+        // closed
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(broadcaster).broadcast(captor.capture(), eq(resource));
+        ObjectNode message = JacksonUtils
+                .readTree(((PushMessage) captor.getValue()).message);
+        assertTrue(message.get("meta").get(JsonConstants.META_SESSION_EXPIRED)
+                .asBoolean(), message.toString());
     }
 
     @Test
@@ -259,6 +297,35 @@ class AtmospherePushConnectionTest {
         });
 
         verify(broadcaster).broadcast(any(), eq(resource));
+    }
+
+    @Test
+    void connect_deferredResync_isSentOnReconnectWithResyncFlag()
+            throws Exception {
+        connection.connectionLost();
+
+        vaadinSession.runWithLock(() -> {
+            connection.pushResync();
+            return null;
+        });
+        verifyNoInteractions(broadcaster);
+
+        vaadinSession.runWithLock(() -> {
+            connection.connect(resource);
+            connection.push(true);
+            return null;
+        });
+
+        // The client ignores anything but a resync response while it waits
+        // for one, so the deferred response must still be a resync.
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(broadcaster, times(2)).broadcast(captor.capture(), eq(resource));
+        String resync = "\"" + ApplicationConstants.RESYNCHRONIZE_ID
+                + "\":true";
+        assertTrue(((PushMessage) captor.getAllValues().get(0)).message
+                .contains(resync));
+        assertFalse(((PushMessage) captor.getAllValues().get(1)).message
+                .contains(resync), "Only the resync response is flagged");
     }
 
     @Test

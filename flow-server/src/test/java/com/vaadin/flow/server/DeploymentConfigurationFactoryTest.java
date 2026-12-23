@@ -44,12 +44,18 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.di.ResourceProvider;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.server.BuildTimeProperties.BuildValues;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
 
 import static com.vaadin.flow.internal.FrontendUtils.PARAM_TOKEN_FILE;
@@ -63,10 +69,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DeploymentConfigurationFactoryTest {
@@ -84,6 +94,9 @@ class DeploymentConfigurationFactoryTest {
 
     private static class NoSettings extends VaadinServlet {
     }
+
+    private static final String PACKAGE_PRODUCTION_MODE_LOWER_CASE = NoSettings.class
+            .getPackageName() + ".productionmode";
 
     private static class TestUI extends UI {
         private static class ServletWithEnclosingUi extends VaadinServlet {
@@ -199,6 +212,176 @@ class DeploymentConfigurationFactoryTest {
         assertEquals(servletConfigHeartbeatIntervalValue,
                 config.getHeartbeatInterval(),
                 "Unexpected value for heartbeat interval, should be the same as in servlet context parameters");
+    }
+
+    @Test
+    void servletConfigParameter_differsFromApplicationBuildValue_errorLoggedOnlyByServlet()
+            throws Exception {
+        // No token file of its own, so the build values of the application
+        // apply
+        VaadinConfig vaadinConfig = createVaadinConfigMock(
+                Map.of(SERVLET_PARAMETER_PRODUCTION_MODE, "true"), emptyMap());
+        mockApplicationBuildValue("false");
+        DeploymentConfigurationFactory factory = new DeploymentConfigurationFactory();
+
+        // ServletDeployer creates this configuration for every servlet
+        // registration, before the servlet itself is initialized
+        Logger deployerLogger = captureErrors(() -> assertFalse(
+                factory.createPropertyDeploymentConfiguration(NoSettings.class,
+                        vaadinConfig).isProductionMode()));
+        Logger servletLogger = captureErrors(() -> assertFalse(factory
+                .createDeploymentConfiguration(NoSettings.class, vaadinConfig)
+                .isProductionMode()));
+
+        verifyNoInteractions(deployerLogger);
+        verify(servletLogger).error(anyString(), anyString());
+    }
+
+    @Test
+    void servletConfigParameter_differsFromOwnTokenFile_buildValueIsUsed()
+            throws Exception {
+        FileUtils.writeLines(tokenFile,
+                Arrays.asList("{", "\"productionMode\": true", "}"));
+        Map<String, String> servletConfigParams = new HashMap<>(
+                defaultServletParams);
+        servletConfigParams.put(SERVLET_PARAMETER_PRODUCTION_MODE, "false");
+
+        DeploymentConfiguration config = new DeploymentConfigurationFactory()
+                .createDeploymentConfiguration(NoSettings.class,
+                        createVaadinConfigMock(servletConfigParams,
+                                emptyMap()));
+
+        assertTrue(config.isProductionMode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { SERVLET_PARAMETER_PRODUCTION_MODE,
+            "productionmode" })
+    void vaadinSystemProperty_noBuildValue_winsOverServletParameter(
+            String servletParameterName) throws Exception {
+        when(appConfiguration.isProductionMode()).thenReturn(false);
+        VaadinConfig vaadinConfig = createVaadinConfigMock(
+                Map.of(servletParameterName, "false"), emptyMap());
+
+        withSystemProperty("vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE,
+                "true",
+                () -> assertTrue(new DeploymentConfigurationFactory()
+                        .createDeploymentConfiguration(NoSettings.class,
+                                vaadinConfig)
+                        .isProductionMode()));
+    }
+
+    @Test
+    void vaadinSystemProperty_differsFromBuildValue_servletLogsNoError()
+            throws Exception {
+        VaadinConfig vaadinConfig = createVaadinConfigMock(emptyMap(),
+                emptyMap());
+        mockApplicationBuildValue("false");
+        when(appConfiguration.isProductionMode()).thenReturn(false);
+
+        // The application configuration has reported it already
+        Logger logger = captureErrors(
+                () -> withSystemProperty(
+                        "vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE, "true",
+                        () -> assertFalse(
+                                new DeploymentConfigurationFactory()
+                                        .createDeploymentConfiguration(
+                                                NoSettings.class, vaadinConfig)
+                                        .isProductionMode())));
+
+        verifyNoInteractions(logger);
+    }
+
+    @Test
+    void servletConfigParameterAndVaadinSystemProperty_differFromBuildValue_servletReportsParameter()
+            throws Exception {
+        VaadinConfig vaadinConfig = createVaadinConfigMock(
+                Map.of(SERVLET_PARAMETER_PRODUCTION_MODE, "true"), emptyMap());
+        mockApplicationBuildValue("false");
+        when(appConfiguration.isProductionMode()).thenReturn(false);
+
+        Logger logger = captureErrors(
+                () -> withSystemProperty(
+                        "vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE, "true",
+                        () -> assertFalse(
+                                new DeploymentConfigurationFactory()
+                                        .createDeploymentConfiguration(
+                                                NoSettings.class, vaadinConfig)
+                                        .isProductionMode())));
+
+        verify(logger).error(anyString(), anyString());
+    }
+
+    @Test
+    void lowerCasePackageSystemProperty_differsFromBuildValue_buildValueIsUsed()
+            throws Exception {
+        VaadinConfig vaadinConfig = createVaadinConfigMock(emptyMap(),
+                emptyMap());
+        mockApplicationBuildValue("false");
+
+        Logger logger = captureErrors(
+                () -> withSystemProperty(PACKAGE_PRODUCTION_MODE_LOWER_CASE,
+                        "true",
+                        () -> assertFalse(
+                                new DeploymentConfigurationFactory()
+                                        .createDeploymentConfiguration(
+                                                NoSettings.class, vaadinConfig)
+                                        .isProductionMode())));
+
+        verify(logger).error(anyString(), anyString());
+    }
+
+    @Test
+    void lowerCasePackageSystemProperty_noBuildValue_systemPropertyIsUsed()
+            throws Exception {
+        when(appConfiguration.isProductionMode()).thenReturn(false);
+        VaadinConfig vaadinConfig = createVaadinConfigMock(
+                Map.of(SERVLET_PARAMETER_PRODUCTION_MODE, "false"), emptyMap());
+
+        // The package-prefixed system property also wins over the vaadin.
+        // one
+        withSystemProperty(PACKAGE_PRODUCTION_MODE_LOWER_CASE, "true",
+                () -> withSystemProperty(
+                        "vaadin." + SERVLET_PARAMETER_PRODUCTION_MODE, "false",
+                        () -> assertTrue(
+                                new DeploymentConfigurationFactory()
+                                        .createDeploymentConfiguration(
+                                                NoSettings.class, vaadinConfig)
+                                        .isProductionMode())));
+    }
+
+    private void mockApplicationBuildValue(String productionMode) {
+        when(contextMock.getAttribute(BuildValues.class.getName())).thenReturn(
+                new BuildValues(Map.of(SERVLET_PARAMETER_PRODUCTION_MODE,
+                        productionMode)));
+    }
+
+    private static void withSystemProperty(String name, String value,
+            ThrowingRunnable action) throws Exception {
+        System.setProperty(name, value);
+        try {
+            action.run();
+        } finally {
+            System.clearProperty(name);
+        }
+    }
+
+    private static Logger captureErrors(ThrowingRunnable action)
+            throws Exception {
+        Logger logger = mock(Logger.class);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(
+                    () -> LoggerFactory.getLogger(BuildTimeProperties.class))
+                    .thenReturn(logger);
+            action.run();
+        }
+        return logger;
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable {
+        void run() throws Exception;
     }
 
     @Test
@@ -358,7 +541,7 @@ class DeploymentConfigurationFactoryTest {
                 InitParameters.SERVLET_PARAMETER_PUSH_SERVLET_MAPPING,
                 InitParameters.SERVLET_PARAMETER_PUSH_SUSPEND_TIMEOUT_LONGPOLLING,
                 InitParameters.SERVLET_PARAMETER_MAX_MESSAGE_SUSPEND_TIMEOUT,
-                InitParameters.SERVLET_PARAMETER_STATISTICS_JSON,
+                InitParameters.SERVLET_PARAMETER_POLYFILLS,
                 InitParameters.SERVLET_PARAMETER_DEVMODE_VITE_OPTIONS,
                 InitParameters.COMPILED_WEB_COMPONENTS_PATH,
                 InitParameters.NODE_VERSION, InitParameters.NODE_DOWNLOAD_ROOT,
@@ -376,6 +559,10 @@ class DeploymentConfigurationFactoryTest {
         // works
         allParamsList.removeIf(paramString -> paramString
                 .equals(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE));
+        // Stops the startup when set at runtime
+        allParamsList.remove(InitParameters.CONTENT_SECURITY_POLICY);
+        when(config.getConfigParameter(InitParameters.CONTENT_SECURITY_POLICY))
+                .thenReturn(null);
         when(config.getConfigParameterNames())
                 .thenReturn(Collections.enumeration(allParamsList));
 
@@ -390,6 +577,10 @@ class DeploymentConfigurationFactoryTest {
         for (int i = 0; i < initParamFields.length; i++) {
             String paramName = (String) initParamFields[i].get(null);
             mockTokenJsonString += "'" + paramName + "': ";
+            if (paramName.equals(InitParameters.CONTENT_SECURITY_POLICY)) {
+                // Not set in the servlet config, see above
+                continue;
+            }
             if (!stringParams.contains(paramName)) {
                 // the one we set from flow-build-info.json
                 if (paramName.equals(

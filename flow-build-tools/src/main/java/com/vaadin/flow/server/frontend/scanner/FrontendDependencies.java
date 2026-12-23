@@ -426,6 +426,21 @@ public class FrontendDependencies extends AbstractDependenciesScanner {
                 data.getDependencyTriggers(), data.isEager());
     }
 
+    @Override
+    public Map<ChunkInfo, Set<String>> groupByChunk(
+            Collection<String> classNames) {
+        Map<ChunkInfo, Set<String>> grouped = new LinkedHashMap<>();
+        for (EntryPointData data : entryPoints.values()) {
+            List<String> reached = classNames.stream()
+                    .filter(data.reachableClasses::contains).toList();
+            if (!reached.isEmpty()) {
+                grouped.computeIfAbsent(getChunkInfo(data),
+                        k -> new LinkedHashSet<>()).addAll(reached);
+            }
+        }
+        return grouped;
+    }
+
     /**
      * Get all the JS files used by the application.
      *
@@ -581,7 +596,9 @@ public class FrontendDependencies extends AbstractDependenciesScanner {
             addInternalEntryPoint(errorParameters);
         }
 
-        // UI should always be collected as it contains 'ConnectionIndicator.js'
+        // The UI class is always collected so that the frontend dependencies
+        // of the classes it references are included even when no other entry
+        // point references them.
         addInternalEntryPoint(UI.class);
 
         if (generateEmbeddableWebComponents) {

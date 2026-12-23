@@ -398,7 +398,7 @@ public class ComponentUtil {
         DetachEvent detachEvent = new DetachEvent(component);
         try {
             component.onDetach(detachEvent);
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             VaadinSession session = VaadinSession.getCurrent();
             if (session == null) {
                 throw e;
@@ -471,6 +471,14 @@ public class ComponentUtil {
      * @param listener
      *            the listener to add, not <code>null</code>
      * @return a handle that can be used for removing the listener
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the filter or the
+     *             {@link EventData} values of the event type, see
+     *             {@link com.vaadin.flow.component.DomEvent#filter()}
      */
     public static <T extends ComponentEvent<?>> Registration addListener(
             Component component, Class<T> eventType,
@@ -504,6 +512,14 @@ public class ComponentUtil {
      * @return a handle that can be used for removing the listener
      * @throws IllegalArgumentException
      *             if the event type is not annotated with {@link DomEvent}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the filter or the
+     *             {@link EventData} values of the event type, see
+     *             {@link com.vaadin.flow.component.DomEvent#filter()}
      * @since 1.1
      */
     public static <T extends ComponentEvent<?>> Registration addListener(

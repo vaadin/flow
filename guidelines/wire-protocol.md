@@ -85,7 +85,10 @@ expressions of a Polymer template listener. The third kind is what an
 An `ElementListenerMap` value is an object keyed by the JavaScript
 expressions the client evaluates when the event fires. The value of each
 key says whether that expression is also a filter that decides whether
-the event is sent at all, and takes one of exactly three forms:
+the event is sent at all. For an expression the client compiles or reads
+itself, it takes one of exactly three forms (a function from the bundle
+has an object instead, see
+[Declared event data and filters](#declared-event-data-and-filters)):
 
 - `false` — a plain expression, evaluated and sent as event data.
 - `true` — a filter with no debounce.
@@ -129,13 +132,134 @@ over `json.toString()` — the compact form, without the spaces the
 snippet is pretty-printed with. Anything that changes the serialized
 form, key order included, changes the id.
 
+#### Declared event data and filters
+
+`addEventData(DomEventData)` and `setFilterExpression(DomEventFilter)` use a
+function that a method of a `@JsDefinition` interface extending `JsSnippets` declares, so the client compiles
+nothing from a string. Such an entry is keyed by `@` followed by a short
+hash of the function and its captured values (`JsCall.createSnippetKey()`).
+No JavaScript expression starts with `@`, so this key never equals the
+key of an expression. Its value is an object, not one of the three
+debounce forms above, which is how the client tells that it runs a
+declared function rather than compiling or reading the key. The
+key alone does not tell it: a bundled `@EventData` value, described
+below, keeps the expression as its key. The object holds:
+
+- `f` — the id of the declared function. The client calls
+  `window.Vaadin.Flow.jsSnippets[id]` with the captures, and calls what
+  that returns with the event and the element.
+- `j` — instead of `f`, when the bundle lacks the function: the source of
+  the function the bundle would register (`EVENT_SETTINGS_SOURCE`). The
+  client compiles it once and calls it like the function of `f`. This only
+  happens with the Content Security Policy mode `OFF`, in production mode
+  or with a development bundle, as described in "Wire shape" below.
+- `d` — the debounce settings, in the same three forms as above.
+- `c` — the captured values, left out when there are none.
+- `s` — `preventDefault` or `stopPropagation`, for
+  `preventDefault()` or `stopPropagation()` on a listener with a declared
+  filter. The entry runs the filter, and the client calls that method of
+  the event only when the filter passes. Its key is the key of the filter
+  followed by `.` and the method name. A bundled `@DomEvent` filter,
+  described below, uses `s` too, with a different key.
+- `e` — `true` for event data declared as `DomEventData<Element>`, left
+  out otherwise. The function returns a DOM node, and the client sends the
+  id of the closest state node instead (`-1` when there is none), like it
+  does for an expression added with `addEventDataElement(String)`. The
+  server resolves the id to the element with the same lookup.
+
+```json
+{
+  "event.clientX": false,
+  "@<key of the filter>": { "f": "8f66…a044", "d": true, "c": ["Enter"] }
+}
+```
+
+Here `<key of the filter>` stands for the 11 characters of the hash, and
+`8f66…a044` for the 64 characters of the function id.
+
+When all captured values are plain (strings, numbers, booleans, enums or
+`null`), the entry is the same for every element, so it is pooled with the
+other entries. A snippet that captures anything else, such as an element,
+is sent for this element only, because an element is encoded with its
+node id at the time the settings are sent. The `put` value is then a
+`ParameterizedConstantPoolKey`, encoded as `[poolId, settings]`, where
+`settings` holds the entries of this element in the same form. Pooled
+captures are part of the pooled value, so each distinct captured value
+adds one pool entry, like a value concatenated into an expression (see
+the constraints below). Captures sent for one element only do not:
+
+```json
+["RBNvo1WzZ4o=", { "@<key>": { "f": "…", "d": false, "c": [{ "@v-node": 12 }] } }]
+```
+
+The client merges the two before it runs the entries. The value of a
+declared entry is sent back under its key, and
+`DomEvent.getEventData(DomEventData)` reads it with
+`ElementListenerMap.getEventDataKey(DomEventData)`.
+
+An `@EventData` value of a `@DomEvent` class is known when the
+application is built, so a value that the client would otherwise compile
+from a string is generated into `window.Vaadin.Flow.jsSnippets` as a
+function of the event and the element, without captures. Its entry keeps
+the expression as its key, so the server reads the value as before, but
+the value is an object with only `f` and `d`, and the client runs the
+function instead of compiling the key. A value mapped to a component or an
+element keeps its key with the `]` prefix, its function is the expression
+without the prefix, and its object also has `e: true`, so the client sends
+the id of the closest state node to the DOM node that the function returns.
+The client tells such an entry
+from a declared snippet by its key, which does not start with `@`
+(`JsonConstants.EVENT_SNIPPET_KEY_PREFIX`). When the bundle has no
+function for it, for example because the class changed after the build,
+the client compiles the key, without the `]` prefix of a mapped value, and
+logs a warning once. When compiling is
+blocked too, under a Content Security Policy without `unsafe-eval`, the
+client logs an error and the event is not sent, so the server never gets
+an event without the value. A declared snippet that is missing from the
+bundle has no expression to fall back to, and the client sends `null`
+for it. This is what happens when the server can not tell what the bundle
+has. When it can and the mode is `OFF`, it sends a plain expression or the
+source of a snippet instead, as described for strings below. `BundledEventData` decides for
+both the build and the server which values those are and what their ids
+are: property paths, including mapped ones such as `]event.target`, and
+the keys of a `@PrebuiltEventData` event stay plain expressions.
+
+```json
+{
+  "event.clientX - element.offsetLeft": { "f": "3a1c…77e0", "d": false },
+  "]element.querySelector('.item')": { "f": "6532…c1f6", "d": false, "e": true }
+}
+```
+
+The `filter` of a `@DomEvent` class is sent the same way when it is not a
+property path, and shares the function of an `@EventData` value with the
+same expression. Its object has the debounce settings of a filter in `d`.
+For `preventDefault()` or `stopPropagation()` on a listener with such a
+filter, the key is the conditional expression that a string filter would
+get, such as `(event.button === 0) && event.preventDefault()`, and the
+object has the function of the filter and `s`. The client runs the
+function and calls the method when it returns a truthy value, or compiles
+the key when the bundle has no function for it, which does the same. For
+a filter that is a property path, the conditional expression is sent as a
+plain expression, and the client reads it without compiling it: it reads
+the path and calls the method when the value is truthy.
+
+```json
+{
+  "event.button === 0": { "f": "9d02…5b1e", "d": true },
+  "(event.button === 0) && event.preventDefault()": { "f": "9d02…5b1e", "d": false, "s": "preventDefault" }
+}
+```
+
 ### Constraints this puts on new code
 
 - **Nothing is ever evicted, on either side.** The pool grows for the
   lifetime of the UI. A constant pool key is right for a value with few
   distinct shapes repeated over many nodes, and wrong for anything that
   varies per node or per interaction — that just leaks a JSON value per
-  interaction into a map that is never cleaned.
+  interaction into a map that is never cleaned. Declared event data and
+  filters with plain captures are pooled too, so a capture that varies
+  per node, such as a row id, adds one entry per value.
 - **An id names one value, forever.** The client's
   `ConstantPool.importFromJson` accepts a key it already holds only with
   the value it already holds — the same message can legitimately be read
@@ -164,10 +288,22 @@ wire shape:
   at the call site and compiled in the browser.
 - **Declared JavaScript** — `Page.executeJs(Class)` and
   `Element.executeJs(Class)` with an interface annotated with
-  `@JsDefinition`, whose methods carry their JavaScript in
-  `@JsExpression`. The build collects every such method into the bundle as
+  `@JsDefinition` that extends `JsInvokers`, whose methods carry their JavaScript in
+  `@JsExpression`, and `Page.executeModuleJs(Class)` with one that extends
+  `JsModuleInvokers`, whose methods run with a module as `this`: the one
+  the declaring interface imports with a `@JsDefinitionImport` without
+  names. There a method without `@JsExpression` calls the module's export
+  of the same name. The build collects every such method into the bundle as
   a function, so nothing is compiled in the browser: this is the path that
-  works under a content security policy without `unsafe-eval`.
+  works under a content security policy without `unsafe-eval`. An optimized
+  production build collects only the definitions the bytecode scanner
+  reaches, plus those in flow-server's jar and the `@JsStringFallback`
+  interfaces; `@Uses` on a reached class keeps one it does not reach.
+  The modules a definition imports with `@JsDefinitionImport` go into the
+  chunks of the views that reach it, as a `@JsModule` of a reached class
+  does. A chunk registers them in `window.Vaadin.Flow.jsDefinitionModules`
+  when it loads, and a function takes them from there. A call whose module
+  no loaded chunk registered fails through its error channel.
 
 ### Server side
 
@@ -191,6 +327,19 @@ and for declared JavaScript also the `JsCall` it came from — wrap it in a
   and retains the rest; detaching the owner discards them. **New code
   must not assume an `executeJs` issued during a request is sent in that
   request's response.**
+- The owner of a call of declared JavaScript made through the page is the
+  first `Element`, other `Node` or `Component` parameter of the method
+  that is not annotated with `@OptionalElement`, so
+  `module.method(element)` is held the same way as
+  `element.executeJs(Class)`: it is scheduled through the same path and
+  queued when the response is written. A connector setup call that has to
+  run before the element's other calls marks its element parameter with
+  `@OptionalElement`, so it is owned by the root node and queued when made.
+  A call without such a parameter, or of a method annotated with
+  `@OptionalElement`, is owned by the root node and sent with the next
+  response. `Element.executeJs(Class)` refuses an interface with a method
+  annotated with `@OptionalElement`, since its calls are always owned by
+  the element.
 - `then(...)` subscribes to the return value and throws
   `IllegalStateException` once the invocation has been sent. When there
   is a subscriber, `UidlWriter` appends two return-channel parameters,
@@ -230,11 +379,31 @@ parameters. The constant is one of two things:
   `this.scrollTop = $0`. `n` (`UIDL_KEY_JS_ARGUMENT_COUNT`) is added only
   for a variadic method, whose rest parameter the client cannot count.
   The parameters are `[arguments…, element, success?, error?]`, with
-  `null` as the element for `Page.executeJs(Class)`.
+  `null` as the element for `Page.executeJs(Class)` and
+  `Page.executeModuleJs(Class)`. For the latter the generated function,
+  not the wire, supplies the module as `this`.
+
+A call of declared JavaScript can also arrive as **a string**. With the
+Content Security Policy mode `OFF`, in production mode and with a development
+bundle, `UidlWriter` sends the declared JavaScript of a call whose function the
+bundle lacks, when `JsDefinitionProxy.isSentAsExpression` allows it. The string
+wraps the JavaScript the way the build generates the function, so the
+parameters are the same as for the object form.
+
+A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
+carries `src` instead of `id`: the source of the function the bundle would
+register. `JsDefinitionProxy.renderSnippetFunction` renders it, and the build
+uses the same method. The settings of a declared snippet of an event listener
+carry `EVENT_SETTINGS_SOURCE` instead of `EVENT_SETTINGS_FUNCTION`, and an
+`@EventData` value or `@DomEvent` filter is sent as a plain expression. The
+client compiles a source once and keeps it by its text. Unlike an expression,
+a source is not put in the constant pool on its own; the settings of a listener
+are, as usual.
 
 Because an invocation carries only the id, an expression that runs again
 costs a reference, not its text. Declared JavaScript goes one step
-further and sends no JavaScript at all.
+further and sends no JavaScript code over the wire when the bundle carries
+it, which it always does for the definitions of Flow itself.
 
 Parameters are encoded by `JacksonCodec.encodeWithTypeInfo`. Native JSON
 types travel as themselves; everything JSON has no representation for
@@ -246,14 +415,15 @@ travels as a single-key wrapper object whose key is reserved:
   a callback that sends a `channel` RPC back to the server.
 - `{"@v-fn": {"body": …, "captures": […], "args": […]}}` — a `JsFunction`,
   manifested on the client as a real function with its captures pre-bound.
-  This is how `Element.addJsInitializer` ships a user expression as a
-  parameter of a fixed framework expression.
+  This is how `Element.addJsInitializer` ships a user expression as an
+  argument of the declared framework call that runs initializers.
 - `{"@v-fn": {"id": …, "captures": […]}}` — a `JsFunction` declared as a
-  `JsSnippet` by a `@JsDefinition` method. The client looks the id up in
+  `JsSnippet` by a method of a `@JsDefinition` interface extending
+  `JsSnippets`. The client looks the id up in
   `window.Vaadin.Flow.jsSnippets` and calls that function with the
   captures; what it returns is the decoded value, so nothing is compiled
   from a string. That is a function whose body is the declared expression
-  and whose parameters are the names of `@JsCalledWith`, or none without
+  and whose parameters are the names of `@JsFunctionParameterNames`, or none without
   it, so no declared JavaScript runs while decoding. The registry is
   separate from `jsDefinitions` because a snippet function is not
   `async`: whatever it is passed to may need its value synchronously. A
@@ -264,11 +434,48 @@ travels as a single-key wrapper object whose key is reserved:
   console.
 
 `ClientJsonCodec.decodeWithTypeInfo` decodes these **recursively through
-objects and arrays**. The whole `@v-` prefix is consequently reserved on
-the wire: a bean that serializes to an object carrying one of the keys
-above is reinterpreted as a reference, and one carrying any other `@v-`
-key is rejected outright. A new wrapper type has to be added to both
-codecs at once, under a new `@v-` key.
+objects and arrays**. So that user data can never be mistaken for one of
+them, `encodeWithTypeInfo` **prefixes every key of user data that starts
+with `@` with another `@`** (`@v-fn` travels as `@@v-fn`, `@@x` as
+`@@@x`), and the client removes one `@` from every key that starts with
+two. A key with a single leading `@` is therefore always written by the
+codec itself: the wrapper keys above, and any other `@v-` key is rejected
+outright. The codec tells its own node references apart from user data by
+type, not by key: while encoding, `JacksonUtils.NodeSerializer` writes a
+node as an embedded `NodeReference` that only the codec turns into
+`@v-node`. Declared snippets follow the same rule: a `JsSnippet` or
+`JsFunction` that server code puts into a JSON parameter with `putPOJO`,
+or into a map, a list or a bean, is written as an unescaped `@v-fn` with
+its id and captures, so a library configuration can carry functions at
+nested paths. While encoding, `JacksonUtils.SnippetSerializer` writes a
+snippet as an embedded POJO, as for a node. Only a snippet declared by a
+`@JsDefinition` qualifies, and any other snippet in such a place, such as
+a `JsFunction` with a body, fails to encode. Parsing JSON text never
+creates a POJO, so data can not produce this marker. This applies only to
+parameters of JavaScript calls, not to property values. Elsewhere, such
+as in the JSON text of a tree, Jackson writes a function or a declared
+snippet as the JSON the client gets for it, as data. The session can be
+serialized while such a tree is still kept on the server: by a call that
+waits for its response or for a detached element to be attached, by an
+initializer that runs again on each attach, or by a snippet that either of
+them holds. Java serialization writes a JSON tree as JSON text, which
+would turn the snippet into `{}`, or fail for a POJO such as an element.
+So the three holders of call arguments, `JavaScriptInvocation` for its
+parameters, `JsCall` for its arguments and `JsFunction` for its captures,
+write them with `JacksonCodec.toSerializableArguments`: a JSON argument
+that holds a snippet, an element or a component becomes plain Java maps
+and lists that keep those objects, also inside the array of a variadic
+call such as `callJsFunction`, and is turned back into a tree when read.
+Any other POJO in it is written as JSON text, as before, since it can hold
+values that Java serialization can not write. This covers an argument
+itself and a JSON tree inside an array, a map or a collection of an
+argument, but not one inside a bean, where Java serialization still
+writes the tree as JSON text. The holder writes its own copy of a
+converted tree, so after a restore it is no longer the tree that server
+code may still hold. That tree is written by Jackson as JSON text and
+loses its snippets anyway, so code that keeps such a tree in the session
+should build it again when it sends it. A new wrapper type has
+to be added to both codecs at once, under a new `@v-` key.
 
 ### Client side
 
@@ -310,14 +517,16 @@ it, and by its function id otherwise.
 
 ### Constraints this puts on new code
 
-- **Prefer declared JavaScript for new framework code.** It works without
-  `unsafe-eval`, sends no JavaScript, and keeps Java names off the wire.
-- **Never concatenate values into an expression** — pass them as
-  parameters. See [Browser Integration](browser-integration.md) for the
-  full set of rules around calling into the browser. On the wire this is
-  also a leak: every distinct expression string becomes a pool entry
-  that is never evicted, so an expression with a value baked in adds one
-  per call for the lifetime of the UI.
+- **Declared JavaScript** is what the Client-Side JavaScript section of
+  [`CONVENTIONS.md`](../CONVENTIONS.md#client-side-javascript) asks for in
+  new framework code, because of the properties above: it works without
+  `unsafe-eval`, sends no JavaScript code over the wire at runtime when
+  bundled, as framework definitions are in the pre-compiled bundles, and
+  keeps Java names off the wire.
+- **A value concatenated into an expression is a leak.** Every distinct
+  expression string becomes a pool entry that is never evicted, so an
+  expression with a value baked in adds one per call for the lifetime of
+  the UI.
 - **Keep what an invocation runs stable.** For the same reason, do not
   generate expression variants per case — one expression with parameters
   is one constant, sent once.

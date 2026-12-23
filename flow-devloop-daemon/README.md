@@ -1,39 +1,18 @@
 # flow-devloop-daemon
 
-A long-running daemon that owns one Vaadin application's edit-to-running-app
-loop: background compilation, hot swap or restart, browser refresh, error
-reporting. It answers, authoritatively, *"what is the state of my last
-change?"* — an agent batches edits, runs one `apply`, and reads a verdict from
-the exit code instead of rebuilding, relaunching and guessing from screenshots.
+How the dev-loop daemon is implemented, for someone who has to change the code
+here. What the loop is for, and the decisions every change has to keep, are in
+the Dev Loop section of [`CONVENTIONS.md`](../CONVENTIONS.md) and in
+[`guidelines/dev-loop.md`](../guidelines/dev-loop.md); the user-facing contract
+is the `vaadin-devloop` skill under
+`flow-plugins/flow-plugin-base/src/main/resources/vaadin-dev-cli/`.
 
 Everything in this module is for internal use only. May be renamed or removed
 in a future release.
 
-The user-facing documentation is the `vaadin-devloop` skill installed by
-`mvn vaadin:install-dev-cli` (its resources live in
-`flow-plugins/flow-plugin-base/src/main/resources/vaadin-dev-cli/`). This file is
-for someone who has to change the code here.
+## The jar
 
-## The one rule
-
-**Zero dependencies.** Not SLF4J, not Jackson, nothing. That is why this is its
-own module rather than a package inside `vaadin-dev-server`: a module boundary
-can be enforced, and a `maven-enforcer-plugin` `RestrictImports` execution in
-`pom.xml` does enforce it.
-
-Two consequences follow, and both are deliberate:
-
-- The daemon starts in tens of milliseconds, which is what makes
-  `vaadin-dev status` cost milliseconds rather than a JVM boot.
-- It can never drag the application's classpath into the daemon JVM. The daemon
-  reads the app's class files (`MainClass`), compiles its sources (`Compile`) and
-  redefines its classes through the in-app connector — but never loads one.
-
-So `Json` hand-rolls 40 lines of JSON escaping, `Reactor` reads poms with the
-JDK's own XML parser, and `MainClass` walks a class file's constant pool instead
-of calling `Class.forName`. None of those is an oversight.
-
-The jar is also the javaagent: the manifest carries `Premain-Class` /
+The jar doubles as the javaagent: the manifest carries `Premain-Class` /
 `Agent-Class` for `com.vaadin.flow.devloop.agent.DevLoopAgent` alongside its own
 `Main-Class`, so the app JVM is launched with `-javaagent:<this jar>` and there is
 one artifact to resolve rather than two to keep in step. Only `DevLoopAgent`
@@ -50,41 +29,11 @@ nothing else.
 
 ### CLI ↔ daemon
 
-`<app>/.vaadin/daemon.properties` (`Handshake`) records the daemon's pid, process
-start time, port and auth token. It is **outside `target/`** on purpose: `mvn
-clean` must not orphan a running daemon and leave the next command spawning a
-second one to fight for port 8080. The recorded start time is what stops a
-recycled pid from passing for a live daemon.
-
-Beside it, `.vaadin/daemon.lock` is held as an OS file lock for as long as the
-daemon runs. Reading the record, binding a port and writing the record back is
-three steps, and two simultaneous first invocations would otherwise each get
-through them and each start an application on the same port. The lock makes it
-one step, and the kernel releases it if the daemon dies, so there is nothing to
-reap.
-
-`install-dev-cli` puts the `vaadin-dev` scripts in that same directory, so
-`.vaadin/` holds both committed tooling and per-run state. The token in the
-handshake authorizes commands to the daemon, so the goal also installs
-`.vaadin/.gitignore` naming `daemon.properties` — the one file there that must
-not be shared.
-
-The CLI spawns the daemon into a **session of its own** — `setsid`, or perl's
-`POSIX::setsid` where no `setsid` binary ships — and not merely with SIGHUP
-ignored. A `nohup`'d child stays in the process group of the shell that spawned
-it, and the runners this CLI is driven from (agent sandboxes, CI steps, `timeout
---kill-after`) end a command by killing that group: the daemon, and the app it
-owns as its child, would die with the very command that started them. The next
-command would then find a handshake naming a dead pid, spawn a second daemon and
-report the app as stopped — the loop failing to hold across two commands, which
-is the one thing the daemon exists to do. A handshake left behind by a dead pid
-is evidence of exactly that, because a daemon that shuts down deletes its own
-record, so the CLI reports it rather than quietly reaping it.
-
-A request is one line, `<token> <verb> <args...>`. The reply is zero or more
-`> text` progress lines followed by exactly one `EXIT <code>`, which becomes the
-CLI's exit status. Progress-then-code is the shape `apply` needs, so every verb
-uses it.
+The handshake is `Handshake`, and `install-dev-cli` puts the `vaadin-dev`
+scripts beside it in `.vaadin/`. Where no `setsid` binary ships, the CLI falls
+back to perl's `POSIX::setsid`. The handshake, the lock, the daemon's own
+session and the request format are in
+[`guidelines/dev-loop.md`](../guidelines/dev-loop.md).
 
 Verbs: `ping`, `status [--json]`, `start`, `stop`, `restart`, `shutdown`,
 `apply [--json] [--no-restart]`, `redefine <a.b.C,...>` (diagnostic — pushes
@@ -93,10 +42,8 @@ the connector's own connection rather than a command.
 
 ### daemon ↔ in-app connector
 
-The connector (`com.vaadin.base.devserver.devloop` in `vaadin-dev-server`) opens
-one socket and holds it for the app's lifetime, so its close *is* the signal that
-the app is gone — no polling, no port probing. The daemon sends commands down the
-same connection and reads one reply line:
+The daemon sends commands down the connector's one socket and reads one reply
+line:
 
 ```
 REDEFINE a.b.C,a.b.D   ->  OK redefined=2 notLoaded=0 dupes=0 completed=true frontendImports=MyView …
@@ -125,16 +72,36 @@ Under `<app>/target/devloop/`: `daemon.log` (the daemon's stdout — which is wh
 `System.out` here is correct and SLF4J would not be), `app.log` (the app's stdout
 and stderr, the only place a "Port 8080 was already in use" exists), `cp.txt`
 (the resolved classpath), `cp.stamp` (a fingerprint of every pom in the reactor),
+`sources.txt` (every Java source of the loop as of the last launch, and every
+source an apply compiled since, with its modification time),
+`sources-failed.txt` (what the last catch-up build that failed ran against;
+deleting it makes the next restart try that build again),
 `jvm-args.txt` (the app JVM's argument file — a reactor classpath is well past
 Windows' 32 kB command-line limit). Each in-loop module gets its own
 `<module>/target/devloop/cp.txt` and `model.properties`.
 
+**Every launch first checks that `target/classes` matches the sources.** The
+pom stamp says nothing about sources changed while no daemon was running — a
+`git checkout`, a pull, a revert. So before each launch the daemon looks for a
+source that moved since `sources.txt` was written and whose class is missing or
+older than it, and for a source listed there that is gone while its class is
+still there. If it finds one, it runs the same Maven `compile` the resolve
+does, whose incremental build recompiles the module and deletes the classes its
+previous compile wrote. Classes an apply wrote are not in Maven's record, so
+whatever classes of a deleted source the build left are then removed the way an
+apply removes them. A failed build is reported and the launch goes ahead on the
+classes there are. The build runs offline only, is skipped while the poms do not
+resolve, and after a failure is not run again before a source or a pom changes
+or the next `start`.
+Only a source neither a launch nor an apply saw — one whose class came from a
+build outside the loop, such as an IDE's — can leave a class behind until a
+full build.
+
 **`model.properties` is how the daemon knows what starts the application**,
 written by `DevLoopBuildExtension` as each resolve reads the projects and read
-back by `EffectiveModel`. Whether a profile is active, and what a module
-inherits from a parent outside the checkout, are Maven's to decide and cannot
-be worked out from the poms — so they are not guessed at: the extension writes
-down the effective `<build><plugins>`, the packaging and the active profiles,
+back by `EffectiveModel` (see
+[Ask the build, do not guess](../guidelines/dev-loop.md#ask-the-build-do-not-guess)).
+The extension writes down the effective `<build><plugins>`, the packaging and the active profiles,
 and that is the only source `Reactor.plugin` reads. A `<pluginManagement>`
 version is absent from it by construction, and so is a plugin from a profile
 that did not run. It is believed only while it is newer than the poms it was
@@ -158,33 +125,18 @@ reflectively, over a class loader of its own: the plugin must not carry the
 daemon into every build it runs in, and the version worth pre-downloading is the
 one the daemon that will actually run has pinned. So a project whose daemon
 predates this only gets a warning, and the goal and the `start` can never
-disagree about the version. The daemon still provisions on demand through the
-same code and into the same cache, so a project that never ran the goal is
-unaffected and one that did never downloads twice.
+disagree about the version. The goal hands `HotswapAgentJar` a resolver over
+the build's own repositories, and it is asked for the pinned coordinates before
+anything is downloaded: the jar is an ordinary Maven Central artifact, so the
+build's local repository, mirrors, proxies and retries apply to it like to any
+dependency, and the copy is checksum-verified like a download. Only when that
+fails does it fall back to the direct download, which retries a rate limit or
+a server error a few times before giving up. The daemon still provisions on
+demand through the same code and into the same cache, so a project that never
+ran the goal is unaffected and one that did never downloads twice.
 `-Dvaadin.devcli.skipHotswapAgent=true` installs the CLI without it; dropping
 the pinned jar into `~/.vaadin/devloop/` by hand works too, since what is
 there is checksum-verified either way.
-
-## Outcomes and exit codes
-
-`TransactionEngine.Outcome` is the whole vocabulary, and the exit code is derived
-from it rather than parsed out of text:
-
-| Outcome | Exit | Means |
-|---|---|---|
-| `STABLE` | 0 | the change is live and the app is consistent |
-| `COMPILED` | 0 | compiled, but nothing is running to apply it to |
-| `NO_CHANGES` | 0 | nothing changed on disk since the last apply |
-| `FAILED` | 1 | could not complete; the reason names the phase |
-| `SUPERSEDED` | 4 | cancelled by a newer apply |
-
-The CLI adds `64` (usage), `70` (internal / daemon unreachable) and `77`
-(unauthorized) of its own.
-
-Two rules make the question answerable at all: **at most one transaction in
-flight**, and **supersede rather than queue** — a new `apply` cancels the
-in-flight one and proceeds with the accumulated change-set, because only the
-latest bytes on disk matter. The superseded caller still gets a terminal answer.
 
 ## Knobs
 
@@ -200,23 +152,17 @@ way to hand it one:
 VAADIN_DEV_DAEMON_OPTS="-Dspring.profiles.active=dev" .vaadin/vaadin-dev start
 ```
 
-The `shutdown` is not optional. `VAADIN_DEV_DAEMON_OPTS` is read by the CLI only
-when it *spawns* a daemon; every later command reuses the daemon that is already
-running and ignores the variable, so setting it in front of `restart` changes
-nothing. That applies to every property in this table, not only these.
+The `shutdown` is not optional: every property in this table is read only when
+a daemon is spawned (see
+[Settings are fixed when the daemon is spawned](../guidelines/dev-loop.md#settings-are-fixed-when-the-daemon-is-spawned)).
 
 Three are held back because the loop sets them itself, and a forwarded copy
 would override rather than repeat them (a later `-D` wins):
 `spring.devtools.restart.enabled`, `vaadin.launch-browser` and
-`vaadin.devloop.classes`. Devtools is the one that matters — two things
-restarting the application on their own schedules is what the transaction model
-exists to prevent. `vaadin.dev.jvmArgs` is held back too: the app gets its
+`vaadin.devloop.classes`. `vaadin.dev.jvmArgs` is held back too: the app gets its
 flags, not the property.
 
-Anything set this way lives as long as the daemon and appears in no file, so it
-is for steering one local run. What the project always needs belongs in its own
-properties files, where the rest of the team can see it (see
-`Launch.forwardedToApp`).
+The forwarding is `Launch.forwardedToApp`.
 
 | Property | Default | Effect |
 |---|---|---|
@@ -335,10 +281,15 @@ process:
 
 ```
 JAVA_HOME=<the JDK Jvm chose>
+JDK_HOME=<the same JDK>
   mvnw -B -ntp -nsu [-f <root>/pom.xml -pl :<app> -am] -Dmaven.test.skip=true
        org.wildfly.plugins:wildfly-maven-plugin:<version>:run
        -Dwildfly.javaOpts="<agents, opens, -XX:...> <settings the app reads>"
 ```
+
+`JDK_HOME` is there because a plugin can read it before `JAVA_HOME`: Payara
+Server's does, so a `JDK_HOME` the daemon inherited would otherwise start the
+server on another JDK, which may refuse the loop's flags.
 
 Every one of them deploys the packaged WAR rather than the module's own
 output, so one has to exist. WildFly's goal declares `@Execute(phase = PACKAGE)`
@@ -523,7 +474,7 @@ which the loop's settings always do.
 `List<String>` — a bare comma split in Plexus's converter, with no escaping
 available. Combined with the rule above, a comma does not divide a flag, it
 deletes most of it:
-`-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty,JacksonPlugin`
+`-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty`
 would arrive as `-Dhotswapagent.disablePlugin=Vaadin`. So
 `ServerPlugin.commaSplitFlags` marks that channel, and `MavenGoalRuntime` moves every comma-bearing flag into a JVM
 argument file under `target/devloop/payara-args.txt`, passing `@<file>` in its
@@ -707,6 +658,26 @@ candidate's version and vendor are read from its own `release` file
 directory name — which is how `jbr-9` used to outrank `jbr-21`. The JBR closest above
 the requirement wins; failing that, the closest JDK, and the log says what that cost.
 
+**A JVM built for another platform is skipped**, and the log says so. A home directory
+shared with a machine of another OS, architecture or C library — a container
+bind-mounting the host's `~/.vaadin` — holds JVMs that cannot run here, and the closest
+version is as likely to be one of those as not. The `release` file's `OS_NAME` /
+`OS_ARCH` / `LIBC` are compared with this machine's, normalized first, since the two
+spell the same platform differently (`Darwin` / `Mac OS X`, `x86_64` / `amd64`).
+Another OS or C library (musl vs glibc) always rules a JVM out. Another architecture
+does only where the hardware cannot emulate it: arm64 macOS (Rosetta 2) and Windows
+run x86_64 JVMs, 64-bit Windows runs x86 ones, and x86_64 hardware runs no arm64 JVM.
+The machine's architecture is the hardware's, not the daemon JVM's `os.arch`, which
+reports `x86_64` when the daemon itself is emulated. macOS reads the hardware's from
+`sysctl`; Windows from `PROCESSOR_ARCHITEW6432` / `PROCESSOR_IDENTIFIER`. The machine's
+C library comes from the daemon JVM's own `release` file, or else from the installed
+dynamic loader (`ld-musl-*` or `ld-linux*`). It is unknown when both loaders or neither
+are installed. Any
+part a `release` file does not name, or that cannot be told for this machine, keeps
+the JVM a candidate.
+`vaadin.dev.javaHome` is never second-guessed: a JVM it names for another platform is
+still used, with a warning that the application will not start.
+
 ## The frontend leg
 
 `Frontend` owns it: where the frontend folder is, and what a change under it
@@ -748,6 +719,12 @@ carry the new annotation, and the import is in no chunk the client can load.
 `REDEFINE` reports `frontendImports=<classes>`, compared before and after
 through `AnnotationReader`, and `blockedReason` escalates. No file under the
 frontend folder need have changed, which is why the tree alone cannot catch it.
+The JavaScript of a `@JsDefinition` and the `@EventData` values and `@DomEvent`
+filters are compared the same way, as the build generates them into the bundle.
+With the Content Security Policy mode `off`, the fingerprint leaves out
+JavaScript the server can send as a string. It uses the same rule as the bundle
+check at startup. Editing that JavaScript needs no restart. An interface that a
+definition only extends still escalates.
 `@StyleSheet` is excluded: those are already live through
 `StyleSheetHotswapper`.
 
@@ -922,21 +899,13 @@ inventory.
 
 ## HotswapAgent plugins
 
-`Vaadin`, `Spring`, `SpringBoot`, `Jetty` and `JacksonPlugin` are disabled
+`Vaadin`, `Spring`, `SpringBoot` and `Jetty` are disabled
 (`Launch.DISABLED_HOTSWAP_PLUGINS`), and nothing else: the Vaadin one fires a
 competing full page reload, the Spring ones were measured to lose the Spring
-Data repository bean under repeated redefinitions, Jetty's hooks name
+Data repository bean under repeated redefinitions, and Jetty's hooks name
 `org.eclipse.jetty.webapp` and `org.mortbay` classes, which match nothing under
-Jetty 12, and the Jackson one deadlocks a container's boot: it patches the
-container's own copy of Jackson while the JVM holds that container loader's
-lock, and on Payara Micro that lock-order inversion with Hazelcast's bootstrap
-left the odd start hanging until the start timeout. That one is a stopgap: the
-cause is HotswapAgent resolving a plugin's types through the thread context
-class loader (`ClassPool.appendSystemPath()`), fixed in
-[HotswapAgent#681](https://github.com/HotswapProjects/HotswapAgent/pull/681)
-and released in 2.0.4, the pinned version; the entry should go once the Payara
-Micro boot is measured again without it. The names are the `@Plugin` names, which is
-why Jackson's is `JacksonPlugin`; a wrong one is accepted silently.
+Jetty 12. The names are the `@Plugin` names, which are not always the short
+ones (Jackson's, which stays enabled, is `JacksonPlugin`); a wrong one is accepted silently.
 
 **Disabling has to reach every class loader**, because HotswapAgent builds a
 configuration per loader. The JVM flag is `-Dhotswapagent.disablePlugin`, read
@@ -1108,14 +1077,14 @@ configuration.
 `AppProcess`, `Launch.membership`, `Compile`'s per-module grouping (with a real
 javac), `Frontend` in both frontend modes, `Jvm`, `HotswapAgentJar`,
 `MainClass`, and the verdicts `TransactionEngine` reaches without an app. The
-loop itself is tested in `flow-tests/test-devloop`: `test-devloop-spring` for
-an entry point and `test-devloop-jetty` for a WAR under its own build plugin,
-over the shared ITs in `test-devloop-support`.
+loop itself is tested in `flow-tests/test-devloop`, one fixture per runtime
+over the shared ITs in `test-devloop-support` (see
+[Verifying a change](../guidelines/dev-loop.md#verifying-a-change)).
 
-**WildFly, TomEE, both Payaras and Liberty have no fixture**, only the table's
-own unit tests. What those cannot answer is the one question that matters for a
-forked container — did the agents reach the server's JVM — so that is verified
-by hand against a WAR whose pom runs the plugin in question:
+For a forked container the one question that matters is whether the agents
+reached the server's JVM. When a project's own setup is not one the fixtures
+cover, or a fixture fails without saying why, check that by hand against a WAR
+whose pom runs the plugin in question:
 
 ```bash
 .vaadin/vaadin-dev start
@@ -1138,9 +1107,7 @@ particular symptom of `-XX:+AllowEnhancedClassRedefinition` having been dropped,
 which is the failure Payara's one-value trick and Liberty's one property per
 flag both exist to prevent.
 
-**Run that by hand against a reactor, not a single module.** Two of the things a
-forked container has to get right are invisible to a project with no sibling: a
-goal named on a command line runs on every module in the reactor, which is what
-the skip and the forced `<skip>false</skip>` are for — and, for TomEE, the bound
-execution — and a sibling left at `compile` reaches the WAR as an empty
-directory, which is what `package` across the reactor is for.
+**Run that by hand against a reactor, not a single module**, for the reasons in
+[Verifying a change](../guidelines/dev-loop.md#verifying-a-change): the skip and
+the forced `<skip>false</skip>` (and, for TomEE, the bound execution) and
+`package` across the reactor are invisible to a project with no sibling.

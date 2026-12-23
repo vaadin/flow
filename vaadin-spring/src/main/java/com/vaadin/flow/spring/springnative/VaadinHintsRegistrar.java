@@ -35,6 +35,7 @@ import org.springframework.core.type.filter.RegexPatternTypeFilter;
 import com.vaadin.flow.di.LookupInitializer;
 import com.vaadin.flow.router.MenuData;
 import com.vaadin.flow.router.internal.DefaultErrorHandler;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.menu.AvailableViewInfo;
 import com.vaadin.flow.server.menu.RouteParamType;
@@ -61,11 +62,13 @@ public class VaadinHintsRegistrar implements RuntimeHintsRegistrar {
         LookupInitializer.getDefaultImplementations()
                 .forEach(cls -> ref.registerType(cls, MemberCategory.values()));
 
-        // SpringServlet reads the names of the properties to copy from
-        // application.properties from the fields of InitParameters. It uses
-        // getDeclaredFields(), so the declared fields must be registered
+        // RuntimeParameterNames reads the public fields of InitParameters and
+        // BuildTimeProperties with getFields() to find the names Spring copies
+        // from application.properties, so the public fields must be registered
         ref.registerType(InitParameters.class,
-                MemberCategory.ACCESS_DECLARED_FIELDS);
+                MemberCategory.ACCESS_PUBLIC_FIELDS);
+        ref.registerType(BuildTimeProperties.class,
+                MemberCategory.ACCESS_PUBLIC_FIELDS);
 
         // LookupServletContainerInitializer keeps only lookup initializers
         // that have a public no-arg constructor in getConstructors(), and

@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 import org.brotli.dec.BrotliInputStream;
 import org.junit.Assert;
@@ -35,6 +34,7 @@ import org.junit.Assume;
 import org.junit.Test;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
+import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebElement;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -105,7 +105,7 @@ public class PwaTestIT extends ChromeDeviceTest {
         elements = head.findElements(By.tagName("script")).stream()
                 .filter(webElement -> getInnerHtml(webElement)
                         .startsWith("if ('serviceWorker' in navigator)"))
-                .collect(Collectors.toList());
+                .toList();
         Assert.assertEquals(1, elements.size());
 
         String serviceWorkerInit = getInnerHtml(elements.get(0));
@@ -190,6 +190,35 @@ public class PwaTestIT extends ChromeDeviceTest {
     }
 
     @Test
+    public void uidlRequestBypassesServiceWorker() {
+        open();
+        waitForServiceWorkerReady();
+        // Reload so that the page is controlled by the worker from the start
+        // and its UIDL requests would be dispatched to it.
+        getDriver().navigate().refresh();
+        // An unload beacon cannot be observed from a page, so the UIDL
+        // requests of the reloaded page, POST requests as well, stand in for
+        // it. The matched source is empty when the fetch handler served one.
+        String sourceTypes = null;
+        try {
+            sourceTypes = waitUntil(driver -> (String) executeScript(
+                    "const types = performance.getEntriesByType('resource')"
+                            + ".filter(e => e.name.includes('v-r=uidl'))"
+                            + ".map(e => e.workerMatchedSourceType);"
+                            + "return types.length ? JSON.stringify(types) : null;"));
+        } catch (TimeoutException e) {
+            Assert.fail(
+                    "Expected a UIDL request from the reloaded page, requested resources were: "
+                            + executeScript(
+                                    "return performance.getEntriesByType('resource').map(e => e.name)"));
+        }
+        Assert.assertTrue(
+                "UIDL requests should go to the network without the service worker, matched sources were: "
+                        + sourceTypes,
+                sourceTypes.matches("\\[\"network\"(,\"network\")*\\]"));
+    }
+
+    @Test
     public void testPwaResourcesOffline() {
         open();
         waitForServiceWorkerReady();
@@ -232,7 +261,7 @@ public class PwaTestIT extends ChromeDeviceTest {
                 By.cssSelector("link[rel='stylesheet']")).stream()
                 .map(link -> link.getAttribute("href"))
                 .filter(href -> href != null && href.contains("styles.css"))
-                .collect(Collectors.toList());
+                .toList();
         Assert.assertEquals(
                 "Expected exactly one app shell stylesheet link, was: " + hrefs,
                 1, hrefs.size());
@@ -285,6 +314,30 @@ public class PwaTestIT extends ChromeDeviceTest {
         } finally {
             // Reset network conditions back
             getDevTools().setOfflineEnabled(false);
+        }
+    }
+
+    @Test
+    public void dynamicResourceNavigation_notHandledByServiceWorker() {
+        open();
+        waitForServiceWorkerReady();
+        // Open again so that the page and its frame load under the control of
+        // the service worker.
+        open();
+        waitForElementPresent(By.id("dynamic-resource"));
+
+        getDriver().switchTo().frame(findElement(By.id("dynamic-resource")));
+        try {
+            // The frame shows an empty initial page until the response
+            // arrives.
+            waitUntil(driver -> !findElement(By.tagName("body")).getText()
+                    .isEmpty());
+            Assert.assertEquals(
+                    "The dynamic resource should be fetched by the browser, "
+                            + "not by the service worker",
+                    "iframe", findElement(By.tagName("body")).getText());
+        } finally {
+            getDriver().switchTo().defaultContent();
         }
     }
 

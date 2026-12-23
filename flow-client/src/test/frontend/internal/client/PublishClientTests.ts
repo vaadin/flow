@@ -6,6 +6,7 @@ import { expect } from '@open-wc/testing';
 import sinon from 'sinon';
 import { ClientEvents } from '../../../../main/frontend/internal/client/ClientEvents';
 import { publishClient } from '../../../../main/frontend/internal/client/publishClient';
+import { ACTIVITY_CHANGED_EVENT } from '../../../../main/frontend/internal/client/ActivityNotifier';
 import type {
   ApplicationConfiguration,
   ApplicationConnection
@@ -18,6 +19,7 @@ const events = new ClientEvents();
 function fakeConnectionStubs() {
   return {
     isActive: sinon.stub().returns(true),
+    isTerminated: sinon.stub().returns(false),
     getDomElementByNodeId: sinon.stub().returns(null),
     getNodeId: sinon.stub().returns(7),
     addDomSetListener: sinon.stub(),
@@ -62,6 +64,19 @@ describe('publishClient', () => {
     expect($wnd.Vaadin.Flow.clients['ROOT-1234567']).to.be.undefined;
   });
 
+  it('notifies that the client activity may have changed once published', async () => {
+    const publishedWhenNotified: boolean[] = [];
+    const listener = () => publishedWhenNotified.push($wnd.Vaadin.Flow.clients.ROOT !== undefined);
+    window.addEventListener(ACTIVITY_CHANGED_EVENT, listener);
+    try {
+      publishClient(asConnection(fakeConnectionStubs()), fakeConfig());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(publishedWhenNotified).to.deep.equal([true]);
+    } finally {
+      window.removeEventListener(ACTIVITY_CHANGED_EVENT, listener);
+    }
+  });
+
   it('exposes the core API and delegates to the connection', () => {
     const stubs = fakeConnectionStubs();
     publishClient(asConnection(stubs), fakeConfig());
@@ -72,6 +87,8 @@ describe('publishClient', () => {
     expect(client.exportedWebComponents).to.deep.equal(['my-component']);
 
     expect(client.isActive()).to.be.true;
+    expect(client.isTerminated()).to.be.false;
+    expect(stubs.isTerminated.called).to.be.true;
     expect(client.getUIId()).to.equal(3);
     expect(client.resolveUri('foo')).to.equal('/resolved');
     expect(stubs.resolveUri.calledWith('foo')).to.be.true;

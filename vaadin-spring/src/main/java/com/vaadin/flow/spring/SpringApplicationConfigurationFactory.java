@@ -16,10 +16,14 @@
 package com.vaadin.flow.spring;
 
 import java.util.Map;
+import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 
+import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.RuntimeParameterNames;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.startup.DefaultApplicationConfigurationFactory;
 
@@ -43,14 +47,40 @@ public class SpringApplicationConfigurationFactory
     @Override
     protected ApplicationConfigurationImpl doCreate(VaadinContext context,
             Map<String, String> properties) {
-        ApplicationContext appContext = SpringLookupInitializer
-                .getApplicationContext(context);
-        Environment env = appContext.getBean(Environment.class);
+        Environment env = getEnvironment(context);
         // Collect any vaadin.XZY properties from application.properties
-        SpringServlet.PROPERTY_NAMES.stream()
-                .filter(name -> env.getProperty("vaadin." + name) != null)
-                .forEach(name -> properties.put(name,
-                        env.getProperty("vaadin." + name)));
+        for (String name : RuntimeParameterNames.getAll()) {
+            String value = SpringUtil.getVaadinProperty(env, name);
+            if (value != null) {
+                properties.put(name, value);
+            }
+        }
         return super.doCreate(context, properties);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Reads the {@code vaadin.}-prefixed system property first, then the
+     * property from the Spring {@link Environment}, which also covers
+     * environment variables and relaxed names such as
+     * {@code vaadin.production-mode}, and then the context parameter.
+     */
+    @Override
+    protected @Nullable String getRuntimeValue(VaadinContext context,
+            String name) {
+        String value = System.getProperty(Constants.VAADIN_PREFIX + name);
+        if (value == null) {
+            value = SpringUtil.getVaadinProperty(getEnvironment(context), name);
+        }
+        return value != null ? value : super.getRuntimeValue(context, name);
+    }
+
+    private static Environment getEnvironment(VaadinContext context) {
+        // The Spring context is set up before this factory runs
+        ApplicationContext appContext = Objects.requireNonNull(
+                SpringLookupInitializer.getApplicationContext(context),
+                "The Spring application context is not available");
+        return appContext.getBean(Environment.class);
     }
 }

@@ -24,6 +24,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.POJONode;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.dom.JsFunction;
@@ -31,6 +32,9 @@ import com.vaadin.flow.dom.Node;
 import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsonDecodingException;
+import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 
 /**
  * Represents an html import, stylesheet or JavaScript to include on the page.
@@ -197,11 +201,12 @@ public class Dependency implements Serializable {
      *            the function that loads the dependency, not {@code null}
      * @throws IllegalArgumentException
      *             if the function captures an element or a component, attached
-     *             or not, directly or in a collection, a map, an array or a
-     *             captured function, or an attached one in a bean property: the
-     *             browser loads dependencies before it applies the changes of
-     *             the same round trip, and a detached element cannot be
-     *             referenced
+     *             or not, directly or in a collection, a map, an array, a JSON
+     *             tree or a captured function or other snippet, or an attached
+     *             one in a bean property: the browser loads dependencies before
+     *             it applies the changes of the same round trip, and a detached
+     *             element cannot be referenced
+     * @since 25.4
      */
     public Dependency(JsFunction dynamicImport) {
         // LAZY for the same reason as in Dependency(Type, String)
@@ -232,6 +237,16 @@ public class Dependency implements Serializable {
         if (value instanceof JsFunction function) {
             return function.getCaptures().stream()
                     .anyMatch(Dependency::capturesElement);
+        }
+        if (value instanceof JsSnippet snippet && JsDefinitionProxy
+                .findDeclaredCall(snippet) instanceof JsCall call) {
+            return call.flattenArguments().stream()
+                    .anyMatch(Dependency::capturesElement);
+        }
+        if (value instanceof POJONode pojo) {
+            // A Java object put into a JSON tree, such as a snippet or an
+            // element, which a JSON tree as an Iterable does not look into
+            return capturesElement(pojo.getPojo());
         }
         if (value instanceof Iterable<?> iterable) {
             for (Object item : iterable) {
@@ -320,6 +335,7 @@ public class Dependency implements Serializable {
      *
      * @return the encoded function, or {@code null} for a dependency that is
      *         loaded from its URL or a JavaScript expression
+     * @since 25.4
      */
     @JsonIgnore
     public JsonNode getEncodedDynamicImport() {

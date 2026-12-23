@@ -15,6 +15,11 @@
  */
 package com.vaadin.flow.component.internal;
 
+import java.io.IOException;
+import java.io.InvalidObjectException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serial;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -85,7 +90,9 @@ import com.vaadin.flow.internal.streams.ActiveTransfer;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.router.AfterNavigationListener;
 import com.vaadin.flow.router.BeforeEnterListener;
 import com.vaadin.flow.router.BeforeLeaveEvent.ContinueNavigationAction;
@@ -144,7 +151,9 @@ public class UIInternals implements Serializable {
      */
     public static class JavaScriptInvocation implements Serializable {
         private final String expression;
-        private final List<Object> parameters = new ArrayList<>();
+        // Written by writeObject, so that a JSON parameter keeps the Java
+        // objects that server code put into it
+        private transient List<Object> parameters = new ArrayList<>();
         private final @Nullable JsCall jsCall;
 
         /**
@@ -157,24 +166,32 @@ public class UIInternals implements Serializable {
          * @since 25.0
          */
         public JavaScriptInvocation(String expression, Object... parameters) {
-            this((JsCall) null, expression, parameters);
+            this(expression, parameters, (JsCall) null);
         }
 
         /**
          * Creates a new invocation for the given call, whose expression and
-         * parameters the caller has already resolved.
+         * parameters the caller has already resolved. Use
+         * {@link #JavaScriptInvocation(String, Object...)} for plain
+         * JavaScript.
          *
          * @param jsCall
-         *            the call that this invocation performs, or
-         *            <code>null</code> if the invocation is plain JavaScript
+         *            the call that this invocation performs, not
+         *            <code>null</code>
          * @param expression
          *            the expression to invoke
          * @param parameters
          *            a list of parameters to use when invoking the script
          * @since 25.4
          */
-        public JavaScriptInvocation(@Nullable JsCall jsCall, String expression,
+        public JavaScriptInvocation(JsCall jsCall, String expression,
                 Object... parameters) {
+            this(expression, parameters,
+                    Objects.requireNonNull(jsCall, "jsCall"));
+        }
+
+        private JavaScriptInvocation(String expression, Object[] parameters,
+                @Nullable JsCall jsCall) {
             /*
              * To ensure attached elements are actually attached, the parameters
              * won't be serialized until the phase the UIDL message is created.
@@ -184,6 +201,7 @@ public class UIInternals implements Serializable {
             for (Object argument : parameters) {
                 // Throws IAE for unsupported types
                 JacksonCodec.encodeWithTypeInfo(argument);
+                JsDefinitionProxy.requireSnippetsBundled(argument);
             }
 
             this.expression = expression;
@@ -221,6 +239,30 @@ public class UIInternals implements Serializable {
          */
         public @Nullable JsCall getJsCall() {
             return jsCall;
+        }
+
+        /*
+         * An invocation waits for its response, or for its element to be
+         * attached, and the session can be serialized meanwhile. The parameters
+         * are written so that a JSON parameter keeps the Java objects that
+         * server code put into it. The call writes its own arguments the same
+         * way.
+         */
+
+        @Serial
+        private void writeObject(ObjectOutputStream out) throws IOException {
+            out.defaultWriteObject();
+            out.writeObject(JacksonCodec.toSerializableArguments(parameters));
+        }
+
+        @Serial
+        private void readObject(ObjectInputStream in)
+                throws IOException, ClassNotFoundException {
+            in.defaultReadObject();
+            if (!(in.readObject() instanceof List<?> written)) {
+                throw new InvalidObjectException("The parameters are missing");
+            }
+            parameters = JacksonCodec.fromSerializableArguments(written);
         }
     }
 
@@ -378,6 +420,8 @@ public class UIInternals implements Serializable {
     private ArrayDeque<ModalityEntry> modalityStack;
 
     private Element wrapperElement;
+
+    private boolean viewTransitionRequested;
 
     /*
      * Unlike the rest of the UI state, this is not protected by the session
@@ -1353,6 +1397,21 @@ public class UIInternals implements Serializable {
         return session;
     }
 
+    /**
+     * Checks whether the current thread may use the related UI directly: the UI
+     * is the current UI and the current thread holds the lock of its session.
+     * <p>
+     * The current UI alone is not enough, as code that sets the current UI
+     * without locking the session would otherwise use the UI without the lock.
+     *
+     * @return {@code true} if the related UI is the current UI and its session
+     *         is locked by the current thread, {@code false} otherwise
+     * @since 25.4
+     */
+    public boolean isCurrentAndLocked() {
+        return UI.getCurrent() == ui && session != null && session.hasLock();
+    }
+
     private static Logger getLogger() {
         return LoggerFactory.getLogger(UIInternals.class.getName());
     }
@@ -1402,6 +1461,35 @@ public class UIInternals implements Serializable {
      */
     public void clearPendingStyleSheetRemovals() {
         pendingStyleSheetRemovals.clear();
+    }
+
+    /**
+     * Checks whether the changes sent to the client in the response currently
+     * being built should be applied within a view transition.
+     *
+     * @return {@code true} if the changes should be applied within a view
+     *         transition, {@code false} otherwise
+     * @since 25.5
+     */
+    public boolean isViewTransitionRequested() {
+        return viewTransitionRequested;
+    }
+
+    /**
+     * Sets whether the changes sent to the client in the response currently
+     * being built should be applied within a view transition.
+     * <p>
+     * The flag is reset once the response has been written, so it only affects
+     * a single response.
+     *
+     * @param viewTransitionRequested
+     *            {@code true} to apply the changes within a view transition,
+     *            {@code false} otherwise
+     * @since 25.5
+     */
+    public void setViewTransitionRequested(boolean viewTransitionRequested) {
+        session.checkHasLock();
+        this.viewTransitionRequested = viewTransitionRequested;
     }
 
     /**
@@ -1495,7 +1583,12 @@ public class UIInternals implements Serializable {
         // the imports of a @Uses target are only loaded through its own chunk
         for (Uses uses : AnnotationReader.getAnnotationsFor(componentClass,
                 Uses.class)) {
-            collectProductionChunkIds(uses.value(), chunkIds, visited);
+            // Only components have chunks of their own
+            if (Component.class.isAssignableFrom(uses.value())) {
+                collectProductionChunkIds(
+                        uses.value().asSubclass(Component.class), chunkIds,
+                        visited);
+            }
         }
     }
 
@@ -2463,7 +2556,7 @@ public class UIInternals implements Serializable {
      * @since 25.4
      */
     @JsDefinition
-    public interface TitleJs extends Serializable {
+    public interface TitleJs extends JsInvokers {
 
         /**
          * What setting the title does, shared by the plain call and the one
@@ -2509,9 +2602,11 @@ public class UIInternals implements Serializable {
      * browser.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
+     * 
+     * @since 25.4
      */
     @JsDefinition
-    public interface ChunkJs extends Serializable {
+    public interface ChunkJs extends JsSnippets {
 
         /**
          * Declares the function that loads a chunk, for

@@ -25,14 +25,22 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.Page;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
+import com.vaadin.flow.dom.DomEventData;
+import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.shared.ui.Dependency;
 import com.vaadin.flow.shared.ui.LoadMode;
 import com.vaadin.tests.util.MockUI;
@@ -174,9 +182,52 @@ class PageTest {
         assertCaptureRejected(capture);
     }
 
-    @Test
-    void addDynamicImportFunction_elementInNestedFunction_throws() {
-        assertCaptureRejected(JsFunction.of("return $0", new Element("div")));
+    @JsDefinition
+    interface ElementSnippets extends JsSnippets {
+        @JsExpression("return $0;")
+        ElementSnippet capture(Element element);
+
+        @JsExpression("return $0.contains(event.target);")
+        DomEventFilter inside(Element element);
+
+        @JsExpression("return $0.contains(event.target);")
+        DomEventData<Boolean> containsTarget(Element element);
+    }
+
+    interface ElementSnippet extends JsSnippet {
+    }
+
+    static Stream<Object> nestedSnippetsWithElement() {
+        // Detached, so only the check on the Java values can catch them
+        return Stream.of(JsFunction.of("return $0", new Element("div")),
+                JsSnippets.of(ElementSnippets.class)
+                        .capture(new Element("div")),
+                JsSnippets.of(ElementSnippets.class).inside(new Element("div")),
+                JsSnippets.of(ElementSnippets.class)
+                        .containsTarget(new Element("div")));
+    }
+
+    static Stream<Object> jsonTreesWithElement() {
+        // Detached, so the encoded value has null where the element was
+        ObjectNode snippetInTree = JacksonUtils.createObjectNode();
+        snippetInTree.putPOJO("f", JsSnippets.of(ElementSnippets.class)
+                .capture(new Element("div")));
+        ObjectNode elementInTree = JacksonUtils.createObjectNode();
+        elementInTree.putArray("items").addPOJO(new Element("div"));
+        return Stream.of(snippetInTree, elementInTree);
+    }
+
+    @ParameterizedTest
+    @MethodSource("jsonTreesWithElement")
+    void addDynamicImportFunction_elementInJsonTree_throws(Object capture) {
+        assertCaptureRejected(capture);
+    }
+
+    @ParameterizedTest
+    @MethodSource("nestedSnippetsWithElement")
+    void addDynamicImportFunction_elementInNestedSnippet_throws(
+            Object capture) {
+        assertCaptureRejected(capture);
     }
 
     @Test

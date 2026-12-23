@@ -15,9 +15,28 @@
  */
 package com.vaadin.flow.pwatest.ui;
 
+import java.nio.charset.StandardCharsets;
+
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.IFrame;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.streams.DownloadHandler;
 
 @Route(value = "")
 public class PwaTestView extends Div {
+
+    public PwaTestView() {
+        // Echoes the destination of the request: "iframe" when the browser
+        // loads the frame itself. Chrome sends "empty" when the service worker
+        // fetches it on the browser's behalf, and keeps "navigate" as the
+        // fetch mode, so the mode cannot tell the two apart.
+        IFrame dynamicResource = new IFrame((DownloadHandler) event -> {
+            event.setContentType("text/plain");
+            event.getOutputStream().write(String
+                    .valueOf(event.getRequest().getHeader("Sec-Fetch-Dest"))
+                    .getBytes(StandardCharsets.UTF_8));
+        });
+        dynamicResource.setId("dynamic-resource");
+        add(dynamicResource);
+    }
 }

@@ -49,6 +49,7 @@ public interface HasText extends HasElement {
      *
      * @author Vaadin Ltd
      *
+     * @since 9.0
      */
     enum WhiteSpace {
         /**
@@ -192,6 +193,7 @@ public interface HasText extends HasElement {
      *
      * @param textSignal
      *            the signal to bind, not <code>null</code>
+     * @return the binding, which can be used to react to updates
      * @throws BindingActiveException
      *             thrown when there is already an existing binding
      * @see #setText(String)

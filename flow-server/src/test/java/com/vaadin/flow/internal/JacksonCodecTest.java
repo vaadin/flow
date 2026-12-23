@@ -15,40 +15,61 @@
  */
 package com.vaadin.flow.internal;
 
-import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonRawValue;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JacksonSerializable;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.jsontype.TypeSerializer;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.NumericNode;
 import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.type.TypeFactory;
+import tools.jackson.databind.util.RawValue;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.dom.DomEventData;
+import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.ElementFactory;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.nodefeature.ElementChildrenList;
-import com.vaadin.flow.js.JsCalledWith;
+import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsFunctionParameterNames;
+import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 class JacksonCodecTest {
     private static final List<Object> complexTypeValues = Arrays.asList(
@@ -146,6 +167,249 @@ class JacksonCodecTest {
     }
 
     @Test
+    void encodeWithTypeInfo_jsonWithAtKeys_keysPrefixed() {
+        ObjectNode json = objectMapper.createObjectNode();
+        json.put("plain", 1);
+        json.put("@", 2);
+        json.put("@@x", 3);
+        json.putObject("@v-node").put("id", 7);
+        json.putObject("a").putArray("b").addObject().putObject("c")
+                .put("@v-node", 8);
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(json);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.put("plain", 1);
+        expected.put("@@", 2);
+        expected.put("@@@x", 3);
+        expected.putObject("@@v-node").put("id", 7);
+        expected.putObject("a").putArray("b").addObject().putObject("c")
+                .put("@@v-node", 8);
+        assertJsonEquals(expected, encoded);
+        // The given JSON is left as it was
+        assertTrue(json.has("@v-node"));
+        assertTrue(json.at("/a/b/0/c").has("@v-node"));
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsonWithoutAtKeys_copySharesNoObjectOrArray() {
+        ObjectNode json = objectMapper.createObjectNode();
+        json.putObject("nested").putArray("items").add(4);
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(json);
+        json.put("added", 1);
+        ((ObjectNode) json.get("nested")).put("added", 1);
+        ((ArrayNode) json.get("nested").get("items")).add(5);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.putObject("nested").putArray("items").add(4);
+        assertJsonEquals(expected, encoded);
+    }
+
+    @Test
+    void encodeWithTypeInfo_mapWithAtKeysAndNodes_onlyUserKeysPrefixed() {
+        Element element = ElementFactory.createDiv();
+        StateTree tree = new StateTree(new UI().getInternals(),
+                ElementChildrenList.class);
+        tree.getRootNode().getFeature(ElementChildrenList.class).add(0,
+                element.getNode());
+        TestComponent component = new TestComponent();
+        new UI().add(component);
+        Map<String, Object> bean = new HashMap<>();
+        bean.put("@v-node", 5);
+        bean.put("element", element);
+        bean.put("component", component);
+        bean.put("nested", List.of(Map.of("@v-node", 6)));
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(bean);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.put("@@v-node", 5);
+        expected.putObject("element").put("@v-node", element.getNode().getId());
+        expected.putObject("component").put("@v-node",
+                component.getElement().getNode().getId());
+        expected.putArray("nested").addObject().put("@@v-node", 6);
+        assertJsonEquals(expected, encoded);
+    }
+
+    @Test
+    void encodeWithTypeInfo_beanWithRawJsonProperty_keysPrefixed() {
+        BeanWithRawJson bean = new BeanWithRawJson();
+        bean.data = "{\"@v-node\":{\"@x\":[{\"@v-node\":1}]}}";
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(bean);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.putObject("data").putObject("@@v-node").putArray("@@x")
+                .addObject().put("@@v-node", 1);
+        assertJsonEquals(expected, encoded);
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsonWithInvalidRawValue_throws() {
+        ObjectNode json = objectMapper.createObjectNode();
+        json.putRawValue("raw", new RawValue("{\"@v-node\":"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.encodeWithTypeInfo(json));
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsonWithPojo_keysPrefixedAndElementReferenced() {
+        Element element = ElementFactory.createDiv();
+        StateTree tree = new StateTree(new UI().getInternals(),
+                ElementChildrenList.class);
+        tree.getRootNode().getFeature(ElementChildrenList.class).add(0,
+                element.getNode());
+        Map<String, Object> pojo = new HashMap<>();
+        pojo.put("@v-node", 5);
+        pojo.put("element", element);
+        ObjectNode json = objectMapper.createObjectNode();
+        json.putPOJO("pojo", pojo);
+        json.putPOJO("none", null);
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(json);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        ObjectNode expectedPojo = expected.putObject("pojo");
+        expectedPojo.put("@@v-node", 5);
+        expectedPojo.putObject("element").put("@v-node",
+                element.getNode().getId());
+        expected.putNull("none");
+        assertJsonEquals(expected, encoded);
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsFunctionCaptureWithAtKeys_keysPrefixed() {
+        ObjectNode capture = objectMapper.createObjectNode();
+        capture.put("@v-node", 1);
+        JsFunction fn = JsFunction.of("return $0;", capture);
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(fn);
+
+        assertJsonEquals(objectMapper.createObjectNode().put("@@v-node", 1),
+                encoded.get("@v-fn").get("captures").get(0));
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsonInsideMap_givenJsonNotModified() {
+        // The tree built from a map is changed in place, so the JSON in the
+        // map must be rebuilt into that tree rather than shared with it
+        ObjectNode json = objectMapper.createObjectNode();
+        json.putObject("nested").put("@v-node", 1);
+        Map<String, Object> map = new HashMap<>();
+        map.put("json", json);
+        map.put("@key", "value");
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(map);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.putObject("json").putObject("nested").put("@@v-node", 1);
+        expected.put("@@key", "value");
+        assertJsonEquals(expected, encoded);
+        assertTrue(json.get("nested").has("@v-node"));
+    }
+
+    @Test
+    void encodeWithTypeInfo_beanWithAtProperty_keyPrefixed() {
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.put("@@v-node", 7);
+        expected.put("name", "bean");
+
+        assertJsonEquals(expected,
+                JacksonCodec.encodeWithTypeInfo(new BeanWithAtProperty()));
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsonWithSerializableStringRawValue_keysPrefixed() {
+        ObjectNode json = objectMapper.createObjectNode();
+        json.putRawValue("raw",
+                new RawValue(new SerializedString("{\"@v-fn\":3}")));
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(json);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.putObject("raw").put("@@v-fn", 3);
+        assertJsonEquals(expected, encoded);
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsonWithSerializableRawValue_keysPrefixed() {
+        ObjectNode json = objectMapper.createObjectNode();
+        json.putRawValue("raw",
+                new RawValue(new WritesJson("{\"@v-node\":1}")));
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(json);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.putObject("raw").put("@@v-node", 1);
+        assertJsonEquals(expected, encoded);
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsonWithPojoWrittenAsItself_throws() {
+        ObjectNode json = objectMapper.createObjectNode();
+        json.putPOJO("pojo", new WritesItself());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.encodeWithTypeInfo(json));
+    }
+
+    @Test
+    void encodeWithTypeInfo_mapWithDetachedElement_elementNull() {
+        Map<String, Object> map = new HashMap<>();
+        map.put("@element", ElementFactory.createDiv());
+
+        JsonNode encoded = JacksonCodec.encodeWithTypeInfo(map);
+
+        assertJsonEquals(objectMapper.createObjectNode().putNull("@@element"),
+                encoded);
+    }
+
+    public static class BeanWithAtProperty {
+        @JsonProperty("@v-node")
+        public int node = 7;
+        public String name = "bean";
+    }
+
+    private static class WritesJson extends JacksonSerializable.Base {
+        private final String json;
+
+        private WritesJson(String json) {
+            this.json = json;
+        }
+
+        @Override
+        public void serialize(JsonGenerator gen, SerializationContext ctxt) {
+            gen.writeRawValue(json);
+        }
+
+        @Override
+        public void serializeWithType(JsonGenerator gen,
+                SerializationContext ctxt, TypeSerializer typeSer) {
+            serialize(gen, ctxt);
+        }
+    }
+
+    private static class WritesItself extends JacksonSerializable.Base {
+        @Override
+        public void serialize(JsonGenerator gen, SerializationContext ctxt) {
+            gen.writeEmbeddedObject(this);
+        }
+
+        @Override
+        public void serializeWithType(JsonGenerator gen,
+                SerializationContext ctxt, TypeSerializer typeSer) {
+            serialize(gen, ctxt);
+        }
+    }
+
+    public static class BeanWithRawJson {
+        @JsonRawValue
+        public String data;
+    }
+
+    @Test
     void encodeWithTypeInfo_detachedElement() {
         Element element = ElementFactory.createDiv();
 
@@ -214,9 +478,9 @@ class JacksonCodecTest {
     }
 
     @JsDefinition
-    interface LoggerJs extends Serializable {
+    interface LoggerJs extends JsSnippets {
         @JsExpression("console.log($0, value);")
-        @JsCalledWith("value")
+        @JsFunctionParameterNames("value")
         JsFunction createLogger(String prefix);
     }
 
@@ -236,6 +500,237 @@ class JacksonCodecTest {
         expected.set("@v-fn", payload);
 
         assertJsonEquals(expected, json);
+    }
+
+    @Test
+    void encodeWithTypeInfo_declaredJsFunctionNotBundled_sendsTheFunctionAsSource() {
+        JsFunction logger = JsSnippets.of(LoggerJs.class)
+                .createLogger("Greeting:");
+
+        JsonNode json;
+        try (MockedStatic<JsDefinitionProxy> proxy = mockStatic(
+                JsDefinitionProxy.class, CALLS_REAL_METHODS)) {
+            proxy.when(() -> JsDefinitionProxy
+                    .isSentAsExpression(logger.getDeclaredCall()))
+                    .thenReturn(true);
+            json = JacksonCodec.encodeWithTypeInfo(logger);
+        }
+
+        // What the bundle would register, for the client to compile
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("src", """
+                function ($0) {
+                  return function (value) {
+                console.log($0, value);
+                  };
+                }""");
+        payload.set("captures",
+                objectMapper.createArrayNode().add("Greeting:"));
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.set("@v-fn", payload);
+        assertJsonEquals(expected, json);
+    }
+
+    @JsFunctionParameterNames({ "html", "item" })
+    interface TemplateSnippet extends JsSnippet {
+    }
+
+    @JsDefinition
+    interface TemplateJs extends JsSnippets {
+        @JsExpression("return html`<b>${$0}: ${item.name}</b>`;")
+        TemplateSnippet label(String prefix);
+
+        @JsExpression("return html`<i>${$0(html, item)}</i>`;")
+        TemplateSnippet wrap(TemplateSnippet inner);
+    }
+
+    @Test
+    void encodeWithTypeInfo_snippetTypeOfTheApplication_namesTheFunctionWithItsCaptures()
+            throws NoSuchMethodException {
+        TemplateJs templates = JsSnippets.of(TemplateJs.class);
+
+        JsonNode json = JacksonCodec
+                .encodeWithTypeInfo(templates.wrap(templates.label("Name")));
+
+        // The captured snippet is encoded the same way, for the client to
+        // call it from the one that captures it
+        ObjectNode label = objectMapper.createObjectNode();
+        label.put("id", JsCall
+                .functionId(TemplateJs.class.getMethod("label", String.class)));
+        label.set("captures", objectMapper.createArrayNode().add("Name"));
+        ObjectNode wrap = objectMapper.createObjectNode();
+        wrap.put("id", JsCall.functionId(
+                TemplateJs.class.getMethod("wrap", TemplateSnippet.class)));
+        wrap.set("captures", objectMapper.createArrayNode()
+                .add(objectMapper.createObjectNode().set("@v-fn", label)));
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.set("@v-fn", wrap);
+
+        assertJsonEquals(expected, json);
+    }
+
+    @JsDefinition
+    interface DataTemplateJs extends JsSnippets {
+        @JsExpression("return html`${JSON.stringify($0)}`;")
+        TemplateSnippet show(Map<String, Object> data);
+    }
+
+    static class SnippetOfTheApplication implements JsSnippet {
+    }
+
+    @Test
+    void encodeWithTypeInfo_declaredSnippetInJsonTree_encodedAsFunction()
+            throws NoSuchMethodException {
+        TemplateJs templates = JsSnippets.of(TemplateJs.class);
+        ObjectNode config = objectMapper.createObjectNode();
+        config.putObject("tooltip").putPOJO("formatter",
+                templates.label("Name"));
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(config);
+
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("id", JsCall
+                .functionId(TemplateJs.class.getMethod("label", String.class)));
+        payload.set("captures", objectMapper.createArrayNode().add("Name"));
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.putObject("tooltip").putObject("formatter").set("@v-fn",
+                payload);
+        assertJsonEquals(expected, json);
+    }
+
+    @Test
+    void encodeWithTypeInfo_declaredJsFunctionInJsonTree_encodedAsFunction() {
+        JsFunction logger = JsSnippets.of(LoggerJs.class)
+                .createLogger("Greeting:");
+        ObjectNode config = objectMapper.createObjectNode();
+        config.putPOJO("logger", logger);
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(config);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.set("logger", JacksonCodec.encodeWithTypeInfo(logger));
+        assertJsonEquals(expected, json);
+        assertTrue(json.get("logger").get("@v-fn").has("id"));
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsFunctionWithBodyInJsonTree_throws() {
+        ObjectNode config = objectMapper.createObjectNode();
+        config.putPOJO("formatter", JsFunction.of("return 1;"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.encodeWithTypeInfo(config));
+    }
+
+    @Test
+    void encodeWithTypeInfo_snippetNotDeclaredInJsonTree_throws() {
+        ObjectNode config = objectMapper.createObjectNode();
+        config.putPOJO("formatter", new SnippetOfTheApplication());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.encodeWithTypeInfo(config));
+    }
+
+    record ChartOptions(String title, TemplateSnippet formatter) {
+    }
+
+    @Test
+    void encodeWithTypeInfo_declaredSnippetsInMapAndBean_encodedAsFunctions() {
+        TemplateJs templates = JsSnippets.of(TemplateJs.class);
+        JsFunction logger = JsSnippets.of(LoggerJs.class)
+                .createLogger("Greeting:");
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("logger", logger);
+        config.put("options",
+                new ChartOptions("Sales", templates.label("Name")));
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(config);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.set("logger", JacksonCodec.encodeWithTypeInfo(logger));
+        ObjectNode options = expected.putObject("options");
+        options.put("title", "Sales");
+        options.set("formatter",
+                JacksonCodec.encodeWithTypeInfo(templates.label("Name")));
+        assertJsonEquals(expected, json);
+        assertTrue(json.get("options").get("formatter").has("@v-fn"));
+    }
+
+    @Test
+    void encodeWithTypeInfo_eventFilterAndData_encodedAsFunctions() {
+        DomEventFilter filter = DomEventFilter.isButton(1);
+        DomEventData<String> data = DomEventData.clipboardData("text/plain");
+        ObjectNode expectedFilter = declaredFunction(filter.getDeclaredCall());
+        ObjectNode expectedData = declaredFunction(data.getDeclaredCall());
+
+        assertJsonEquals(expectedFilter,
+                JacksonCodec.encodeWithTypeInfo(filter));
+        assertJsonEquals(expectedData, JacksonCodec.encodeWithTypeInfo(data));
+
+        ObjectNode tree = objectMapper.createObjectNode();
+        tree.putPOJO("filter", filter);
+        ObjectNode expectedTree = objectMapper.createObjectNode();
+        expectedTree.set("filter", expectedFilter);
+        assertJsonEquals(expectedTree, JacksonCodec.encodeWithTypeInfo(tree));
+
+        ObjectNode expectedMap = objectMapper.createObjectNode();
+        expectedMap.set("data", expectedData);
+        assertJsonEquals(expectedMap,
+                JacksonCodec.encodeWithTypeInfo(Map.of("data", data)));
+
+        // Also as the JSON text of a value outside a JavaScript call
+        assertJsonEquals(expectedFilter,
+                JacksonUtils.getMapper().valueToTree(filter));
+    }
+
+    private ObjectNode declaredFunction(JsCall call) {
+        ObjectNode function = objectMapper.createObjectNode();
+        ObjectNode payload = function.putObject("@v-fn");
+        payload.put("id", call.getFunctionId());
+        ArrayNode captures = payload.putArray("captures");
+        call.flattenArguments().forEach(
+                argument -> captures.add(objectMapper.valueToTree(argument)));
+        return function;
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsFunctionWithBodyInMap_throws() {
+        Map<String, Object> config = Map.of("formatter",
+                JsFunction.of("return 1;"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.encodeWithTypeInfo(config));
+    }
+
+    @Test
+    void encodeWithTypeInfo_parsedJsonNamingDeclaredSnippet_keysPrefixed()
+            throws NoSuchMethodException {
+        // JSON text is data, also when it names a declared snippet
+        String id = JsCall
+                .functionId(TemplateJs.class.getMethod("label", String.class));
+        JsonNode parsed = JacksonUtils.readTree("{\"formatter\":{\"@v-fn\":"
+                + "{\"id\":\"" + id + "\",\"captures\":[\"Name\"]}}}");
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(parsed);
+
+        assertTrue(json.get("formatter").has("@@v-fn"));
+        assertFalse(json.get("formatter").has("@v-fn"));
+    }
+
+    @Test
+    void encodeWithTypeInfo_declaredSnippetInJsonTree_keysOfCapturesPrefixed() {
+        Map<String, Object> data = new HashMap<>();
+        data.put("@v-fn", Map.of("body", "console.log(1)"));
+        ObjectNode config = objectMapper.createObjectNode();
+        config.putPOJO("formatter",
+                JsSnippets.of(DataTemplateJs.class).show(data));
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(config);
+
+        JsonNode capture = json.get("formatter").get("@v-fn").get("captures")
+                .get(0);
+        assertTrue(capture.has("@@v-fn"));
+        assertFalse(capture.has("@v-fn"));
     }
 
     private static void assertJsonEquals(JsonNode expected, JsonNode actual) {
@@ -283,6 +778,71 @@ class JacksonCodecTest {
         assertNull(JacksonCodec.decodeAs(json, Integer.class));
         assertNull(JacksonCodec.decodeAs(json, Double.class));
         assertNull(JacksonCodec.decodeAs(json, JsonNode.class));
+        assertEquals(0, JacksonCodec.decodeAs(json, int.class));
+        assertEquals(false, JacksonCodec.decodeAs(json, boolean.class));
+        assertEquals(0, (int) JacksonCodec.decodeAs(json,
+                objectMapper.getTypeFactory().constructType(int.class)));
+    }
+
+    @Test
+    void decodeAs_nullArguments_throwNullPointerException() {
+        JsonNode json = objectMapper.valueToTree("foo");
+        JavaType javaType = objectMapper.getTypeFactory()
+                .constructType(String.class);
+        TypeReference<String> typeReference = new TypeReference<>() {
+        };
+
+        assertThrows(NullPointerException.class,
+                () -> JacksonCodec.decodeAs(null, String.class));
+        assertThrows(NullPointerException.class,
+                () -> JacksonCodec.decodeAs(null, javaType));
+        assertThrows(NullPointerException.class,
+                () -> JacksonCodec.decodeAs(null, typeReference));
+        assertThrows(NullPointerException.class,
+                () -> JacksonCodec.decodeAs(json, (Class<?>) null));
+        assertThrows(NullPointerException.class,
+                () -> JacksonCodec.decodeAs(json, (JavaType) null));
+        assertThrows(NullPointerException.class,
+                () -> JacksonCodec.decodeAs(json, (TypeReference<?>) null));
+    }
+
+    @Test
+    void decodeAs_typeReferenceJsonNodeType() {
+        JsonNode array = objectMapper.valueToTree(List.of(4, 2));
+
+        assertSame(array,
+                JacksonCodec.decodeAs(array, new TypeReference<ArrayNode>() {
+                }));
+        TypeReference<ObjectNode> objectNode = new TypeReference<>() {
+        };
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> JacksonCodec.decodeAs(array, objectNode));
+        assertEquals("Cannot decode JSON of type ARRAY as "
+                + ObjectNode.class.getName(), exception.getMessage());
+        assertNull(JacksonCodec.decodeAs(objectMapper.nullNode(), objectNode));
+    }
+
+    @Test
+    void decodeAs_javaType() {
+        TypeFactory types = objectMapper.getTypeFactory();
+        JavaType listOfInts = types
+                .constructType(new TypeReference<List<Integer>>() {
+                });
+        JsonNode json = objectMapper.valueToTree(List.of(4, 2));
+
+        assertEquals(List.of(4, 2), JacksonCodec.decodeAs(json, listOfInts));
+        assertNull(JacksonCodec.decodeAs(objectMapper.nullNode(), listOfInts));
+        assertEquals(json, JacksonCodec.decodeAs(json,
+                types.constructType(JsonNode.class)));
+        JsonNode text = objectMapper.valueToTree("abc");
+        JavaType integer = types.constructType(Integer.class);
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.decodeAs(text, integer));
+        JavaType objectNode = types.constructType(ObjectNode.class);
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.decodeAs(json, objectNode));
+        assertNull(JacksonCodec.decodeAs(objectMapper.nullNode(), objectNode));
     }
 
     @Test
@@ -293,19 +853,14 @@ class JacksonCodecTest {
     }
 
     @Test
-    void decodeAs_jsonValueWrongType_classCastException() {
+    void decodeAs_jsonValueWrongType_illegalArgumentException() {
         ObjectNode json = objectMapper.createObjectNode();
         json.put("foo", "bar");
-        assertThrows(ClassCastException.class,
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
                 () -> JacksonCodec.decodeAs(json, NumericNode.class));
-    }
-
-    @Test
-    void decodeAs_unsupportedType() {
-        assertThrows(IllegalArgumentException.class, () -> {
-            assertNull(JacksonCodec.decodeAs(objectMapper.valueToTree("foo"),
-                    float.class));
-        });
+        assertTrue(exception.getMessage().contains("OBJECT"),
+                exception.getMessage());
     }
 
     @Test

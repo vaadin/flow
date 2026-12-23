@@ -15,11 +15,14 @@
  */
 package com.vaadin.flow.spring.springnative;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.predicate.RuntimeHintsPredicates;
 
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.spring.SpringLookupInitializer;
 
@@ -79,17 +82,18 @@ class VaadinHintsRegistrarTest {
     }
 
     @Test
-    void shouldRegisterInitParametersFieldsForReflection() {
+    void shouldRegisterParameterNameFieldsForReflection() {
         RuntimeHints hints = new RuntimeHints();
         new VaadinHintsRegistrar().registerHints(hints,
                 getClass().getClassLoader());
-        // SpringServlet reads the property names with getDeclaredFields(),
-        // which in a native image only sees declared fields that are
-        // registered
-        assertThat(RuntimeHintsPredicates.reflection()
-                .onType(InitParameters.class)
-                .withMemberCategory(MemberCategory.ACCESS_DECLARED_FIELDS))
-                .accepts(hints);
+        // RuntimeParameterNames reads the names with getFields(), which in a
+        // native image only sees public fields that are registered
+        for (Class<?> type : List.of(InitParameters.class,
+                BuildTimeProperties.class)) {
+            assertThat(RuntimeHintsPredicates.reflection().onType(type)
+                    .withMemberCategory(MemberCategory.ACCESS_PUBLIC_FIELDS))
+                    .accepts(hints);
+        }
     }
 
     @Test
