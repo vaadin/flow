@@ -22,11 +22,13 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.type.TypeReference;
 
 import com.vaadin.flow.signals.Id;
 import com.vaadin.flow.signals.InvalidSignalValueTypeException;
+import com.vaadin.flow.signals.Node.Data;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.SignalCommand;
 import com.vaadin.flow.signals.SignalCommand.SetCommand;
@@ -590,6 +592,38 @@ public class SharedValueSignalTest extends SignalTestBase {
     }
 
     @Test
+    void usageTracking_superclassOverridesLegacyCreateUsage_overrideUsedByGet() {
+        AtomicInteger legacyCalls = new AtomicInteger();
+        // Subclass of a class that declares the override
+        SharedValueSignal<String> signal = new LegacyUsageSignal(legacyCalls) {
+        };
+
+        Usage usage = UsageTracker.track(signal::get);
+        assertEquals(1, legacyCalls.get());
+
+        signal.set("update");
+        assertTrue(usage.hasChanges());
+    }
+
+    @Test
+    void usageTracking_legacyCreateUsageOverride_overrideUsedByFailingGet() {
+        AtomicInteger legacyCalls = new AtomicInteger();
+        SharedValueSignal<String> signal = new LegacyUsageSignal(legacyCalls) {
+            @Override
+            protected String extractValue(@Nullable Data data) {
+                throw new IllegalStateException("Expected");
+            }
+        };
+
+        Usage usage = UsageTracker.track(
+                () -> assertThrows(IllegalStateException.class, signal::get));
+        assertEquals(1, legacyCalls.get());
+
+        signal.set("update");
+        assertTrue(usage.hasChanges());
+    }
+
+    @Test
     void result_successfulOperation_resolvedThroughResultNotifier() {
         TestExecutor notifier = useTestResultNotifier();
 
@@ -798,6 +832,22 @@ public class SharedValueSignalTest extends SignalTestBase {
                 "signal value");
 
         assertEquals("SharedValueSignal[signal value]", signal.toString());
+    }
+
+    private static class LegacyUsageSignal extends SharedValueSignal<String> {
+        private final AtomicInteger legacyCalls;
+
+        LegacyUsageSignal(AtomicInteger legacyCalls) {
+            super("value");
+            this.legacyCalls = legacyCalls;
+        }
+
+        @SuppressWarnings("removal")
+        @Override
+        protected Usage createUsage(Transaction transaction) {
+            legacyCalls.incrementAndGet();
+            return super.createUsage(transaction);
+        }
     }
 
     public static class AsyncSharedValueSignal
