@@ -446,9 +446,8 @@ class BuildFrontendUtilTest {
                 () -> BuildFrontendUtil.parseContentSecurityPolicy("stirct"));
         assertTrue(exception.getMessage().contains("'stirct'"),
                 exception.getMessage());
-        assertTrue(
-                exception.getMessage().contains(
-                        "The permitted values are 'off', 'warn', 'strict'."),
+        assertTrue(exception.getMessage().contains(
+                "The permitted values are 'off', 'warn', 'strict' (case-insensitive)."),
                 exception.getMessage());
     }
 

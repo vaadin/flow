@@ -135,7 +135,7 @@ public class BuildFrontendUtil {
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException(String.format(
                         "The '%s' build setting has the unrecognized value '%s'. "
-                                + "The permitted values are %s.",
+                                + "The permitted values are %s (case-insensitive).",
                         BuildTimeProperties.CONTENT_SECURITY_POLICY, value,
                         Arrays.stream(ContentSecurityPolicyMode.values())
                                 .map(mode -> "'" + mode.name()
