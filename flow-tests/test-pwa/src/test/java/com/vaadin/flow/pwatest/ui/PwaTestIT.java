@@ -122,7 +122,7 @@ public class PwaTestIT extends ChromeDeviceTest {
         Assert.assertTrue(
                 "Expected sw-runtime-resources-precache.js to be imported, but was not",
                 serviceWorkerJS.contains(
-                        "importScripts(\"sw-runtime-resources-precache.js\");"));
+                        "importScripts(\"sw-runtime-resources-precache.js\")"));
 
         serviceWorkerUrl = getRootURL() + "/sw-runtime-resources-precache.js";
         serviceWorkerJS = readStringFromUrl(serviceWorkerUrl);
@@ -270,6 +270,9 @@ public class PwaTestIT extends ChromeDeviceTest {
         if (expectedMimeType != null) {
             String mimeType = ((String) data.get("mimeType"))
                     .replaceAll(";[ ]?charset=utf-8", "");
+            // Vite serves JavaScript as text/javascript in dev mode
+            mimeType = mimeType.replace("text/javascript",
+                    "application/javascript");
 
             Assert.assertEquals(url + " has an unexpected mime type",
                     expectedMimeType, mimeType);

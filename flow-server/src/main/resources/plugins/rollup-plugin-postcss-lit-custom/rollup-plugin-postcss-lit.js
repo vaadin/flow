@@ -36,7 +36,7 @@ SOFTWARE.
 const createFilter = require('@rollup/pluginutils').createFilter;
 const transformAst = require('transform-ast');
 
-const assetUrlRE = /__VITE_ASSET__([a-z\d]{8})__(?:\$_(.*?)__)?/g;
+const assetUrlRE = /__VITE_ASSET__([\w$]+)__(?:\$_(.*?)__)?/g;
 
 const escape = (str) =>
   str

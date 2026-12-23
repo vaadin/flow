@@ -10,4 +10,10 @@
   display: block;
   padding: 1em;
   background-color: orange;
+  background-image: url('../themes/app-theme/img/dice.jpg');
+}
+
+/* Only matches when the style sheet is also added to the document */
+hello-world-view {
+  color: rgb(0, 0, 255);
 }

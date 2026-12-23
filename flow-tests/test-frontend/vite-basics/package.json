@@ -23,7 +23,7 @@
     "@vaadin/test-package2-outside-npm": "../vite-test-assets/packages/@vaadin/test-package2-outside-npm"
   },
   "devDependencies": {
-    "@rollup/plugin-replace": "3.1.0",
+    "@rollup/plugin-replace": "6.0.3",
     "@rollup/pluginutils": "4.2.1",
     "async": "3.2.6",
     "glob": "7.2.3",
@@ -32,7 +32,7 @@
     "strip-css-comments": "5.0.0",
     "transform-ast": "2.4.4",
     "typescript": "4.9.5",
-    "vite": "3.2.11",
+    "vite": "6.4.6",
     "vite-plugin-checker": "0.6.4",
     "workbox-build": "6.6.1",
     "workbox-core": "6.6.1",
@@ -70,7 +70,7 @@
       "lit": "2.8.0"
     },
     "devDependencies": {
-      "@rollup/plugin-replace": "3.1.0",
+      "@rollup/plugin-replace": "6.0.3",
       "@rollup/pluginutils": "4.2.1",
       "async": "3.2.6",
       "glob": "7.2.3",
@@ -79,7 +79,7 @@
       "strip-css-comments": "5.0.0",
       "transform-ast": "2.4.4",
       "typescript": "4.9.5",
-      "vite": "3.2.11",
+      "vite": "6.4.6",
       "vite-plugin-checker": "0.6.4",
       "workbox-build": "6.6.1",
       "workbox-core": "6.6.1",

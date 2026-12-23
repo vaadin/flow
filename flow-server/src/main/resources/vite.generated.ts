@@ -11,13 +11,13 @@ import * as net from 'net';
 import { processThemeResources } from '#buildFolder#/plugins/application-theme-plugin/theme-handle.js';
 import { rewriteCssUrls } from '#buildFolder#/plugins/theme-loader/theme-loader-utils.js';
 import settings from '#settingsImport#';
-import { defineConfig, mergeConfig, PluginOption, ResolvedConfig, UserConfigFn, OutputOptions, AssetInfo, ChunkInfo } from 'vite';
+import { build, defineConfig, mergeConfig, InlineConfig, PluginOption, UserConfigFn, OutputOptions, AssetInfo, ChunkInfo } from 'vite';
 import { getManifest } from 'workbox-build';
 
 import * as rollup from 'rollup';
 import brotli from 'rollup-plugin-brotli';
-import replace from '@rollup/plugin-replace';
 import checker from 'vite-plugin-checker';
+import transformAst from 'transform-ast';
 import postcssLit from '#buildFolder#/plugins/rollup-plugin-postcss-lit-custom/rollup-plugin-postcss-lit.js';
 
 const appShellUrl = '.';
@@ -86,85 +86,62 @@ function injectManifestToSWPlugin(): rollup.Plugin {
 }
 
 function buildSWPlugin(opts): PluginOption {
-  let config: ResolvedConfig;
+  let buildConfig: InlineConfig;
+  let buildOutput: rollup.RollupOutput;
   const devMode = opts.devMode;
-
-  const swObj = {}
-
-  async function build(action: 'generate' | 'write', additionalPlugins: rollup.Plugin[] = []) {
-    const includedPluginNames = [
-      'alias',
-      'vite:resolve',
-      'vite:esbuild',
-      'rollup-plugin-dynamic-import-variables',
-      'vite:esbuild-transpile',
-      'vite:terser',
-    ]
-    const plugins: rollup.Plugin[] = config.plugins.filter((p) => {
-      return includedPluginNames.includes(p.name)
-    });
-    plugins.push(
-      replace({
-        values: {
-          'process.env.NODE_ENV': JSON.stringify(config.mode),
-          ...config.define,
-        },
-        preventAssignment: true
-      })
-    );
-    if (additionalPlugins) {
-      plugins.push(...additionalPlugins);
-    }
-    const bundle = await rollup.rollup({
-      input: path.resolve(settings.clientServiceWorkerSource),
-      plugins
-    });
-
-    try {
-      return await bundle[action]({
-        file: path.resolve(frontendBundleFolder, 'sw.js'),
-        format: 'es',
-        exports: 'none',
-        sourcemap: config.command === 'serve' || config.build.sourcemap,
-        inlineDynamicImports: true,
-      });
-    } finally {
-      await bundle.close();
-    }
-  }
 
   return {
     name: 'vaadin:build-sw',
     enforce: 'post',
-    async configResolved(resolvedConfig) {
-      config = resolvedConfig;
+    async configResolved(viteConfig) {
+      buildConfig = {
+        base: viteConfig.base,
+        root: viteConfig.root,
+        mode: viteConfig.mode,
+        resolve: viteConfig.resolve,
+        define: {
+          ...viteConfig.define,
+          'process.env.NODE_ENV': JSON.stringify(viteConfig.mode),
+        },
+        build: {
+          write: !devMode,
+          minify: viteConfig.build.minify,
+          outDir: viteConfig.build.outDir,
+          sourcemap: viteConfig.command === 'serve' || viteConfig.build.sourcemap,
+          emptyOutDir: false,
+          modulePreload: false,
+          rollupOptions: {
+            input: {
+              sw: settings.clientServiceWorkerSource
+            },
+            output: {
+              exports: 'none',
+              entryFileNames: 'sw.js',
+              inlineDynamicImports: true,
+            },
+          },
+        },
+      };
     },
     async buildStart() {
       if (devMode) {
-        const { output } = await build('generate');
-        swObj.code = output[0].code;
-        swObj.map =  output[0].map;
+        buildOutput = await build(buildConfig) as rollup.RollupOutput;
       }
     },
     async load(id) {
-      if (id.endsWith('sw.js')) {
-        return '';
-      }
-    },
-    async transform(_code, id) {
-      if (id.endsWith('sw.js')) {
-        return swObj;
+      if (devMode && id.endsWith('sw.js')) {
+        return buildOutput.output[0].code;
       }
     },
     async closeBundle() {
       if (!devMode) {
-        await build('write', [
-          injectManifestToSWPlugin(),
-          brotli(),
-        ]);
+        await build({
+          ...buildConfig,
+          plugins: [injectManifestToSWPlugin(), brotli()]
+        });
       }
-    }
-  }
+    },
+  };
 }
 
 function statsExtracterPlugin(): PluginOption {
@@ -447,6 +424,49 @@ function lenientLitImportPlugin(): PluginOption {
   };
 }
 
+/**
+ * Keeps default imports of style sheets, like `import styles from './view.css'`,
+ * working. Vite 5 removed the default export of plain style sheet imports, so
+ * such an import is rewritten to import the style sheet both for its side
+ * effect and as a string through `?inline`, like Vite did before.
+ */
+function cssDefaultImportPlugin(): PluginOption {
+  const styleSheetRE = /\.(css|less|sass|scss|styl|stylus|pcss|postcss|sss)$/;
+  const cssModuleRE = /\.module\.\w+$/;
+  const scriptRE = /\.[cm]?[jt]sx?$/;
+  const importsStyleSheetRE = /\.(css|less|sass|scss|styl|stylus|pcss|postcss|sss)['"]/;
+
+  const isDefaultImportOfStyleSheet = (node) =>
+    node.type === 'ImportDeclaration' &&
+    typeof node.source.value === 'string' &&
+    styleSheetRE.test(node.source.value) &&
+    !cssModuleRE.test(node.source.value) &&
+    node.specifiers.some((specifier) => specifier.type !== 'ImportSpecifier' || specifier.imported.name === 'default');
+
+  return {
+    name: 'vaadin:css-default-import',
+    transform(code, id) {
+      if (!scriptRE.test(id.split('?')[0]) || !importsStyleSheetRE.test(code)) {
+        return;
+      }
+      const ast = this.parse(code);
+      if (!ast.body.some(isDefaultImportOfStyleSheet)) {
+        return;
+      }
+      const magicString = transformAst(code, { ast }, (node) => {
+        if (isDefaultImportOfStyleSheet(node)) {
+          node.edit.prepend(`import ${JSON.stringify(node.source.value)};`);
+          node.source.edit.update(JSON.stringify(`${node.source.value}?inline`));
+        }
+      });
+      return {
+        code: magicString.toString(),
+        map: magicString.generateMap({ hires: true })
+      };
+    }
+  };
+}
+
 function runWatchDog(watchDogPort, watchDogHost) {
   const client = net.Socket();
   client.setEncoding('utf8');
@@ -559,6 +579,7 @@ export const vaadinConfig: UserConfigFn = (env) => {
       !devMode && statsExtracterPlugin(),
       themePlugin({devMode}),
       lenientLitImportPlugin(),
+      cssDefaultImportPlugin(),
       postcssLit({
         include: ['**/*.css', '**/*.css\?*'],
         exclude: [
@@ -572,8 +593,8 @@ export const vaadinConfig: UserConfigFn = (env) => {
       {
         name: 'vaadin:force-remove-html-middleware',
         transformIndexHtml: {
-          enforce: 'pre',
-          transform(_html, { server }) {
+          order: 'pre',
+          handler(_html, { server }) {
             if (server && !spaMiddlewareForceRemoved) {
               server.middlewares.stack = server.middlewares.stack.filter((mw) => {
                 const handleName = '' + mw.handle;
@@ -587,8 +608,8 @@ export const vaadinConfig: UserConfigFn = (env) => {
       hasExportedWebComponents && {
         name: 'vaadin:inject-entrypoints-to-web-component-html',
         transformIndexHtml: {
-          enforce: 'pre',
-          transform(_html, { path, server }) {
+          order: 'pre',
+          handler(_html, { path, server }) {
             if (path !== '/web-component.html') {
               return;
             }
@@ -606,8 +627,8 @@ export const vaadinConfig: UserConfigFn = (env) => {
       {
         name: 'vaadin:inject-entrypoints-to-index-html',
         transformIndexHtml: {
-          enforce: 'pre',
-          transform(_html, { path, server }) {
+          order: 'pre',
+          handler(_html, { path, server }) {
             if (path !== '/index.html') {
               return;
             }
