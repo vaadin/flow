@@ -314,8 +314,9 @@ through `ThemeLiveUpdater.push` as on a save, `Hotswapper` and its
 `BrowserLiveReload` reaches the browser. A second tracker that decides the same
 thing differently is one more way for the loop and the running application to
 disagree. For the same reason the loop never assumes it owns the project
-directory alone: `.vaadin-node-tasks.lock` expects short-lived holders, and an
-IDE or a CI build may be running Flow's tasks at the same time.
+directory alone: an IDE or a CI build may be running Flow's tasks at the same
+time, and a production build holds `.vaadin-node-tasks.lock` until its bundle
+is built, which can take minutes.
 
 An apply compiles its change-set itself — with javac in the daemon, or with
 Maven's `compiler:compile` goal — and does not compile through the `compile`
