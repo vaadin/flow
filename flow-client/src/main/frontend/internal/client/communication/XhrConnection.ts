@@ -23,6 +23,7 @@ import { stringify } from '../WidgetUtil';
 import { Console } from '../Console';
 import type { ConnectionStateHandler } from './ConnectionStateHandler';
 import type { MessageHandler } from './MessageHandler';
+import type { MessageSender } from './MessageSender';
 import { BrowserInfo } from '../BrowserInfo';
 import { XhrConnectionError } from './XhrConnectionError';
 import { parseJson } from './MessageHandler';
@@ -101,14 +102,33 @@ export class XhrResponseHandler {
     this.#requestStartTime = requestStartTime;
   }
 
+  // A delayed copy of a payload the client no longer waits for, typically
+  // resent after a reconnect and confirmed already. The server refuses it as
+  // out of sync, and the request now active, if any, belongs to a newer
+  // payload, so how the copy ends must not affect that request. A stale
+  // payload the active request still waits for is handled as usual. A message
+  // pushed before its reply may have confirmed it, or a resynchronization may
+  // have dropped it.
+  #isIgnored(awaited: boolean): boolean {
+    return !awaited && this.#payload !== null && this.#registry.getMessageSender().isStale(this.#payload);
+  }
+
   /**
-   * Reports a failed request to the connection-state handler.
+   * Reports a failed request to the connection-state handler, unless the
+   * message sender no longer waits for the payload (see
+   * {@link MessageSender.isStale}) and the active request no longer waits for
+   * it.
    *
    * @param xhr - the request that failed
    * @param error - the exception that a synchronous failure threw, or `null` for
    *          a response other than 200
    */
   onFail(xhr: XMLHttpRequest, error: Error | null): void {
+    const awaited = this.#payload !== null && this.#registry.getMessageSender().isAwaitingReply(this.#payload);
+    if (this.#isIgnored(awaited)) {
+      Console.debug('Ignoring a failed request for a payload that is no longer pending');
+      return;
+    }
     // Java passes the field, and documents the payload as never null: send()
     // always sets it before the request goes out.
     const errorEvent = new XhrConnectionError(xhr, this.#payload!, error);
@@ -122,7 +142,9 @@ export class XhrResponseHandler {
 
   /**
    * Routes a successful response to the message handler, or reports invalid
-   * content when it does not parse.
+   * content when it does not parse. A response to a payload the message sender
+   * no longer waits for (see {@link MessageSender.isStale}) is ignored, unless
+   * the active request still waits for that reply.
    *
    * @param xhr - the request that succeeded
    */
@@ -132,6 +154,16 @@ export class XhrResponseHandler {
     const responseText = xhr.responseText;
 
     const message = this.#registry.getMessageHandler().announceMessage();
+    const messageSender = this.#registry.getMessageSender();
+    const awaited = this.#payload !== null && messageSender.isAwaitingReply(this.#payload);
+    if (this.#payload !== null) {
+      messageSender.replyArrived(this.#payload);
+    }
+    if (this.#isIgnored(awaited)) {
+      Console.debug(`Ignoring a reply to a payload that is no longer pending: ${responseText}`);
+      dispatchMessageEnd(message, 'discarded');
+      return;
+    }
     const json = parseJson(responseText);
     if (json === null) {
       // Invalid JSON string
@@ -156,6 +188,11 @@ export class XhrConnection {
   #webkitMaybeIgnoringRequests = false;
 
   readonly #registry: Registry;
+
+  // The request waiting for its response, and the payload it carries.
+  #activeXhr: XMLHttpRequest | null = null;
+
+  #activePayload: Payload | null = null;
 
   constructor(registry: Registry) {
     this.#registry = registry;
@@ -197,6 +234,8 @@ export class XhrConnection {
 
     const payloadJson = stringify(payload);
     const xhr = new XMLHttpRequest();
+    this.#activeXhr = xhr;
+    this.#activePayload = payload;
     // Mirrors Xhr.request and its Handler: the ready-state handler is the only
     // asynchronous failure path and reports a null exception, and it is cleared
     // once it has fired (clearOnReadyStateChange). A non-null exception comes
@@ -205,6 +244,7 @@ export class XhrConnection {
     // twice, because that event follows the DONE ready-state change.
     xhr.onreadystatechange = () => {
       if (xhr.readyState === XMLHttpRequest.DONE) {
+        this.#clearActiveXhr(xhr);
         if (xhr.status === 200) {
           responseHandler.onSuccess(xhr);
           xhr.onreadystatechange = null;
@@ -223,6 +263,7 @@ export class XhrConnection {
       xhr.send(payloadJson);
     } catch (error) {
       Console.error(error);
+      this.#clearActiveXhr(xhr);
       responseHandler.onFail(xhr, error as Error);
       xhr.onreadystatechange = null;
     }
@@ -237,6 +278,40 @@ export class XhrConnection {
         }
       };
       setTimeout(retry, retryTimeout);
+    }
+  }
+
+  /**
+   * Aborts the request that is waiting for its response, if any, without
+   * reporting it to the connection state handler.
+   *
+   * A request sent while the network is gone does not always fail: when the
+   * connection is not reset, its packets are just lost, and the request waits
+   * for a response that never comes while every later message waits for it.
+   *
+   * @returns the payload of the aborted request, or `null` if no request was
+   *          waiting for its response
+   */
+  abortActiveRequest(): Payload | null {
+    const xhr = this.#activeXhr;
+    const payload = this.#activePayload;
+    if (xhr === null) {
+      return null;
+    }
+    this.#clearActiveXhr(xhr);
+    // abort() completes the request synchronously, which the ready-state
+    // handler would report as a response with status 0.
+    xhr.onreadystatechange = null;
+    xhr.abort();
+    return payload;
+  }
+
+  #clearActiveXhr(xhr: XMLHttpRequest): void {
+    // A request that is re-sent replaces the active one, so the earlier one
+    // completing must not clear it.
+    if (this.#activeXhr === xhr) {
+      this.#activeXhr = null;
+      this.#activePayload = null;
     }
   }
 

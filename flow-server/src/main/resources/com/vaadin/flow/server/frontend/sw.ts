@@ -21,6 +21,25 @@ declare var self: ServiceWorkerGlobalScope & {
 // build's files from the precache while those pages still load from it.
 clientsClaim();
 
+// The worker only serves GET requests, but every request of a controlled page
+// is dispatched to its fetch handler. Chromium can drop the beacon a page sends
+// while it is reloaded, the one that closes its UI on the server, when that
+// beacon has to pass through the worker. A static route sends POST requests,
+// the UIDL and push requests among them, to the network without starting the
+// worker, in the browsers that support static routing.
+self.addEventListener('install', (event) => {
+  const routerEvent = event as ExtendableEvent & {
+    addRoutes?: (rules: Array<{ condition: { requestMethod: string }; source: 'network' }>) => Promise<void>;
+  };
+  if (routerEvent.addRoutes) {
+    // A rule the browser rejects only leaves POST requests going through the
+    // fetch handler as before, so it must not fail the installation.
+    event.waitUntil(
+      routerEvent.addRoutes([{ condition: { requestMethod: 'POST' }, source: 'network' }]).catch(() => undefined)
+    );
+  }
+});
+
 declare var OFFLINE_PATH: string; // defined by Webpack/Vite
 
 declare global {
@@ -50,6 +69,14 @@ const offlinePath = OFFLINE_PATH;
 // Compute the registration scope path.
 // Example: http://localhost:8888/scope-path/sw.js => /scope-path/
 const scope = new URL(self.registration.scope);
+
+// Resources that Flow serves through a StreamResource or a DownloadHandler,
+// such as file downloads. They are never cached and the offline fallback is no
+// use for them, so they are left to the browser. Streaming a long download
+// through the service worker fails in browsers that stop an idle worker, as
+// Firefox does.
+const dynamicResourcePathPrefix = `${scope.pathname}VAADIN/dynamic/`;
+const dynamicResourcePath = new RegExp(`^${dynamicResourcePathPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
 
 // The offline stub served by PwaHandler, rendered by the Flow client within an
 // <iframe> in the app shell when a server view cannot be reached.
@@ -200,58 +227,64 @@ if (import.meta.env.DEV) {
   // precache still references them.
   registerRoute(
     ({ url }) =>
-      url.port === scope.port && url.pathname.startsWith(`${scope.pathname}VAADIN/`) && !isManifestEntryURL(url),
+      url.port === scope.port &&
+      url.pathname.startsWith(`${scope.pathname}VAADIN/`) &&
+      !url.pathname.startsWith(dynamicResourcePathPrefix) &&
+      !isManifestEntryURL(url),
     networkFirst
   );
 }
 
 registerRoute(
-  new NavigationRoute(async (context) => {
-    async function serveOfflineFallback() {
-      const response = await matchPrecache(offlinePath);
-      return response ? rewriteBaseHref(response) : undefined;
-    }
+  new NavigationRoute(
+    async (context) => {
+      async function serveOfflineFallback() {
+        const response = await matchPrecache(offlinePath);
+        return response ? rewriteBaseHref(response) : undefined;
+      }
 
-    function serveResourceFromCache() {
-      // Always serve the offline fallback at the scope path.
-      if (context.url.pathname === scope.pathname) {
+      function serveResourceFromCache() {
+        // Always serve the offline fallback at the scope path.
+        if (context.url.pathname === scope.pathname) {
+          return serveOfflineFallback();
+        }
+
+        if (isManifestEntryURL(context.url)) {
+          return matchPrecache(context.request);
+        }
+
         return serveOfflineFallback();
       }
 
-      if (isManifestEntryURL(context.url)) {
-        return matchPrecache(context.request);
-      }
+      async function serveNavigationRequest() {
+        // Try to serve the resource from the cache when offline is detected.
+        if (!self.navigator.onLine) {
+          const response = await serveResourceFromCache();
+          if (response) {
+            return response;
+          }
+        }
 
-      return serveOfflineFallback();
-    }
-
-    async function serveNavigationRequest() {
-      // Try to serve the resource from the cache when offline is detected.
-      if (!self.navigator.onLine) {
-        const response = await serveResourceFromCache();
-        if (response) {
-          return response;
+        // Sometimes navigator.onLine is not reliable,
+        // try to serve the resource from the cache also in the case of a network failure.
+        try {
+          return await networkOnly.handle(context);
+        } catch (error) {
+          const response = await serveResourceFromCache();
+          if (response) {
+            return response;
+          }
+          throw error;
         }
       }
 
-      // Sometimes navigator.onLine is not reliable,
-      // try to serve the resource from the cache also in the case of a network failure.
-      try {
-        return await networkOnly.handle(context);
-      } catch (error) {
-        const response = await serveResourceFromCache();
-        if (response) {
-          return response;
-        }
-        throw error;
-      }
-    }
-
-    const response = await serveNavigationRequest();
-    // Only the offline stub is served as frameable, so that a third party page
-    // cannot frame the application itself.
-    return context.url.pathname === offlineStubPath ? allowSameOriginFraming(response) : response;
-  })
+      const response = await serveNavigationRequest();
+      // Only the offline stub is served as frameable, so that a third party page
+      // cannot frame the application itself.
+      return context.url.pathname === offlineStubPath ? allowSameOriginFraming(response) : response;
+    },
+    { denylist: [dynamicResourcePath] }
+  )
 );
 
 // URLs that Flow serves without a content hash, so their contents can change

@@ -509,9 +509,18 @@ public class Page implements Serializable {
      * @throws IllegalArgumentException
      *             if the function captures an element or a component, as
      *             described above
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of a
+     *             snippet in the function, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @since 25.4
      */
     public void addDynamicImport(JsFunction dynamicImport) {
+        JsDefinitionProxy.requireSnippetsBundled(dynamicImport);
         addDependency(new Dependency(dynamicImport));
     }
 
@@ -558,7 +567,9 @@ public class Page implements Serializable {
      * how to keep one that it does not reach. No expression is sent and none is
      * compiled in the browser, so the call works under a content security
      * policy without <code>unsafe-eval</code>, and what declared the JavaScript
-     * in Java is not sent to a production browser either.
+     * in Java is not sent to a production browser either. When the bundle lacks
+     * the JavaScript, it may be sent as a string instead, as described for
+     * {@link JsDefinition}.
      * <p>
      * A call of a method that has an {@link Element}, another
      * {@link com.vaadin.flow.dom.Node} or a
@@ -589,6 +600,13 @@ public class Page implements Serializable {
      *             not annotated with {@link JsExpression}, or has a method that
      *             is not annotated with {@link OptionalElement} and has more
      *             than one element parameter without it
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
@@ -731,6 +749,13 @@ public class Page implements Serializable {
      *             <code>PendingJavaScriptResult</code>, or if a method that is
      *             not annotated with {@link OptionalElement} has more than one
      *             element parameter without it
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      * @since 25.4
      */
     public <T extends JsModuleInvokers> T executeModuleJs(
@@ -787,6 +812,12 @@ public class Page implements Serializable {
      * additional wrapping)
      * <li>{@link JsFunction} (manifested as a callable JavaScript function with
      * its captured parameters pre-bound)
+     * <li>A snippet declared by a {@link JsSnippets} interface, also inside a
+     * JSON tree, a map, a list or a bean (manifested as a callable JavaScript
+     * function). A {@link JsFunction} with a body is only supported as a
+     * parameter of its own, not inside one of these. If the session is
+     * serialized before the call is sent, a JSON tree inside a bean loses its
+     * snippets.
      * </ul>
      * Note that the parameter variables can only be used in contexts where a
      * JavaScript variable can be used. You should for instance do
@@ -818,6 +849,10 @@ public class Page implements Serializable {
      *         the expression
      * @see #executeJs(Class)
      * @since 25.0
+     * @throws IllegalArgumentException
+     *             if a parameter has a type that can not be sent to the
+     *             browser, such as a {@link JsFunction} with a body inside a
+     *             map
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
      *             Security Policy mode, unless the string is declared in an
