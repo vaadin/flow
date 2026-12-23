@@ -17,6 +17,7 @@ package com.vaadin.flow.internal;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class SessionLockScopeTest {
 
@@ -48,6 +50,22 @@ class SessionLockScopeTest {
             assertSame(session, VaadinSession.getCurrent());
         }
 
+        assertSame(previous, VaadinSession.getCurrent());
+    }
+
+    @Test
+    void tryLock_lockHeldByOtherThread_returnsNullAndKeepsCurrentSession()
+            throws InterruptedException {
+        VaadinSession previous = mock(VaadinSession.class);
+        VaadinSession session = mock(VaadinSession.class);
+        ReentrantLock lock = new ReentrantLock();
+        when(session.getLockInstance()).thenReturn(lock);
+        VaadinSession.setCurrent(previous);
+        Thread holder = new Thread(lock::lock);
+        holder.start();
+        holder.join();
+
+        assertNull(SessionLockScope.tryLock(session));
         assertSame(previous, VaadinSession.getCurrent());
     }
 
