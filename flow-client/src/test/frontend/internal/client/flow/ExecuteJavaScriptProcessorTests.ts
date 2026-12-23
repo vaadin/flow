@@ -730,9 +730,58 @@ describe('ExecuteJavaScriptProcessor', () => {
       expect((globalThis as Record<string, unknown>).__ejpParam).to.equal('ReferenceError');
     });
 
-    it('catches exceptions thrown by the executed code', () => {
-      // Beyond the Java suite.
-      expect(() => runExpression('throw new Error("boom");')).to.not.throw();
+    describe('an error in the executed code', () => {
+      let reported: unknown[];
+      let logged: unknown[];
+
+      beforeEach(() => {
+        reported = [];
+        logged = [];
+        sinon.stub(Console, 'reportStacktrace').callsFake((exception: unknown) => reported.push(exception));
+        sinon.stub(Console, 'error').callsFake((message: unknown) => logged.push(message));
+      });
+
+      afterEach(() => {
+        sinon.restore();
+        delete (globalThis as Record<string, unknown>).__ejpParam;
+      });
+
+      async function settle(): Promise<void> {
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+
+      // As the server wraps a string for a call that is not subscribed to
+      const wrap = (body: string): string => `'use strict';\nreturn (async function () {\n${body}\n}).apply($0, [])`;
+
+      [
+        { name: 'thrown', code: 'throw globalThis.__ejpParam;' },
+        { name: 'rejected', code: wrap('throw globalThis.__ejpParam') }
+      ].forEach(({ name, code }) => {
+        it(`is reported when ${name}`, async () => {
+          const error = new Error('boom');
+          (globalThis as Record<string, unknown>).__ejpParam = error;
+          const registry = makeRegistry().registry;
+          execute(new ExecuteJavaScriptProcessor(registry), registry, [[null, code]]);
+          await settle();
+
+          expect(reported).to.eql([error]);
+          expect(logged).to.eql([
+            'Exception is thrown during JavaScript execution. Stacktrace will be dumped separately.',
+            error,
+            `The error has occurred in the JS code: '$0, ${code}'`
+          ]);
+        });
+      });
+
+      it('is not reported when the returned promise resolves', async () => {
+        const registry = makeRegistry().registry;
+        execute(new ExecuteJavaScriptProcessor(registry), registry, [[null, wrap('return 1;')]]);
+        await settle();
+
+        expect(reported).to.eql([]);
+        expect(logged).to.eql([]);
+      });
     });
 
     it('exposes stopApplication on the context, terminating the UI lifecycle', () => {
