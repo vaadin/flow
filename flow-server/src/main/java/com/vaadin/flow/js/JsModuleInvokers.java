@@ -117,7 +117,8 @@ import com.vaadin.flow.dom.Element;
  * server can be handled before the calls of the response that waits.</li>
  * </ul>
  * A {@link JsModule} on the interface only loads a module for its side effects,
- * when the application starts. The calls do not get anything from it.
+ * and it is loaded the same way as a {@link JsModule} of a component that the
+ * views using the interface reach. The calls do not get anything from it.
  * <p>
  * When the build can not find the file of the module that is <code>this</code>,
  * the build fails; see {@link Page#executeModuleJs(Class)}.

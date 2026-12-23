@@ -705,9 +705,14 @@ public class Page implements Serializable {
      * application cannot tell. So after the owner is attached again, do not
      * rely on the calls made before it was detached: set the owner up again on
      * attach. A call that waited for the owner to be attached again is queued
-     * ahead of the owner calls made by attach listeners. A setup call made on
-     * attach and owned by the same element therefore runs after it, and a call
-     * that needs that setup can fail in the browser.
+     * ahead of the owner calls that the component of the owner makes from its
+     * attach listeners or from
+     * {@link com.vaadin.flow.component.Component#onAttach(com.vaadin.flow.component.AttachEvent)}.
+     * A setup call made there and owned by the same element therefore runs
+     * after it, and a call that needs that setup can fail in the browser. A
+     * call made while the owner is detached is queued by an attach listener of
+     * the element of the owner, so the owner calls made by the attach listeners
+     * that were added to that element before the call are queued ahead of it.
      * <p>
      * To run a setup call before the other calls of an element, such as one
      * that installs a connector, annotate its element parameter with
