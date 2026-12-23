@@ -89,10 +89,9 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, the bundle
  * check at startup does not rebuild the development bundle for JavaScript that
  * can be sent as a string. With another mode, it rebuilds the bundle for it.
- * Development mode reads the mode from
- * {@link com.vaadin.flow.server.InitParameters#CONTENT_SECURITY_POLICY}, also
- * from a servlet init parameter. A later version replaces it with an override
- * property.
+ * The bundle check reads the mode from
+ * {@link com.vaadin.flow.server.InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE},
+ * also from a servlet init parameter.
  * <p>
  * The browser does not transpile the string. A dynamic <code>import()</code> in
  * it must use a literal URL the browser can load, such as an absolute path.

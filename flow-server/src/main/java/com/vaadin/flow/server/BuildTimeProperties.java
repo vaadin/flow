@@ -136,7 +136,19 @@ public final class BuildTimeProperties implements Serializable {
     // The rules compare values as booleans or enum constants, see check()
     private static final Map<String, RuntimeOverride> RUNTIME_OVERRIDES = Map
             .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
-                    RuntimeOverride.IGNORE);
+                    RuntimeOverride.IGNORE,
+                    InitParameters.CONTENT_SECURITY_POLICY,
+                    RuntimeOverride.FORBID);
+
+    // What to do instead, for a property that has another way to set it than
+    // the build configuration
+    private static final Map<String, String> FORBIDDEN_ADVICE = Map.of(
+            InitParameters.CONTENT_SECURITY_POLICY,
+            "To set the Content Security Policy mode at runtime, use '"
+                    + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE
+                    + "' instead, and remove '"
+                    + InitParameters.CONTENT_SECURITY_POLICY
+                    + "' from the runtime configuration.");
 
     private BuildTimeProperties() {
         // Only static members
@@ -276,10 +288,10 @@ public final class BuildTimeProperties implements Serializable {
             }
             if (report && override == RuntimeOverride.FORBID) {
                 throw new IllegalStateException(String.format(
-                        "The '%s' property cannot be set at runtime. "
-                                + "Set it in the build configuration instead, "
-                                + "and remove it from the runtime configuration.",
-                        name));
+                        "The '%s' property cannot be set at runtime. %s", name,
+                        FORBIDDEN_ADVICE.getOrDefault(name,
+                                "Set it in the build configuration instead, "
+                                        + "and remove it from the runtime configuration.")));
             }
             if (buildValue == null) {
                 result.put(name, runtimeValue);

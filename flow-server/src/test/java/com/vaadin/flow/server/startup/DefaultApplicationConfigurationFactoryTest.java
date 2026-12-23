@@ -54,6 +54,7 @@ import static com.vaadin.flow.server.Constants.VAADIN_SERVLET_RESOURCES;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.any;
@@ -427,6 +428,33 @@ class DefaultApplicationConfigurationFactoryTest {
         };
 
         assertTrue(factory.create(context).isProductionMode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void create_contentSecurityPolicySystemProperty_stopsStartupAndNamesOverride(
+            boolean productionMode) throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam(
+                "{ \"productionMode\": " + productionMode + " }");
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+
+        System.setProperty("vaadin." + InitParameters.CONTENT_SECURITY_POLICY,
+                "strict");
+        IllegalStateException exception;
+        try {
+            exception = assertThrows(IllegalStateException.class,
+                    () -> factory.create(context));
+        } finally {
+            System.clearProperty(
+                    "vaadin." + InitParameters.CONTENT_SECURITY_POLICY);
+        }
+        assertTrue(
+                exception.getMessage().contains(
+                        "'" + InitParameters.CONTENT_SECURITY_POLICY + "'"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains(
+                "'" + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE + "'"),
+                exception.getMessage());
     }
 
     private VaadinContext mockTokenFileViaContextParam(String content)

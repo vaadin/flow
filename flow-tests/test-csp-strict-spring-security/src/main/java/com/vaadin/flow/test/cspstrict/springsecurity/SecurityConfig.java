@@ -29,7 +29,7 @@ import static com.vaadin.flow.spring.security.VaadinSecurityConfigurer.vaadin;
  * A Vaadin security configuration where the Content Security Policy of the
  * application is configured in Spring Security, which is where an application
  * with Spring Security configures it for
- * {@code vaadin.contentSecurityPolicy=strict}.
+ * {@code vaadin.contentSecurityPolicyOverride=strict}.
  */
 @EnableWebSecurity
 @Configuration

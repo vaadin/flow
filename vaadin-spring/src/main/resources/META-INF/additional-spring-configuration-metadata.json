@@ -33,10 +33,19 @@
       }
     },
     {
+      "name": "vaadin.content-security-policy-override",
+      "type": "com.vaadin.flow.server.ContentSecurityPolicyMode",
+      "description": "Content Security Policy mode that the application runs with.",
+      "defaultValue": "off"
+    },
+    {
       "name": "vaadin.content-security-policy",
       "type": "com.vaadin.flow.server.ContentSecurityPolicyMode",
-      "description": "Content Security Policy mode of the application.",
-      "defaultValue": "off"
+      "description": "Not accepted at runtime: setting it stops the startup.",
+      "deprecation": {
+        "level": "error",
+        "replacement": "vaadin.content-security-policy-override"
+      }
     },
     {
       "name": "vaadin.devmode.component-tracker.enabled",
