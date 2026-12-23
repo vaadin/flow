@@ -665,6 +665,22 @@ matter, such as the class name and the offending value, not the exact wording.
 A test whose subject is the `toString()` itself, like the `toString` cases of
 the signal tests, asserts the exact output.
 
+Do not add a test whose only subject is the wording of an exception or log
+message, even when the change rewords it. Test the behavior around it, such as
+what is thrown and what is kept or skipped, and assert message parts only as
+the rule above says. When building the message is the feature, as in
+`PendingJavaScriptInvocationUtilTest`, check each part it must contain.
+
+Do not add a test that only pins the value of a constant. Test that a returned
+collection is unmodifiable only when the API makes it so on purpose, so that
+callers cannot change the state behind it.
+
+Add a test for a code convention, such as visibility or serializability, only
+when breaking the convention breaks something, such as serialization or the
+public API. `ClassesSerializableTest`, `NoSharedSignalsInApiTest`,
+`InitParametersTest` and `TableColumnTest.spanMethodsAreDeclaredByAPublicType`
+are such tests. Leave other conventions to review.
+
 Do not depend on JVM defaults such as locale, time zone or charset. Set them
 explicitly, or pick a value that differs from the default, so the case cannot
 pass without exercising the code.
