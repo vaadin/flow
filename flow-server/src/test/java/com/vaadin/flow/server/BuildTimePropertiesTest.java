@@ -44,8 +44,6 @@ class BuildTimePropertiesTest {
 
     private static final String NAME = "someProperty";
 
-    private static final String PRODUCTION_MODE = InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE;
-
     private static final String ADVICE = "Use the other property.";
 
     @Test
@@ -105,11 +103,9 @@ class BuildTimePropertiesTest {
     }
 
     @Test
-    void check_noBuildValue_runtimeValueIsUsed() {
+    void check_ignore_noBuildValue_runtimeValueIsUsed() {
         assertEquals(Map.of(NAME, "runtime"),
                 check(RuntimeOverride.IGNORE, null, "runtime"));
-        assertEquals(Map.of(NAME, "runtime"),
-                check(RuntimeOverride.REJECT, null, "runtime"));
         assertEquals(Map.of(), check(RuntimeOverride.IGNORE, null, null));
     }
 
@@ -131,27 +127,16 @@ class BuildTimePropertiesTest {
     }
 
     @Test
-    void check_copyOnly_productionMode_differentRuntimeValue_throwsWithAdvice() {
+    void check_reject_ruleWithAdvice_messageHasAdvice() {
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
-                () -> checkCopyOnly(true, "strict", "off"));
+                () -> checkWithAdvice("strict", "off", true));
         assertMessageContains(exception.getMessage(), "'off'", "'strict'",
                 ADVICE);
     }
 
     @Test
-    void check_copyOnly_productionMode_sameRuntimeValue_buildValueIsUsed() {
-        assertEquals(Map.of(NAME, "strict", PRODUCTION_MODE, "true"),
-                checkCopyOnly(true, "strict", " STRICT "));
-    }
-
-    @ParameterizedTest
-    @CsvSource(nullValues = "null", value = {
-            "false, strict, 'in development mode'",
-            "false, null, 'in development mode'",
-            "true, null, 'without a value in the build'" })
-    void check_copyOnly_noProductionBuildValue_runtimeValueIsIgnoredWithWarning(
-            boolean productionMode, String buildValue, String reason) {
+    void check_reject_noBuildValue_runtimeValueIsIgnoredWithWarning() {
         Logger logger = mock(Logger.class);
         Map<String, String> result;
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
@@ -160,17 +145,17 @@ class BuildTimePropertiesTest {
                     () -> LoggerFactory.getLogger(BuildTimeProperties.class))
                     .thenReturn(logger);
 
-            result = checkCopyOnly(productionMode, buildValue, "off");
+            result = checkWithAdvice(null, "off", true);
         }
-        assertEquals(buildValue, result.get(NAME));
-        verify(logger).warn(
-                argThat((String format) -> format.contains("has no effect {}")),
-                eq(NAME), eq("'off'"), eq(reason), eq(ADVICE));
+        assertEquals(Map.of(), result);
+        verify(logger).warn(argThat(
+                (String format) -> format.contains("only the build sets it")),
+                eq(NAME), eq("'off'"), eq(ADVICE));
         verifyNoMoreInteractions(logger);
     }
 
     @Test
-    void check_copyOnly_notReporting_runtimeValueIsIgnoredWithoutReporting() {
+    void check_reject_noBuildValue_notReporting_runtimeValueIsIgnoredWithoutReporting() {
         Logger logger = mock(Logger.class);
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
                 LoggerFactory.class)) {
@@ -178,22 +163,9 @@ class BuildTimePropertiesTest {
                     () -> LoggerFactory.getLogger(BuildTimeProperties.class))
                     .thenReturn(logger);
 
-            assertEquals(Map.of(PRODUCTION_MODE, "false"),
-                    BuildTimeProperties.check(copyOnlyRules(),
-                            Map.of(PRODUCTION_MODE, "false"),
-                            name -> NAME.equals(name) ? "off" : null, false));
+            assertEquals(Map.of(), checkWithAdvice(null, "off", false));
         }
         verifyNoMoreInteractions(logger);
-    }
-
-    @Test
-    void check_copyOnly_productionModeOnlyAtRuntime_differentRuntimeValue_throws() {
-        Map<String, String> runtimeValues = Map.of(NAME, "off", PRODUCTION_MODE,
-                "true");
-        Map<String, RuntimeRule> rules = copyOnlyRules();
-        Map<String, String> buildInfo = Map.of(NAME, "strict");
-        assertThrows(IllegalStateException.class, () -> BuildTimeProperties
-                .check(rules, buildInfo, runtimeValues::get, true));
     }
 
     @ParameterizedTest
@@ -294,19 +266,13 @@ class BuildTimePropertiesTest {
                 true);
     }
 
-    private static Map<String, String> checkCopyOnly(boolean productionMode,
-            String buildValue, String runtimeValue) {
-        Map<String, String> buildInfo = new HashMap<>();
-        buildInfo.put(PRODUCTION_MODE, String.valueOf(productionMode));
-        if (buildValue != null) {
-            buildInfo.put(NAME, buildValue);
-        }
-        return BuildTimeProperties.check(copyOnlyRules(), buildInfo,
-                name -> NAME.equals(name) ? runtimeValue : null, true);
-    }
-
-    private static Map<String, RuntimeRule> copyOnlyRules() {
-        return Map.of(NAME, new RuntimeRule(RuntimeOverride.COPY_ONLY, ADVICE),
-                PRODUCTION_MODE, RuntimeRule.of(RuntimeOverride.IGNORE));
+    private static Map<String, String> checkWithAdvice(String buildValue,
+            String runtimeValue, boolean report) {
+        Map<String, String> buildInfo = buildValue == null ? Map.of()
+                : Map.of(NAME, buildValue);
+        return BuildTimeProperties.check(
+                Map.of(NAME, new RuntimeRule(RuntimeOverride.REJECT, ADVICE)),
+                buildInfo, name -> NAME.equals(name) ? runtimeValue : null,
+                report);
     }
 }

@@ -40,7 +40,7 @@
     {
       "name": "vaadin.content-security-policy",
       "type": "com.vaadin.flow.server.ContentSecurityPolicyMode",
-      "description": "Not used at runtime. In production mode, a value that differs from the mode the application was built with stops the startup. In development mode, or without a build value, the value is ignored and a warning is logged.",
+      "description": "Not used at runtime. A value that differs from the mode the application was built with stops the startup. Without a build value, as in development mode, the value is ignored and a warning is logged.",
       "deprecation": {
         "level": "warning",
         "reason": "The mode is a build setting: contentSecurityPolicy of the Vaadin Maven or Gradle plugin. Use vaadin.content-security-policy-override to change it at runtime."
