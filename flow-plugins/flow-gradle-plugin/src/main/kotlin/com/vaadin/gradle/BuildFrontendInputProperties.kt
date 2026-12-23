@@ -135,6 +135,10 @@ internal class BuildFrontendInputProperties(
         config.frontendExtraFileExtensions
 
     @Input
+    fun getApplicationIdentifier(): Provider<String> =
+        config.applicationIdentifier
+
+    @Input
     fun getNpmExcludeWebComponents(): Provider<Boolean> =
         config.npmExcludeWebComponents
 

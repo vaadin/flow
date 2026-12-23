@@ -1453,6 +1453,78 @@ class MiscSingleModuleTest : AbstractGradleTest() {
             "Task ':vaadinBuildFrontend' is not up-to-date") }
     }
 
+    /**
+     * The archive must package the build info of the build that produced it,
+     * also when only a setting written to `flow-build-info.json` changes and
+     * the archive is otherwise up-to-date or in the build cache.
+     */
+    @Test
+    fun buildFrontend_buildInfoChange_rebuildsArchive() {
+        fun writeBuildFile(eagerServerLoad: Boolean, applicationIdentifier: String) {
+            testProject.buildFile.writeText(
+                """
+                plugins {
+                    id 'java'
+                    id("com.vaadin.flow")
+                }
+                repositories {
+                    mavenLocal()
+                    mavenCentral()
+                    maven { url = 'https://maven.vaadin.com/vaadin-prereleases' }
+                }
+                vaadin {
+                    eagerServerLoad = $eagerServerLoad
+                    applicationIdentifier = '$applicationIdentifier'
+                }
+                dependencies {
+                    implementation("com.vaadin:flow:$flowVersion")
+                    implementation("org.slf4j:slf4j-simple:$slf4jVersion")
+                    implementation("jakarta.servlet:jakarta.servlet-api:6.0.0")
+                }
+                // Plain Jar tasks are not cacheable by default
+                tasks.named('jar') { outputs.cacheIf { true } }
+            """.trimIndent()
+            )
+        }
+        fun buildAndExpectArchive(eagerServerLoad: Boolean, applicationIdentifier: String): BuildResult {
+            writeBuildFile(eagerServerLoad, applicationIdentifier)
+            val result = testProject.build(
+                "--build-cache", "--configuration-cache",
+                "-Pvaadin.productionMode", "jar", checkTasksSuccessful = false
+            )
+            val buildInfo = JacksonUtils.readTree(testProject.builtJar
+                .zipReadEntry("META-INF/VAADIN/config/flow-build-info.json")!!)
+            expect(eagerServerLoad) {
+                buildInfo.get(InitParameters.SERVLET_PARAMETER_INITIAL_UIDL).booleanValue()
+            }
+            expect(applicationIdentifier) {
+                buildInfo.get(InitParameters.APPLICATION_IDENTIFIER).stringValue()
+            }
+            return result
+        }
+
+        buildAndExpectArchive(false, "app-one")
+        buildAndExpectArchive(true, "app-one")
+        // Back to the first value without a clean: stats.json is the same as
+        // after the previous build, so only the build info differs
+        buildAndExpectArchive(false, "app-one")
+        // Not an input of the frontend bundle at all
+        var result = buildAndExpectArchive(false, "app-two")
+        result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.SUCCESS)
+
+        // Build cache: an archive cached for other build info must not be
+        // restored
+        File(testProject.dir, "build").deleteRecursively()
+        result = buildAndExpectArchive(true, "app-two")
+        expect(false) {
+            result.task(":jar")?.outcome == TaskOutcome.FROM_CACHE
+        }
+        // ...while one cached for the same build info is
+        File(testProject.dir, "build").deleteRecursively()
+        result = buildAndExpectArchive(false, "app-two")
+        result.expectTaskOutcome("jar", TaskOutcome.FROM_CACHE)
+    }
+
     @Test
     fun buildFrontendIncrementalBuilds_disableWithProperty() {
         testProject.buildFile.writeText(
