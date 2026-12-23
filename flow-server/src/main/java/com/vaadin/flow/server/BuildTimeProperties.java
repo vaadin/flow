@@ -140,7 +140,8 @@ public final class BuildTimeProperties implements Serializable {
      *            what to do instead of setting the property at runtime, used in
      *            the messages, or {@code null} to use the default advice
      */
-    record RuntimeRule(RuntimeOverride override, @Nullable String advice) {
+    record RuntimeRule(RuntimeOverride override,
+            @Nullable String advice) implements Serializable {
 
         static RuntimeRule of(RuntimeOverride override) {
             return new RuntimeRule(override, null);
