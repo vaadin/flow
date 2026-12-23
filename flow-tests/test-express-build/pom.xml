@@ -31,6 +31,7 @@
         <plugin>
           <groupId>com.vaadin</groupId>
           <artifactId>test-flow-maven-plugin</artifactId>
+          <version>${project.version}</version>
           <configuration>
             <!-- As for flow-maven-plugin in the flow-tests parent: a
                  production build runs only with the policy mode it is built
