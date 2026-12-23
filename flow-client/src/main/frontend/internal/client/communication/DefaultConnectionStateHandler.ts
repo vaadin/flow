@@ -374,13 +374,29 @@ export class DefaultConnectionStateHandler implements ConnectionStateHandler {
 
   #registerConnectionStateEventHandlers(): void {
     window.addEventListener('offline', () => {
+      // A request waiting for its response would otherwise stay open, and
+      // still be handled if it completes long after the request has ended.
+      this.#abortActiveXhr();
       // Offline: CONNECTION_LOST and stop heartbeats — giveUp does both.
       this.#machine.giveUp();
     });
     window.addEventListener('online', () => {
-      // Back online: verify the server connection via a heartbeat.
       this.#resumeHeartbeats();
+      // A request sent during the outage may never get a response, and no
+      // other message is sent before it does. Abort it and end the request,
+      // which re-sends the pending messages over the restored network.
+      if (this.#abortActiveXhr()) {
+        this.#registry.getRequestResponseTracker().endRequest();
+      }
+      // Back online: verify the server connection via a heartbeat.
       this.#machine.handleRecoverableError(ConnectionMessageType.HEARTBEAT, null);
     });
+  }
+
+  // Aborts the UIDL request waiting for its response. Returns whether that
+  // request is still active and needs to be ended.
+  #abortActiveXhr(): boolean {
+    const payload = this.#registry.getXhrConnection().abortActiveRequest();
+    return payload !== null && this.#registry.getRequestResponseTracker().hasActiveRequest();
   }
 }

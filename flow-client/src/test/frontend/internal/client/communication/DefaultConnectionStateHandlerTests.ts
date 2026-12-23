@@ -18,14 +18,22 @@ function makeRegistry(reconnectAttempts = 3, configuredHeartbeatInterval = 300) 
     heartbeatSends: 0,
     sessionExpired: 0,
     unrecoverable: [] as string[],
-    states: [] as string[]
+    states: [] as string[],
+    endRequests: 0,
+    // The order of request aborts and ends, as ending a request re-sends.
+    requestCalls: [] as string[]
   };
+  // Whether a request is active, and whether it is an XHR left without a
+  // response that going offline or back online aborts, with its payload.
+  const payload: Record<string, unknown> = { rpc: [] };
+  const request = { active: false, abortable: false, payload };
   const lifecycleHandlers: StateChangeHandler[] = [];
   let state: UIState = UIState.RUNNING;
   let heartbeatInterval = 300;
   return {
     log,
     lifecycleHandlers,
+    request,
     registry: testRegistry({
       UILifecycle: {
         isRunning: () => state === UIState.RUNNING,
@@ -46,8 +54,12 @@ function makeRegistry(reconnectAttempts = 3, configuredHeartbeatInterval = 300) 
         getDialogTextGaveUp: () => null
       },
       RequestResponseTracker: {
-        hasActiveRequest: () => false,
-        endRequest: () => {},
+        hasActiveRequest: () => request.active,
+        endRequest: () => {
+          request.active = false;
+          log.endRequests++;
+          log.requestCalls.push('end');
+        },
         fireReconnectionAttempt: (attempt: number) => log.reconnectionAttempts.push(attempt)
       },
       LoadingIndicatorStateHandler: { restoreLoading: () => {} },
@@ -60,6 +72,14 @@ function makeRegistry(reconnectAttempts = 3, configuredHeartbeatInterval = 300) 
       },
       ApplicationConfiguration: { getHeartbeatInterval: () => configuredHeartbeatInterval },
       MessageSender: { sendInvocationsToServer: () => {} },
+      XhrConnection: {
+        abortActiveRequest: () => {
+          const aborted = request.abortable;
+          request.abortable = false;
+          log.requestCalls.push('abort');
+          return aborted ? request.payload : null;
+        }
+      },
       SystemErrorHandler: {
         handleSessionExpiredError: () => log.sessionExpired++,
         handleUnrecoverableError: (_caption: string, message: string) => log.unrecoverable.push(message)
@@ -222,6 +242,54 @@ describe('DefaultConnectionStateHandler', () => {
 
     handler.heartbeatOk();
     expect(getState()).to.equal(CONNECTED);
+  });
+
+  it('ends a request left without a response when back online', () => {
+    // Beyond the Java suite: a request sent while the network is gone may wait
+    // for a response forever, and no other message is sent before it ends.
+    // Ending it re-sends the pending messages.
+    const registry = makeRegistry(10);
+    new DefaultConnectionStateHandler(registry.registry);
+
+    // Returns how many times going online ended a request.
+    const goOnline = (active: boolean, abortable: boolean): number => {
+      dispatch('offline');
+      registry.request.active = active;
+      registry.request.abortable = abortable;
+      registry.log.requestCalls.length = 0;
+      const endRequests = registry.log.endRequests;
+      dispatch('online');
+      return registry.log.endRequests - endRequests;
+    };
+
+    // A request that is not waiting for an XHR response, e.g. one pushed over
+    // a bidirectional websocket, is left alone.
+    expect(goOnline(true, false)).to.equal(0);
+    // An aborted XHR whose request has already ended is not ended again.
+    expect(goOnline(false, true)).to.equal(0);
+    expect(registry.log.requestCalls).to.deep.equal(['abort']);
+    expect(goOnline(true, true)).to.equal(1);
+    expect(registry.request.active).to.be.false;
+    // Ending the request re-sends it, so the hung one is aborted first.
+    expect(registry.log.requestCalls).to.deep.equal(['abort', 'end']);
+    // The heartbeat still verifies the connection.
+    expect(registry.log.heartbeatSends).to.equal(1);
+    expect(getState()).to.equal(RECONNECTING);
+  });
+
+  it('aborts a request left without a response when going offline', () => {
+    // Beyond the Java suite: giving up ends the request, but its XHR stays
+    // open, and a late failure or response would still be handled.
+    const registry = makeRegistry(10);
+    new DefaultConnectionStateHandler(registry.registry);
+    registry.request.active = true;
+    registry.request.abortable = true;
+
+    dispatch('offline');
+
+    // The hung request is aborted before giving up ends it.
+    expect(registry.log.requestCalls).to.deep.equal(['abort', 'end']);
+    expect(getState()).to.equal(CONNECTION_LOST);
   });
 
   it('keeps reconnecting while heartbeats fail, then gives up', () => {
