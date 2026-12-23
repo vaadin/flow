@@ -1460,6 +1460,19 @@ class MiscSingleModuleTest : AbstractGradleTest() {
      */
     @Test
     fun buildFrontend_buildInfoChange_rebuildsArchive() {
+        // A build cache of its own, so entries from other tests or earlier
+        // runs can't hit
+        val buildCachePath = createTempDirectory("junit-vaadin-gradle-buildcache")
+            .toFile().absolutePath.replace('\\', '/')
+        testProject.settingsFile.writeText(
+            """
+            buildCache {
+                local {
+                    directory = '$buildCachePath'
+                }
+            }
+            """.trimIndent()
+        )
         fun writeBuildFile(eagerServerLoad: Boolean, applicationIdentifier: String) {
             testProject.buildFile.writeText(
                 """
@@ -1504,12 +1517,15 @@ class MiscSingleModuleTest : AbstractGradleTest() {
         }
 
         buildAndExpectArchive(false, "app-one")
+        // Nothing changed: the build info must not make the archive rebuild
+        var result = buildAndExpectArchive(false, "app-one")
+        result.expectTaskOutcome("jar", TaskOutcome.UP_TO_DATE)
         buildAndExpectArchive(true, "app-one")
         // Back to the first value without a clean: stats.json is the same as
         // after the previous build, so only the build info differs
         buildAndExpectArchive(false, "app-one")
         // Not an input of the frontend bundle at all
-        var result = buildAndExpectArchive(false, "app-two")
+        result = buildAndExpectArchive(false, "app-two")
         result.expectTaskOutcome("vaadinBuildFrontend", TaskOutcome.SUCCESS)
 
         // Build cache: an archive cached for other build info must not be
