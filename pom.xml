@@ -669,10 +669,15 @@
                         <licenseSets>
                             <licenseSet>
                                 <header>src/license/vclst/header.txt</header>
+                                <includes><include>**/*.java</include></includes>
+                                <headerSections>
+                                    <headerSection>
+                                        <key>__YEARS__</key>
+                                        <defaultValue>2000-${currentYear}</defaultValue>
+                                        <ensureMatch>[0-9]{4}(-[0-9]{4})?</ensureMatch>
+                                    </headerSection>
+                                </headerSections>
                                 <useDefaultExcludes>true</useDefaultExcludes>
-                                <properties>
-                                    <year>${currentYear}</year>
-                                </properties>
                                 <excludes>
                                     <exclude>eclipse/flow.importorder</exclude>
                                     <exclude>checkstyle/header</exclude>
