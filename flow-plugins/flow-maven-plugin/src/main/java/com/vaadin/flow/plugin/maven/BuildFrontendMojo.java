@@ -154,8 +154,11 @@ public class BuildFrontendMojo extends FlowModeAbstractMojo
      * string, such as the functions of a {@code @JsDefinition} interface, is no
      * reason to build a production bundle. With another mode, the bundle has
      * all JavaScript that the application uses.
+     * <p>
+     * The {@code vaadin.contentSecurityPolicy} user property sets it too.
      */
-    @Parameter(defaultValue = "off")
+    @Parameter(property = "vaadin."
+            + BuildTimeProperties.CONTENT_SECURITY_POLICY, defaultValue = "off")
     private String contentSecurityPolicy;
 
     /**

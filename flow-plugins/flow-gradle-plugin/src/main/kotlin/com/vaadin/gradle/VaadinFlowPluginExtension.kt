@@ -323,6 +323,9 @@ public abstract class VaadinFlowPluginExtension @Inject constructor(private val 
      * reason to build a production bundle. With another mode, the bundle has
      * all JavaScript that the application uses.
      *
+     * The `vaadin.contentSecurityPolicy` Gradle or system property overrides
+     * this setting.
+     *
      * Defaults to `off`.
      */
     public abstract val contentSecurityPolicy: Property<String>
@@ -672,6 +675,10 @@ public class PluginEffectiveConfiguration(
     public val contentSecurityPolicy: Provider<String> =
         extension.contentSecurityPolicy
             .convention("off")
+            .overrideWithSystemProperty(
+                project,
+                "vaadin.${BuildTimeProperties.CONTENT_SECURITY_POLICY}"
+            )
 
     public val alwaysExecutePrepareFrontend: Property<Boolean> =
         extension.alwaysExecutePrepareFrontend

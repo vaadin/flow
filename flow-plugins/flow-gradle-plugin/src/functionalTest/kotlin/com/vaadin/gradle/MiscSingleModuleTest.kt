@@ -18,6 +18,7 @@ package com.vaadin.flow.gradle
 
 import com.vaadin.flow.internal.JacksonUtils
 import com.vaadin.flow.internal.StringUtil
+import com.vaadin.flow.server.BuildTimeProperties
 import com.vaadin.flow.server.InitParameters
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.TaskOutcome
@@ -100,7 +101,22 @@ class MiscSingleModuleTest : AbstractGradleTest() {
         doTestWarProjectProductionMode("*.gz")
     }
 
-    fun doTestWarProjectProductionMode(compressedExtension: String = "*.br") {
+    @Test
+    fun testWarProjectProductionModeWithContentSecurityPolicyProperty() {
+        doTestWarProjectProductionMode(
+            extraArgs = arrayOf("-Pvaadin.${BuildTimeProperties.CONTENT_SECURITY_POLICY}=strict")
+        )
+        val tokenJson = testProject.builtWar.zipReadEntry("WEB-INF/classes/META-INF/VAADIN/config/flow-build-info.json")
+        val tokenFileContent = JacksonUtils.readTree(tokenJson!!)
+        expect("strict") {
+            tokenFileContent.get(BuildTimeProperties.CONTENT_SECURITY_POLICY).stringValue()
+        }
+    }
+
+    fun doTestWarProjectProductionMode(
+        compressedExtension: String = "*.br",
+        extraArgs: Array<String> = arrayOf()
+    ) {
         testProject.buildFile.writeText(
                 """
             plugins {
@@ -122,7 +138,7 @@ class MiscSingleModuleTest : AbstractGradleTest() {
         )
 
         val build: BuildResult =
-                testProject.build("-Pvaadin.productionMode", "build")
+                testProject.build("-Pvaadin.productionMode", *extraArgs, "build")
         // vaadinBuildFrontend should have been executed automatically
         build.expectTaskSucceded("vaadinBuildFrontend")
 

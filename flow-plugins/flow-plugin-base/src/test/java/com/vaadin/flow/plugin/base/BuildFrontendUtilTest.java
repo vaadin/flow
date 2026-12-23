@@ -285,7 +285,7 @@ class BuildFrontendUtilTest {
         File tokenFile = prepareAndAssertTokenFile();
 
         assertFalse(JacksonUtils.readTree(Files.readString(tokenFile.toPath()))
-                .has(InitParameters.CONTENT_SECURITY_POLICY));
+                .has(BuildTimeProperties.CONTENT_SECURITY_POLICY));
     }
 
     @Test
@@ -377,7 +377,7 @@ class BuildFrontendUtilTest {
                         InitParameters.SERVLET_PARAMETER_INITIAL_UIDL,
                         InitParameters.REACT_ENABLE,
                         InitParameters.APPLICATION_IDENTIFIER,
-                        InitParameters.CONTENT_SECURITY_POLICY),
+                        BuildTimeProperties.CONTENT_SECURITY_POLICY),
                 new HashSet<>(JacksonUtils.getKeys(buildInfoJsonProd)),
                 "Unexpected entries in the production token file");
     }
@@ -408,7 +408,7 @@ class BuildFrontendUtilTest {
         JsonNode buildInfoJsonProd = JacksonUtils
                 .readTree(Files.readString(tokenFile.toPath()));
         assertEquals(mode.name().toLowerCase(Locale.ENGLISH), buildInfoJsonProd
-                .get(InitParameters.CONTENT_SECURITY_POLICY).asString());
+                .get(BuildTimeProperties.CONTENT_SECURITY_POLICY).asString());
     }
 
     @ParameterizedTest

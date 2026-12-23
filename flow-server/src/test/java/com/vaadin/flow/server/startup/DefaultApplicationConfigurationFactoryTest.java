@@ -26,10 +26,12 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
@@ -444,33 +446,74 @@ class DefaultApplicationConfigurationFactoryTest {
                 .getContentSecurityPolicyMode(configuration));
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = { true, false })
-    void create_contentSecurityPolicySystemProperty_stopsStartupAndNamesOverride(
-            boolean productionMode) throws IOException {
+    @Test
+    void create_contentSecurityPolicySystemPropertyDiffersFromBuild_stopsStartupAndNamesOverride()
+            throws IOException {
         VaadinContext context = mockTokenFileViaContextParam(
-                "{ \"productionMode\": " + productionMode + " }");
+                "{ \"productionMode\": true, \"contentSecurityPolicy\": \"strict\" }");
         DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
 
-        System.setProperty("vaadin." + InitParameters.CONTENT_SECURITY_POLICY,
-                "strict");
-        IllegalStateException exception;
-        try {
-            exception = assertThrows(IllegalStateException.class,
-                    () -> factory.create(context));
-        } finally {
-            System.clearProperty(
-                    "vaadin." + InitParameters.CONTENT_SECURITY_POLICY);
-        }
-        assertTrue(
-                exception.getMessage().contains(
-                        "'" + InitParameters.CONTENT_SECURITY_POLICY + "'"),
+        IllegalStateException exception = withContentSecurityPolicyProperty(
+                "off", () -> assertThrows(IllegalStateException.class,
+                        () -> factory.create(context)));
+        assertTrue(exception.getMessage().contains("'strict'"),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains(
                 "'" + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE + "'"),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("Maven or Gradle plugin"),
                 exception.getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            // The same value as the build
+            "'{ \"productionMode\": true, \"contentSecurityPolicy\": \"strict\" }', strict, STRICT",
+            // Development mode
+            "'{ \"productionMode\": false }', strict, OFF",
+            // A production build without a mode
+            "'{ \"productionMode\": true }', strict, OFF" })
+    void create_contentSecurityPolicySystemProperty_buildValueOrOffIsUsed(
+            String buildInfo, String runtimeValue,
+            ContentSecurityPolicyMode expected) throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam(buildInfo);
+        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
+
+        ApplicationConfiguration configuration = withContentSecurityPolicyProperty(
+                runtimeValue, () -> factory.create(context));
+
+        assertEquals(expected, BuildTimeProperties
+                .getContentSecurityPolicyMode(configuration));
+    }
+
+    @Test
+    void create_contentSecurityPolicyContextParameter_isNotUsed()
+            throws IOException {
+        VaadinContext context = mockTokenFileViaContextParam(
+                "{ \"productionMode\": true }");
+        when(context.getContextParameterNames()).thenReturn(
+                Collections.enumeration(List.of(FrontendUtils.PARAM_TOKEN_FILE,
+                        BuildTimeProperties.CONTENT_SECURITY_POLICY)));
+        when(context.getContextParameter(
+                BuildTimeProperties.CONTENT_SECURITY_POLICY))
+                .thenReturn("strict");
+
+        ApplicationConfiguration configuration = new DefaultApplicationConfigurationFactory()
+                .create(context);
+
+        assertEquals(ContentSecurityPolicyMode.OFF, BuildTimeProperties
+                .getContentSecurityPolicyMode(configuration));
+    }
+
+    private static <T> T withContentSecurityPolicyProperty(String value,
+            Supplier<T> action) {
+        String name = "vaadin." + BuildTimeProperties.CONTENT_SECURITY_POLICY;
+        System.setProperty(name, value);
+        try {
+            return action.get();
+        } finally {
+            System.clearProperty(name);
+        }
     }
 
     private VaadinContext mockTokenFileViaContextParam(String content)

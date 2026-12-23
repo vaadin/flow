@@ -150,8 +150,7 @@ class QuarkusPluginAdapter implements PluginAdapterBuild {
 
     @Override
     public ContentSecurityPolicyMode contentSecurityPolicy() {
-        return BuildFrontendUtil
-                .parseContentSecurityPolicy(config.contentSecurityPolicy());
+        return config.contentSecurityPolicy();
     }
 
     @Override

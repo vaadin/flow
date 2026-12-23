@@ -104,6 +104,7 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.internal.hilla.FileRouterRequestUtil;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinServletContext;
@@ -227,7 +228,7 @@ class VaadinSecurityConfigurerTest {
                 productionMode);
         lenient()
                 .when(config.getStringProperty(
-                        InitParameters.CONTENT_SECURITY_POLICY, null))
+                        BuildTimeProperties.CONTENT_SECURITY_POLICY, null))
                 .thenReturn(buildMode);
         configurer.contentSecurityPolicy();
 

@@ -411,7 +411,8 @@ public interface DeploymentConfiguration
      * policy.
      * <p>
      * In production mode, the mode is the one the application was built with,
-     * see {@link InitParameters#CONTENT_SECURITY_POLICY}, and the
+     * set with the {@code contentSecurityPolicy} setting of the Vaadin Maven or
+     * Gradle plugin, and the
      * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE} configuration
      * parameter can change it as far as the build mode allows. In development
      * mode, only the override parameter sets the mode. By default, it returns

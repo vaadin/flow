@@ -25,6 +25,7 @@ import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
 
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.frontend.FrontendTools;
 
 import static com.vaadin.flow.internal.FrontendUtils.FRONTEND;
@@ -126,7 +127,7 @@ public interface VaadinBuildTimeConfig {
      * @return the Content Security Policy mode
      */
     @WithDefault("off")
-    String contentSecurityPolicy();
+    ContentSecurityPolicyMode contentSecurityPolicy();
 
     /**
      * Control cleaning of generated frontend files when executing

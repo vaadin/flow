@@ -31,6 +31,7 @@ import tools.jackson.databind.JsonNode;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.FrontendVersion;
 import com.vaadin.flow.internal.UsageStatistics;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 
@@ -183,9 +184,10 @@ public class AbstractConfigurationFactory implements Serializable {
             params.put(REACT_ENABLE,
                     String.valueOf(buildInfo.get(REACT_ENABLE).booleanValue()));
         }
-        if (buildInfo.has(InitParameters.CONTENT_SECURITY_POLICY)) {
-            params.put(InitParameters.CONTENT_SECURITY_POLICY, buildInfo
-                    .get(InitParameters.CONTENT_SECURITY_POLICY).asString());
+        if (buildInfo.has(BuildTimeProperties.CONTENT_SECURITY_POLICY)) {
+            params.put(BuildTimeProperties.CONTENT_SECURITY_POLICY,
+                    buildInfo.get(BuildTimeProperties.CONTENT_SECURITY_POLICY)
+                            .asString());
         }
         if (buildInfo.has(APPLICATION_IDENTIFIER)) {
             params.put(APPLICATION_IDENTIFIER,

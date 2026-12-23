@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -123,6 +124,11 @@ public class DefaultApplicationConfigurationFactory
         BuildValues buildValues = BuildTimeProperties
                 .getBuildValues(buildInfoParameters);
         context.setAttribute(BuildValues.class, buildValues);
+        // Only the checked values are used, not the context parameters
+        BuildTimeProperties.getNamesDecidedByBuild().forEach(name -> {
+            props.remove(name);
+            props.remove(name.toLowerCase(Locale.ENGLISH));
+        });
         props.putAll(BuildTimeProperties.check(buildInfoParameters,
                 name -> getRuntimeValue(context, name)));
         return doCreate(context, props);

@@ -136,7 +136,7 @@ public class BuildFrontendUtil {
                 .orElseThrow(() -> new IllegalArgumentException(String.format(
                         "The '%s' build setting has the unrecognized value '%s'. "
                                 + "The permitted values are 'off', 'warn' and 'strict'.",
-                        InitParameters.CONTENT_SECURITY_POLICY, value)));
+                        BuildTimeProperties.CONTENT_SECURITY_POLICY, value)));
     }
 
     /**
@@ -1105,7 +1105,7 @@ public class BuildFrontendUtil {
             buildInfo.put(SERVLET_PARAMETER_PRODUCTION_MODE, true);
             buildInfo.put(APPLICATION_IDENTIFIER,
                     adapter.applicationIdentifier());
-            buildInfo.put(InitParameters.CONTENT_SECURITY_POLICY,
+            buildInfo.put(BuildTimeProperties.CONTENT_SECURITY_POLICY,
                     adapter.contentSecurityPolicy().name()
                             .toLowerCase(Locale.ENGLISH));
             boolean applyCommercialBanner = needsCommercialBanner

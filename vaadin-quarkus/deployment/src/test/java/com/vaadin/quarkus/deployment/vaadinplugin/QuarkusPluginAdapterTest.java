@@ -245,7 +245,8 @@ class QuarkusPluginAdapterTest {
         when(config.runNpmInstall()).thenReturn(true);
         when(config.ciBuild()).thenReturn(true);
         when(config.forceProductionBuild()).thenReturn(true);
-        when(config.contentSecurityPolicy()).thenReturn("Strict");
+        when(config.contentSecurityPolicy())
+                .thenReturn(ContentSecurityPolicyMode.STRICT);
         when(config.eagerServerLoad()).thenReturn(true);
         when(config.pnpmEnable()).thenReturn(true);
         when(config.bunEnable()).thenReturn(true);

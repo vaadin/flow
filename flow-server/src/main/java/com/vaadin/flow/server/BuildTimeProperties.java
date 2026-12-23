@@ -38,11 +38,13 @@ import org.slf4j.LoggerFactory;
  * the build info file, and the runtime must use the value from the build.
  * {@link #check(Map, Function)} handles a runtime value of such a property.
  * <p>
- * Only add name constants here for properties that the runtime never reads.
- * {@link RuntimeParameterNames} leaves these names out, so integrations such as
- * Spring do not read them from their own configuration. Names that both the
- * build tools and the runtime read, such as {@code node.version}, stay in
- * {@link InitParameters}.
+ * Only add name constants here for properties that the runtime never reads from
+ * its own configuration: properties that only the build tools read, and build
+ * settings that the runtime only reads from the build info file, such as
+ * {@link #CONTENT_SECURITY_POLICY}. {@link RuntimeParameterNames} leaves the
+ * names of this class out, so integrations such as Spring do not read them from
+ * their own configuration. Names that both the build tools and the runtime
+ * read, such as {@code node.version}, stay in {@link InitParameters}.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  *
@@ -83,6 +85,22 @@ public final class BuildTimeProperties implements Serializable {
     public static final String CLEAN_BUILD_FRONTEND_FILES = "vaadin.clean.build.frontend.files";
 
     /**
+     * Name of the build setting for the Content Security Policy mode of the
+     * application: {@code off} (the default), {@code warn} or {@code strict},
+     * see {@link ContentSecurityPolicyMode}. The system property name for the
+     * Maven and Gradle builds is this value with the {@code vaadin.} prefix.
+     * The production build writes the mode to the build info file, and the
+     * application runs with it in production mode.
+     * <p>
+     * The runtime does not use a value from its own configuration. In
+     * production mode, a value that differs from the build value stops the
+     * startup. Otherwise the value is ignored and a warning is logged.
+     * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE} changes the mode
+     * at runtime.
+     */
+    public static final String CONTENT_SECURITY_POLICY = "contentSecurityPolicy";
+
+    /**
      * What happens when a build-time property that the runtime must not change
      * is also set at runtime.
      * <p>
@@ -102,12 +120,28 @@ public final class BuildTimeProperties implements Serializable {
          */
         REJECT,
         /**
-         * Any runtime value stops the startup, also when there is no build
-         * value or when it is the same as the build value. Use it for a
-         * property whose runtime value most likely comes from an outdated
-         * configuration.
+         * The runtime value is never used: it can only be a copy of the build
+         * value. In production mode, a runtime value that differs from the
+         * build value stops the startup. In development mode, or without a
+         * build value, the runtime value is ignored and a warning is logged.
          */
-        FORBID
+        COPY_ONLY
+    }
+
+    /**
+     * The rule for a build-time property that the runtime must not change.
+     *
+     * @param override
+     *            what happens to a runtime value, not {@code null}
+     * @param advice
+     *            what to do instead of setting the property at runtime, used in
+     *            the messages, or {@code null} to use the default advice
+     */
+    record RuntimeRule(RuntimeOverride override, @Nullable String advice) {
+
+        static RuntimeRule of(RuntimeOverride override) {
+            return new RuntimeRule(override, null);
+        }
     }
 
     /**
@@ -133,25 +167,23 @@ public final class BuildTimeProperties implements Serializable {
         }
     }
 
-    // The rules compare values as booleans or enum constants, see check()
-    private static final Map<String, RuntimeOverride> RUNTIME_OVERRIDES = Map
-            .of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
-                    RuntimeOverride.IGNORE,
-                    InitParameters.CONTENT_SECURITY_POLICY,
-                    RuntimeOverride.FORBID);
+    private static final String DEFAULT_ADVICE = "Set it in the build "
+            + "configuration instead, and remove it from the runtime configuration.";
 
-    // What to do instead, for a property that has another way to set it than
-    // the build configuration
-    private static final Map<String, String> FORBIDDEN_ADVICE = Map.of(
-            InitParameters.CONTENT_SECURITY_POLICY,
-            "Set the Content Security Policy mode with the '"
-                    + InitParameters.CONTENT_SECURITY_POLICY
-                    + "' setting of the Vaadin Maven or Gradle plugin, or "
-                    + "the 'vaadin.build.content-security-policy' property "
-                    + "of a Quarkus build. To change the mode at runtime, use '"
-                    + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE
-                    + "'. Remove '" + InitParameters.CONTENT_SECURITY_POLICY
-                    + "' from the runtime configuration.");
+    // The rules compare values as booleans or enum constants, see check()
+    private static final Map<String, RuntimeRule> RUNTIME_RULES = Map.of(
+            InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
+            RuntimeRule.of(RuntimeOverride.IGNORE), CONTENT_SECURITY_POLICY,
+            new RuntimeRule(RuntimeOverride.COPY_ONLY,
+                    "Set the Content Security Policy mode with the '"
+                            + CONTENT_SECURITY_POLICY
+                            + "' setting of the Vaadin Maven or Gradle plugin, "
+                            + "or the 'vaadin.build.content-security-policy' "
+                            + "property of a Quarkus build. To change the mode "
+                            + "at runtime, use '"
+                            + InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE
+                            + "'. Remove '" + CONTENT_SECURITY_POLICY
+                            + "' from the runtime configuration."));
 
     private BuildTimeProperties() {
         // Only static members
@@ -166,7 +198,7 @@ public final class BuildTimeProperties implements Serializable {
      * @return {@code true} if the build decides the value of the property
      */
     static boolean isDecidedByBuild(String name) {
-        return RUNTIME_OVERRIDES.containsKey(name);
+        return RUNTIME_RULES.containsKey(name);
     }
 
     /**
@@ -175,8 +207,8 @@ public final class BuildTimeProperties implements Serializable {
      * @return the property names, without the {@code vaadin.} prefix, not
      *         {@code null}
      */
-    static Set<String> getNamesDecidedByBuild() {
-        return RUNTIME_OVERRIDES.keySet();
+    public static Set<String> getNamesDecidedByBuild() {
+        return RUNTIME_RULES.keySet();
     }
 
     /**
@@ -189,7 +221,7 @@ public final class BuildTimeProperties implements Serializable {
      */
     public static BuildValues getBuildValues(Map<String, String> buildInfo) {
         Map<String, String> values = new HashMap<>();
-        RUNTIME_OVERRIDES.keySet().forEach(name -> {
+        RUNTIME_RULES.keySet().forEach(name -> {
             String value = buildInfo.get(name);
             if (value != null) {
                 values.put(name, value);
@@ -233,7 +265,9 @@ public final class BuildTimeProperties implements Serializable {
      * value otherwise. A property with neither value is not in the result.
      * Depending on the property, a runtime value that differs from the build
      * value is logged as an error and the build value is used, or the startup
-     * stops. Some properties stop the startup on any runtime value.
+     * stops. The runtime value of {@link #CONTENT_SECURITY_POLICY} is never
+     * used: in production mode, a value that differs from the build value stops
+     * the startup, and otherwise a warning is logged.
      * <p>
      * The properties have boolean or enum values. So two values are the same
      * when they differ only in case or surrounding white space, and an empty
@@ -252,7 +286,7 @@ public final class BuildTimeProperties implements Serializable {
      */
     public static Map<String, String> check(Map<String, String> buildInfo,
             Function<String, @Nullable String> runtimeValues) {
-        return check(RUNTIME_OVERRIDES, buildInfo, runtimeValues, true);
+        return check(RUNTIME_RULES, buildInfo, runtimeValues, true);
     }
 
     /**
@@ -272,29 +306,40 @@ public final class BuildTimeProperties implements Serializable {
      */
     static Map<String, String> resolve(Map<String, String> buildInfo,
             Function<String, @Nullable String> runtimeValues) {
-        return check(RUNTIME_OVERRIDES, buildInfo, runtimeValues, false);
+        return check(RUNTIME_RULES, buildInfo, runtimeValues, false);
     }
 
-    static Map<String, String> check(
-            Map<String, RuntimeOverride> runtimeOverrides,
+    static Map<String, String> check(Map<String, RuntimeRule> rules,
             Map<String, String> buildInfo,
             Function<String, @Nullable String> runtimeValues, boolean report) {
+        boolean productionMode = isProductionMode(buildInfo, runtimeValues);
         Map<String, String> result = new HashMap<>();
-        runtimeOverrides.forEach((name, override) -> {
+        rules.forEach((name, rule) -> {
             String buildValue = buildInfo.get(name);
             String runtimeValue = runtimeValues.apply(name);
+            String advice = rule.advice() != null ? rule.advice()
+                    : DEFAULT_ADVICE;
             if (runtimeValue == null) {
                 if (buildValue != null) {
                     result.put(name, buildValue);
                 }
                 return;
             }
-            if (report && override == RuntimeOverride.FORBID) {
-                throw new IllegalStateException(String.format(
-                        "The '%s' property cannot be set at runtime. %s", name,
-                        FORBIDDEN_ADVICE.getOrDefault(name,
-                                "Set it in the build configuration instead, "
-                                        + "and remove it from the runtime configuration.")));
+            if (rule.override() == RuntimeOverride.COPY_ONLY
+                    && (buildValue == null || !productionMode)) {
+                if (report) {
+                    LoggerFactory.getLogger(BuildTimeProperties.class).warn(
+                            "The '{}' property is set to {} at runtime, which "
+                                    + "has no effect {}. {}",
+                            name, describe(runtimeValue),
+                            productionMode ? "without a value in the build"
+                                    : "in development mode",
+                            advice);
+                }
+                if (buildValue != null) {
+                    result.put(name, buildValue);
+                }
+                return;
             }
             if (buildValue == null) {
                 result.put(name, runtimeValue);
@@ -303,26 +348,35 @@ public final class BuildTimeProperties implements Serializable {
             if (report && !isSameValue(buildValue, runtimeValue)) {
                 String message = String.format(
                         "The '%s' property is set to %s at runtime, "
-                                + "but the application was built with '%s'. "
-                                + "Set it in the build configuration instead, "
-                                + "and remove it from the runtime configuration.",
-                        name, describe(runtimeValue), buildValue);
-                if (override == RuntimeOverride.REJECT) {
+                                + "but the application was built with '%s'. %s",
+                        name, describe(runtimeValue), buildValue, advice);
+                if (rule.override() == RuntimeOverride.IGNORE) {
+                    LoggerFactory.getLogger(BuildTimeProperties.class)
+                            .error("{} The runtime value is ignored.", message);
+                } else {
                     throw new IllegalStateException(message);
                 }
-                LoggerFactory.getLogger(BuildTimeProperties.class)
-                        .error("{} The runtime value is ignored.", message);
             }
             result.put(name, buildValue);
         });
         return result;
     }
 
+    private static boolean isProductionMode(Map<String, String> buildInfo,
+            Function<String, @Nullable String> runtimeValues) {
+        String name = InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE;
+        String value = buildInfo.get(name);
+        if (value == null) {
+            value = runtimeValues.apply(name);
+        }
+        return value != null && normalize(value).equals("true");
+    }
+
     /**
      * Gets the Content Security Policy mode that the application runs with.
      * <p>
      * In production mode, the mode is the one the application was built with,
-     * see {@link InitParameters#CONTENT_SECURITY_POLICY}. The
+     * see {@link #CONTENT_SECURITY_POLICY}. The
      * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE} property can
      * change it at runtime, as far as the build mode allows:
      * <ul>
@@ -347,8 +401,7 @@ public final class BuildTimeProperties implements Serializable {
         ContentSecurityPolicyMode override = readMode(configuration,
                 InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE);
         ContentSecurityPolicyMode built = configuration.isProductionMode()
-                ? readMode(configuration,
-                        InitParameters.CONTENT_SECURITY_POLICY)
+                ? readMode(configuration, CONTENT_SECURITY_POLICY)
                 : null;
         if (built == null) {
             return override != null ? override : ContentSecurityPolicyMode.OFF;
