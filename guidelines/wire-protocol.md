@@ -215,14 +215,19 @@ the client compiles the key, without the `]` prefix of a mapped value, and
 logs a warning once. When compiling is
 blocked too, under a Content Security Policy without `unsafe-eval`, the
 client logs an error and the event is not sent, so the server never gets
-an event without the value. A declared snippet that is missing from the
-bundle has no expression to fall back to, and the client sends `null`
-for it. This is what happens when the server can not tell what the bundle
-has. When it can and the mode is `OFF`, it sends a plain expression or the
-source of a snippet instead, as described for strings below. `BundledEventData` decides for
-both the build and the server which values those are and what their ids
-are: property paths, including mapped ones such as `]event.target`, and
-the keys of a `@PrebuiltEventData` event stay plain expressions.
+an event without the value. A declared snippet can fail in three ways:
+the bundle lacks it, the source sent in its place does not compile, or a
+module it imports is not loaded. It then has no expression to fall back
+to, and the client sends `null` for it. It reports the error once with
+`Console.reportStacktrace`, so the error also shows in production mode,
+where `Console.error` logs nothing. The server sends a snippet the bundle
+lacks by its id when it can not tell what the bundle has, or when the
+snippet's interface has `@JsDefinitionImport`. Otherwise, with the mode
+`OFF`, it sends a plain expression or the source of a snippet instead, as
+described for strings below. `BundledEventData` decides for both the
+build and the server which values those are and what their ids are:
+property paths, including mapped ones such as `]event.target`, and the
+keys of a `@PrebuiltEventData` event stay plain expressions.
 
 ```json
 {
@@ -393,7 +398,9 @@ parameters are the same as for the object form.
 A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
 carries `src` instead of `id`: the source of the function the bundle would
 register. `JsDefinitionProxy.renderSnippetFunction` renders it, and the build
-uses the same method. The settings of a declared snippet of an event listener
+uses the same method for a snippet without imports. A snippet whose interface
+has `@JsDefinitionImport` is never sent as source, since only the build
+resolves its modules. The settings of a declared snippet of an event listener
 carry `EVENT_SETTINGS_SOURCE` instead of `EVENT_SETTINGS_FUNCTION`, and an
 `@EventData` value or `@DomEvent` filter is sent as a plain expression. The
 client compiles a source once and keeps it by its text. Unlike an expression,
@@ -431,7 +438,14 @@ travels as a single-key wrapper object whose key is reserved:
   than failing the decoding of the whole invocation. Where the error ends up depends on
   the caller: an invocation that calls it reports it through its error
   channel, while a call from an event listener only reaches the browser
-  console.
+  console. A snippet whose interface has `@JsDefinitionImport` takes its
+  modules from `window.Vaadin.Flow.jsDefinitionModules` while it is
+  decoded, so the declared expression gets the imported names without
+  waiting for anything. A module that no loaded chunk registered is logged
+  with `Console.error` at that point, so only outside production mode or
+  with the `vaadin.browserLog` flag, and
+  the value decodes to a function that throws the same error, as for a
+  missing id.
 
 `ClientJsonCodec.decodeWithTypeInfo` decodes these **recursively through
 objects and arrays**. So that user data can never be mistaken for one of

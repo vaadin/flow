@@ -499,6 +499,21 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./grid.js")
+    interface SnippetsImportWithoutNamesJs extends JsSnippets {
+        @JsExpression("this.refresh()")
+        JsFunction refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", exports = "item")
+    interface ImportOfSnippetParameterNameJs extends JsSnippets {
+        @JsExpression("item.refresh()")
+        @JsFunctionParameterNames("item")
+        JsFunction refresh();
+    }
+
+    @JsDefinition
     @JsDefinitionImport(from = "./grid-connector.js")
     @JsDefinitionImport(from = "./grid-connector.js", exports = "refresh")
     @JsDefinitionImport(from = "@vaadin/tooltip", exports = "Tooltip")
@@ -1457,6 +1472,8 @@ class JsDefinitionProxyTest {
                         ContentSecurityPolicyMode.OFF, false, false),
                 Arguments.of(ImportingChildJs.class, "refresh",
                         ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ImportingSnippetsJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
                 Arguments.of(ContextJs.class, "log",
                         ContentSecurityPolicyMode.OFF, false, false),
                 // Calls what only the bundle imports
@@ -1741,6 +1758,10 @@ class JsDefinitionProxyTest {
                 JsDefinitionProxy.checkDefinition(ImportingChildJs.class));
         assertEquals(JsDefinitionProxy.Kind.MODULE_CALLS,
                 JsDefinitionProxy.checkDefinition(ModuleChildJs.class));
+        assertEquals(JsDefinitionProxy.Kind.SNIPPETS,
+                JsDefinitionProxy.checkDefinition(ImportingSnippetsJs.class));
+        assertEquals(JsDefinitionProxy.Kind.SNIPPETS, JsDefinitionProxy
+                .checkDefinition(InheritingImportSnippetsJs.class));
     }
 
     static Stream<Arguments> refusedImports() {
@@ -1762,9 +1783,11 @@ class JsDefinitionProxyTest {
                         "'grid' more than once"),
                 Arguments.of(ImportOfNameFromTwoModulesJs.class,
                         "'refresh' more than once"),
-                Arguments.of(ImportingSnippetsJs.class, "JsInvokers"),
-                Arguments.of(InheritingImportSnippetsJs.class,
-                        ImportingSnippetsParentJs.class.getName()),
+                // Unlike for JsModuleInvokers, an import without names is
+                // not a module that a snippet runs on
+                Arguments.of(SnippetsImportWithoutNamesJs.class, "@JsModule"),
+                Arguments.of(ImportOfSnippetParameterNameJs.class,
+                        "called with item"),
                 Arguments.of(ImportingFallbacks.class, "@JsStringFallback"),
                 Arguments.of(ModuleWithoutThisJs.class, "imports no module"),
                 // Imports are not inherited, so the inherited method would
