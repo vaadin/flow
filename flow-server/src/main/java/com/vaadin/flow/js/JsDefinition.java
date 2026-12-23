@@ -127,6 +127,13 @@ import com.vaadin.flow.dom.JsFunction;
  *     void scrollTo(int top);
  * }
  * </pre>
+ * <p>
+ * Prefer a public interface. A browserless test can then implement it in any
+ * package to simulate the client-side behavior, and pass the implementation to
+ * {@link JsCall#invokeOn(Object)}. A package-private interface works too, but
+ * only an implementation in the same package can simulate it. A definition that
+ * is not meant to be used by applications can still be public, with Javadoc
+ * that says it is for internal use only.
  *
  * <h2>Which marker to extend</h2>
  *

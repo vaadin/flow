@@ -294,6 +294,15 @@ They also keep Java names off the wire. With the Content Security Policy mode
 that is not rebuilt can lack a new or changed framework definition. See
 `guidelines/wire-protocol.md`.
 
+Prefer a public `@JsDefinition` interface, also for one that only Flow uses.
+A browserless test can then implement it in any package to simulate the
+client-side behavior with `JsCall.invokeOn`. A package-private interface can
+only be simulated from its own package. This applies to invoker
+and snippet definitions alike: a `DomEventFilter` or `DomEventData` carries
+its call too.
+Mark an interface that is not application API "For internal use only. May be
+renamed or removed in a future release." in its Javadoc.
+
 Keep client-side global state and helper functions under `window.Vaadin.Flow`,
 unless only `@JsDefinitionImport` definitions use them: such a module exports
 them and sets no global.
