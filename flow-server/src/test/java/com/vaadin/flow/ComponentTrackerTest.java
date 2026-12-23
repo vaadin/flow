@@ -37,8 +37,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Note that this is intentionally in the "wrong" package as internal packages
  * are excluded in the tracker.
  *
- * Note that if you reformat this file, the tests will need to be adjusted as
- * they track line numbers.
+ * Note that the tests use line offsets within each test method, so they need to
+ * be adjusted if the lines inside a method move.
  */
 class ComponentTrackerTest {
 
