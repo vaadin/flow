@@ -313,6 +313,24 @@ public abstract class VaadinFlowPluginExtension @Inject constructor(private val 
     public abstract val forceProductionBuild: Property<Boolean>
 
     /**
+     * The Content Security Policy mode that the application is built for:
+     * `off`, `warn` or `strict`. The application runs with it in production
+     * mode, and the `vaadin.contentSecurityPolicyOverride` runtime property can
+     * change it only for a build with `warn`.
+     *
+     * With `off`, JavaScript that the server can send to the browser as a
+     * string, such as the functions of a `@JsDefinition` interface, is no
+     * reason to build a production bundle. With another mode, the bundle has
+     * all JavaScript that the application uses.
+     *
+     * The `vaadin.contentSecurityPolicy` Gradle or system property overrides
+     * this setting.
+     *
+     * Defaults to `off`.
+     */
+    public abstract val contentSecurityPolicy: Property<String>
+
+    /**
      * Prevents tracking state of the `vaadinPrepareFrontend` task, so that it
      * will re-run every time it is called.
      *
@@ -654,6 +672,14 @@ public class PluginEffectiveConfiguration(
                 BuildTimeProperties.FORCE_PRODUCTION_BUILD
             )
 
+    public val contentSecurityPolicy: Provider<String> =
+        extension.contentSecurityPolicy
+            .convention("off")
+            .overrideWithSystemProperty(
+                project,
+                "vaadin.${BuildTimeProperties.CONTENT_SECURITY_POLICY}"
+            )
+
     public val alwaysExecutePrepareFrontend: Property<Boolean> =
         extension.alwaysExecutePrepareFrontend
             .convention(false)
@@ -777,6 +803,7 @@ public class PluginEffectiveConfiguration(
             "bunEnable=${bunEnable.get()}, " +
             "ciBuild=${ciBuild.get()}, " +
             "forceProductionBuild=${forceProductionBuild.get()}, " +
+            "contentSecurityPolicy=${contentSecurityPolicy.get()}, " +
             "useGlobalPnpm=${useGlobalPnpm.get()}, " +
             "requireHomeNodeExec=${requireHomeNodeExec.get()}, " +
             "eagerServerLoad=${eagerServerLoad.get()}, " +

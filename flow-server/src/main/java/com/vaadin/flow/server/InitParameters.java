@@ -56,21 +56,41 @@ public class InitParameters implements Serializable {
     public static final String SERVLET_PARAMETER_SYNC_ID_CHECK = "syncIdCheck";
     public static final String SERVLET_PARAMETER_SEND_URLS_AS_PARAMETERS = "sendUrlsAsParameters";
     /**
-     * Configuration parameter name that the runtime does not accept: setting it
-     * at runtime stops the startup. Use
-     * {@link #CONTENT_SECURITY_POLICY_OVERRIDE} to set the Content Security
-     * Policy mode.
+     * Name of the build setting for the Content Security Policy mode of the
+     * application. The permitted values are {@code off} (the default),
+     * {@code warn} and {@code strict}, see {@link ContentSecurityPolicyMode}.
+     * The production build writes it to the build info file, and the
+     * application runs with it in production mode. Development mode ignores it.
+     * <p>
+     * A value in the runtime configuration is not used. A value that differs
+     * from the build value stops the startup. Without a build value, as in
+     * development mode, a warning is logged.
      *
      * @since 25.4
+     * @deprecated Set the mode with the {@code contentSecurityPolicy} setting
+     *             of the Vaadin Maven or Gradle plugin, or the
+     *             {@code vaadin.build.content-security-policy} property of a
+     *             Quarkus build. Use {@link #CONTENT_SECURITY_POLICY_OVERRIDE}
+     *             to change the mode at runtime.
      */
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String CONTENT_SECURITY_POLICY = "contentSecurityPolicy";
     /**
-     * Configuration parameter name for the Content Security Policy mode that
-     * the application runs with. The permitted values are {@code off},
-     * {@code warn} and {@code strict}, see {@link ContentSecurityPolicyMode}.
-     * Values are case-insensitive; any other value fails the deployment
-     * configuration with an {@link IllegalArgumentException}. Without it, the
-     * application runs with {@code off}.
+     * Configuration parameter name for changing the Content Security Policy
+     * mode at runtime. The permitted values are {@code off}, {@code warn} and
+     * {@code strict}, see {@link ContentSecurityPolicyMode}. Values are
+     * case-insensitive; any other value fails the deployment configuration with
+     * an {@link IllegalArgumentException}.
+     * <p>
+     * In development mode, it sets the mode, which is {@code off} without it.
+     * In production mode, the application runs with the mode of the build: the
+     * {@code contentSecurityPolicy} setting of the Vaadin Maven or Gradle
+     * plugin, or the {@code vaadin.build.content-security-policy} property of a
+     * Quarkus build. The override can change it only when the application was
+     * built with {@code warn}. Built with {@code off} or {@code strict}, any
+     * other value stops the startup with an {@link IllegalStateException}.
+     * Without a mode in the build info file, the override sets the mode in
+     * production mode too.
      */
     public static final String CONTENT_SECURITY_POLICY_OVERRIDE = "contentSecurityPolicyOverride";
     /**

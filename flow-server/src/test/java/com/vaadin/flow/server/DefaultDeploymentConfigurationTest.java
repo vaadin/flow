@@ -390,6 +390,28 @@ class DefaultDeploymentConfigurationTest {
     }
 
     @Test
+    void contentSecurityPolicyMode_productionMode_modeOfTheBuildIsUsed() {
+        Properties init = new Properties();
+        init.put(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true");
+        init.put(BuildTimeProperties.CONTENT_SECURITY_POLICY, "strict");
+        DefaultDeploymentConfiguration config = createDeploymentConfig(init);
+
+        assertEquals(ContentSecurityPolicyMode.STRICT,
+                config.getContentSecurityPolicyMode());
+    }
+
+    @Test
+    void contentSecurityPolicyMode_overrideNotAllowedByBuild_throws() {
+        Properties init = new Properties();
+        init.put(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true");
+        init.put(BuildTimeProperties.CONTENT_SECURITY_POLICY, "strict");
+        init.put(InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, "warn");
+
+        assertThrows(IllegalStateException.class,
+                () -> createDeploymentConfig(init));
+    }
+
+    @Test
     void contentSecurityPolicyMode_unrecognizedValue_throws() {
         Properties init = new Properties();
         init.put(InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, "stirct");

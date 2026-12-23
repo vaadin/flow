@@ -410,9 +410,14 @@ public interface DeploymentConfiguration
      * whether the application is meant to run under a strict, nonce-based
      * policy.
      * <p>
-     * The mode can be configured with the
+     * In production mode, the mode is the one the application was built with,
+     * set with the {@code contentSecurityPolicy} setting of the Vaadin Maven or
+     * Gradle plugin, or the {@code vaadin.build.content-security-policy}
+     * property of a Quarkus build, and the
      * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE} configuration
-     * parameter. By default, it returns {@link ContentSecurityPolicyMode#OFF}.
+     * parameter can change it as far as the build mode allows. In development
+     * mode, only the override parameter sets the mode. By default, it returns
+     * {@link ContentSecurityPolicyMode#OFF}.
      * <p>
      * See {@link ContentSecurityPolicyMode} for what each mode does.
      *

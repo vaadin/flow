@@ -91,7 +91,11 @@ import com.vaadin.flow.dom.JsFunction;
  * can be sent as a string. With another mode, it rebuilds the bundle for it.
  * The bundle check reads the mode from
  * {@link com.vaadin.flow.server.InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE},
- * also from a servlet init parameter.
+ * also from a servlet init parameter. The production build uses the mode of its
+ * {@code contentSecurityPolicy} setting in the same way: with
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, JavaScript
+ * that can be sent as a string is no reason to build a production bundle. With
+ * another mode, the production bundle has all of it.
  * <p>
  * The browser does not transpile the string. A dynamic <code>import()</code> in
  * it must use a literal URL the browser can load, such as an absolute path.

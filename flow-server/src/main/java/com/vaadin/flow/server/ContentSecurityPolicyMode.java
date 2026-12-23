@@ -20,9 +20,11 @@ package com.vaadin.flow.server;
  * i.e. a nonce-based {@code script-src} policy without {@code 'unsafe-inline'}
  * and {@code 'unsafe-eval'}.
  * <p>
- * The mode is configured with the
- * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE} configuration
- * parameter and read with
+ * The mode is set at build time with the {@code contentSecurityPolicy} setting
+ * of the Vaadin Maven or Gradle plugin, or the
+ * {@code vaadin.build.content-security-policy} property of a Quarkus build. It
+ * can be changed at runtime with
+ * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE}. It is read with
  * {@link com.vaadin.flow.function.DeploymentConfiguration#getContentSecurityPolicyMode()}.
  * <p>
  * The {@link #WARN} and {@link #STRICT} modes act on the APIs that send

@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.jar.Attributes;
@@ -49,6 +50,7 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
 import com.vaadin.flow.server.frontend.FrontendTools;
@@ -111,6 +113,34 @@ public class BuildFrontendUtil {
                 .map(FlowFileUtils::convertToUrl).toArray(URL[]::new);
 
         return new ReflectionsClassFinder(urls);
+    }
+
+    /**
+     * Parses the value of the {@code contentSecurityPolicy} build setting.
+     *
+     * @param value
+     *            the value of the setting, {@code off}, {@code warn} or
+     *            {@code strict} in any case, or {@code null} for the default
+     * @return the Content Security Policy mode, not {@code null}
+     * @throws IllegalArgumentException
+     *             if the value is not a Content Security Policy mode
+     */
+    public static ContentSecurityPolicyMode parseContentSecurityPolicy(
+            String value) {
+        if (value == null || value.isBlank()) {
+            return ContentSecurityPolicyMode.OFF;
+        }
+        return Arrays.stream(ContentSecurityPolicyMode.values())
+                .filter(mode -> mode.name().equalsIgnoreCase(value.trim()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(String.format(
+                        "The '%s' build setting has the unrecognized value '%s'. "
+                                + "The permitted values are %s (case-insensitive).",
+                        BuildTimeProperties.CONTENT_SECURITY_POLICY, value,
+                        Arrays.stream(ContentSecurityPolicyMode.values())
+                                .map(mode -> "'" + mode.name()
+                                        .toLowerCase(Locale.ENGLISH) + "'")
+                                .collect(Collectors.joining(", ")))));
     }
 
     /**
@@ -384,6 +414,8 @@ public class BuildFrontendUtil {
                             adapter.excludePostinstallPackages())
                     .withCiBuild(adapter.ciBuild())
                     .withForceProductionBuild(adapter.forceProductionBuild())
+                    .withUnbundledJsDefinitionsAllowed(adapter
+                            .contentSecurityPolicy() == ContentSecurityPolicyMode.OFF)
                     .withReact(adapter.isReactEnabled())
                     .withNpmExcludeWebComponents(
                             adapter.isNpmExcludeWebComponents())
@@ -1077,6 +1109,9 @@ public class BuildFrontendUtil {
             buildInfo.put(SERVLET_PARAMETER_PRODUCTION_MODE, true);
             buildInfo.put(APPLICATION_IDENTIFIER,
                     adapter.applicationIdentifier());
+            buildInfo.put(BuildTimeProperties.CONTENT_SECURITY_POLICY,
+                    adapter.contentSecurityPolicy().name()
+                            .toLowerCase(Locale.ENGLISH));
             boolean applyCommercialBanner = needsCommercialBanner
                     && adapter.isCommercialBannerEnabled();
             if (licenseRequired) {

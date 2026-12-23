@@ -25,6 +25,24 @@
     <vaadin.frontend.hotdeploy>false</vaadin.frontend.hotdeploy>
   </properties>
 
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>com.vaadin</groupId>
+          <artifactId>test-flow-maven-plugin</artifactId>
+          <version>${project.version}</version>
+          <configuration>
+            <!-- As for flow-maven-plugin in the flow-tests parent: a
+                 production build runs only with the policy mode it is built
+                 for, unless it is built with warn -->
+            <contentSecurityPolicy>${vaadin.contentSecurityPolicyOverride}</contentSecurityPolicy>
+          </configuration>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+
   <profiles>
     <profile>
       <id>run-tests</id>
