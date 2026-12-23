@@ -29,7 +29,6 @@ import org.springframework.core.env.StandardEnvironment;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.RuntimeParameterNames;
 
@@ -67,11 +66,8 @@ class SpringConfigurationMetadataTest {
         List<String> properties = readPropertyNames(resource);
         for (int i = 0; i < properties.size(); i++) {
             String property = properties.get(i);
-            if ("error".equals(notAccepted.get(i))
-                    || isBuildSetting(property)) {
-                // Not read as a parameter, only listed to point to its
-                // replacement or, for a build setting, to describe how the
-                // configuration factories check a runtime value
+            if ("error".equals(notAccepted.get(i))) {
+                // No longer read, only listed to point to its replacement
                 assertTrue(findParametersReading(property).isEmpty(),
                         "'" + property + "' is still read");
                 continue;
@@ -124,14 +120,6 @@ class SpringConfigurationMetadataTest {
         undocumented.removeAll(documented);
         assertEquals(Set.of(), undocumented,
                 "Add the parameters to additional-spring-configuration-metadata.json");
-    }
-
-    private static boolean isBuildSetting(String property) {
-        StandardEnvironment env = new StandardEnvironment();
-        env.getPropertySources().addFirst(
-                new MapPropertySource("test", Map.of(property, "value")));
-        return SpringUtil.getVaadinProperty(env,
-                BuildTimeProperties.CONTENT_SECURITY_POLICY) != null;
     }
 
     private static Set<String> findParametersReading(String property) {
