@@ -2045,6 +2045,13 @@ public abstract class VaadinService implements Serializable {
 
     /**
      * Called before the framework starts handling a request.
+     * <p>
+     * Sets the current instances for the request, which
+     * {@link #requestEnd(VaadinRequest, VaadinResponse, VaadinSession)} clears.
+     * A failure in either method, such as in a request interceptor or listener,
+     * can leave them set on the thread. A caller must therefore call
+     * {@link CurrentInstance#clearAll()} in a {@code finally} block that covers
+     * both calls and the handling of the request between them.
      *
      * @param request
      *            The request
@@ -2095,6 +2102,10 @@ public abstract class VaadinService implements Serializable {
     /**
      * Called after the framework has handled a request and the response has
      * been written.
+     * <p>
+     * Clears the current instances of the thread when it completes. See
+     * {@link #requestStart(VaadinRequest, VaadinResponse)} for how a caller
+     * makes sure they are cleared also when this method fails.
      *
      * @param request
      *            The request object
@@ -2224,8 +2235,16 @@ public abstract class VaadinService implements Serializable {
      */
     public void handleRequest(VaadinRequest request, VaadinResponse response)
             throws ServiceException {
-        requestStart(request, response);
+        try {
+            requestStart(request, response);
+            handleStartedRequest(request, response);
+        } finally {
+            CurrentInstance.clearAll();
+        }
+    }
 
+    private void handleStartedRequest(VaadinRequest request,
+            VaadinResponse response) throws ServiceException {
         VaadinSession vaadinSession = null;
         try {
             // Requests that do not need a session are handled before looking
