@@ -381,14 +381,23 @@ parameters. The constant is one of two things:
   The parameters are `[arguments…, element, success?, error?]`, with
   `null` as the element for `Page.executeJs(Class)` and
   `Page.executeModuleJs(Class)`. For the latter the generated function,
-  not the wire, supplies the module as `this`.
+  not the wire, supplies the module as `this`. `c`
+  (`UIDL_KEY_JS_CONTEXT`) is added for a call through
+  `Element.executeJs(Class, JsFunction)` or
+  `Page.executeJs(Class, JsFunction)`. The parameters are then
+  `[arguments…, context, element, success?, error?]`: the client calls
+  `context(element)` right before the call runs and uses the result as
+  `this`, failing the call when it is `null` or `undefined`.
 
 A call of declared JavaScript can also arrive as **a string**. With the
 Content Security Policy mode `OFF`, in production mode and with a development
 bundle, `UidlWriter` sends the declared JavaScript of a call whose function the
 bundle lacks, when `JsDefinitionProxy.isSentAsExpression` allows it. The string
 wraps the JavaScript the way the build generates the function, so the
-parameters are the same as for the object form.
+parameters are the same as for the object form. For a call with a context
+function, the script in the string calls the context function with the
+element and runs the JavaScript on the result, failing on `null` or
+`undefined` as the client does.
 
 A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
 carries `src` instead of `id`: the source of the function the bundle would
