@@ -109,7 +109,7 @@ public class PushConnectionTracker {
     /**
      * Gets the transports of all push connection attempts the browser has made
      * so far, in the order it made them. Requests that open no connection, such
-     * as messages sent to the server over the push URL, are left out. A
+     * as messages POSTed to the server over the push URL, are left out. A
      * websocket counts when the browser starts to open it, whether or not it
      * opens. Each long polling request counts on its own, so long polling adds
      * an entry whenever a request is renewed.
@@ -133,14 +133,20 @@ public class PushConnectionTracker {
             if ("Network.webSocketCreated".equals(method)) {
                 url = params.path("url").asString("");
             } else if ("Network.requestWillBeSent".equals(method)) {
-                url = params.path("request").path("url").asString("");
+                JsonNode request = params.path("request");
+                // A POST to the push URL carries a message or a closed
+                // connection notice and opens no connection. atmosphere.js 5
+                // marks messages with the transport of the connection.
+                if ("POST".equals(request.path("method").asString(""))) {
+                    continue;
+                }
+                url = request.path("url").asString("");
             } else {
                 continue;
             }
             String transport = getTransport(url);
-            // Atmosphere sends a closed connection notice and, with a
-            // unidirectional transport, messages to the server as requests of
-            // their own, which open no connection
+            // A closed connection notice or a message marked as such opens no
+            // connection either, whatever the request method
             if (transport != null && !"close".equals(transport)
                     && !"polling".equals(transport)) {
                 transports.add(transport);
