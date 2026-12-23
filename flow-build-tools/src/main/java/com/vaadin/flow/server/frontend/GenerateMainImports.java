@@ -30,11 +30,11 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.frontend.scanner.CssData;
 
 /**
- * Collect generated-flow-imports content for project to use to determine if
- * dev-bundle contains all required imports.
+ * Collect generated-flow-imports content for project to use to determine if a
+ * development or production bundle has the imports the application uses, and if
+ * an application's own bundle has imports it no longer uses.
  * <p>
- * Only used when checking if dev bundle need to be rebuild in dev mode without
- * a dev server.
+ * Only used when checking if a bundle needs to be rebuilt.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  * 
@@ -96,6 +96,18 @@ public class GenerateMainImports extends AbstractUpdateImports {
         // Basically it means theme file import path like:
         // "@vaadin/accordion/theme/lumo/accordion.js" instead of
         // "@vaadin/accordion/src/accordion.js"
+        return bundleHasImport(importName);
+    }
+
+    @Override
+    boolean nodeModuleExists(String importedPath) {
+        // node_modules is only installed when the bundle is built, so an
+        // import that a frontend file makes into it is found in the bundle
+        return super.nodeModuleExists(importedPath)
+                || bundleHasImport(importedPath);
+    }
+
+    private boolean bundleHasImport(String importName) {
         ArrayNode statsBundle = statsJson.has("bundleImports")
                 ? (ArrayNode) statsJson.get("bundleImports")
                 : JacksonUtils.createArrayNode();

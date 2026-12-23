@@ -1122,21 +1122,16 @@ abstract class AbstractUpdateImports implements Runnable {
                                 "?inline");
                         String resolvedPath = resolve(importedPath, filePath,
                                 path);
-                        File file = getImportedFrontendFile(resolvedPath);
-                        if (file == null && !importedPath.startsWith("./")) {
+                        if (getImportedFrontendFile(resolvedPath) == null) {
                             // In case such file doesn't exist it may be
                             // external: inside node_modules folder
-                            file = getFile(options.getNodeModulesFolder(),
-                                    importedPath);
-                            if (!file.exists()) {
-                                file = null;
+                            if (importedPath.startsWith("./")
+                                    || !nodeModuleExists(importedPath)) {
+                                // don't do anything if such file doesn't
+                                // exist at all
+                                return null;
                             }
                             resolvedPath = importedPath;
-                        }
-                        if (file == null) {
-                            // don't do anything if such file doesn't exist at
-                            // all
-                            return null;
                         }
                         return normalizePath(
                                 resolvedPath.replaceAll("\\\\", "/"));
@@ -1159,6 +1154,18 @@ abstract class AbstractUpdateImports implements Runnable {
             }
             handleImports(resolvedPath, theme, imports, visitedImports);
         }
+    }
+
+    /**
+     * Checks if an import of a frontend file that is not in the frontend folder
+     * can be found in {@code node_modules}.
+     *
+     * @param importedPath
+     *            the path as it is imported, for example {@code lit}
+     * @return {@code true} if the import is found
+     */
+    boolean nodeModuleExists(String importedPath) {
+        return getFile(options.getNodeModulesFolder(), importedPath).exists();
     }
 
     void handleImports(String path, AbstractTheme theme,
