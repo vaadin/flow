@@ -39,6 +39,15 @@
             concurrent running of test modules. -->
     <server.port>8888</server.port>
     <server.stop.port>8889</server.stop.port>
+
+    <!-- JBoss EAP 8.1, for the modules that run on it. EAP is provisioned
+         from Red Hat's Maven repository rather than downloaded as a zip: the
+         zip installer needs a customer portal login, the Galleon feature pack
+         does not. The feature pack carries no version on purpose - the
+         channel is what pins it, which is how Red Hat documents EAP 8.1
+         provisioning. -->
+    <eap.channel.version>1.8.0.GA-redhat-00006</eap.channel.version>
+    <wildfly.plugin.version>6.2.1.Final</wildfly.plugin.version>
     <!-- This property is needed to allow some Win-specific IT tests -->
     <!-- to be disabled via system property in CI until they got fixed-->
     <exclude.windows.failed.it.tests/>

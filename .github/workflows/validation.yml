@@ -482,7 +482,7 @@ jobs:
     # The CDI integration tests deploy to a real application server, which the
     # generic it-tests matrix cannot express, so computeMatrix.js excludes the
     # module and it runs here instead. Every change runs the tomee profile as
-    # a smoke test; the other four containers only run when the CDI sources
+    # a smoke test; the other containers only run when the CDI sources
     # themselves change, since that is when a container specific regression
     # gets introduced. Needs the TestBench licence, so not for forks.
     needs: build
@@ -491,7 +491,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [tomee, wildfly, payara, liberty, tomcat-weld]
+        profile: [tomee, wildfly, jboss-eap, payara, liberty, tomcat-weld]
     runs-on: ubuntu-26.04
     steps:
       # Keep in sync with the job's timeout-minutes: a retry of a Maven build
@@ -514,6 +514,8 @@ jobs:
         # The root pom counts as a CDI source: it manages weld.version, which
         # the tomcat-weld profile resolves weld-servlet-shaded from, so a bump
         # there is exactly the kind of change only the gated containers see.
+        # The flow-tests pom counts for the same reason: it pins the EAP
+        # version the jboss-eap profile provisions.
         id: decide
         run: |
           set -euo pipefail
@@ -539,7 +541,7 @@ jobs:
               echo "Could not diff against $DIFF_BASE, running every container."
             else
               RELEVANT=$(printf '%s\n' "$CHANGED" | grep -E \
-                '^(vaadin-cdi/|flow-tests/vaadin-cdi-tests/|pom\.xml$|\.github/workflows/validation\.yml$)' || true)
+                '^(vaadin-cdi/|flow-tests/vaadin-cdi-tests/|pom\.xml$|flow-tests/pom\.xml$|\.github/workflows/validation\.yml$)' || true)
               if [ -z "$RELEVANT" ]; then
                 echo "No changes to the CDI modules, tomee alone covers this."
                 run=false

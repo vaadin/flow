@@ -77,7 +77,13 @@
      the build resolves through them is also on Central, so they are read from
      the Central mirror instead. A mirror matches repository ids, not hosts:
      the list holds every id the build's dependency poms give those groups
-     under. -->
+     under.
+
+     One exception: org.wildfly.glow 2.3.0.Final, which wildfly-maven-plugin
+     6.2.1 depends on, is not on Maven Central, only on repository.jboss.org.
+     The plugin repository jboss-public-direct reads it from there, and its
+     groupId filter keeps every other group off that host. Once the version
+     the plugin needs is on Central, the repository and its filter can go. -->
 <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
           xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
@@ -140,6 +146,17 @@
           <id>central-direct</id>
           <name>Maven Central, for plugins the mirror does not have yet</name>
           <url>https://repo.maven.apache.org/maven2/</url>
+          <releases>
+            <enabled>true</enabled>
+          </releases>
+          <snapshots>
+            <enabled>false</enabled>
+          </snapshots>
+        </pluginRepository>
+        <pluginRepository>
+          <id>jboss-public-direct</id>
+          <name>JBoss public repository, for the plugin dependencies only published there</name>
+          <url>https://repository.jboss.org/nexus/content/groups/public/</url>
           <releases>
             <enabled>true</enabled>
           </releases>

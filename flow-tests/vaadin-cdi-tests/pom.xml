@@ -340,6 +340,92 @@
       </build>
     </profile>
     <profile>
+      <id>jboss-eap</id>
+      <properties>
+        <cdi.container.tests.skip>false</cdi.container.tests.skip>
+        <jboss-eap.home>${project.build.directory}/jboss-eap</jboss-eap.home>
+      </properties>
+      <dependencies>
+        <dependency>
+          <groupId>org.wildfly.arquillian</groupId>
+          <artifactId>wildfly-arquillian-container-managed</artifactId>
+          <version>5.1.0.Final</version>
+          <scope>test</scope>
+        </dependency>
+        <dependency>
+          <groupId>org.slf4j</groupId>
+          <artifactId>slf4j-simple</artifactId>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+      <!-- Where the EAP channel, the feature pack and everything they resolve
+           come from -->
+      <repositories>
+        <repository>
+          <releases>
+            <enabled>true</enabled>
+          </releases>
+          <snapshots>
+            <enabled>false</enabled>
+          </snapshots>
+          <id>redhat-ga</id>
+          <url>https://maven.repository.redhat.com/ga/</url>
+        </repository>
+      </repositories>
+      <build>
+        <plugins>
+          <!-- JBoss EAP 8.1 is a Jakarta EE 10 server. It is provisioned here
+               and started by the same Arquillian adapter as WildFly. -->
+          <plugin>
+            <groupId>org.wildfly.plugins</groupId>
+            <artifactId>wildfly-maven-plugin</artifactId>
+            <version>${wildfly.plugin.version}</version>
+            <executions>
+              <execution>
+                <id>provision-eap</id>
+                <goals>
+                  <goal>provision</goal>
+                </goals>
+                <phase>process-test-classes</phase>
+                <configuration>
+                  <provisioning-dir>${jboss-eap.home}</provisioning-dir>
+                  <feature-packs>
+                    <feature-pack>
+                      <location>org.jboss.eap:wildfly-ee-galleon-pack</location>
+                    </feature-pack>
+                  </feature-packs>
+                  <channels>
+                    <channel>
+                      <manifest>
+                        <groupId>org.jboss.eap.channels</groupId>
+                        <artifactId>eap-8.1</artifactId>
+                        <version>${eap.channel.version}</version>
+                      </manifest>
+                    </channel>
+                  </channels>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <version>${maven.surefire.plugin.version}</version>
+            <configuration>
+              <excludedGroups>${surefire.excludedGroups}</excludedGroups>
+              <groups>${surefire.groups}</groups>
+              <systemPropertyVariables>
+                <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+                <jboss.home>${jboss-eap.home}</jboss.home>
+                <arquillian.launch>jboss-eap</arquillian.launch>
+              </systemPropertyVariables>
+              <redirectTestOutputToFile>false</redirectTestOutputToFile>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
       <id>payara</id>
       <properties>
         <cdi.container.tests.skip>false</cdi.container.tests.skip>
