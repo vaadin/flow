@@ -24,6 +24,7 @@ import java.util.Base64;
 
 import com.vaadin.flow.component.html.Audio;
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.Media;
 import com.vaadin.flow.component.html.Media.Preload;
 import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.component.html.Span;
@@ -119,6 +120,28 @@ public class MediaComponentsView extends Div {
                 event -> playback.load());
         reload.setId("reload-audio");
 
+        Span audioTime = new Span(playback.currentTimeSignal()
+                .map(position -> position instanceof Media.Position.Known known
+                        ? String.valueOf(known.position().toMillis())
+                        : "unknown"));
+        audioTime.setId("audio-time");
+        Span audioDuration = new Span(playback.durationSignal()
+                .map(length -> length instanceof Media.Length.Known known
+                        ? String.valueOf(known.duration().toMillis())
+                        : length.getClass().getSimpleName()));
+        audioDuration.setId("audio-duration");
+        Span audioMuted = new Span(playback.mutedSignal().map(String::valueOf));
+        audioMuted.setId("audio-muted");
+        Span audioVolume = new Span(
+                playback.volumeSignal().map(String::valueOf));
+        audioVolume.setId("audio-volume");
+        NativeButton halfVolume = new NativeButton("Half volume",
+                event -> playback.setVolume(0.5));
+        halfVolume.setId("half-volume");
+        NativeButton unmute = new NativeButton("Unmute",
+                event -> playback.setMuted(false));
+        unmute.setId("unmute-audio");
+
         // None of the sources can be played, so the browser has to end up
         // reporting that it found nothing to play
         Video video = new Video();
@@ -135,7 +158,8 @@ public class MediaComponentsView extends Div {
 
         add(audio, playback, audioState, audioError, play, pause, seekToEnd,
                 seekPastEnd, serverPlayInterrupted, playFromTwoSeconds, reload,
-                autoplayed, autoplayError, video);
+                audioTime, audioDuration, audioMuted, audioVolume, halfVolume,
+                unmute, autoplayed, autoplayError, video);
     }
 
     /**
