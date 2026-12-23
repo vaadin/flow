@@ -118,7 +118,8 @@ class BuildTimePropertiesTest {
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
                 () -> check(RuntimeOverride.REJECT, "build", "runtime"));
-        assertMessageContains(exception.getMessage(), "'runtime'", "'build'");
+        assertMessageContains(exception.getMessage(), "'runtime'", "'build'",
+                "Set it in the build configuration instead");
     }
 
     @Test
