@@ -1,6 +1,7 @@
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { ConnectionState, type ConnectionStateChangeListener, type ConnectionStateStore } from './ConnectionState';
 import { collectBrowserDetails } from './BrowserHelpers';
+import { initBrowserTabIdentifier } from './BrowserTabIdentifier';
 import { notifyActivityChanged } from './internal/client/ActivityNotifier';
 
 export interface FlowConfig {
@@ -301,11 +302,8 @@ export class Flow {
   }
 
   constructor(config?: FlowConfig) {
-    // Set window.name early so @PreserveOnRefresh can use it to identify the browser tab
-    // Only set if not already set to preserve any existing value
-    if (!window.name) {
-      window.name = `v-${Math.random()}`;
-    }
+    // Resolve window.name early so @PreserveOnRefresh can use it to identify the browser tab
+    void initBrowserTabIdentifier();
 
     flowRoot.$ = flowRoot.$ || [];
     this.config = config || {};
