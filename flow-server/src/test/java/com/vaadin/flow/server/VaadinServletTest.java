@@ -20,19 +20,25 @@ import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.di.Lookup;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.ApplicationClassLoaderAccess;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.VaadinContextInitializer;
+import com.vaadin.pro.licensechecker.LicenseChecker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,6 +49,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Isolated
 class VaadinServletTest {
+
+    private MockedStatic<LicenseChecker> licenseChecker;
+    private final DeploymentConfiguration configuration = Mockito
+            .mock(DeploymentConfiguration.class);
+
+    @BeforeEach
+    void setup() {
+        licenseChecker = Mockito.mockStatic(LicenseChecker.class);
+        Mockito.when(configuration.getInitParameters())
+                .thenReturn(new Properties());
+    }
+
+    @AfterEach
+    void cleanup() {
+        licenseChecker.close();
+    }
 
     @Test
     void testGetLastPathParameter() {
@@ -140,7 +162,11 @@ class VaadinServletTest {
             @Override
             protected VaadinServletService createServletService()
                     throws ServletException, ServiceException {
-                return Mockito.mock(VaadinServletService.class);
+                VaadinServletService service = Mockito
+                        .mock(VaadinServletService.class);
+                Mockito.when(service.getDeploymentConfiguration())
+                        .thenReturn(configuration);
+                return service;
             }
 
             @Override
@@ -178,8 +204,12 @@ class VaadinServletTest {
                 @Override
                 protected VaadinServletService createServletService()
                         throws ServletException, ServiceException {
-                    VaadinService.setCurrent(Mockito.mock(VaadinService.class));
-                    return Mockito.mock(VaadinServletService.class);
+                    VaadinServletService service = Mockito
+                            .mock(VaadinServletService.class);
+                    VaadinService.setCurrent(service);
+                    Mockito.when(service.getDeploymentConfiguration())
+                            .thenReturn(configuration);
+                    return service;
                 }
 
                 @Override
