@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.vaadin</groupId>
+    <artifactId>flow-project</artifactId>
+    <version>25.5-SNAPSHOT</version>
+  </parent>
+  <artifactId>flow-html-components-browserless</artifactId>
+  <packaging>jar</packaging>
+  <name>Browserless Test testers for Flow HTML Components</name>
+  <description>${project.name}</description>
+
+  <properties>
+    <jandex.skip>true</jandex.skip>
+    <flow.apicmp.skip>true</flow.apicmp.skip>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.vaadin</groupId>
+      <artifactId>flow-html-components</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.vaadin</groupId>
+      <artifactId>browserless-test-shared</artifactId>
+      <version>${browserless-test.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <!-- Component lookups in browserless-test-shared refer to LitTemplate -->
+    <dependency>
+      <groupId>com.vaadin</groupId>
+      <artifactId>flow-lit-template</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <!-- Generates the *Locator classes next to the testers, and the
+               HtmlLocators interface with their find methods, for tests to
+               mix in next to Locators from browserless-test-shared. -->
+          <compilerArgs combine.children="append">
+            <arg>-Alocator.entrypoint.fqn=com.vaadin.flow.component.html.HtmlLocators</arg>
+          </compilerArgs>
+          <annotationProcessorPaths combine.children="append">
+            <path>
+              <groupId>com.vaadin</groupId>
+              <artifactId>browserless-test-locator-processor</artifactId>
+              <version>${browserless-test.version}</version>
+            </path>
+          </annotationProcessorPaths>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

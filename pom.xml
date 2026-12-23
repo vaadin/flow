@@ -40,6 +40,7 @@
     <module>flow-client</module>
     <module>flow-html-components</module>
     <module>flow-html-components-testbench</module>
+    <module>flow-html-components-browserless</module>
     <module>flow-dnd</module>
     <module>flow-test-util</module>
     <module>flow-server-production-mode</module>
@@ -147,6 +148,7 @@
          repository metadata when modules install in parallel (-T). -->
     <maven.install.plugin.version>3.2.0</maven.install.plugin.version>
     <testbench.version>25.5.0-alpha1</testbench.version>
+    <browserless-test.version>25.5-SNAPSHOT</browserless-test.version>
     <jetty.version>12.1.16</jetty.version>
     <properties-maven-plugin.version>1.5.0</properties-maven-plugin.version>
     <build-helper-maven-plugin.version>3.9.0</build-helper-maven-plugin.version>
