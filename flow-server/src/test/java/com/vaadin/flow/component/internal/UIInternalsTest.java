@@ -36,6 +36,7 @@ import com.vaadin.flow.component.HasElement;
 import com.vaadin.flow.component.PushConfiguration;
 import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.internal.UIInternals.InvocationOrder;
 import com.vaadin.flow.component.page.History;
 import com.vaadin.flow.component.page.History.HistoryJs;
 import com.vaadin.flow.component.page.Page;
@@ -414,6 +415,42 @@ class UIInternalsTest {
         assertEquals(List.of(otherNode),
                 List.copyOf(invocationOwners(internals)),
                 "Only the detached owner should stop being tracked");
+    }
+
+    @Test
+    void addJavaScriptInvocation_ownerFirst_queuedInOrderBeforeTheOwnersOtherInvocations() {
+        ElementChildrenList children = internals.getStateTree().getRootNode()
+                .getFeature(ElementChildrenList.class);
+        StateNode owner = new StateNode(ElementData.class);
+        StateNode other = new StateNode(ElementData.class);
+        children.add(0, owner);
+        children.add(1, other);
+
+        internals.addJavaScriptInvocation(other,
+                new UIInternals.JavaScriptInvocation("other1"));
+        internals.addJavaScriptInvocation(owner,
+                new UIInternals.JavaScriptInvocation("owner"));
+        internals.addJavaScriptInvocation(other,
+                new UIInternals.JavaScriptInvocation("other2"));
+        internals.addJavaScriptInvocation(owner,
+                new UIInternals.JavaScriptInvocation("ahead"),
+                InvocationOrder.OWNER_FIRST);
+        internals.addJavaScriptInvocation(owner,
+                new UIInternals.JavaScriptInvocation("secondAhead"),
+                InvocationOrder.OWNER_FIRST);
+        internals.addJavaScriptInvocation(other,
+                new UIInternals.JavaScriptInvocation("aheadOfOther"),
+                InvocationOrder.OWNER_FIRST);
+        internals.addJavaScriptInvocation(owner,
+                new UIInternals.JavaScriptInvocation("inOrder"),
+                InvocationOrder.IN_ORDER);
+
+        assertEquals(
+                List.of("aheadOfOther", "other1", "ahead", "secondAhead",
+                        "owner", "other2", "inOrder"),
+                internals.dumpPendingJavaScriptInvocations().stream()
+                        .map(pending -> pending.getInvocation().getExpression())
+                        .toList());
     }
 
     @Test

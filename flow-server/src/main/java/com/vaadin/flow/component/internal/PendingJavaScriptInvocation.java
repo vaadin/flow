@@ -22,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
+import com.vaadin.flow.component.internal.UIInternals.InvocationOrder;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.function.SerializableConsumer;
@@ -50,6 +51,11 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
     private boolean canceled = false;
 
     /**
+     * Where this invocation goes among the pending invocations of its owner.
+     */
+    private final InvocationOrder order;
+
+    /**
      * The UI internals whose undelivered invocation count includes this
      * invocation, or <code>null</code> if it is not counted, either because its
      * owner is not attached to a UI or because it is no longer waiting to be
@@ -73,11 +79,41 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
      */
     public PendingJavaScriptInvocation(StateNode owner,
             JavaScriptInvocation invocation) {
+        this(owner, invocation, InvocationOrder.IN_ORDER);
+    }
+
+    /**
+     * Creates a new pending invocation for the given owner node and invocation,
+     * placed among the owner's pending invocations as the given order says.
+     *
+     * @param owner
+     *            the state node that this invocation is related to, not
+     *            <code>null</code>
+     * @param invocation
+     *            the JavaScript invocation to send, not <code>null</code>
+     * @param order
+     *            where the invocation goes among the owner's pending
+     *            invocations, not <code>null</code>
+     */
+    PendingJavaScriptInvocation(StateNode owner,
+            JavaScriptInvocation invocation, InvocationOrder order) {
         assert owner != null;
         assert invocation != null;
+        assert order != null;
 
         this.owner = owner;
         this.invocation = invocation;
+        this.order = order;
+    }
+
+    /**
+     * Gets where this invocation goes among the pending invocations of its
+     * owner.
+     *
+     * @return the order, not <code>null</code>
+     */
+    InvocationOrder getOrder() {
+        return order;
     }
 
     /**

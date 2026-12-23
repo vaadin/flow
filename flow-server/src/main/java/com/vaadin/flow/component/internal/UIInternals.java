@@ -146,6 +146,24 @@ public class UIInternals implements Serializable {
     private static Set<String> bundledImports = BundleUtils.loadBundleImports();
 
     /**
+     * Where an invocation goes among the pending invocations of its owner.
+     * Invocations of other owners keep their place either way.
+     */
+    public enum InvocationOrder {
+        /**
+         * The invocation is sent after every invocation added before it.
+         */
+        IN_ORDER,
+        /**
+         * The invocation is sent ahead of the owner's pending {@link #IN_ORDER}
+         * invocations, but after the owner's {@link #OWNER_FIRST} invocations
+         * added before it. Used for setup that the owner's other invocations
+         * expect to have run, such as an initializer on a new DOM element.
+         */
+        OWNER_FIRST
+    }
+
+    /**
      * A {@link Page#executeJs(String, Object...)} invocation that has not yet
      * been sent to the client.
      */
@@ -942,6 +960,45 @@ public class UIInternals implements Serializable {
         PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
                 owner, invocation);
         addJavaScriptInvocation(pending);
+        return pending;
+    }
+
+    /**
+     * Adds a JavaScript invocation to be sent to the client, owned by the given
+     * node, and placed among the owner's pending invocations as the given order
+     * says.
+     *
+     * @param owner
+     *            the node the invocation belongs to, not <code>null</code>
+     * @param invocation
+     *            the invocation to add, not <code>null</code>
+     * @param order
+     *            where the invocation goes among the owner's pending
+     *            invocations, not <code>null</code>
+     * @return the invocation, which answers with what the client returns
+     */
+    public PendingJavaScriptResult addJavaScriptInvocation(StateNode owner,
+            JavaScriptInvocation invocation, InvocationOrder order) {
+        session.checkHasLock();
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, invocation, order);
+        // With no pending invocation of the owner, there is nothing to go
+        // ahead of, so the end of the queue is the right place
+        if (order == InvocationOrder.IN_ORDER
+                || !pendingJsInvocationOwners.contains(owner)) {
+            addJavaScriptInvocation(pending);
+            return pending;
+        }
+        List<PendingJavaScriptInvocation> queue = new ArrayList<>(
+                pendingJsInvocations);
+        int index = 0;
+        while (index < queue.size() && (queue.get(index).getOwner() != owner
+                || queue.get(index).getOrder() == order)) {
+            index++;
+        }
+        queue.add(index, pending);
+        pendingJsInvocations = new LinkedHashSet<>(queue);
+        pending.countWhenAttached();
         return pending;
     }
 
