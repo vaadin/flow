@@ -191,7 +191,8 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
 
         UI anotherUI = makeAnotherUI(ui);
 
-        // Both UIs belong to the same browser window
+        // Same window name and a closing UI with a preserved chain: what the
+        // scope used to treat as a hand-over
         setWindowName("bar", ui, anotherUI);
 
         VaadinSession session = ui.getSession();
@@ -280,6 +281,47 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
         UI.setCurrent(ui);
         session.removeUI(ui);
         assertEquals(0, count.get());
+    }
+
+    @Test
+    void preservedChain_sourceUIStaysOpen_handOverIsTakenOnce() {
+        UI ui = mockUI();
+
+        UI anotherUI = makeAnotherUI(ui);
+
+        VaadinSession session = ui.getSession();
+        session.addUI(ui);
+        session.addUI(anotherUI);
+
+        mockServletContext(ui);
+
+        VaadinRouteScope scope = initScope(ui);
+        navigateTo(ui, new PreservedNavigationTarget());
+        ObjectFactory<?> factory = putObjectIntoScope(scope);
+
+        // The router hands the chain over without closing the source UI, as
+        // when a layout keeps the route target detached
+        UI.setCurrent(anotherUI);
+        VaadinRouteScope anotherScope = initScope(anotherUI);
+        anotherUI.getInternals().setPreservedChainSourceUIId(ui.getUIId());
+        navigateTo(anotherUI, new PreservedNavigationTarget());
+        AtomicInteger anotherCount = new AtomicInteger();
+        anotherScope.registerDestructionCallback("foo",
+                anotherCount::getAndIncrement);
+        anotherScope.get("foo", factory);
+        verify(factory, times(1)).getObject();
+
+        // The source UI gets new beans for a chain of its own
+        UI.setCurrent(ui);
+        navigateTo(ui, new PreservedNavigationTarget());
+        scope.get("foo", factory);
+        verify(factory, times(2)).getObject();
+
+        // The new UI keeps the beans it took over
+        UI.setCurrent(anotherUI);
+        anotherScope.get("foo", factory);
+        verify(factory, times(2)).getObject();
+        assertEquals(0, anotherCount.get());
     }
 
     @Test

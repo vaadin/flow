@@ -87,13 +87,16 @@ public class VaadinRouteScope extends AbstractScope {
          * components.
          * <p>
          * Any other UI keeps its own store, also another UI of the same browser
-         * window that is still open, e.g. one left behind by a crashed tab.
+         * window that is still open, e.g. one left behind by a crashed tab. The
+         * hand-over is acted on once, since a source UI that stays open gets a
+         * new store of its own for later lookups.
          */
         private void takeOverHandedOverStore(UI ui) {
             int sourceUIId = ui.getInternals().getPreservedChainSourceUIId();
             if (sourceUIId == -1) {
                 return;
             }
+            ui.getInternals().setPreservedChainSourceUIId(-1);
             RouteBeanStore handedOver = routeStores.remove(sourceUIId);
             if (handedOver == null) {
                 return;
