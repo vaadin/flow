@@ -135,8 +135,12 @@ public class BuildFrontendUtil {
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException(String.format(
                         "The '%s' build setting has the unrecognized value '%s'. "
-                                + "The permitted values are 'off', 'warn' and 'strict'.",
-                        BuildTimeProperties.CONTENT_SECURITY_POLICY, value)));
+                                + "The permitted values are %s.",
+                        BuildTimeProperties.CONTENT_SECURITY_POLICY, value,
+                        Arrays.stream(ContentSecurityPolicyMode.values())
+                                .map(mode -> "'" + mode.name()
+                                        .toLowerCase(Locale.ENGLISH) + "'")
+                                .collect(Collectors.joining(", ")))));
     }
 
     /**
