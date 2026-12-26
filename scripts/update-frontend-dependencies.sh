@@ -28,8 +28,13 @@ fi
 # @vaadin/common-frontend releases newer than 0.0.19 are not compatible with
 # Vaadin 23 and 24, so it must never be auto-updated on the 23.x and 24.x
 # maintenance branches.
+# TypeScript 5.9 declares HTMLElement.autocorrect as a boolean, which conflicts
+# with the field mixins of the 24.5 and 24.6 web components and removes all
+# props from TextField and related React components, so those branches stay on
+# TypeScript 5.8.
 reject=""
 case "$currentBranch" in
+  24.5|24.6) reject="@vaadin/common-frontend typescript" ;;
   23.*|24.*) reject="@vaadin/common-frontend" ;;
 esac
 

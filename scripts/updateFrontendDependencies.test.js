@@ -56,6 +56,8 @@ for (const [branch, target, reject] of [
   ['main', 'latest', '@babel/*'],
   ['25.0', 'minor', '@babel/*'],
   ['24.8', 'minor', '@babel/* @vaadin/common-frontend'],
+  ['24.6', 'minor', '@babel/* @vaadin/common-frontend typescript'],
+  ['24.5', 'minor', '@babel/* @vaadin/common-frontend typescript'],
   ['23.6', 'minor', '@babel/* @vaadin/common-frontend'],
 ]) {
   test(`updates the given checkout on ${branch} with its branch rules`, () => {
