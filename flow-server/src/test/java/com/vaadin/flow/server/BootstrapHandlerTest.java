@@ -53,7 +53,8 @@ class BootstrapHandlerTest {
             source = new String(stream.readAllBytes(), StandardCharsets.UTF_8)
                     .lines().collect(Collectors.joining());
         }
-        assertEquals(source.substring(source.indexOf("*/") + 2),
-                BootstrapHandler.READY_JS);
+        String expected = source.substring(source.indexOf("*/") + 2);
+        String inlined = BootstrapHandler.READY_JS;
+        assertEquals(expected, inlined);
     }
 }
