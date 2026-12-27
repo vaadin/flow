@@ -845,10 +845,18 @@ public class IndexHtmlRequestHandlerTest {
                 + "window.Vaadin.Flow = window.Vaadin.Flow || {};"
                 + BootstrapHandler.READY_JS + "window.Vaadin.TypeScript= {};",
                 initialUidlScript.childNode(0).toString());
-        assertFalse(initialUidlScript.childNode(0).toString().contains("/*"));
-        assertTrue(BootstrapHandler.READY_JS
-                .startsWith("window.Vaadin.Flow.ready = function (options) {"));
-        assertTrue(BootstrapHandler.READY_JS.endsWith("});};"));
+        // Only the leading documentation comment may be removed from the
+        // source, with its lines joined as when it is inlined
+        String source;
+        try (var stream = BootstrapHandler.class
+                .getResourceAsStream("ready.js")) {
+            source = new String(stream.readAllBytes(), StandardCharsets.UTF_8)
+                    .lines().collect(Collectors.joining());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        assertEquals(source.substring(source.indexOf("*/") + 2),
+                BootstrapHandler.READY_JS);
     }
 
     @Test
