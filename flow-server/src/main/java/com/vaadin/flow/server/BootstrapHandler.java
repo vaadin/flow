@@ -71,6 +71,7 @@ import com.vaadin.flow.internal.DevModeHandlerManager;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.ReflectTools;
+import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.internal.ThemeUtils;
 import com.vaadin.flow.internal.UsageStatisticsExporter;
 import com.vaadin.flow.router.InvalidLocationException;
@@ -127,12 +128,14 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
     private static final String BOOTSTRAP_JS = readResource(
             "BootstrapHandler.js");
     /**
-     * Inlined into the bootstrap {@code <script>}. Must not contain {@code //}
-     * comments — they would swallow the rest of the line if the inline script
-     * is collapsed to one line by HTML processing. Must not contain {@code <}
-     * either, as the inline script must not contain it unescaped.
+     * Inlined into the bootstrap {@code <script>}, with its comments removed so
+     * that they are not sent with every page. Must not contain {@code //}
+     * comments — they would swallow the rest of the line, as the lines of the
+     * resource are joined into one. Must not contain {@code <} either, as the
+     * inline script must not contain it unescaped.
      */
-    public static final String READY_JS = readResource("ready.js");
+    public static final String READY_JS = StringUtil
+            .removeComments(readResource("ready.js"), true);
     private static final String CSS_TYPE_ATTRIBUTE_VALUE = "text/css";
 
     private static final String CAPTION = "caption";

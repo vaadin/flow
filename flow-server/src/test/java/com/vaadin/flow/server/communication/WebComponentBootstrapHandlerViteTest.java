@@ -289,6 +289,7 @@ class WebComponentBootstrapHandlerViteTest {
 
         assertThat(result, containsString("window.Vaadin.Flow.ready = "));
         assertThat(result, not(containsString("{{READY}}")));
+        assertThat(result, not(containsString("Waits until Vaadin is idle")));
     }
 
     @Test

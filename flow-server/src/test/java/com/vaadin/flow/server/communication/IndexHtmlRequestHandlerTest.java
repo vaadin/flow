@@ -845,6 +845,7 @@ public class IndexHtmlRequestHandlerTest {
                 + "window.Vaadin.Flow = window.Vaadin.Flow || {};"
                 + BootstrapHandler.READY_JS + "window.Vaadin.TypeScript= {};",
                 initialUidlScript.childNode(0).toString());
+        assertFalse(initialUidlScript.childNode(0).toString().contains("/*"));
     }
 
     @Test
