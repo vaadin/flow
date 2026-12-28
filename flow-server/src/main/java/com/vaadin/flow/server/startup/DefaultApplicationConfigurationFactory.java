@@ -151,6 +151,7 @@ public class DefaultApplicationConfigurationFactory
      *            the property name, without the {@code vaadin.} prefix, not
      *            {@code null}
      * @return the value set at runtime, or {@code null} if it is not set
+     * @since 25.5
      */
     protected @Nullable String getRuntimeValue(VaadinContext context,
             String name) {

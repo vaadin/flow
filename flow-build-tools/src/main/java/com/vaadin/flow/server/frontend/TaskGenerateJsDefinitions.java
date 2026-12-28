@@ -1274,6 +1274,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      *            the JavaScript definitions to check, not <code>null</code>
      * @return those with such a function, and those that declare no JavaScript
      *         that can be rendered, empty when there are none
+     * @since 25.5
      */
     public static List<Class<?>> findRequiringBundle(Options options,
             Collection<Class<?>> definitions) {
@@ -1302,6 +1303,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      *            the JavaScript definitions to check, not <code>null</code>
      * @return those of them that import a module that can not be found, empty
      *         when there are none
+     * @since 25.5
      */
     public static List<Class<?>> findImportingMissingModule(Options options,
             Collection<Class<?>> definitions) {
@@ -1320,6 +1322,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      * @param definition
      *            the JavaScript definition, not <code>null</code>
      * @return the identifiers, empty when there are none
+     * @since 25.5
      */
     public static Set<String> findFunctionsRequiringBundle(
             Class<?> definition) {
@@ -1337,6 +1340,7 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
      *            the JavaScript definition or the DOM event type, not
      *            <code>null</code>
      * @return the identifiers, empty when there are none
+     * @since 25.5
      */
     public static Set<String> findFunctionsRunningWithoutBundle(Class<?> type) {
         Rendered rendered = ComponentEvent.class.isAssignableFrom(type)

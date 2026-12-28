@@ -91,6 +91,8 @@ public class InitParameters implements Serializable {
      * other value stops the startup with an {@link IllegalStateException}.
      * Without a mode in the build info file, the override sets the mode in
      * production mode too.
+     * 
+     * @since 25.5
      */
     public static final String CONTENT_SECURITY_POLICY_OVERRIDE = "contentSecurityPolicyOverride";
     /**
