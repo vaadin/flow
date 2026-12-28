@@ -1271,7 +1271,7 @@ public class StateNode implements Serializable {
                     }
                 }
             }
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             // Application code, e.g. an overridden getParent() or toString(),
             // must not turn a log message into an error
             LoggerFactory.getLogger(StateNode.class)

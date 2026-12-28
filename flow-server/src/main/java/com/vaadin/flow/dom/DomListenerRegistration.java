@@ -124,7 +124,8 @@ public interface DomListenerRegistration extends Registration {
      * {@link DomEvent#getEventData(DomEventData)}:
      *
      * <pre>
-     * DomEventData&lt;String&gt; label = JS.attribute("data-label");
+     * DomEventData&lt;String&gt; label = DomEventData
+     *         .closestAttribute("[data-label]", "data-label");
      * button.getElement()
      *         .addEventListener("click",
      *                 event -&gt; show(event.getEventData(label)))
@@ -143,6 +144,14 @@ public interface DomListenerRegistration extends Registration {
      * @param eventData
      *            the event data to send, not <code>null</code>
      * @return this registration, for chaining
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of the
+     *             event data or of a snippet among its arguments, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @see DomEventData
      * @since 25.4
      */
@@ -221,6 +230,7 @@ public interface DomListenerRegistration extends Registration {
      * @return this registration, for chaining
      * @throws IllegalArgumentException
      *             if the string is not a property path
+     * @since 25.4
      */
     // A property path is never compiled or reported by setFilter(String)
     @SuppressForbidden
@@ -241,7 +251,7 @@ public interface DomListenerRegistration extends Registration {
      *
      * <pre>
      * field.getElement().addEventListener("keydown", event -&gt; submit())
-     *         .setFilterExpression(JS.isKey("Enter"));
+     *         .setFilterExpression(DomEventFilter.isKey("Enter"));
      * </pre>
      * <p>
      * The browser does not compile any JavaScript from a string, unlike with
@@ -254,6 +264,14 @@ public interface DomListenerRegistration extends Registration {
      * @param filter
      *            the filter, or <code>null</code> to clear the filter
      * @return this registration, for chaining
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the function of the
+     *             filter or of a snippet among its arguments, see
+     *             {@link com.vaadin.flow.js.JsSnippets}
      * @see DomEventFilter
      * @since 25.4
      */

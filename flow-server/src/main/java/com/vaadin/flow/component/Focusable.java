@@ -219,6 +219,8 @@ public interface Focusable<T extends Component>
      * resulting event reports {@code isFromClient() == false}. A driver of the
      * client side that implements this interface instead of running the scripts
      * is responsible for the same.
+     * 
+     * @since 25.4
      */
     @JsDefinition
     interface FocusJs extends JsInvokers {

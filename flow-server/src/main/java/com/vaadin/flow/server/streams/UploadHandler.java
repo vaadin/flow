@@ -200,6 +200,7 @@ public interface UploadHandler extends ElementRequestHandler {
      *
      * @param rejected
      *            the rejected files
+     * @since 25.1
      */
     record RejectedFilesResponse(List<UploadResult.RejectedFile> rejected)
             implements
@@ -213,6 +214,7 @@ public interface UploadHandler extends ElementRequestHandler {
      *            the names of the accepted files
      * @param rejected
      *            the rejected files
+     * @since 25.1
      */
     record MixedUploadResponse(List<String> accepted,
             List<UploadResult.RejectedFile> rejected)

@@ -164,6 +164,53 @@ describe('MessageSender (class)', () => {
     expect(log.xhrSends).to.have.length(2); // queued message resent
   });
 
+  it('tells a payload still waiting for confirmation apart from a stale one', () => {
+    const { registry, log, setActiveRequest } = makeRegistry();
+    const sender = new MessageSender(registry);
+    const unsent = { rpc: [] };
+    expect(sender.isStale(unsent)).to.be.false;
+
+    sender.send({ rpc: [] }); // client id 0
+    const sent = log.xhrSends[0];
+    expect(sender.isStale(sent)).to.be.false;
+
+    // Confirmed by the server.
+    sender.setClientToServerMessageId(1, false);
+    expect(sender.isStale(sent)).to.be.true;
+
+    // Dropped from the queue by a forced client id update.
+    setActiveRequest(false);
+    sender.send({ rpc: [] }); // client id 1
+    const dropped = log.xhrSends[1];
+    sender.setClientToServerMessageId(5, true);
+    expect(sender.isStale(dropped)).to.be.true;
+  });
+
+  it('keeps waiting for the XHR reply to a payload sent outside the queue', () => {
+    const context = makeRegistry();
+    let bidirectional = true;
+    const push = {
+      isActive: () => true,
+      isBidirectional: () => bidirectional,
+      push: () => {},
+      disconnect: () => {},
+      getTransportType: () => 'websocket'
+    };
+    const sender = new MessageSender(context.registry, () => push);
+    sender.setPushEnabled(true);
+    const payload = { rpc: [] };
+    sender.send(payload); // client id 0, pending over push
+    sender.setClientToServerMessageId(5, true); // drops it from the queue only
+    expect(sender.isStale(payload)).to.be.false;
+
+    // Once push only receives, the pending payload goes out over XHR, in no queue.
+    bidirectional = false;
+    context.setActiveRequest(false);
+    sender.sendInvocationsToServer();
+    expect(context.log.xhrSends).to.deep.equal([payload]);
+    expect(sender.isStale(payload)).to.be.false;
+  });
+
   describe('requests', () => {
     // Records the requests announced on the client events, and the events they
     // dispatch with the state each event comes with.

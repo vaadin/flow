@@ -111,6 +111,8 @@ public @interface JavaScript {
 
     /**
      * The kind of {@code <script>} tag to render for the dependency.
+     * 
+     * @since 25.4
      */
     enum Type {
         /**

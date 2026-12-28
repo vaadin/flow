@@ -25,7 +25,12 @@ import com.vaadin.flow.signals.SignalEnvironment;
  * {@link #confirm(List)} using the default effect dispatcher from
  * {@link SignalEnvironment}. This makes the behavior consistent with clustered
  * implementations where confirmation happens asynchronously.
- * 
+ * <p>
+ * Changes applied while waiting for a confirmation are submitted from the
+ * thread that runs that confirmation. The effect dispatcher is then looked up
+ * on that thread, so if no signal environment is active there, the next batch
+ * is confirmed right away on the same thread.
+ *
  * @since 25.1
  */
 public class LocalAsynchronousSignalTree extends AsynchronousSignalTree {

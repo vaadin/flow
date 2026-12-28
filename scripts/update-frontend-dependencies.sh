@@ -1,7 +1,11 @@
 #!/bin/bash
 
+# Usage: update-frontend-dependencies.sh [flow-checkout]
+# The checkout defaults to the one this script is in. Passing it lets the
+# frontend update workflow run this copy of the script on every branch.
 scriptDir=$(dirname $0)
-depsFolder=$scriptDir/../flow-server/src/main/resources/com/vaadin/flow/server/frontend/dependencies
+repoDir=${1:-$scriptDir/..}
+depsFolder=$repoDir/flow-server/src/main/resources/com/vaadin/flow/server/frontend/dependencies
 
 ncuVersion=22.2.3
 # Skip versions younger than this. Must be at least the minimum frontend
@@ -11,7 +15,7 @@ ncuVersion=22.2.3
 cooldown=1
 
 # Get current git branch
-currentBranch=$(git rev-parse --abbrev-ref HEAD)
+currentBranch=$(git -C "$repoDir" rev-parse --abbrev-ref HEAD)
 
 # Determine update strategy based on branch
 if [ "$currentBranch" = "main" ]; then
@@ -22,10 +26,11 @@ fi
 
 # Packages to never auto-update on this branch (space separated patterns).
 # @vaadin/common-frontend releases newer than 0.0.19 are not compatible with
-# Vaadin 24, so it must never be auto-updated on the 24.x maintenance branches.
+# Vaadin 23 and 24, so it must never be auto-updated on the 23.x and 24.x
+# maintenance branches.
 reject=""
 case "$currentBranch" in
-  24.*) reject="@vaadin/common-frontend" ;;
+  23.*|24.*) reject="@vaadin/common-frontend" ;;
 esac
 
 # Packages capped at minor on every branch. They are excluded from the main

@@ -215,10 +215,10 @@ public abstract class AbstractRouteRegistry implements RouteRegistry {
     public List<RouteData> getRegisteredAccessibleMenuRoutes(
             VaadinRequest vaadinRequest,
             Collection<BeforeEnterListener> accessControls) {
-        if (vaadinRequest == null) {
-            return Collections.emptyList();
-        }
-        final VaadinService vaadinService = vaadinRequest.getService();
+        // UI.access tasks and background threads have no current request
+        final VaadinService vaadinService = vaadinRequest != null
+                ? vaadinRequest.getService()
+                : VaadinService.getCurrent();
         if (vaadinService == null) {
             return Collections.emptyList();
         }

@@ -25,9 +25,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockServletContext;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -51,32 +56,73 @@ class VaadinMVCWebAppInitializerTest {
         }
     };
 
-    @Test
-    void rootMapping_dispatcherSupportsAsync_vaadinServletLoadedOnStartup()
-            throws ServletException {
-        new TestInitializer().onStartup(servletContext);
+    private String property;
 
-        verify(registrations.get("dispatcher")).setAsyncSupported(true);
-        ServletRegistration.Dynamic vaadin = registrations.get("springServlet");
-        verify(vaadin).setAsyncSupported(true);
-        verify(vaadin).setLoadOnStartup(1);
-    }
-
-    @Test
-    void rootMappingWithAsyncDisabled_dispatcherDoesNotSupportAsync()
-            throws ServletException {
-        servletContext.setInitParameter("vaadin.asyncSupported", "false");
-
-        new TestInitializer().onStartup(servletContext);
-
-        verify(registrations.get("dispatcher")).setAsyncSupported(false);
-        verify(registrations.get("springServlet")).setAsyncSupported(false);
-    }
-
-    private static class TestInitializer extends VaadinMVCWebAppInitializer {
-        @Override
-        protected Collection<Class<?>> getConfigurationClasses() {
-            return List.of();
+    @AfterEach
+    void clearProperty() {
+        if (property != null) {
+            System.clearProperty(property);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = { "NULL, NULL, 1", "vaadin.loadOnStartup, TRUE, 1",
+            "vaadin.loadOnStartup, false, -1",
+            "vaadin.load-on-startup, false, -1",
+            "vaadin.loadOnStartup, '', 1" }, nullValues = "NULL")
+    void onStartup_loadOnStartupProperty_appliedToVaadinServlet(String property,
+            String value, int expected) throws ServletException {
+        setProperty(property, value);
+
+        startUp();
+
+        verify(registrations.get("springServlet")).setLoadOnStartup(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = { "NULL, NULL, true", "vaadin.asyncSupported, on, true",
+            "vaadin.async-supported, '', true",
+            "vaadin.async-supported, false, false" }, nullValues = "NULL")
+    void onStartup_asyncSupportedProperty_appliedToVaadinAndDispatcherServlets(
+            String property, String value, boolean expected)
+            throws ServletException {
+        setProperty(property, value);
+
+        startUp();
+
+        verify(registrations.get("springServlet")).setAsyncSupported(expected);
+        // With root mapping, the Vaadin servlet runs within the dispatch of
+        // the Spring MVC dispatcher servlet
+        verify(registrations.get("dispatcher")).setAsyncSupported(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "vaadin.load-on-startup",
+            "vaadin.asyncSupported" })
+    void onStartup_invalidBooleanProperty_exceptionNamesPropertyAndValue(
+            String property) {
+        setProperty(property, "maybe");
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, this::startUp);
+        assertEquals("Invalid value 'maybe' for the property '" + property
+                + "', expected a boolean value such as 'true' or 'false'",
+                exception.getMessage());
+    }
+
+    private void setProperty(String property, String value) {
+        this.property = property;
+        if (property != null) {
+            System.setProperty(property, value);
+        }
+    }
+
+    private void startUp() throws ServletException {
+        new VaadinMVCWebAppInitializer() {
+            @Override
+            protected Collection<Class<?>> getConfigurationClasses() {
+                return List.of();
+            }
+        }.onStartup(servletContext);
     }
 }

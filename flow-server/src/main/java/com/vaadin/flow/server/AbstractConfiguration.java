@@ -276,12 +276,23 @@ public interface AbstractConfiguration extends Serializable {
             return path.toAbsolutePath().toFile();
         } else {
             throw new IllegalStateException(String.format(
-                    "Failed to determine project directory for dev mode. "
-                            + "Directory '%s' does not look like a Maven or "
-                            + "Gradle project. Ensure that you have run the "
-                            + "prepare-frontend Maven goal, which generates "
-                            + "'flow-build-info.json', prior to deploying your "
-                            + "application",
+                    """
+                            Failed to determine project directory for dev mode. Directory '%s' does not look like a Maven or Gradle project.
+
+                            If you run a packaged application, such as a WAR or an executable JAR,
+                            it was packaged without the Vaadin production build.
+                            Without that build, Vaadin runs in development mode.
+
+                            To run the production build when packaging:
+
+                            Maven: add the 'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'
+                            Gradle: apply the 'com.vaadin' plugin and build with '-Pvaadin.productionMode=true'
+
+                            See https://vaadin.com/docs/latest/flow/production/production-build for more details.
+
+                            If you want development mode, run the application from its project instead,
+                            for example from the IDE or with 'mvn spring-boot:run', 'mvn jetty:run' or 'gradle bootRun'.
+                            """,
                     path.toString()));
         }
     }
