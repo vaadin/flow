@@ -17,25 +17,35 @@ package com.vaadin.flow.quarkus.it;
 
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.server.VaadinService;
 
 /**
- * Shows the heartbeat interval of the deployment configuration, which
- * {@code RuntimeConfigurationIT} sets with a system property when the
- * application starts.
+ * Shows the heartbeat interval and the Content Security Policy mode of the
+ * deployment configuration, which {@code RuntimeConfigurationIT} sets with
+ * system properties when the application starts.
  */
 @Route("runtime-configuration")
 public class RuntimeConfigurationView extends Div {
 
     public static final String HEARTBEAT_INTERVAL_ID = "runtime-heartbeat-interval";
 
+    public static final String CONTENT_SECURITY_POLICY_MODE_ID = "runtime-content-security-policy-mode";
+
     public RuntimeConfigurationView() {
+        DeploymentConfiguration configuration = VaadinService.getCurrent()
+                .getDeploymentConfiguration();
         Span heartbeatInterval = new Span(
-                String.valueOf(VaadinService.getCurrent()
-                        .getDeploymentConfiguration().getHeartbeatInterval()));
+                String.valueOf(configuration.getHeartbeatInterval()));
         heartbeatInterval.setId(HEARTBEAT_INTERVAL_ID);
         add(new Div(new Span("Heartbeat interval (vaadin.heartbeatInterval): "),
                 heartbeatInterval));
+        Span contentSecurityPolicyMode = new Span(
+                configuration.getContentSecurityPolicyMode().name());
+        contentSecurityPolicyMode.setId(CONTENT_SECURITY_POLICY_MODE_ID);
+        add(new Div(new Span(
+                "Content Security Policy mode (vaadin.contentSecurityPolicyOverride): "),
+                contentSecurityPolicyMode));
     }
 }

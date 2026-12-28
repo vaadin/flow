@@ -68,9 +68,17 @@ import com.vaadin.flow.dom.Element;
  * <code>./</code>, such as <code>import('./my-addon/editor.js')</code>, as it
  * resolves {@link JsDefinitionImport#from()}. The path names a file in the
  * frontend folder of the project or in <code>META-INF/frontend</code> of a jar.
- * The build fails when no such file is found. Any other path is left as it is
- * written. The build does not recognize regular expression literals, so a quote
- * or <code>//</code> inside one can hide an import that follows it.
+ * The build fails when no such file is found. The build does not rewrite any
+ * other path. Such a path still needs the bundle unless the browser loads it by
+ * itself, as described for {@link JsDefinition}. The build does not recognize
+ * regular expression literals, so a quote or <code>//</code> inside one can
+ * hide an import that follows it.
+ * <p>
+ * When the bundle lacks the JavaScript of a method, it may be sent to the
+ * browser as a string instead, as described for {@link JsDefinition}. The
+ * browser then runs the expression as it is written. Set
+ * {@link #requiresBundle()} for an expression that the build has to process,
+ * such as one that reads a constant that the build replaces.
  *
  * @see Element#executeJs(Class)
  * @see JsSnippets#of(Class)
@@ -87,4 +95,33 @@ public @interface JsExpression {
      * @return the expression
      */
     String value();
+
+    /**
+     * Whether the expression only works as the build writes it into the bundle,
+     * so that it is never sent to the browser as a string. Set it for an
+     * expression that the build has to process, such as one that reads a global
+     * constant that the Vite configuration replaces with <code>define</code>.
+     * The browser does not know such a constant.
+     * <p>
+     * It applies to the whole definition, not only to the method, since the
+     * server decides per definition whether its calls can be sent as strings.
+     * So when one method sets it, every method of the interface needs the
+     * bundle, and so does every method of an interface that extends it.
+     * <p>
+     * An interface annotated with {@link JsStringFallback} can not set it, also
+     * not on an inherited method: the build fails for such an interface. On an
+     * interface that extends {@link JsModuleInvokers}, it has no effect, as
+     * every call of such an interface needs the bundle. An
+     * {@link com.vaadin.flow.component.EventData} value or a
+     * {@link com.vaadin.flow.component.DomEvent#filter()} can not be marked.
+     * <p>
+     * The attribute is not needed for <code>import.meta</code> or for a dynamic
+     * <code>import()</code> that the browser can not load by itself, as
+     * described for {@link JsDefinition}. The build finds these, and then only
+     * that method needs the bundle.
+     *
+     * @return <code>true</code> if the expression always runs from the bundle,
+     *         <code>false</code> by default
+     */
+    boolean requiresBundle() default false;
 }

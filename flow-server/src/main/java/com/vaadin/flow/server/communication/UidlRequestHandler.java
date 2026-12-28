@@ -340,7 +340,9 @@ public class UidlRequestHandler extends SynchronizedRequestHandler
                             new JavaScriptInvocation(correction,
                                     correction.getExpression(),
                                     correction.parametersFor(null)))),
-                    constantPool).get(0);
+                    constantPool,
+                    ui.getSession().getService().getDeploymentConfiguration())
+                    .get(0);
             // The writer has already added the constants of this response, so
             // add the one the correction needs unless the client already has it
             if (constantPool.hasNewConstants()) {

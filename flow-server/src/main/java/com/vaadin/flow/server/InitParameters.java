@@ -25,7 +25,8 @@ import com.vaadin.flow.component.UI;
  *
  * <p>
  * Note: do not add other constants than String constants representing init
- * parameters here.
+ * parameters here. Properties that only the build tools read go to
+ * {@link BuildTimeProperties}.
  *
  * @author Vaadin Ltd
  * @since 4.0
@@ -55,15 +56,43 @@ public class InitParameters implements Serializable {
     public static final String SERVLET_PARAMETER_SYNC_ID_CHECK = "syncIdCheck";
     public static final String SERVLET_PARAMETER_SEND_URLS_AS_PARAMETERS = "sendUrlsAsParameters";
     /**
-     * Configuration parameter name for the Content Security Policy mode of the
+     * Name of the build setting for the Content Security Policy mode of the
      * application. The permitted values are {@code off} (the default),
      * {@code warn} and {@code strict}, see {@link ContentSecurityPolicyMode}.
-     * Values are case-insensitive; any other value fails the deployment
-     * configuration with an {@link IllegalArgumentException}.
+     * The production build writes it to the build info file, and the
+     * application runs with it in production mode. Development mode ignores it.
+     * <p>
+     * A value in the runtime configuration is not used. A value that differs
+     * from the build value stops the startup. Without a build value, as in
+     * development mode, a warning is logged.
      *
      * @since 25.4
+     * @deprecated Set the mode with the {@code contentSecurityPolicy} setting
+     *             of the Vaadin Maven or Gradle plugin, or the
+     *             {@code vaadin.build.content-security-policy} property of a
+     *             Quarkus build. Use {@link #CONTENT_SECURITY_POLICY_OVERRIDE}
+     *             to change the mode at runtime.
      */
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String CONTENT_SECURITY_POLICY = "contentSecurityPolicy";
+    /**
+     * Configuration parameter name for changing the Content Security Policy
+     * mode at runtime. The permitted values are {@code off}, {@code warn} and
+     * {@code strict}, see {@link ContentSecurityPolicyMode}. Values are
+     * case-insensitive; any other value fails the deployment configuration with
+     * an {@link IllegalArgumentException}.
+     * <p>
+     * In development mode, it sets the mode, which is {@code off} without it.
+     * In production mode, the application runs with the mode of the build: the
+     * {@code contentSecurityPolicy} setting of the Vaadin Maven or Gradle
+     * plugin, or the {@code vaadin.build.content-security-policy} property of a
+     * Quarkus build. The override can change it only when the application was
+     * built with {@code warn}. Built with {@code off} or {@code strict}, any
+     * other value stops the startup with an {@link IllegalStateException}.
+     * Without a mode in the build info file, the override sets the mode in
+     * production mode too.
+     */
+    public static final String CONTENT_SECURITY_POLICY_OVERRIDE = "contentSecurityPolicyOverride";
     /**
      * Configuration parameter name for the value of the {@code X-Frame-Options}
      * HTTP response header sent with the application page. The header lets the
@@ -111,6 +140,12 @@ public class InitParameters implements Serializable {
      * @since 25.2.2
      */
     public static final String SERVLET_PARAMETER_MAX_REQUEST_BODY_SIZE = "maxRequestBodySize";
+    /**
+     * Configuration name for the JavaScript module bundle.
+     *
+     * @deprecated not read anywhere; it will be removed
+     */
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String SERVLET_PARAMETER_JSBUNDLE = "module.bundle";
     public static final String SERVLET_PARAMETER_POLYFILLS = "module.polyfills";
     public static final String NODE_VERSION = "node.version";
@@ -127,11 +162,10 @@ public class InitParameters implements Serializable {
     /**
      * Configuration name for the frontend statistics json file to use to
      * determine template contents.
-     * <p>
-     * File needs to be available either for the ClassLoader as a resource, or
-     * as a static web resource. By default it returns the value in
-     * {@link Constants#STATISTICS_JSON_DEFAULT}
+     *
+     * @deprecated not read anywhere; it will be removed
      */
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String SERVLET_PARAMETER_STATISTICS_JSON = "statistics.file.path";
 
     /**
@@ -345,28 +379,39 @@ public class InitParameters implements Serializable {
     /**
      * Configuration name for enabling ci build for npm/pnpm.
      * 
+     * @deprecated this is a build property, not read at runtime; set it in the
+     *             build configuration instead
      * @since 24.1
      */
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String CI_BUILD = "vaadin.ci.build";
 
     /**
      * Configuration name for disabling dev bundle rebuild.
      * 
+     * @deprecated this is a build property, not read at runtime; set it in the
+     *             build configuration instead
      * @since 24.1
      */
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String SKIP_DEV_BUNDLE_REBUILD = "vaadin.skip.dev.bundle";
 
     /**
      * Configuration name for forcing optimized production bundle build.
      * 
+     * @deprecated this is a build property, not read at runtime; set it in the
+     *             build configuration instead
      * @since 24.1
      */
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String FORCE_PRODUCTION_BUILD = "vaadin.force.production.build";
     /**
-     * Configuration name for forcing optimized production bundle build.
+     * Configuration name for compressing the production bundle.
      * 
+     * @deprecated not read anywhere; it will be removed
      * @since 24.3
      */
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String COMPRESS_BUNDLE = "vaadin.compress.bundle";
 
     /**
@@ -374,15 +419,21 @@ public class InitParameters implements Serializable {
      * application when commercial components are used without a valid license
      * key.
      * 
+     * @deprecated this is a build property, not read at runtime; set it in the
+     *             build configuration instead
      * @since 24.9
      */
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String COMMERCIAL_WITH_BANNER = "commercialWithBanner";
 
     /**
      * Configuration name for cleaning or leaving frontend files in build.
      * 
+     * @deprecated this is a build property, not read at runtime; set it in the
+     *             build configuration instead
      * @since 24.4
      */
+    @Deprecated(since = "25.5", forRemoval = true)
     public static final String CLEAN_BUILD_FRONTEND_FILES = "vaadin.clean.build.frontend.files";
 
     /**

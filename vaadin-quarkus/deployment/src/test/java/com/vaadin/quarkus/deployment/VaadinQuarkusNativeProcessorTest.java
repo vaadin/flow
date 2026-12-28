@@ -29,14 +29,17 @@ import java.util.jar.JarOutputStream;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.fasterxml.jackson.annotation.JsonSubTypes;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.NativeImageProxyDefinitionBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.NativeImageResourcePatternsBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
+import io.quarkus.deployment.builditem.nativeimage.ReflectiveHierarchyBuildItem;
 import io.quarkus.paths.PathTree;
 import io.quarkus.undertow.deployment.ServletDeploymentManagerBuildItem;
 import io.undertow.servlet.api.DeploymentManager;
 import org.jboss.jandex.ClassInfo;
+import org.jboss.jandex.DotName;
 import org.jboss.jandex.Index;
 import org.jboss.jandex.Indexer;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +72,8 @@ import com.vaadin.flow.router.HasErrorParameter;
 import com.vaadin.flow.router.HasUrlParameter;
 import com.vaadin.flow.router.NotFoundException;
 import com.vaadin.flow.router.RouterLayout;
+import com.vaadin.flow.server.BuildTimeProperties;
+import com.vaadin.flow.server.InitParameters;
 import com.vaadin.quarkus.VaadinServletStartupRecorder;
 import com.vaadin.quarkus.graal.AtmosphereRecorder;
 
@@ -363,6 +368,58 @@ class VaadinQuarkusNativeProcessorTest {
                         InheritedException.class.getName(),
                         IllegalStateException.class.getName()),
                 Set.copyOf(exceptionTypes.getClassNames()));
+    }
+
+    @Test
+    void testVaadinNativeSupport_registersParameterNameFieldsForReflection() {
+        List<ReflectiveClassBuildItem> reflective = new ArrayList<>();
+
+        processor.vaadinNativeSupport(new CombinedIndexBuildItem(index, index),
+                item -> {
+                }, item -> {
+                }, reflective::add, item -> {
+                });
+
+        // RuntimeParameterNames reads the public constants of both classes
+        // with getFields()
+        for (Class<?> type : List.of(InitParameters.class,
+                BuildTimeProperties.class)) {
+            assertTrue(
+                    reflective.stream()
+                            .filter(ReflectiveClassBuildItem::isFields)
+                            .anyMatch(item -> item.getClassNames()
+                                    .contains(type.getName())),
+                    "The fields of " + type.getSimpleName()
+                            + " should be registered for reflection");
+        }
+    }
+
+    @Test
+    void testVaadinNativeSupport_hierarchySkipsJacksonDatabindTypes()
+            throws IOException {
+        Indexer indexer = new Indexer();
+        indexer.indexClass(JsonPayload.class);
+        indexer.indexClass(TreePayload.class);
+        Index jsonIndex = indexer.complete();
+        List<ReflectiveHierarchyBuildItem> hierarchy = new ArrayList<>();
+
+        processor.vaadinNativeSupport(
+                new CombinedIndexBuildItem(jsonIndex, jsonIndex), item -> {
+                }, item -> {
+                }, item -> {
+                }, hierarchy::add);
+
+        Predicate<DotName> ignored = hierarchy.stream()
+                .filter(item -> item.getType().name()
+                        .equals(DotName.createSimple(TreePayload.class)))
+                .findFirst().orElseThrow().getIgnoreTypePredicate();
+        // Quarkus 3 does not skip the Jackson 3 types by default
+        assertTrue(ignored.test(DotName.createSimple(JsonNode.class)));
+        assertTrue(ignored.test(DotName.createSimple(ObjectNode.class)));
+        // The types Quarkus skips by default stay skipped, and the types of
+        // the application are still walked
+        assertTrue(ignored.test(DotName.createSimple(String.class)));
+        assertFalse(ignored.test(DotName.createSimple(TreePayload.class)));
     }
 
     @Test
@@ -726,6 +783,13 @@ class VaadinQuarkusNativeProcessorTest {
     }
 
     public record RecordDto(String value) {
+    }
+
+    @JsonSubTypes(@JsonSubTypes.Type(TreePayload.class))
+    public interface JsonPayload {
+    }
+
+    public record TreePayload(JsonNode value) implements JsonPayload {
     }
 
     // Non-Component class with ClientCallable (should be filtered out)

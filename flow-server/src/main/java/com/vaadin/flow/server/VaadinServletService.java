@@ -99,23 +99,8 @@ public class VaadinServletService extends VaadinService {
                 handlers.add(handlerManager.get());
             } else if (mode == Mode.DEVELOPMENT_FRONTEND_LIVERELOAD
                     && !getDeploymentConfiguration().isBrowserless()) {
-                getLogger()
-                        .warn("""
-                                'vaadin-dev-server' not found, but dev server is enabled. Add 'com.vaadin:vaadin-dev' dependency
-                                or 'com.vaadin:vaadin-dev-server' for minimal working configuration.
-
-                                Maven:
-                                    <dependency>
-                                        <groupId>com.vaadin</groupId>
-                                        <artifactId>vaadin-dev</artifactId>
-                                    </dependency>
-
-                                Gradle:
-                                    dependencies {
-                                        implementation('com.vaadin:vaadin-dev')
-                                    }
-
-                                """);
+                getLogger().warn(
+                        DevModeHandlerManager.DEV_MODE_NOT_AVAILABLE_MESSAGE);
             }
         }
 

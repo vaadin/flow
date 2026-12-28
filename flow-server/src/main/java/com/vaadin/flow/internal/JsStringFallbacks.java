@@ -507,7 +507,7 @@ public final class JsStringFallbacks {
         return StringUtil.getHash(
                 "stringFallback," + parameterCount
                         + (method.isVarArgs() ? "*" : "") + ":"
-                        + method.getAnnotation(JsExpression.class).value(),
+                        + JsCall.declaredExpression(method),
                 StandardCharsets.UTF_8);
     }
 
