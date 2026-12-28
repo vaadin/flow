@@ -15,9 +15,11 @@
  */
 package com.vaadin.flow.spring.security;
 
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Collections;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -27,7 +29,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.web.servlet.ServletRegistrationBean;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
 import org.springframework.security.authorization.AuthoritiesAuthorizationManager;
@@ -48,13 +50,14 @@ import com.vaadin.flow.router.internal.RouteTarget;
 import com.vaadin.flow.server.HandlerHelper;
 import com.vaadin.flow.server.RouteRegistry;
 import com.vaadin.flow.server.VaadinService;
+import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.auth.AccessCheckDecision;
 import com.vaadin.flow.server.auth.AccessCheckResult;
 import com.vaadin.flow.server.auth.AnonymousAllowed;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import com.vaadin.flow.server.auth.NavigationContext;
-import com.vaadin.flow.spring.SpringServlet;
+import com.vaadin.flow.spring.RootMappedCondition;
 import com.vaadin.flow.spring.VaadinConfigurationProperties;
 
 /**
@@ -74,16 +77,16 @@ public class RequestUtil {
     private ObjectProvider<NavigationAccessControl> accessControl;
 
     @Autowired
-    private VaadinConfigurationProperties configurationProperties;
+    private ObjectProvider<VaadinConfigurationProperties> configurationProperties;
+
+    @Autowired
+    private Environment environment;
 
     @Autowired(required = false)
     private EndpointRequestUtil endpointRequestUtil;
 
     @Autowired(required = false)
     private FileRouterRequestUtil fileRouterRequestUtil;
-
-    @Autowired
-    private ServletRegistrationBean<SpringServlet> springServletRegistration;
 
     private VaadinRolePrefixHolder rolePrefixHolder;
 
@@ -113,7 +116,7 @@ public class RequestUtil {
      *         otherwise
      */
     public boolean isFrameworkInternalRequest(HttpServletRequest request) {
-        String vaadinMapping = configurationProperties.getUrlMapping();
+        String vaadinMapping = getUrlMapping();
         return HandlerHelper.isFrameworkInternalRequest(vaadinMapping, request);
     }
 
@@ -311,15 +314,14 @@ public class RequestUtil {
      */
     public boolean isCustomWebIcon(HttpServletRequest request) {
         if (webIconsRequestMatcher == null) {
-            VaadinServletService vaadinService = springServletRegistration
-                    .getServlet().getService();
+            VaadinServletService vaadinService = getVaadinService(request);
             if (vaadinService != null) {
                 webIconsRequestMatcher = new WebIconsRequestMatcher(
-                        vaadinService, configurationProperties.getUrlMapping());
+                        vaadinService, getUrlMapping());
             } else {
                 getLogger().debug(
                         "WebIconsRequestMatcher cannot be created because VaadinService is not yet available. "
-                                + "This may happen after a hot-reload, and can cause requests for icons to be blocked by Spring Security.");
+                                + "This may happen after a hot-reload, or for a request without a servlet context, and can cause requests for icons to be blocked by Spring Security.");
                 return false;
             }
         }
@@ -341,15 +343,14 @@ public class RequestUtil {
      */
     public boolean isPwaResource(HttpServletRequest request) {
         if (pwaResourcesRequestMatcher == null) {
-            VaadinServletService vaadinService = springServletRegistration
-                    .getServlet().getService();
+            VaadinServletService vaadinService = getVaadinService(request);
             if (vaadinService != null) {
                 pwaResourcesRequestMatcher = new PwaResourcesRequestMatcher(
-                        vaadinService, configurationProperties.getUrlMapping());
+                        vaadinService, getUrlMapping());
             } else {
                 getLogger().debug(
                         "PwaResourcesRequestMatcher cannot be created because VaadinService is not yet available. "
-                                + "This may happen after a hot-reload, and can cause requests for PWA resources to be blocked by Spring Security.");
+                                + "This may happen after a hot-reload, or for a request without a servlet context, and can cause requests for PWA resources to be blocked by Spring Security.");
                 return false;
             }
         }
@@ -431,8 +432,7 @@ public class RequestUtil {
             return false;
         }
 
-        SpringServlet servlet = springServletRegistration.getServlet();
-        VaadinService service = servlet.getService();
+        VaadinService service = getVaadinService(request);
         if (service == null) {
             // The service has not yet been initialized. We cannot know if this
             // is an authenticated route, so better say it is not.
@@ -460,8 +460,7 @@ public class RequestUtil {
             return false;
         }
 
-        SpringServlet servlet = springServletRegistration.getServlet();
-        VaadinService service = servlet.getService();
+        VaadinService service = getVaadinService(request);
         if (service == null) {
             // The service has not yet been initialized. We cannot know if this
             // is an anonymous route, so better say it is not.
@@ -517,7 +516,7 @@ public class RequestUtil {
     }
 
     private String getRequestRoutePath(HttpServletRequest request) {
-        String vaadinMapping = configurationProperties.getUrlMapping();
+        String vaadinMapping = getUrlMapping();
         String requestedPath = HandlerHelper
                 .getRequestPathInsideContext(request);
         return HandlerHelper
@@ -530,13 +529,24 @@ public class RequestUtil {
 
     /**
      * Gets the url mapping for the Vaadin servlet.
+     * <p>
+     * The mapping comes from the {@code vaadin.urlMapping} property. When there
+     * is no {@link VaadinConfigurationProperties} bean, for example without
+     * Spring Boot, it defaults to {@literal "/*"} if the property is not set.
      *
      * @return the url mapping
      * @see VaadinConfigurationProperties#getUrlMapping()
+     * @see RootMappedCondition#getUrlMapping(Environment)
      * @since 25.0
      */
     public String getUrlMapping() {
-        return configurationProperties.getUrlMapping();
+        VaadinConfigurationProperties properties = configurationProperties
+                .getIfAvailable();
+        if (properties != null) {
+            return properties.getUrlMapping();
+        }
+        return Objects.requireNonNullElse(
+                RootMappedCondition.getUrlMapping(environment), "/*");
     }
 
     /**
@@ -552,7 +562,7 @@ public class RequestUtil {
      * @since 24.8
      */
     public String applyUrlMapping(String path) {
-        return applyUrlMapping(configurationProperties.getUrlMapping(), path);
+        return applyUrlMapping(getUrlMapping(), path);
     }
 
     /**
@@ -578,6 +588,23 @@ public class RequestUtil {
             path = path.substring(1);
         }
         return urlMapping + "/" + path;
+    }
+
+    private static VaadinServletService getVaadinService(
+            HttpServletRequest request) {
+        // Requests that Spring Security creates to check a path have no
+        // servlet context when the privilege evaluator has none.
+        ServletContext servletContext = request.getServletContext();
+        if (servletContext == null) {
+            return null;
+        }
+        // Read the servlet context directly: VaadinServletContext locks the
+        // context on every read, and several matchers run for each request.
+        Object servlet = servletContext
+                .getAttribute(VaadinServlet.class.getName());
+        return servlet instanceof VaadinServlet vaadinServlet
+                ? vaadinServlet.getService()
+                : null;
     }
 
     private Logger getLogger() {
