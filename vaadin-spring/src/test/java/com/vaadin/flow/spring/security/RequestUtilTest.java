@@ -17,6 +17,8 @@ package com.vaadin.flow.spring.security;
 
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
+import jakarta.servlet.ServletContext;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 
 import java.util.ArrayList;
@@ -396,6 +398,25 @@ class RequestUtilTest {
         when(vaadinConfigurationProperties.getUrlMapping()).thenReturn("/*");
         MockHttpServletRequest request = createRequest(null);
         request.setServletPath("/");
+        assertFalse(requestUtil.isAnonymousRoute(request));
+        assertFalse(requestUtil.isSecuredFlowRoute(request));
+        assertFalse(requestUtil.isCustomWebIcon(request));
+        assertFalse(requestUtil.isPwaResource(request));
+    }
+
+    @Test
+    void testRouteRequest_noServletContext_notMatched() {
+        when(vaadinConfigurationProperties.getUrlMapping()).thenReturn("/*");
+        setupMockServlet();
+        MockHttpServletRequest mockRequest = createRequest(null);
+        mockRequest.setServletPath("/");
+        HttpServletRequest request = new HttpServletRequestWrapper(
+                mockRequest) {
+            @Override
+            public ServletContext getServletContext() {
+                return null;
+            }
+        };
         assertFalse(requestUtil.isAnonymousRoute(request));
         assertFalse(requestUtil.isSecuredFlowRoute(request));
         assertFalse(requestUtil.isCustomWebIcon(request));

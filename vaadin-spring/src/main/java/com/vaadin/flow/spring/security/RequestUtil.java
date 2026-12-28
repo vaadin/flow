@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.spring.security;
 
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Collections;
@@ -591,9 +592,15 @@ public class RequestUtil {
 
     private static VaadinServletService getVaadinService(
             HttpServletRequest request) {
+        // Requests that Spring Security creates to check a path have no
+        // servlet context when the privilege evaluator has none.
+        ServletContext servletContext = request.getServletContext();
+        if (servletContext == null) {
+            return null;
+        }
         // Read the servlet context directly: VaadinServletContext locks the
         // context on every read, and several matchers run for each request.
-        Object servlet = request.getServletContext()
+        Object servlet = servletContext
                 .getAttribute(VaadinServlet.class.getName());
         return servlet instanceof VaadinServlet vaadinServlet
                 ? vaadinServlet.getService()
