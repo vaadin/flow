@@ -155,6 +155,7 @@ public class UIInternals implements Serializable {
         // objects that server code put into it
         private transient List<Object> parameters = new ArrayList<>();
         private final @Nullable JsCall jsCall;
+        private final @Nullable JsFunction context;
 
         /**
          * Creates a new invocation.
@@ -166,7 +167,7 @@ public class UIInternals implements Serializable {
          * @since 25.0
          */
         public JavaScriptInvocation(String expression, Object... parameters) {
-            this(expression, parameters, (JsCall) null);
+            this(expression, parameters, (JsCall) null, null);
         }
 
         /**
@@ -187,11 +188,39 @@ public class UIInternals implements Serializable {
         public JavaScriptInvocation(JsCall jsCall, String expression,
                 Object... parameters) {
             this(expression, parameters,
-                    Objects.requireNonNull(jsCall, "jsCall"));
+                    Objects.requireNonNull(jsCall, "jsCall"), null);
+        }
+
+        /**
+         * Creates a new invocation for the given call that runs on the object
+         * the given function resolves in the browser rather than on the element
+         * among the parameters. The function is called with that element, or
+         * <code>null</code> when there is none, right before the call runs.
+         *
+         * @param jsCall
+         *            the call that this invocation performs, not
+         *            <code>null</code>
+         * @param context
+         *            the function that resolves the object to run the call on,
+         *            not <code>null</code>
+         * @param expression
+         *            the expression to invoke
+         * @param parameters
+         *            a list of parameters to use when invoking the script,
+         *            ending in the element to resolve the object from, which is
+         *            <code>null</code> when there is none
+         * @throws IllegalArgumentException
+         *             if there are no parameters
+         */
+        public JavaScriptInvocation(JsCall jsCall, JsFunction context,
+                String expression, Object... parameters) {
+            this(expression, requireElementParameter(parameters),
+                    Objects.requireNonNull(jsCall, "jsCall"),
+                    Objects.requireNonNull(context, "context"));
         }
 
         private JavaScriptInvocation(String expression, Object[] parameters,
-                @Nullable JsCall jsCall) {
+                @Nullable JsCall jsCall, @Nullable JsFunction context) {
             /*
              * To ensure attached elements are actually attached, the parameters
              * won't be serialized until the phase the UIDL message is created.
@@ -199,14 +228,31 @@ public class UIInternals implements Serializable {
              * that can't be serialized, we do a dry run at this point.
              */
             for (Object argument : parameters) {
-                // Throws IAE for unsupported types
-                JacksonCodec.encodeWithTypeInfo(argument);
-                JsDefinitionProxy.requireSnippetsBundled(argument);
+                checkParameter(argument);
+            }
+            if (context != null) {
+                // Sent as a parameter too, so it is checked like one
+                checkParameter(context);
             }
 
             this.expression = expression;
             Collections.addAll(this.parameters, parameters);
             this.jsCall = jsCall;
+            this.context = context;
+        }
+
+        private static void checkParameter(@Nullable Object parameter) {
+            // Throws IAE for unsupported types
+            JacksonCodec.encodeWithTypeInfo(parameter);
+            JsDefinitionProxy.requireSnippetsBundled(parameter);
+        }
+
+        private static Object[] requireElementParameter(Object[] parameters) {
+            if (parameters.length == 0) {
+                throw new IllegalArgumentException(
+                        "The last parameter must be the element to resolve the object from, or null");
+            }
+            return parameters;
         }
 
         /**
@@ -239,6 +285,19 @@ public class UIInternals implements Serializable {
          */
         public @Nullable JsCall getJsCall() {
             return jsCall;
+        }
+
+        /**
+         * Gets the function that resolves the object the call of this
+         * invocation runs on in the browser. The client calls it with the
+         * element among the parameters, or <code>null</code> when there is
+         * none, and runs the call on what it returns.
+         *
+         * @return the function, or <code>null</code> if the call runs on the
+         *         element among the parameters
+         */
+        public @Nullable JsFunction getContext() {
+            return context;
         }
 
         /*
