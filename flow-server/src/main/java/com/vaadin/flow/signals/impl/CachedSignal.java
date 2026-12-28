@@ -482,7 +482,7 @@ public class CachedSignal<T extends @Nullable Object>
      * dependency, and a later change of the state can fix it. Without a state,
      * the first computation read no signal, and there is nothing to depend on.
      * 
-     * @since 25.5
+     * @since 25.4.1
      */
     @Override
     protected boolean dependsOnFailedRead(Transaction transaction) {

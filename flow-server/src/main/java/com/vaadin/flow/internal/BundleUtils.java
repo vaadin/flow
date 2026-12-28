@@ -291,6 +291,7 @@ public final class BundleUtils {
      *             with the mode {@link ContentSecurityPolicyMode#WARN WARN} or
      *             {@link ContentSecurityPolicyMode#STRICT STRICT}, if the
      *             bundle lacks a function that the class declares
+     * @since 25.5
      */
     public static void verifyJsFunctionsBundled(Class<?> declaringType,
             Supplier<Collection<String>> functionIds,
@@ -434,6 +435,7 @@ public final class BundleUtils {
      * @return <code>true</code> if the stats of the bundle list the functions
      *         it registers and the function is not among them,
      *         <code>false</code> otherwise
+     * @since 25.5
      */
     public static boolean lacksJsFunction(String functionId,
             AbstractConfiguration configuration) {

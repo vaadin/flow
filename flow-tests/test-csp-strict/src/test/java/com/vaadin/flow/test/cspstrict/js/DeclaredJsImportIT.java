@@ -46,6 +46,17 @@ public class DeclaredJsImportIT extends AbstractCspStrictIT {
     }
 
     @BrowserTest
+    public void snippet_callsTheExportOfTheModuleLoadedWithTheView() {
+        open();
+
+        $(NativeButtonElement.class).id("run-snippet").click();
+
+        waitUntil(ExpectedConditions.textToBe(By.id("snippet-status"),
+                "IMPORTED BY SNIPPET"));
+        assertNoCspViolations();
+    }
+
+    @BrowserTest
     public void moduleDefinition_callsTheExportsOfTheModuleLoadedWithTheView() {
         open();
 

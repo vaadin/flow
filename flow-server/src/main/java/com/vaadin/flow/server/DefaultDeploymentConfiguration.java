@@ -467,12 +467,8 @@ public class DefaultDeploymentConfiguration
     }
 
     private void checkContentSecurityPolicyMode() {
-        contentSecurityPolicyMode = getApplicationOrSystemProperty(
-                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE,
-                ContentSecurityPolicyMode.OFF,
-                value -> parseEnum(ContentSecurityPolicyMode.class,
-                        InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE,
-                        value));
+        contentSecurityPolicyMode = BuildTimeProperties
+                .getContentSecurityPolicyMode(this);
     }
 
     /**
@@ -490,7 +486,7 @@ public class DefaultDeploymentConfiguration
      * @throws IllegalArgumentException
      *             if no constant of the enum matches the value
      */
-    private static <E extends Enum<E>> E parseEnum(Class<E> enumType,
+    static <E extends Enum<E>> E parseEnum(Class<E> enumType,
             String propertyName, String value) {
         E[] constants = enumType.getEnumConstants();
         return Arrays.stream(constants)

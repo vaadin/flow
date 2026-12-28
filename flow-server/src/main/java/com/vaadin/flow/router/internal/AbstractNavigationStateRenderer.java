@@ -1086,6 +1086,15 @@ public abstract class AbstractNavigationStateRenderer
             return;
         }
 
+        // The chain is taken from the UI it is attached to, also when a layout
+        // keeps the route target detached
+        maybePrevUI
+                .or(() -> root.getElement().getComponent()
+                        .flatMap(Component::getUI))
+                .filter(chainUI -> !chainUI.equals(ui))
+                .ifPresent(chainUI -> ui.getInternals()
+                        .setPreservedChainSourceUIId(chainUI.getUIId()));
+
         // Remove the top-level component from the tree
         root.getElement().removeFromTree(false);
 

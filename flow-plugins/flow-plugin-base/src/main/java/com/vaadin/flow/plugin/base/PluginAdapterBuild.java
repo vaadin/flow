@@ -18,6 +18,8 @@ package com.vaadin.flow.plugin.base;
 import java.io.File;
 import java.util.function.Consumer;
 
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+
 /**
  * Gives access to plugin-specific implementations and configurations.
  *
@@ -88,6 +90,24 @@ public interface PluginAdapterBuild extends PluginAdapterBase {
      * @return {@code true} to force the production build
      */
     boolean forceProductionBuild();
+
+    /**
+     * Gets the Content Security Policy mode that the production build is for.
+     * The build writes it to the build info file, and the application runs with
+     * it in production mode.
+     * <p>
+     * With {@link ContentSecurityPolicyMode#OFF OFF}, JavaScript that the
+     * server can send to the browser as a string, such as the functions of a
+     * {@code @JsDefinition} interface, is no reason to build a production
+     * bundle. With another mode, the bundle has all JavaScript that the
+     * application uses.
+     *
+     * @return the Content Security Policy mode,
+     *         {@link ContentSecurityPolicyMode#OFF OFF} by default
+     */
+    default ContentSecurityPolicyMode contentSecurityPolicy() {
+        return ContentSecurityPolicyMode.OFF;
+    }
 
     /**
      * Setting this to {@code false} will skip compression of the bundle.

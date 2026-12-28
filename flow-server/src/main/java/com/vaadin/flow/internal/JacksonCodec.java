@@ -637,6 +637,7 @@ public class JacksonCodec {
      * @param arguments
      *            the arguments of the call, not <code>null</code>
      * @return a serializable copy of the arguments
+     * @since 25.5
      */
     public static List<@Nullable Object> toSerializableArguments(
             List<? extends @Nullable Object> arguments) {
@@ -657,6 +658,7 @@ public class JacksonCodec {
      * @param arguments
      *            the arguments as read, not <code>null</code>
      * @return the arguments of the call
+     * @since 25.5
      */
     public static List<@Nullable Object> fromSerializableArguments(
             List<? extends @Nullable Object> arguments) {

@@ -174,6 +174,10 @@ public class FlowPlugin : Plugin<Project> {
             // The service is looked up by @ServiceReference on the task.
             if (config.productionMode.get()) {
                 val buildAdapter = GradlePluginAdapter(buildFrontendTask, config, false)
+                val cachedBuildInfoFile = java.io.File(
+                    config.projectBuildDir.get(),
+                    VaadinBuildFrontendTask.CACHED_BUILD_INFO_FILE
+                )
                 val tokenService = project.gradle.sharedServices.registerIfAbsent(
                     "vaadinBuildFrontendToken",
                     BuildFrontendTokenService::class.java
@@ -182,15 +186,27 @@ public class FlowPlugin : Plugin<Project> {
                         BuildFrontendUtil.getTokenFile(buildAdapter).absolutePath
                     )
                     it.parameters.getCachedTokenFilePath().set(
-                        java.io.File(config.projectBuildDir.get(),
-                            VaadinBuildFrontendTask.CACHED_BUILD_INFO_FILE).absolutePath
+                        cachedBuildInfoFile.absolutePath
                     )
                 }
+                // The token is restored only in doFirst, after Gradle has
+                // fingerprinted the archive inputs, so its content is declared
+                // as an input here. Otherwise a change that only affects the
+                // build info leaves the archive UP-TO-DATE, or restores an
+                // older one FROM-CACHE. A value input, not a file input, so
+                // archives that don't package the bundle (e.g. sourcesJar)
+                // need no dependency on vaadinBuildFrontend.
+                val buildInfoContent = project.providers
+                    .fileContents(project.layout.projectDirectory.file(
+                        cachedBuildInfoFile.absolutePath))
+                    .asText
+                    .orElse("")
                 // Ensure close() fires after vaadinBuildFrontend and
                 // all Jar/War packaging tasks have completed.
                 buildFrontendTask.usesService(tokenService)
                 project.tasks.withType(Jar::class.java) { task: Jar ->
                     task.usesService(tokenService)
+                    task.inputs.property("vaadinBuildInfo", buildInfoContent)
                     // Restore the production token before packaging in
                     // case it was deleted by a previous build's cleanup.
                     // Capture the service provider rather than the Project so

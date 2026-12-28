@@ -560,9 +560,9 @@ class DeploymentConfigurationFactoryTest {
         allParamsList.removeIf(paramString -> paramString
                 .equals(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE));
         // Stops the startup when set at runtime
-        allParamsList.remove(InitParameters.CONTENT_SECURITY_POLICY);
-        when(config.getConfigParameter(InitParameters.CONTENT_SECURITY_POLICY))
-                .thenReturn(null);
+        allParamsList.remove(BuildTimeProperties.CONTENT_SECURITY_POLICY);
+        when(config.getConfigParameter(
+                BuildTimeProperties.CONTENT_SECURITY_POLICY)).thenReturn(null);
         when(config.getConfigParameterNames())
                 .thenReturn(Collections.enumeration(allParamsList));
 
@@ -577,7 +577,7 @@ class DeploymentConfigurationFactoryTest {
         for (int i = 0; i < initParamFields.length; i++) {
             String paramName = (String) initParamFields[i].get(null);
             mockTokenJsonString += "'" + paramName + "': ";
-            if (paramName.equals(InitParameters.CONTENT_SECURITY_POLICY)) {
+            if (paramName.equals(BuildTimeProperties.CONTENT_SECURITY_POLICY)) {
                 // Not set in the servlet config, see above
                 continue;
             }

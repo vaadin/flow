@@ -1447,9 +1447,13 @@ class BundleValidationTest {
                 // Unless the policy mode keeps strings from being sent
                 Arguments.of(dev, BundledJs.class, false, true),
                 Arguments.of(dev, SnippetJs.class, false, true),
-                // A production build ignores the setting
+                // A production build too, by the mode of the build
                 Arguments.of(Mode.PRODUCTION_PRECOMPILED_BUNDLE,
-                        BundledJs.class, true, true),
+                        BundledJs.class, true, false),
+                Arguments.of(Mode.PRODUCTION_PRECOMPILED_BUNDLE,
+                        BundledJs.class, false, true),
+                Arguments.of(Mode.PRODUCTION_PRECOMPILED_BUNDLE,
+                        ImportingAppModuleJs.class, true, true),
                 // Imports a module that only the build resolves
                 Arguments.of(dev, ImportingAppModuleJs.class, true, true),
                 Arguments.of(dev, ModuleInvokersJs.class, true, true),
@@ -1464,9 +1468,9 @@ class BundleValidationTest {
 
     @ParameterizedTest
     @MethodSource("unbundledDefinitions")
-    void definitionMissingFromBundle_rebuiltUnlessItCanRunAsStringInDevelopmentMode(
-            Mode mode, Class<?> definition, boolean policyOff,
-            boolean expectedNeedsBuild) throws IOException {
+    void definitionMissingFromBundle_rebuiltUnlessItCanRunAsString(Mode mode,
+            Class<?> definition, boolean policyOff, boolean expectedNeedsBuild)
+            throws IOException {
         setupMode(mode);
         options.withUnbundledJsDefinitionsAllowed(policyOff);
         createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
