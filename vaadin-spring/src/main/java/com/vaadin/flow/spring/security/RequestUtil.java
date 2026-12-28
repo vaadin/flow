@@ -321,7 +321,7 @@ public class RequestUtil {
             } else {
                 getLogger().debug(
                         "WebIconsRequestMatcher cannot be created because VaadinService is not yet available. "
-                                + "This may happen after a hot-reload, and can cause requests for icons to be blocked by Spring Security.");
+                                + "This may happen after a hot-reload, or for a request without a servlet context, and can cause requests for icons to be blocked by Spring Security.");
                 return false;
             }
         }
@@ -350,7 +350,7 @@ public class RequestUtil {
             } else {
                 getLogger().debug(
                         "PwaResourcesRequestMatcher cannot be created because VaadinService is not yet available. "
-                                + "This may happen after a hot-reload, and can cause requests for PWA resources to be blocked by Spring Security.");
+                                + "This may happen after a hot-reload, or for a request without a servlet context, and can cause requests for PWA resources to be blocked by Spring Security.");
                 return false;
             }
         }

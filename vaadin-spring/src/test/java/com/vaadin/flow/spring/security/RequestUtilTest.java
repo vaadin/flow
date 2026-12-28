@@ -407,7 +407,7 @@ class RequestUtilTest {
     @Test
     void testRouteRequest_noServletContext_notMatched() {
         when(vaadinConfigurationProperties.getUrlMapping()).thenReturn("/*");
-        setupMockServlet();
+        addRoute(setupMockServlet(), PublicRootView.class);
         MockHttpServletRequest mockRequest = createRequest(null);
         mockRequest.setServletPath("/");
         HttpServletRequest request = new HttpServletRequestWrapper(
