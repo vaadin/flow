@@ -2296,9 +2296,9 @@ public class Element extends Node<Element> {
      * Java calls, like any other call of the element.
      * <p>
      * Initializers of the same element run in the order they were added, with
-     * one exception. An initializer added in the round trip in which the
-     * element is detached runs before the element's other initializers after
-     * the next attach.
+     * one exception. An initializer added while the element is attached, in the
+     * round trip in which the element is then detached, runs before the
+     * element's other initializers after the next attach.
      * <p>
      * The return value is read synchronously. The expression must return a
      * function, {@code null}, or {@code undefined} (the latter being the

@@ -1104,6 +1104,20 @@ public class UIInternals implements Serializable {
     }
 
     /**
+     * Gets the pending invocations like
+     * {@link #getPendingJavaScriptInvocations()}, but without applying their
+     * {@link InvocationOrder}, for checks that don't depend on the order.
+     *
+     * @return the pending invocations in the order they were added, never
+     *         <code>null</code>
+     */
+    private Stream<PendingJavaScriptInvocation> getUnorderedPendingJavaScriptInvocations() {
+        session.checkHasLock();
+        return pendingJsInvocations.stream()
+                .filter(invocation -> !invocation.isCanceled());
+    }
+
+    /**
      * Applies the {@link InvocationOrder} of the given invocations, which are
      * in the order they were added. An {@link InvocationOrder#OWNER_FIRST}
      * invocation goes just before the first {@link InvocationOrder#IN_ORDER}
@@ -1156,7 +1170,7 @@ public class UIInternals implements Serializable {
      * @since 24.4
      */
     public boolean containsPendingJavascript(String containsFilter) {
-        return getPendingJavaScriptInvocations().anyMatch(js -> js
+        return getUnorderedPendingJavaScriptInvocations().anyMatch(js -> js
                 .getInvocation().getExpression().contains(containsFilter));
     }
 
@@ -1181,7 +1195,7 @@ public class UIInternals implements Serializable {
      */
     public boolean containsPendingJsCall(Class<?> definitionType,
             String methodName) {
-        return getPendingJavaScriptInvocations()
+        return getUnorderedPendingJavaScriptInvocations()
                 .map(js -> js.getInvocation().getJsCall())
                 .anyMatch(call -> call != null
                         && call.definitionType() == definitionType
@@ -2006,8 +2020,9 @@ public class UIInternals implements Serializable {
      *         <code>false</code> otherwise
      */
     public boolean isDirty() {
-        return getStateTree().isDirty() || getPendingJavaScriptInvocations()
-                .anyMatch(invocation -> invocation.getOwner().isVisible());
+        return getStateTree().isDirty()
+                || getUnorderedPendingJavaScriptInvocations().anyMatch(
+                        invocation -> invocation.getOwner().isVisible());
     }
 
     /**

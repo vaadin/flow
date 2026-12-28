@@ -3112,6 +3112,42 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
+    void addJsInitializer_addedThenDetachedInSameRoundTrip_runsBeforeOlderInitializersAfterReattach() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("older"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        ui.getInternals().dumpPendingJavaScriptInvocations();
+        ui.getInternals().getStateTree().collectChanges(c -> {
+        });
+
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("addedBeforeDetach"));
+        ui.getElement().removeAllChildren();
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertTrue(
+                ui.getInternals().dumpPendingJavaScriptInvocations().isEmpty());
+        ui.getInternals().getStateTree().collectChanges(c -> {
+        });
+
+        ui.getElement().appendChild(element);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<Object> initializers = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().stream()
+                .map(pending -> pending.getInvocation().getParameters().get(1))
+                .toList();
+        assertEquals(List.of(
+                JsSnippets.of(InitializerSnippetsJs.class)
+                        .toggleClass("addedBeforeDetach"),
+                JsSnippets.of(InitializerSnippetsJs.class)
+                        .toggleClass("older")),
+                initializers);
+    }
+
+    @Test
     void addJsInitializer_replacedOnElementTheBrowserHas_runsInTheOrderOfTheCalls() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
