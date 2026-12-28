@@ -31,6 +31,15 @@
       <groupId>org.springframework.security</groupId>
       <artifactId>spring-security-web</artifactId>
     </dependency>
+    <!-- The parent pom adds spring-websocket to every module. Test scope
+         keeps it out of the war, so the scan of com.vaadin.flow.spring in
+         SecurityConfig runs without it, as in an application that does not
+         use websockets. -->
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-websocket</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
