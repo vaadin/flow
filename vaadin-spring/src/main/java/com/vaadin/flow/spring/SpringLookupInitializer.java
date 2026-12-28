@@ -131,8 +131,15 @@ public class SpringLookupInitializer extends LookupInitializer {
             } else if (allFound.size() == 1) {
                 lookupResult = allFound.iterator().next();
             } else {
-                throw new IllegalStateException(SEVERAL_IMPLS + serviceClass
-                        + SPI + allFound + ONE_IMPL_REQUIRED);
+                // Several beans: use the one Spring would inject, e.g. an
+                // application bean that replaces a @Fallback default bean
+                lookupResult = allFound == beans
+                        ? context.getBeanProvider(serviceClass).getIfUnique()
+                        : null;
+                if (lookupResult == null) {
+                    throw new IllegalStateException(SEVERAL_IMPLS + serviceClass
+                            + SPI + allFound + ONE_IMPL_REQUIRED);
+                }
             }
             if (cacheableService) {
                 setCachedService(serviceClass, lookupResult);
