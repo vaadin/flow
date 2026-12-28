@@ -88,9 +88,14 @@ import com.vaadin.flow.spring.security.VaadinRolePrefixHolder;
  * same type. The beans registered here are {@link Fallback} candidates, so the
  * application's bean is injected instead.
  * <p>
- * A Spring Boot application does not need this class:
- * {@link SpringSecurityAutoConfiguration} registers the same beans
- * automatically.
+ * The application must also register the Spring Security filter, for example
+ * with a class that extends {@link AbstractSecurityWebApplicationInitializer}.
+ * Without the filter, Spring Security does not check any request.
+ * <p>
+ * A Spring Boot application must not import this class.
+ * {@link SpringSecurityAutoConfiguration} registers the same beans under the
+ * same names, so the import makes startup fail with a
+ * {@code BeanDefinitionOverrideException}.
  *
  * @author Vaadin Ltd
  */
