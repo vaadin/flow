@@ -966,7 +966,7 @@ public class UI extends Component
      * @see <a href=
      *      "https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API">View
      *      Transition API</a>
-     * @since 25.4
+     * @since 25.4.1
      */
     public void enableViewTransition() {
         VaadinSession session = getSessionOrThrow();
