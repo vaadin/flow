@@ -314,7 +314,7 @@ public class JsonConstants implements Serializable {
      * Key used to request that the client applies the changes in the message
      * within a view transition.
      * 
-     * @since 25.4
+     * @since 25.4.1
      */
     public static final String META_VIEW_TRANSITION = "viewTransition";
 
