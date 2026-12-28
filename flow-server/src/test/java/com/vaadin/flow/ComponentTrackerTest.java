@@ -30,8 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Note that this is intentionally in the "wrong" package as internal packages
  * are excluded in the tracker.
  *
- * Note that if you reformat this file, the tests will need to be adjusted as
- * they track line numbers.
+ * Note that the tests use line offsets within each test method, so they need to
+ * be adjusted if the lines inside a method move.
  */
 class ComponentTrackerTest {
 
@@ -64,10 +64,10 @@ class ComponentTrackerTest {
 
     @Test
     void createLocationTracked() {
+        int c1Line = nextLine();
         Component1 c1 = new Component1();
         Component c2;
         c2 = new Component1();
-        int c1Line = 67;
 
         assertCreateLocation(c1, c1Line, getClass().getName());
         assertCreateLocation(c2, c1Line + 2, getClass().getName());
@@ -75,35 +75,34 @@ class ComponentTrackerTest {
 
     @Test
     void attachLocationTracked() {
+        int c1Line = nextLine();
         Component1 c1 = new Component1();
         Component c2 = new Component1();
         Component c3 = new Component1();
 
         Layout layout = new Layout(c1);
 
-        int c1Line = 78;
-
         assertCreateLocation(c1, c1Line, getClass().getName());
 
         layout.add(c2);
 
-        assertAttachLocation(c2, c1Line + 10, getClass().getName());
+        assertAttachLocation(c2, c1Line + 8, getClass().getName());
 
         // Last attach is tracked
         layout.add(c3);
         layout.remove(c3);
         layout.add(c3);
 
-        assertAttachLocation(c3, c1Line + 17, getClass().getName());
+        assertAttachLocation(c3, c1Line + 15, getClass().getName());
     }
 
     @Test
     void offsetApplied() {
+        int c1Line = nextLine();
         Component1 c1 = new Component1();
         Component c2 = new Component1();
         Component c3 = new Component1();
 
-        int c1Line = 102;
         assertCreateLocation(c1, c1Line, getClass().getName());
 
         ComponentTracker.refreshLocation(ComponentTracker.findCreate(c1), 3);
@@ -173,12 +172,21 @@ class ComponentTrackerTest {
 
     @Test
     void componentsHaveDifferentOrdinalWhenCreatedInSameLine() {
+        int line = nextLine();
         var components = new Component[] { new Component1(), new Component1() };
         new Layout(components);
-        assertCreateLocation(components[0], 176, getClass().getName());
-        assertCreateLocation(components[1], 176, getClass().getName());
+        assertCreateLocation(components[0], line, getClass().getName());
+        assertCreateLocation(components[1], line, getClass().getName());
         assertCreateLocationOrdinalValueLower(components[0], components[1]);
         assertAttachLocationOrdinalValueLower(components[0], components[1]);
+    }
+
+    /**
+     * Returns the number of the line after the calling line, so that the
+     * expected locations don't depend on where the test is in this file.
+     */
+    private static int nextLine() {
+        return new Throwable().getStackTrace()[1].getLineNumber() + 1;
     }
 
     private boolean isCleared(Map<?, ?> map) throws InterruptedException {
