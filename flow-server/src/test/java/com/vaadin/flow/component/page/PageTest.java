@@ -386,6 +386,33 @@ class PageTest {
     }
 
     @Test
+    void executeModuleJs_callMadeWhileOwnerDetached_queuedWhenTheElementFiresItsAttachListeners() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        chart.getElement().addAttachListener(event -> chart.getElement()
+                .executeJs(TestPageJs.class).showGreeting("element"));
+        chart.addAttachListener(event -> chart.getElement()
+                .executeJs(TestPageJs.class).showGreeting("component"));
+        mockUI.add(chart);
+        dumpJsCalls(mockUI);
+        mockUI.remove(chart);
+
+        mockUI.getPage().executeModuleJs(ChartConnectorJs.class).setData(chart,
+                "data");
+        mockUI.add(chart);
+
+        assertEquals(
+                List.of(new JsCall(TestPageJs.class, "showGreeting",
+                        List.of("element")),
+                        new JsCall(ChartConnectorJs.class, "setData",
+                                List.of(chart, "data")),
+                        new JsCall(TestPageJs.class, "showGreeting",
+                                List.of("component"))),
+                dumpJsCalls(mockUI),
+                "a call made while its owner is detached should be queued after the element attach listeners added before it, and before the component attach listeners");
+    }
+
+    @Test
     void executeModuleJs_ownerMovedBeforeResponse_callKept() {
         MockUI mockUI = new MockUI();
         ChartComponent chart = new ChartComponent();
