@@ -133,6 +133,8 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
      * comments — they would swallow the rest of the line, as the lines of the
      * resource are joined into one. Must not contain {@code <} either, as the
      * inline script must not contain it unescaped.
+     * 
+     * @since 25.5
      */
     public static final String READY_JS = StringUtil
             .removeComments(readResource("ready.js"), true);

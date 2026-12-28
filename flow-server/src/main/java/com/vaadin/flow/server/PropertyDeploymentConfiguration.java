@@ -102,6 +102,7 @@ public class PropertyDeploymentConfiguration
      * @param name
      *            the property name, without a prefix, not {@code null}
      * @return the system property value, or {@code null} if it is not set
+     * @since 25.5
      */
     public static @Nullable String getSystemProperty(
             Class<?> systemPropertyBaseClass, String name) {

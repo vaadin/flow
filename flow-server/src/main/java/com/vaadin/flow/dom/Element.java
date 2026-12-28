@@ -2207,6 +2207,88 @@ public class Element extends Node<Element> {
                 JsDefinitionProxy.Role.ELEMENT, this::scheduleJsCall);
     }
 
+    /**
+     * Asynchronously runs the JavaScript that the given interface declares in
+     * the browser, on the object that the given function resolves from this
+     * element rather than on the element itself, through an implementation of
+     * the interface that this method answers with.
+     * <p>
+     * This is for a client-side object that belongs to the element, such as a
+     * connector stored in a property of it. The function is called with this
+     * element as its only argument right before each call runs, and the object
+     * it returns is <code>this</code> in the declared JavaScript. So a method
+     * without {@link JsExpression} calls the method of the same name on that
+     * object:
+     *
+     * <pre>
+     * &#64;JsDefinition
+     * public interface MyConnector extends JsInvokers {
+     *     // Runs return this.doSomething($0, $1) on the connector
+     *     void doSomething(String a, int b);
+     * }
+     *
+     * &#64;JsDefinition
+     * public interface ConnectorContextJs extends JsSnippets {
+     *     &#64;JsExpression("return element.$connector;")
+     *     &#64;JsFunctionParameterNames("element")
+     *     JsFunction connector();
+     * }
+     *
+     * JsFunction connector = JsSnippets.of(ConnectorContextJs.class)
+     *         .connector();
+     * getElement().executeJs(MyConnector.class, connector).doSomething("foo",
+     *         42);
+     * </pre>
+     *
+     * The object is resolved when each call runs, not when this method is
+     * called, so it can be set up in the browser after the calls are made. A
+     * call fails if the function returns <code>null</code> or
+     * <code>undefined</code>: the error is logged in the browser and sent to a
+     * handler of the result of the call.
+     * <p>
+     * Everything else works as described for {@link #executeJs(Class)}: the
+     * element owns the calls, which are deferred while it is not attached or
+     * not visible, and the interface is checked the same way.
+     * <p>
+     * A function that is compiled from a string, as from
+     * {@link JsFunction#of(String, Object...)}, is reported or refused by the
+     * {@link ContentSecurityPolicyMode} of the application. A function declared
+     * by a method of a {@link JsSnippets} interface is not. When the bundle
+     * lacks such a function, it may be sent as a string instead, as described
+     * for {@link JsDefinition}. In production mode with the mode
+     * {@link ContentSecurityPolicyMode#WARN WARN} or
+     * {@link ContentSecurityPolicyMode#STRICT STRICT}, each call through the
+     * returned implementation throws an {@link IllegalStateException} instead.
+     *
+     * @param <T>
+     *            the JavaScript definition type
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @param context
+     *            the function that resolves the object to run the calls on from
+     *            this element, not <code>null</code>
+     * @return an implementation of the interface, to call the declared
+     *         JavaScript through, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             for the same reasons as {@link #executeJs(Class)}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
+     */
+    public <T extends JsInvokers> T executeJs(Class<T> definitionType,
+            JsFunction context) {
+        Objects.requireNonNull(context, "Context cannot be null");
+        return JsDefinitionProxy
+                .create(definitionType, JsDefinitionProxy.Role.ELEMENT,
+                        call -> scheduleJsCall(new JavaScriptInvocation(call,
+                                context, call.getExpression(),
+                                call.parametersFor(this))));
+    }
+
     @SuppressForbidden
     private PendingJavaScriptResult scheduleExecuteJs(String expression,
             @Nullable Object[] parameters) {
@@ -2228,9 +2310,13 @@ public class Element extends Node<Element> {
      * expression.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
-        return PendingJavaScriptInvocation.schedule(getNode(),
-                new JavaScriptInvocation(call, call.getExpression(),
-                        call.parametersFor(this)));
+        return scheduleJsCall(new JavaScriptInvocation(call,
+                call.getExpression(), call.parametersFor(this)));
+    }
+
+    private PendingJavaScriptResult scheduleJsCall(
+            JavaScriptInvocation invocation) {
+        return PendingJavaScriptInvocation.schedule(getNode(), invocation);
     }
 
     private @Nullable Object[] withElementAsLastParameter(

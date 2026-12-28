@@ -38,6 +38,7 @@ import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.Element.ElementJs;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.js.JsCall;
@@ -48,6 +49,7 @@ import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.js.internal.JsDefinitionProxy;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinSession;
@@ -386,6 +388,33 @@ class PageTest {
     }
 
     @Test
+    void executeModuleJs_callMadeWhileOwnerDetached_queuedWhenTheElementFiresItsAttachListeners() {
+        MockUI mockUI = new MockUI();
+        ChartComponent chart = new ChartComponent();
+        chart.getElement().addAttachListener(event -> chart.getElement()
+                .executeJs(TestPageJs.class).showGreeting("element"));
+        chart.addAttachListener(event -> chart.getElement()
+                .executeJs(TestPageJs.class).showGreeting("component"));
+        mockUI.add(chart);
+        dumpJsCalls(mockUI);
+        mockUI.remove(chart);
+
+        mockUI.getPage().executeModuleJs(ChartConnectorJs.class).setData(chart,
+                "data");
+        mockUI.add(chart);
+
+        assertEquals(
+                List.of(new JsCall(TestPageJs.class, "showGreeting",
+                        List.of("element")),
+                        new JsCall(ChartConnectorJs.class, "setData",
+                                List.of(chart, "data")),
+                        new JsCall(TestPageJs.class, "showGreeting",
+                                List.of("component"))),
+                dumpJsCalls(mockUI),
+                "a call made while its owner is detached should be queued after the element attach listeners added before it, and before the component attach listeners");
+    }
+
+    @Test
     void executeModuleJs_ownerMovedBeforeResponse_callKept() {
         MockUI mockUI = new MockUI();
         ChartComponent chart = new ChartComponent();
@@ -459,6 +488,39 @@ class PageTest {
                 exception.getMessage()
                         .contains(" has toggleAttribute without @JsExpression"),
                 exception.getMessage());
+    }
+
+    @Test
+    void executeJsWithContext_methodsWithoutExpression_runOnTheResolvedObjectAndOwnersStillHold() {
+        MockUI mockUI = new MockUI();
+        Element hidden = new Element("input");
+        mockUI.getElement().appendChild(hidden);
+        hidden.setVisible(false);
+        JsFunction window = JsFunctions.window();
+
+        mockUI.getPage().executeJs(FocusJs.class, window).focus(hidden);
+        mockUI.getPage().executeJs(ToggleJs.class, window)
+                .toggleAttribute("hidden");
+
+        List<PendingJavaScriptInvocation> sent = mockUI
+                .dumpPendingJsInvocations();
+        assertEquals(1, sent.size(),
+                "the call owned by the hidden element should be held: " + sent);
+        JavaScriptInvocation invocation = sent.get(0).getInvocation();
+        assertEquals(new JsCall(ToggleJs.class, "toggleAttribute",
+                List.of("hidden")), invocation.getJsCall());
+        assertEquals(Arrays.asList("hidden", null), invocation.getParameters(),
+                "a call through the page should have no element to pass to the context");
+        assertSame(window, invocation.getContext());
+
+        hidden.setVisible(true);
+        List<PendingJavaScriptInvocation> released = mockUI
+                .dumpPendingJsInvocations();
+        assertEquals(1, released.size());
+        assertEquals(Arrays.asList(hidden, null),
+                released.get(0).getInvocation().getParameters());
+        assertSame(window, released.get(0).getInvocation().getContext(),
+                "a held call should keep its context");
     }
 
     private static <T extends JsInvokers> void assertRefusedForThePageButRunOnAnElement(
