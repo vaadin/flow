@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -982,23 +983,9 @@ public class UIInternals implements Serializable {
         session.checkHasLock();
         PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
                 owner, invocation, order);
-        // With no pending invocation of the owner, there is nothing to go
-        // ahead of, so the end of the queue is the right place
-        if (order == InvocationOrder.IN_ORDER
-                || !pendingJsInvocationOwners.contains(owner)) {
-            addJavaScriptInvocation(pending);
-            return pending;
-        }
-        List<PendingJavaScriptInvocation> queue = new ArrayList<>(
-                pendingJsInvocations);
-        int index = 0;
-        while (index < queue.size() && (queue.get(index).getOwner() != owner
-                || queue.get(index).getOrder() == order)) {
-            index++;
-        }
-        queue.add(index, pending);
-        pendingJsInvocations = new LinkedHashSet<>(queue);
-        pending.countWhenAttached();
+        // The queue stays append-only, and the order is applied once when it
+        // is read, so many owner-first invocations don't each copy the queue
+        addJavaScriptInvocation(pending);
         return pending;
     }
 
@@ -1112,8 +1099,51 @@ public class UIInternals implements Serializable {
     // Non-private for testing purposes
     Stream<PendingJavaScriptInvocation> getPendingJavaScriptInvocations() {
         session.checkHasLock();
-        return pendingJsInvocations.stream()
+        return applyInvocationOrder(pendingJsInvocations).stream()
                 .filter(invocation -> !invocation.isCanceled());
+    }
+
+    /**
+     * Applies the {@link InvocationOrder} of the given invocations, which are
+     * in the order they were added. An {@link InvocationOrder#OWNER_FIRST}
+     * invocation goes just before the first {@link InvocationOrder#IN_ORDER}
+     * invocation of its owner that was added before it, after the owner's
+     * owner-first invocations that already went there. If the owner has no such
+     * invocation, it keeps its place. Applying the order again to the result
+     * changes nothing.
+     */
+    private static Collection<PendingJavaScriptInvocation> applyInvocationOrder(
+            Collection<PendingJavaScriptInvocation> queue) {
+        Map<StateNode, PendingJavaScriptInvocation> firstInOrder = new IdentityHashMap<>();
+        Map<PendingJavaScriptInvocation, List<PendingJavaScriptInvocation>> movedAhead = new IdentityHashMap<>();
+        Set<PendingJavaScriptInvocation> moved = Collections
+                .newSetFromMap(new IdentityHashMap<>());
+        for (PendingJavaScriptInvocation pending : queue) {
+            if (pending.getOrder() == InvocationOrder.IN_ORDER) {
+                firstInOrder.putIfAbsent(pending.getOwner(), pending);
+                continue;
+            }
+            PendingJavaScriptInvocation target = firstInOrder
+                    .get(pending.getOwner());
+            if (target != null) {
+                movedAhead.computeIfAbsent(target, key -> new ArrayList<>())
+                        .add(pending);
+                moved.add(pending);
+            }
+        }
+        if (moved.isEmpty()) {
+            return queue;
+        }
+        List<PendingJavaScriptInvocation> ordered = new ArrayList<>(
+                queue.size());
+        for (PendingJavaScriptInvocation pending : queue) {
+            if (moved.contains(pending)) {
+                continue;
+            }
+            ordered.addAll(movedAhead.getOrDefault(pending, List.of()));
+            ordered.add(pending);
+        }
+        return ordered;
     }
 
     /**
