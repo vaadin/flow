@@ -30,14 +30,14 @@
     "@types/node": "25.9.13",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.1",
+    "@vitejs/plugin-react": "6.4.0",
     "magic-string": "0.30.21",
     "rollup-plugin-brotli": "3.1.0",
     "rollup-plugin-visualizer": "7.3.0",
     "strip-css-comments": "5.0.0",
     "transform-ast": "2.4.4",
     "typescript": "6.0.3",
-    "vite": "8.4.4",
+    "vite": "8.4.6",
     "vite-plugin-checker": "0.14.5"
   },
   "vaadin": {
@@ -63,16 +63,16 @@
       "@types/node": "25.9.13",
       "@types/react": "19.3.4",
       "@types/react-dom": "19.3.0",
-      "@vitejs/plugin-react": "6.3.1",
+      "@vitejs/plugin-react": "6.4.0",
       "magic-string": "0.30.21",
       "rollup-plugin-brotli": "3.1.0",
       "rollup-plugin-visualizer": "7.3.0",
       "strip-css-comments": "5.0.0",
       "transform-ast": "2.4.4",
       "typescript": "6.0.3",
-      "vite": "8.4.4",
+      "vite": "8.4.6",
       "vite-plugin-checker": "0.14.5"
     },
-    "hash": "3e4c00b2930b6c73cc84a1a837ae11ffed2f2082c00858658bf25093fd609399"
+    "hash": "a6c96a15aee2f6876a6f35c14460c26eb099b0fc7f156c9e67de275031730aa6"
   }
 }
