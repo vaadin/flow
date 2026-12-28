@@ -2292,6 +2292,22 @@ class TaskGenerateJsDefinitionsTest {
                         .findFunctionsRequiringBundle(PartlyImportingJs.class));
     }
 
+    @Test
+    void findFunctionsRequiringBundle_connector_requiresItForEveryFunction()
+            throws NoSuchMethodException {
+        // Only the bundle creates the connector, so its calls can not run as
+        // strings even though their JavaScript could
+        assertEquals(Set.of(
+                JsCall.functionId(ConnectorModuleJs.class
+                        .getMethod("doSomething", String.class)),
+                JsConnectors.getInitializerFunctionId(ConnectorModuleJs.class
+                        .getAnnotation(JsConnectorModule.class))),
+                TaskGenerateJsDefinitions
+                        .findFunctionsRequiringBundle(ConnectorModuleJs.class));
+        assertEquals(Set.of(), TaskGenerateJsDefinitions
+                .findFunctionsRunningWithoutBundle(ConnectorModuleJs.class));
+    }
+
     @JsDefinition
     @JsStringFallback
     public interface ImportingFallbacks extends JsInvokers {
