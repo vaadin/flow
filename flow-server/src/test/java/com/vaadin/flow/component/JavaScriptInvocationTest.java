@@ -38,8 +38,10 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.server.MockServletServiceSessionSetup;
 import com.vaadin.tests.util.MockUI;
 
@@ -47,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JavaScriptInvocationTest {
@@ -81,6 +84,44 @@ class JavaScriptInvocationTest {
         assertEquals("string", deserialized.getParameters().get(0));
         assertEquals("jsonString",
                 ((JsonNode) deserialized.getParameters().get(1)).asString());
+    }
+
+    @Test
+    void contextWithoutParameters_throws() {
+        JsCall call = new JsCall(TestJs.class, "reset", List.of());
+        JsFunction context = JsFunctions.elementProperty("$connector");
+        String expression = call.getExpression();
+
+        // Without the element to resolve the context from, the invocation
+        // could not be sent
+        assertThrows(IllegalArgumentException.class,
+                () -> new JavaScriptInvocation(call, context, expression));
+    }
+
+    @Test
+    void serialize_callWithContext_contextAndElementKept() {
+        JsCall call = new JsCall(TestJs.class, "reset", List.of());
+        JsFunction context = JsFunctions.elementProperty("$connector");
+        Element element = new Element("div");
+        JavaScriptInvocation invocation = new JavaScriptInvocation(call,
+                context, call.getExpression(), element);
+
+        // A call with a context waits for its element to be attached, and
+        // the session can be serialized meanwhile
+        JavaScriptInvocation copy = SerializationUtils.roundtrip(invocation);
+
+        assertNotNull(copy.getContext());
+        assertEquals(JacksonCodec.encodeWithTypeInfo(context),
+                JacksonCodec.encodeWithTypeInfo(copy.getContext()));
+        assertEquals(call.getFunctionId(), copy.getJsCall().getFunctionId());
+        Element elementCopy = (Element) copy.getParameters().get(0);
+        assertEquals("div", elementCopy.getTag());
+    }
+
+    @JsDefinition
+    interface TestJs extends JsInvokers {
+        @JsExpression("this.reset()")
+        void reset();
     }
 
     @Test

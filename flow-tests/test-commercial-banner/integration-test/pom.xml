@@ -47,7 +47,7 @@
           <container>
             <containerId>jetty12x</containerId>
             <systemProperties>
-              <vaadin.contentSecurityPolicy>${vaadin.contentSecurityPolicy}</vaadin.contentSecurityPolicy>
+              <vaadin.contentSecurityPolicyOverride>${vaadin.contentSecurityPolicyOverride}</vaadin.contentSecurityPolicyOverride>
             </systemProperties>
           </container>
           <configuration>

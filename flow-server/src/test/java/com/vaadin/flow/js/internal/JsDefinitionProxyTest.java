@@ -499,6 +499,21 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./grid.js")
+    interface SnippetsImportWithoutNamesJs extends JsSnippets {
+        @JsExpression("this.refresh()")
+        JsFunction refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", exports = "item")
+    interface ImportOfSnippetParameterNameJs extends JsSnippets {
+        @JsExpression("item.refresh()")
+        @JsFunctionParameterNames("item")
+        JsFunction refresh();
+    }
+
+    @JsDefinition
     @JsDefinitionImport(from = "./grid-connector.js")
     @JsDefinitionImport(from = "./grid-connector.js", exports = "refresh")
     @JsDefinitionImport(from = "@vaadin/tooltip", exports = "Tooltip")
@@ -915,6 +930,52 @@ class JsDefinitionProxyTest {
                 exception.getMessage());
         assertFalse(exception.getMessage().contains("@JsDefinitionImport"),
                 exception.getMessage());
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface BundledFallbacksJs extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    interface BundledParent extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface InheritingFallbacksJs extends BundledParent {
+    }
+
+    @Test
+    void checkDefinition_stringFallbackInheritingRequiresBundle_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(InheritingFallbacksJs.class));
+
+        assertEquals(InheritingFallbacksJs.class.getName()
+                + " is annotated with @JsStringFallback, which does not apply"
+                + " to a method that requires the bundle, but has hide,"
+                + " declared by " + BundledParent.class.getName() + ", with"
+                + " @JsExpression(requiresBundle = true). Remove"
+                + " requiresBundle, or call the method through an interface"
+                + " without @JsStringFallback", exception.getMessage());
+    }
+
+    @Test
+    void checkDefinition_stringFallbackRequiringTheBundle_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(BundledFallbacksJs.class));
+
+        assertEquals(BundledFallbacksJs.class.getName()
+                + " is annotated with @JsStringFallback, which does not apply"
+                + " to a method that requires the bundle, but has hide with"
+                + " @JsExpression(requiresBundle = true). Remove"
+                + " requiresBundle, or call the method through an interface"
+                + " without @JsStringFallback", exception.getMessage());
     }
 
     @Test
@@ -1376,43 +1437,65 @@ class JsDefinitionProxyTest {
         void log();
     }
 
+    @JsDefinition
+    interface BuildConstantJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+
+        @JsExpression("this.hidden = false")
+        void show();
+    }
+
+    @JsDefinition
+    interface ExtendingBuildConstantJs extends BuildConstantJs {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
     static Stream<Arguments> sentAsExpression() {
         return Stream.of(
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.OFF, false, true),
                 // A snippet is sent as the function the bundle would have
-                Arguments.of(LoggerJs.class, "createLogger", true,
+                Arguments.of(LoggerJs.class, "createLogger",
                         ContentSecurityPolicyMode.OFF, false, true),
                 // The browser may not compile the string
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.WARN, false, false),
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.STRICT, false, false),
-                // Development mode builds what the application declares
-                Arguments.of(GreeterJs.class, "showGreeting", false,
-                        ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.OFF, true, false),
                 // Only the generated function gets the imports or the context
-                Arguments.of(ImportingJs.class, "init", true,
+                Arguments.of(ImportingJs.class, "init",
                         ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(ImportingChildJs.class, "refresh", true,
+                Arguments.of(ImportingChildJs.class, "refresh",
                         ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(ContextJs.class, "log", true,
+                Arguments.of(ImportingSnippetsJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ContextJs.class, "log",
                         ContentSecurityPolicyMode.OFF, false, false),
                 // Calls what only the bundle imports
-                Arguments.of(ModuleChildJs.class, "refresh", true,
+                Arguments.of(ModuleChildJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                // Declared to need what the build does with it, which applies
+                // to the other methods and to an extending definition too
+                Arguments.of(BuildConstantJs.class, "hide",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(BuildConstantJs.class, "show",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ExtendingBuildConstantJs.class, "focus",
                         ContentSecurityPolicyMode.OFF, false, false));
     }
 
     @ParameterizedTest
     @MethodSource("sentAsExpression")
     void isSentAsExpression_onlyUnbundledCallThatCanRunAsString(
-            Class<?> definition, String methodName, boolean productionMode,
+            Class<?> definition, String methodName,
             ContentSecurityPolicyMode mode, boolean bundled, boolean expected) {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
-        when(configuration.isProductionMode()).thenReturn(productionMode);
         when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
         int parameterCount = Stream.of(definition.getMethods())
                 .filter(method -> method.getName().equals(methodName))
@@ -1421,8 +1504,9 @@ class JsDefinitionProxyTest {
                 Collections.nCopies(parameterCount, "value"));
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            bundleUtils.when(
-                    () -> BundleUtils.lacksJsFunction(call.getFunctionId()))
+            bundleUtils
+                    .when(() -> BundleUtils.lacksJsFunction(
+                            call.getFunctionId(), configuration))
                     .thenReturn(!bundled);
 
             assertEquals(expected,
@@ -1564,6 +1648,10 @@ class JsDefinitionProxyTest {
                 Arguments.of("call argument", function.getDeclaredCall(),
                         (Runnable) () -> new Element("div").executeJs("$0",
                                 function)),
+                Arguments.of("context function", function.getDeclaredCall(),
+                        (Runnable) () -> new Element("div")
+                                .executeJs(GreeterJs.class, function)
+                                .showGreeting("Hello")),
                 Arguments.of("in a list",
                         JsDefinitionProxy.findDeclaredCall(snippet),
                         (Runnable) () -> new Element("div").executeJs("$0",
@@ -1674,6 +1762,10 @@ class JsDefinitionProxyTest {
                 JsDefinitionProxy.checkDefinition(ImportingChildJs.class));
         assertEquals(JsDefinitionProxy.Kind.MODULE_CALLS,
                 JsDefinitionProxy.checkDefinition(ModuleChildJs.class));
+        assertEquals(JsDefinitionProxy.Kind.SNIPPETS,
+                JsDefinitionProxy.checkDefinition(ImportingSnippetsJs.class));
+        assertEquals(JsDefinitionProxy.Kind.SNIPPETS, JsDefinitionProxy
+                .checkDefinition(InheritingImportSnippetsJs.class));
     }
 
     static Stream<Arguments> refusedImports() {
@@ -1695,9 +1787,11 @@ class JsDefinitionProxyTest {
                         "'grid' more than once"),
                 Arguments.of(ImportOfNameFromTwoModulesJs.class,
                         "'refresh' more than once"),
-                Arguments.of(ImportingSnippetsJs.class, "JsInvokers"),
-                Arguments.of(InheritingImportSnippetsJs.class,
-                        ImportingSnippetsParentJs.class.getName()),
+                // Unlike for JsModuleInvokers, an import without names is
+                // not a module that a snippet runs on
+                Arguments.of(SnippetsImportWithoutNamesJs.class, "@JsModule"),
+                Arguments.of(ImportOfSnippetParameterNameJs.class,
+                        "called with item"),
                 Arguments.of(ImportingFallbacks.class, "@JsStringFallback"),
                 Arguments.of(ModuleWithoutThisJs.class, "imports no module"),
                 // Imports are not inherited, so the inherited method would
