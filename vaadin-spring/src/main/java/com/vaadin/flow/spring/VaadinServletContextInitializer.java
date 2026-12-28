@@ -67,6 +67,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.di.LookupInitializer;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.internal.DevModeHandlerManager;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.router.HasErrorParameter;
 import com.vaadin.flow.router.Layout;
 import com.vaadin.flow.router.Route;
@@ -156,6 +157,7 @@ public class VaadinServletContextInitializer
                     // hold JavaScript definitions of the framework, which
                     // development mode generates from the scanned classes
                     Element.class.getPackage().getName(),
+                    JsFunctions.class.getPackage().getName(),
                     Route.class.getPackage().getName(),
                     IndexHtmlRequestHandler.class.getPackage().getName(),
                     // named as a string, as the dev server is not on the
@@ -544,24 +546,7 @@ public class VaadinServletContextInitializer
             devModeHandlerManager = lookup.lookup(DevModeHandlerManager.class);
             if (devModeHandlerManager == null) {
                 throw new RuntimeException(
-                        """
-                                'vaadin-dev-server' not found.
-                                You might be missing a dependency:
-
-                                Maven:
-                                    <dependency>
-                                        <groupId>com.vaadin</groupId>
-                                        <artifactId>vaadin-dev</artifactId>
-                                        <optional>true</optional>
-                                    </dependency>
-
-                                Gradle:
-                                    dependencies {
-                                        developmentOnly('com.vaadin:vaadin-dev')
-                                    }
-
-                                See https://vaadin.com/docs/latest/flow/configuration/development-mode#development-mode for more details.
-                                """);
+                        DevModeHandlerManager.DEV_MODE_NOT_AVAILABLE_MESSAGE);
             }
             if (devModeHandlerManager.getDevModeHandler() != null) {
                 /*

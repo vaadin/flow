@@ -333,7 +333,7 @@ public class RequestUtil {
             } else {
                 getLogger().debug(
                         "WebIconsRequestMatcher cannot be created because VaadinService is not yet available. "
-                                + "This may happen after a hot-reload, and can cause requests for icons to be blocked by Spring Security.");
+                                + "This may happen after a hot-reload, or for a request without a servlet context, and can cause requests for icons to be blocked by Spring Security.");
                 return false;
             }
         }
@@ -362,7 +362,7 @@ public class RequestUtil {
             } else {
                 getLogger().debug(
                         "PwaResourcesRequestMatcher cannot be created because VaadinService is not yet available. "
-                                + "This may happen after a hot-reload, and can cause requests for PWA resources to be blocked by Spring Security.");
+                                + "This may happen after a hot-reload, or for a request without a servlet context, and can cause requests for PWA resources to be blocked by Spring Security.");
                 return false;
             }
         }
@@ -651,9 +651,15 @@ public class RequestUtil {
 
     private static VaadinServletService getVaadinService(
             HttpServletRequest request) {
+        // Requests that Spring Security creates to check a path have no
+        // servlet context when the privilege evaluator has none.
+        ServletContext servletContext = request.getServletContext();
+        if (servletContext == null) {
+            return null;
+        }
         // Read the servlet context directly: VaadinServletContext locks the
         // context on every read, and several matchers run for each request.
-        Object servlet = request.getServletContext()
+        Object servlet = servletContext
                 .getAttribute(VaadinServlet.class.getName());
         return servlet instanceof VaadinServlet vaadinServlet
                 ? vaadinServlet.getService()

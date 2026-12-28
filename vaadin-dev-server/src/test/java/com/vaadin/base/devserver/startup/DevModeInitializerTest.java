@@ -15,6 +15,8 @@
  */
 package com.vaadin.base.devserver.startup;
 
+import jakarta.servlet.ServletRegistration;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -43,6 +45,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
@@ -286,6 +290,45 @@ class DevModeInitializerTest extends DevModeInitializerTestBase {
         // overriding it with a command line argument
         assertNull(
                 captureNodeTasksOptions().getMinimumFrontendPackageAgeDays());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "OFF, , true", "off, , true", "WARN, , false",
+            "STRICT, , false", "OFF, OFF, true",
+            // Only the deployment configuration of that servlet sees it
+            "OFF, STRICT, false" })
+    void contentSecurityPolicy_unbundledJsDefinitionsAllowedOnlyWhenOff(
+            String policy, String servletPolicy, boolean allowed)
+            throws Exception {
+        // Spring and Quarkus configuration reach the application
+        // configuration
+        when(appConfig.getStringProperty(
+                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, "OFF"))
+                .thenReturn(policy);
+        ServletRegistration registration = mock(ServletRegistration.class);
+        when(registration.getInitParameter(
+                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE))
+                .thenReturn(servletPolicy);
+        Mockito.<Map<String, ? extends ServletRegistration>> when(
+                servletContext.getServletRegistrations())
+                .thenReturn(Map.of("app", registration));
+
+        assertEquals(allowed,
+                captureNodeTasksOptions().isUnbundledJsDefinitionsAllowed());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "OFF, true", "STRICT, false" })
+    void contentSecurityPolicy_servletsNotListed_readFromTheApplication(
+            String policy, boolean allowed) throws Exception {
+        when(appConfig.getStringProperty(
+                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, "OFF"))
+                .thenReturn(policy);
+        when(servletContext.getServletRegistrations())
+                .thenThrow(UnsupportedOperationException.class);
+
+        assertEquals(allowed,
+                captureNodeTasksOptions().isUnbundledJsDefinitionsAllowed());
     }
 
     private Options captureNodeTasksOptions() throws Exception {

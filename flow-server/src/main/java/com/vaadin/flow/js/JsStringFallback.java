@@ -98,8 +98,9 @@ import java.lang.annotation.Target;
  * for a string: a variadic method, a snippet method that does not return a
  * {@code JsFunction}, two methods that declare the same JavaScript with the
  * same parameter count, two methods of one interface with the same name and
- * parameter count, or a filter or event data value that is a property path,
- * which the browser reads without compiling it.
+ * parameter count, a method that sets {@link JsExpression#requiresBundle()},
+ * also an inherited one, or a filter or event data value that is a property
+ * path, which the browser reads without compiling it.
  * 
  * @since 25.4
  */

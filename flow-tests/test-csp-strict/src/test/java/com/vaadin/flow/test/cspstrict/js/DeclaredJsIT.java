@@ -36,4 +36,15 @@ public class DeclaredJsIT extends AbstractCspStrictIT {
                 "declared JavaScript ran"));
         assertNoCspViolations();
     }
+
+    @BrowserTest
+    public void declaredJavaScript_runsOnTheResolvedContext() {
+        open();
+
+        waitUntil(ExpectedConditions.textToBe(By.id("connector-status"),
+                "connector ran"));
+        // btoa("ok"), called on window
+        waitUntil(ExpectedConditions.textToBe(By.id("window-status"), "b2s="));
+        assertNoCspViolations();
+    }
 }

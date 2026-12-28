@@ -30,6 +30,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.RuntimeParameterNames;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,20 +46,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SpringConfigurationMetadataTest {
 
     private static final Set<String> UNDOCUMENTED_PARAMETERS = Set.of(
-            // Not read from the Spring environment at runtime, see
-            // https://github.com/vaadin/flow/issues/26161
-            InitParameters.UI_PARAMETER, InitParameters.CI_BUILD,
-            InitParameters.SKIP_DEV_BUNDLE_REBUILD,
-            InitParameters.FORCE_PRODUCTION_BUILD,
-            InitParameters.COMPRESS_BUNDLE,
-            InitParameters.COMMERCIAL_WITH_BANNER,
-            InitParameters.CLEAN_BUILD_FRONTEND_FILES,
-            InitParameters.SERVLET_PARAMETER_JSBUNDLE,
-            InitParameters.SERVLET_PARAMETER_STATISTICS_JSON,
+            // Set from the UI class that encloses the servlet class
+            InitParameters.UI_PARAMETER,
             // Set by test tooling, not by applications
             InitParameters.BROWSERLESS,
-            // Decided by the build, which writes it to the token file
-            InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
             // Spring always provides a MenuAccessControl bean, which is used
             // instead
             InitParameters.MENU_ACCESS_CONTROL,
@@ -69,8 +60,18 @@ class SpringConfigurationMetadataTest {
     @Test
     void additionalMetadata_eachPropertyIsReadAsOneRuntimeParameter()
             throws IOException {
-        for (String property : readPropertyNames(
-                "META-INF/additional-spring-configuration-metadata.json")) {
+        String resource = "META-INF/additional-spring-configuration-metadata.json";
+        List<String> notAccepted = readValues(resource, "properties",
+                "deprecation", "level");
+        List<String> properties = readPropertyNames(resource);
+        for (int i = 0; i < properties.size(); i++) {
+            String property = properties.get(i);
+            if ("error".equals(notAccepted.get(i))) {
+                // No longer read, only listed to point to its replacement
+                assertTrue(findParametersReading(property).isEmpty(),
+                        "'" + property + "' is still read");
+                continue;
+            }
             Set<String> parameters = findParametersReading(property);
             assertEquals(1, parameters.size(), "'" + property
                     + "' must be read as exactly one Vaadin parameter, but is read as "
@@ -113,7 +114,8 @@ class SpringConfigurationMetadataTest {
             documented.addAll(findParametersReading(property));
         }
 
-        Set<String> undocumented = new TreeSet<>(SpringServlet.PROPERTY_NAMES);
+        Set<String> undocumented = new TreeSet<>(
+                RuntimeParameterNames.getAll());
         undocumented.removeAll(UNDOCUMENTED_PARAMETERS);
         undocumented.removeAll(documented);
         assertEquals(Set.of(), undocumented,
@@ -125,7 +127,7 @@ class SpringConfigurationMetadataTest {
         env.getPropertySources().addFirst(
                 new MapPropertySource("test", Map.of(property, "value")));
         Set<String> parameters = new TreeSet<>();
-        for (String parameter : SpringServlet.PROPERTY_NAMES) {
+        for (String parameter : RuntimeParameterNames.getAll()) {
             if (SpringUtil.getVaadinProperty(env, parameter) != null) {
                 parameters.add(parameter);
             }
@@ -147,14 +149,18 @@ class SpringConfigurationMetadataTest {
     }
 
     private static List<String> readValues(String resource, String section,
-            String field) throws IOException {
+            String... path) throws IOException {
         try (InputStream stream = SpringConfigurationMetadataTest.class
                 .getClassLoader().getResourceAsStream(resource)) {
             assertNotNull(stream, resource + " not found");
             JsonNode metadata = JsonMapper.builder().build().readTree(stream);
-            return metadata.get(section).valueStream().map(
-                    item -> item.has(field) ? item.get(field).asString() : null)
-                    .toList();
+            return metadata.get(section).valueStream().map(item -> {
+                JsonNode value = item;
+                for (String field : path) {
+                    value = value.path(field);
+                }
+                return value.isMissingNode() ? null : value.asString();
+            }).toList();
         }
     }
 }
