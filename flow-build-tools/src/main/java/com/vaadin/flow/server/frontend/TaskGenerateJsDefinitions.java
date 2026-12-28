@@ -100,10 +100,14 @@ import static com.vaadin.flow.internal.FrontendUtils.JS_DEFINITIONS_FILE_NAME;
  * registered by the chunks of the views that reach the definition, the same way
  * as a {@code @JsModule} of a class that those views reach, see
  * {@link AbstractUpdateImports}. The functions take them from that registry
- * without waiting, and fail when a module is not there. A definition that does
- * not pass {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with
- * an error in the log. A method whose imports name a file of the project or of
- * a jar that can not be found stops the build, as a missing {@code @JsModule}
+ * without waiting, and fail when a module is not there. A snippet takes them
+ * when the client decodes it. In an invocation, a missing module is logged
+ * outside production mode, and the snippet becomes a function that throws the
+ * same error. In an event listener, its value is <code>null</code> and the
+ * error is reported once, also in production mode. A definition that does not
+ * pass {@link JsDefinitionProxy#checkDefinition(Class)} is left out, with an
+ * error in the log. A method whose imports name a file of the project or of a
+ * jar that can not be found stops the build, as a missing {@code @JsModule}
  * file does, see {@link FrontendModuleResolver#findUnresolvableReason(String)}:
  * it is looked for before the frontend build runs, which would stop on it too
  * but without saying which interface declared the import. A dynamic import of a
@@ -199,8 +203,8 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
     private static final String MISPLACED_IMPORT_ADVICE = ", as the"
             + " annotation works only on interfaces. Put it on the interface"
             + " whose methods use the imported names: a definition that"
-            + " extends JsInvokers or JsModuleInvokers, or an interface it"
-            + " extends.";
+            + " extends JsInvokers, JsModuleInvokers or JsSnippets, or an"
+            + " interface it extends.";
 
     // What to do once a missing module is added, as nothing writes the
     // JavaScript of the definition when it appears
@@ -1743,19 +1747,45 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
             List<String> importPaths = List.of();
             List<ImportIssue> undeclaredPackages = List.of();
             ImportIssue unresolved = null;
+            List<ModuleImport> imports = JsDefinitionImports
+                    .collect(method.getDeclaringClass());
+            boolean stringFallback = !snippets && JsStringFallbacks
+                    .isStringFallbackCall(definition, method);
+            if (!imports.isEmpty() && !stringFallback) {
+                unresolved = findUnresolvedImport(definition, method,
+                        imports.stream().map(ModuleImport::from).toList(),
+                        ImportKind.ANNOTATION, importResolver);
+                undeclaredPackages = findUndeclaredPackages(definition, method,
+                        imports, importResolver);
+                importPaths = imports.stream().map(ModuleImport::from)
+                        .map(importResolver.toImport()).toList();
+            }
             if (snippets) {
                 // A snippet is evaluated by what it is passed to, which may
                 // need the value right away, so its function is not async.
                 // Its arguments are captured, and the parameters it is called
                 // with are those of a function around the expression, whose
                 // `this` is whatever the invoker calls it with.
-                List<String> snippet = JsDefinitionProxy.renderSnippetFunction(
-                        method.getParameterCount(), method.isVarArgs(),
-                        JsCall.getFunctionParameterNames(method), expression);
-                function.add("window.Vaadin.Flow.jsSnippets[" + functionId
-                        + "] = " + snippet.get(0));
-                function.addAll(snippet.subList(1, snippet.size() - 1));
-                function.add(snippet.get(snippet.size() - 1) + ";");
+                if (imports.isEmpty()) {
+                    List<String> snippet = JsDefinitionProxy
+                            .renderSnippetFunction(method.getParameterCount(),
+                                    method.isVarArgs(),
+                                    JsCall.getFunctionParameterNames(method),
+                                    expression);
+                    function.add("window.Vaadin.Flow.jsSnippets[" + functionId
+                            + "] = " + snippet.get(0));
+                    function.addAll(snippet.subList(1, snippet.size() - 1));
+                    function.add(snippet.get(snippet.size() - 1) + ";");
+                } else {
+                    function.add(String.format(
+                            "window.Vaadin.Flow.jsSnippets[%s] = function (%s) {",
+                            functionId, parameters));
+                    function.addAll(renderImportingSnippetBody(expression,
+                            String.join(", ",
+                                    JsCall.getFunctionParameterNames(method)),
+                            importPaths, imports));
+                    function.add("};");
+                }
             } else {
                 // The element the definition was obtained from is the `this`
                 // of a call - the same contract as an executeJs expression
@@ -1773,22 +1803,12 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                                 ? (parameters.isEmpty() ? EXECUTION_CONTEXT
                                         : EXECUTION_CONTEXT + ", " + parameters)
                                 : parameters));
-                List<ModuleImport> imports = JsDefinitionImports
-                        .collect(method.getDeclaringClass());
-                if (JsStringFallbacks.isStringFallbackCall(definition,
-                        method)) {
+                if (stringFallback) {
                     // Sees the element as the parameter after the arguments,
                     // as the string it stands in for does
                     function.addAll(JsStringFallbacks.stringFallbackBody(
                             expression, method.getParameterCount()));
                 } else if (!imports.isEmpty()) {
-                    unresolved = findUnresolvedImport(definition, method,
-                            imports.stream().map(ModuleImport::from).toList(),
-                            ImportKind.ANNOTATION, importResolver);
-                    undeclaredPackages = findUndeclaredPackages(definition,
-                            method, imports, importResolver);
-                    importPaths = imports.stream().map(ModuleImport::from)
-                            .map(importResolver.toImport()).toList();
                     function.addAll(renderImportingBody(expression, importPaths,
                             imports));
                 } else {
@@ -2006,6 +2026,45 @@ public class TaskGenerateJsDefinitions extends AbstractTaskClientGenerator {
                 // expression may hide an imported name rather than clash with
                 // the parameter and stop the whole file from parsing
                 "{", expression, "}", call);
+    }
+
+    /**
+     * Renders the body of a snippet function whose JavaScript gets names from
+     * modules: it takes the modules from the {@link #MODULE_REGISTRY registry}
+     * when the client decodes the snippet. For a module that is not registered,
+     * the generated function throws while the client decodes the snippet. In an
+     * invocation, the client logs that error outside production mode and
+     * decodes the snippet to a function that throws the error when called, so
+     * the rest of the invocation still decodes. In an event listener, the
+     * client reports the error once, also in production mode. The value of the
+     * snippet is then <code>null</code>: event data is sent as
+     * <code>null</code>, and a filter does not pass. The names are given to a
+     * function around the one that is returned, which keeps the
+     * <code>this</code> and the <code>arguments</code> it is called with.
+     */
+    private static List<String> renderImportingSnippetBody(String expression,
+            String functionParameters, List<String> importPaths,
+            List<ModuleImport> imports) {
+        List<String> paths = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        List<String> values = new ArrayList<>();
+        for (int index = 0; index < imports.size(); index++) {
+            paths.add(quote(importPaths.get(index)));
+            for (JsDefinitionImports.Binding binding : imports.get(index)
+                    .bindings()) {
+                names.add(binding.name());
+                values.add("$modules[" + index + "]"
+                        + (binding.export() == null ? ""
+                                : "[" + quote(binding.export()) + "]"));
+            }
+        }
+        return List.of(
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules(["
+                        + String.join(", ", paths) + "]);",
+                "  return (function (" + String.join(", ", names) + ") {",
+                "    return function (" + functionParameters + ") {",
+                expression, "    };",
+                "  })(" + String.join(", ", values) + ");");
     }
 
     /**
