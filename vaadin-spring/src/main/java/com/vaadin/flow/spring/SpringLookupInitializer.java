@@ -136,7 +136,10 @@ public class SpringLookupInitializer extends LookupInitializer {
                 lookupResult = allFound == beans
                         ? context.getBeanProvider(serviceClass).getIfUnique()
                         : null;
-                if (lookupResult == null) {
+                // getIfUnique can also return a bean of a parent context
+                T candidate = lookupResult;
+                if (candidate == null || allFound.stream()
+                        .noneMatch(bean -> bean == candidate)) {
                     throw new IllegalStateException(SEVERAL_IMPLS + serviceClass
                             + SPI + allFound + ONE_IMPL_REQUIRED);
                 }

@@ -172,6 +172,38 @@ class SpringLookupInitializerTest {
         assertSame(bean, lookup.lookup(TestSpi.class));
     }
 
+    @Test
+    void createLookup_beanAndFallbackBeanAndServiceImpl_lookupThrows() {
+        useApplicationContext(appContext -> {
+            appContext.registerBean("fallback", LinkedList.class,
+                    definition -> definition.setFallback(true));
+            appContext.registerBean("bean", LinkedList.class);
+        });
+        Lookup lookup = initializer.createLookup(context,
+                Collections.singletonMap(List.class,
+                        Collections.singletonList(ArrayList.class)));
+
+        assertThrows(IllegalStateException.class,
+                () -> lookup.lookup(List.class));
+    }
+
+    @Test
+    void createLookup_ambiguousBeansAndBeanInParentContext_lookupThrows() {
+        GenericWebApplicationContext parent = new GenericWebApplicationContext();
+        parent.registerBean("parentBean", TestSpi.class);
+        parent.refresh();
+        useApplicationContext(appContext -> {
+            appContext.setParent(parent);
+            appContext.registerBean("foo", TestSpi.class);
+            appContext.registerBean("bar", TestSpi.class);
+        });
+        Lookup lookup = initializer.createLookup(context,
+                Collections.emptyMap());
+
+        assertThrows(IllegalStateException.class,
+                () -> lookup.lookup(TestSpi.class));
+    }
+
     private void useApplicationContext(
             Consumer<GenericWebApplicationContext> beans) {
         GenericWebApplicationContext appContext = new GenericWebApplicationContext();
