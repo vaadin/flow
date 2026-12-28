@@ -39,18 +39,42 @@ public class SecurityMvcIT extends ChromeBrowserTest {
     @Test
     public void privateView_requiresLogin_shownAfterLogin() {
         open("private");
-        waitUntil(driver -> driver.getCurrentUrl().endsWith("/login"));
-        checkLogsForErrors();
-
-        $("*").id("username").sendKeys("john");
-        $("*").id("password").sendKeys("john");
-        $("*").id("submit").click();
+        loginAs("john");
 
         TestBenchElement privateView = waitUntil(
                 driver -> $("*").id("private-view"));
         Assert.assertEquals("Private view for john", privateView.getText());
         Assert.assertTrue(getDriver().getCurrentUrl().contains("/private"));
         checkLogsForErrors();
+    }
+
+    @Test
+    public void adminView_userWithoutAdminRole_denied() {
+        open("admin");
+        loginAs("john");
+
+        waitUntil(driver -> driver.getPageSource()
+                .contains("Could not navigate to 'admin'"));
+        Assert.assertTrue($("*").withId("admin-view").all().isEmpty());
+    }
+
+    @Test
+    public void adminView_userWithAdminRole_shown() {
+        open("admin");
+        loginAs("emma");
+
+        Assert.assertEquals("Admin view",
+                waitUntil(driver -> $("*").id("admin-view")).getText());
+        checkLogsForErrors();
+    }
+
+    private void loginAs(String username) {
+        waitUntil(driver -> driver.getCurrentUrl().endsWith("/login"));
+        checkLogsForErrors();
+
+        $("*").id("username").sendKeys(username);
+        $("*").id("password").sendKeys(username);
+        $("*").id("submit").click();
     }
 
     private void open(String path) {

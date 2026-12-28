@@ -16,6 +16,7 @@
 package com.vaadin.flow.spring.securitymvc;
 
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -32,6 +33,9 @@ import com.vaadin.flow.spring.securitymvc.views.LoginView;
 @Configuration
 @EnableWebSecurity
 @Import(SpringSecurityConfiguration.class)
+// Scans Vaadin's Spring package like applications often do; it must not
+// pull in configurations that need missing optional dependencies
+@ComponentScan("com.vaadin.flow.spring")
 public class SecurityConfig {
 
     @Bean
@@ -45,7 +49,10 @@ public class SecurityConfig {
 
     @Bean
     UserDetailsService userDetailsService() {
-        return new InMemoryUserDetailsManager(User.withUsername("john")
-                .password("{noop}john").roles("USER").build());
+        return new InMemoryUserDetailsManager(
+                User.withUsername("john").password("{noop}john").roles("USER")
+                        .build(),
+                User.withUsername("emma").password("{noop}emma").roles("ADMIN")
+                        .build());
     }
 }
