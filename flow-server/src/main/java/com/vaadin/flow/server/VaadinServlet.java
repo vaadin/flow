@@ -325,6 +325,7 @@ public class VaadinServlet extends HttpServlet {
      * @param name
      *            the property name, without a prefix, not {@code null}
      * @return the value set at runtime, or {@code null} if it is not set
+     * @since 25.5
      */
     protected @Nullable String getRuntimeValue(String name) {
         return DeploymentConfigurationFactory.getDefaultRuntimeValue(getClass(),

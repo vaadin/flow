@@ -49,13 +49,13 @@ import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 import java.util.stream.Stream;
 
+import org.apache.commons.lang3.SerializationUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.BaseJsonNode;
@@ -71,9 +71,7 @@ import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.dom.impl.BasicElementStateProvider;
 import com.vaadin.flow.dom.impl.ElementJsInitializerRegistration.InitializerJs;
-import com.vaadin.flow.function.DeploymentConfiguration;
-import com.vaadin.flow.internal.BundleUtils;
-import com.vaadin.flow.internal.CurrentInstance;
+import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.NullOwner;
 import com.vaadin.flow.internal.StateNode;
@@ -97,11 +95,9 @@ import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.OptionalElement;
 import com.vaadin.flow.js.internal.JsConnectors;
 import com.vaadin.flow.js.internal.JsFunctions;
-import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.ErrorEvent;
 import com.vaadin.flow.server.MockVaadinServletService;
 import com.vaadin.flow.server.StreamResource;
-import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.flow.shared.Registration;
@@ -122,12 +118,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.when;
 
 @Isolated
 class ElementTest extends AbstractNodeTest {
@@ -2825,31 +2816,6 @@ class ElementTest extends AbstractNodeTest {
         assertSame(connector, invocation.getContext());
     }
 
-    @Test
-    void executeJsWithContext_productionWithoutPolicy_reportsWhatTheBundleLacks() {
-        DeploymentConfiguration configuration = mock(
-                DeploymentConfiguration.class);
-        when(configuration.isProductionMode()).thenReturn(true);
-        when(configuration.getContentSecurityPolicyMode())
-                .thenReturn(ContentSecurityPolicyMode.OFF);
-        VaadinService service = mock(VaadinService.class);
-        when(service.getDeploymentConfiguration()).thenReturn(configuration);
-        Element element = ElementFactory.createDiv();
-        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
-                BundleUtils.class, CALLS_REAL_METHODS)) {
-            VaadinService.setCurrent(service);
-
-            element.executeJs(TestJs.class,
-                    JsFunctions.elementProperty("$connector"));
-
-            // Without the context, the call could be sent as a string
-            bundleUtils.verify(() -> BundleUtils
-                    .checkJsFunctionsBundled(eq(TestJs.class), any()));
-        } finally {
-            CurrentInstance.clearAll();
-        }
-    }
-
     @JsDefinition
     interface ConnectorJs extends JsInvokers {
         void doSomething(String a, int b);
@@ -3115,6 +3081,36 @@ class ElementTest extends AbstractNodeTest {
         @JsExpression("console.log(event);")
         @JsFunctionParameterNames("event")
         JsFunction logEvent();
+
+        @JsExpression("this.options = $0;")
+        JsFunction setOptions(JsonNode options);
+    }
+
+    @Test
+    void addJsInitializer_snippetInJsonArgument_sentAsFunctionAfterSessionSerialization() {
+        // An add-on puts the functions of its options into the JSON it
+        // initializes the element with, and the initializer runs again on
+        // each attach, also after the session was serialized
+        InitializerSnippetsJs snippets = JsSnippets
+                .of(InitializerSnippetsJs.class);
+        ObjectNode options = JacksonUtils.createObjectNode();
+        options.putPOJO("onShow", snippets.toggleClass("visible"));
+        JsFunction initializer = snippets.setOptions(options);
+        Element element = ElementFactory.createDiv();
+        element.addJsInitializer(initializer);
+
+        Element copy = SerializationUtils.roundtrip(element);
+        UI ui = new MockUI();
+        ui.getElement().appendChild(copy);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        JavaScriptInvocation invocation = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().get(0).getInvocation();
+        JsonNode sent = JacksonCodec
+                .encodeWithTypeInfo(invocation.getParameters().get(1));
+        assertEquals(JacksonCodec.encodeWithTypeInfo(initializer), sent);
+        assertTrue(sent.get("@v-fn").get("captures").get(0).get("onShow")
+                .has("@v-fn"));
     }
 
     private static void assertInitializerCall(String methodName,
@@ -3178,30 +3174,135 @@ class ElementTest extends AbstractNodeTest {
     }
 
     @Test
-    void addJsInitializer_crossRoundTripDetachReattach_rerunsInit() {
+    void addJsInitializer_newDomElement_comesBeforeCallsMadeBeforeIt() {
         UI ui = new MockUI();
         Element element = ElementFactory.createDiv();
         ui.getElement().appendChild(element);
-        element.addJsInitializer("return () => {};");
+
+        element.executeJs(TestJs.class).method("beforeInit");
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("active"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<JsCall> calls = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()).toList();
+        assertEquals(2, calls.size(), calls::toString);
+        assertEquals(InitializerJs.class, calls.get(0).definitionType(),
+                "The initializer should set up the element before its other calls run");
+        assertEquals("init", calls.get(0).methodName());
+        assertEquals(new JsCall(TestJs.class, "method", List.of("beforeInit")),
+                calls.get(1));
+    }
+
+    @Test
+    void addJsInitializer_crossRoundTripDetachReattach_rerunsInitBeforeHeldCalls() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("active"));
+        Registration removed = element.addJsInitializer(JsSnippets
+                .of(InitializerSnippetsJs.class).toggleClass("removed"));
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
         ui.getInternals().dumpPendingJavaScriptInvocations();
         ui.getInternals().getStateTree().collectChanges(c -> {
         });
 
-        // Detach, flush response (collectChanges sets wasAttached=false)
+        // Made while attached, but the element is detached before the
+        // response, so the call is held for the next attach
+        element.executeJs(TestJs.class).method("beforeDetach");
+        removed.remove();
         ui.getElement().removeAllChildren();
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertTrue(
+                ui.getInternals().dumpPendingJavaScriptInvocations().isEmpty());
         ui.getInternals().getStateTree().collectChanges(c -> {
         });
 
-        // Re-attach in the next round trip
+        element.executeJs(TestJs.class).method("whileDetached");
         ui.getElement().appendChild(element);
         ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
 
-        List<PendingJavaScriptInvocation> pending = ui.getInternals()
-                .dumpPendingJavaScriptInvocations();
-        assertEquals(1, pending.size(),
-                "Init should be re-emitted when the client discarded the DOM");
-        assertInitializerCall("init", pending.get(0).getInvocation());
+        List<JsCall> calls = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()).toList();
+        // The disposal of the removed initializer is held as well, and must
+        // not keep the re-run behind the held call
+        assertEquals(4, calls.size(), calls::toString);
+        assertEquals(InitializerJs.class, calls.get(0).definitionType(),
+                "The initializer should run on the new DOM element before the calls held for it");
+        assertEquals("init", calls.get(0).methodName());
+        assertEquals(
+                new JsCall(TestJs.class, "method", List.of("beforeDetach")),
+                calls.get(1));
+        assertEquals("dispose", calls.get(2).methodName());
+        assertEquals(
+                new JsCall(TestJs.class, "method", List.of("whileDetached")),
+                calls.get(3));
+    }
+
+    @Test
+    void addJsInitializer_addedThenDetachedInSameRoundTrip_runsBeforeOlderInitializersAfterReattach() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("older"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        ui.getInternals().dumpPendingJavaScriptInvocations();
+        ui.getInternals().getStateTree().collectChanges(c -> {
+        });
+
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("addedBeforeDetach"));
+        ui.getElement().removeAllChildren();
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        assertTrue(
+                ui.getInternals().dumpPendingJavaScriptInvocations().isEmpty());
+        ui.getInternals().getStateTree().collectChanges(c -> {
+        });
+
+        ui.getElement().appendChild(element);
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<Object> initializers = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().stream()
+                .map(pending -> pending.getInvocation().getParameters().get(1))
+                .toList();
+        assertEquals(List.of(
+                JsSnippets.of(InitializerSnippetsJs.class)
+                        .toggleClass("addedBeforeDetach"),
+                JsSnippets.of(InitializerSnippetsJs.class)
+                        .toggleClass("older")),
+                initializers);
+    }
+
+    @Test
+    void addJsInitializer_replacedOnElementTheBrowserHas_runsInTheOrderOfTheCalls() {
+        UI ui = new MockUI();
+        Element element = ElementFactory.createDiv();
+        ui.getElement().appendChild(element);
+        Registration replaced = element.addJsInitializer(JsSnippets
+                .of(InitializerSnippetsJs.class).toggleClass("replaced"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        ui.getInternals().dumpPendingJavaScriptInvocations();
+        ui.getInternals().getStateTree().collectChanges(change -> {
+        });
+
+        element.executeJs(TestJs.class).method("beforeRemove");
+        replaced.remove();
+        element.addJsInitializer(JsSnippets.of(InitializerSnippetsJs.class)
+                .toggleClass("replacement"));
+        ui.getInternals().getStateTree().runExecutionsBeforeClientResponse();
+
+        List<String> methods = ui.getInternals()
+                .dumpPendingJavaScriptInvocations().stream()
+                .map(pending -> pending.getInvocation().getJsCall()
+                        .methodName())
+                .toList();
+        assertEquals(List.of("method", "dispose", "init"), methods,
+                "On an element the browser already has, the calls, the removal and the replacement should run in the order they were made");
     }
 
     @Test

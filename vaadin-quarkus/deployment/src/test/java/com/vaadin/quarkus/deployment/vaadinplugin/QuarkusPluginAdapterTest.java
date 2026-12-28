@@ -45,6 +45,7 @@ import org.slf4j.LoggerFactory;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.Platform;
 import com.vaadin.flow.internal.StringUtil;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.frontend.installer.NodeInstaller;
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 
@@ -244,6 +245,8 @@ class QuarkusPluginAdapterTest {
         when(config.runNpmInstall()).thenReturn(true);
         when(config.ciBuild()).thenReturn(true);
         when(config.forceProductionBuild()).thenReturn(true);
+        when(config.contentSecurityPolicy())
+                .thenReturn(ContentSecurityPolicyMode.STRICT);
         when(config.eagerServerLoad()).thenReturn(true);
         when(config.pnpmEnable()).thenReturn(true);
         when(config.bunEnable()).thenReturn(true);
@@ -263,6 +266,8 @@ class QuarkusPluginAdapterTest {
         assertTrue(adapter.runNpmInstall());
         assertTrue(adapter.ciBuild());
         assertTrue(adapter.forceProductionBuild());
+        assertEquals(ContentSecurityPolicyMode.STRICT,
+                adapter.contentSecurityPolicy());
         assertTrue(adapter.eagerServerLoad());
         assertTrue(adapter.pnpmEnable());
         assertTrue(adapter.bunEnable());

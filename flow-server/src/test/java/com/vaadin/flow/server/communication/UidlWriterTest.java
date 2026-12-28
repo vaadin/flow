@@ -31,7 +31,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
@@ -388,12 +387,10 @@ class UidlWriterTest {
                         + encoded);
     }
 
-    // A call whose function the bundle lacks is still sent as that function,
-    // since a string would run on the element instead of the context
     @ParameterizedTest
-    @CsvSource({ "false, false", "true, false", "false, true" })
+    @ValueSource(booleans = { false, true })
     void encodeExecuteJavaScript_callWithContext_sendsTheContextBeforeTheElementAndFlagsIt(
-            boolean subscribed, boolean unbundled) {
+            boolean subscribed) {
         Element element = ElementFactory.createDiv();
         JsFunction context = JsFunctions.elementProperty("$connector");
 
@@ -408,9 +405,8 @@ class UidlWriterTest {
         }
 
         ConstantPool constantPool = new ConstantPool();
-        ArrayNode json = unbundled ? encodeUnbundled(pending, constantPool)
-                : UidlWriter.encodeExecuteJavaScriptList(List.of(pending),
-                        constantPool, developmentMode);
+        ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(
+                List.of(pending), constantPool, developmentMode);
 
         ArrayNode encoded = (ArrayNode) json.get(0);
         assertEquals(subscribed ? 6 : 4, encoded.size(),
@@ -574,6 +570,55 @@ class UidlWriterTest {
                 encoded.get(6).asString());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void encodeExecuteJavaScript_unbundledCallWithContext_runsOnWhatTheContextResolves(
+            boolean subscribed) {
+        Element element = ElementFactory.createDiv();
+        JsFunction context = JsFunctions.elementProperty("$connector");
+        JsCall call = new JsCall(TestJs.class, "method", List.of("foo"));
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                element.getNode(), new JavaScriptInvocation(call, context,
+                        call.getExpression(), call.parametersFor(element)));
+        if (subscribed) {
+            pending.then(value -> {
+            });
+        }
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode encoded = (ArrayNode) encodeUnbundled(pending, constantPool)
+                .get(0);
+
+        // The argument, the context function and the element, which is null
+        // since it is not attached, as for a call of a bundled function, then
+        // the channels, if any
+        assertEquals(subscribed ? 6 : 4, encoded.size(), encoded.toString());
+        assertTrue(JacksonUtils.jsonEquals(
+                JacksonCodec.encodeWithTypeInfo(context), encoded.get(1)),
+                "the context should come right before the element: " + encoded);
+        assertTrue(encoded.get(2).isNull(), encoded.toString());
+        String script = """
+                "use strict";
+                const $context = $1($2);
+                if ($context === null || $context === undefined) {
+                throw new Error("The context function returned " + $context + ", so there is nothing to run it on");
+                }
+                return (async function ($0) {
+                this.method($0)
+                }).apply($context, [$0])""";
+        if (subscribed) {
+            // The channels follow the context and the element
+            script = "try{Promise.resolve((async function(){" + script
+                    + "})()).then($3,function(error){$4(''+error)})"
+                    + "}catch(error){$4(''+error)}";
+        }
+        assertEquals(
+                nameOfWhatRuns(JacksonUtils.createNode(script),
+                        constantPool.dumpConstants()),
+                encoded.get(encoded.size() - 1).asString(),
+                "the declared JavaScript should run on what the context function resolves from the element rather than on the element");
+    }
+
     /**
      * Encodes the given invocation in production mode without a Content
      * Security Policy, with a bundle that lacks the function of its call.
@@ -587,7 +632,7 @@ class UidlWriterTest {
                 .thenReturn(ContentSecurityPolicyMode.OFF);
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            bundleUtils.when(() -> BundleUtils.lacksJsFunction(any()))
+            bundleUtils.when(() -> BundleUtils.lacksJsFunction(any(), any()))
                     .thenReturn(true);
             return UidlWriter.encodeExecuteJavaScriptList(List.of(pending),
                     constantPool, productionMode);

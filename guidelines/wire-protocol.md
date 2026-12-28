@@ -151,8 +151,8 @@ below, keeps the expression as its key. The object holds:
 - `j` — instead of `f`, when the bundle lacks the function: the source of
   the function the bundle would register (`EVENT_SETTINGS_SOURCE`). The
   client compiles it once and calls it like the function of `f`. This only
-  happens in production mode with the Content Security Policy mode `OFF`,
-  as described in "Wire shape" below.
+  happens with the Content Security Policy mode `OFF`, in production mode
+  or with a development bundle, as described in "Wire shape" below.
 - `d` — the debounce settings, in the same three forms as above.
 - `c` — the captured values, left out when there are none.
 - `s` — `preventDefault` or `stopPropagation`, for
@@ -215,16 +215,19 @@ the client compiles the key, without the `]` prefix of a mapped value, and
 logs a warning once. When compiling is
 blocked too, under a Content Security Policy without `unsafe-eval`, the
 client logs an error and the event is not sent, so the server never gets
-an event without the value. A declared snippet that is missing from the
-bundle has no expression to fall back to, and the client sends `null`
-for it. This is what happens when the server can not tell what the bundle
-has. When it can and the mode is `OFF`, it sends a plain expression or the
-source of a snippet instead, as described for strings below. A snippet whose
-imported module is not loaded also gets `null`, since a snippet that imports
-modules is never sent as source. `BundledEventData` decides for
-both the build and the server which values those are and what their ids
-are: property paths, including mapped ones such as `]event.target`, and
-the keys of a `@PrebuiltEventData` event stay plain expressions.
+an event without the value. A declared snippet can fail in three ways:
+the bundle lacks it, the source sent in its place does not compile, or a
+module it imports is not loaded. It then has no expression to fall back
+to, and the client sends `null` for it. It reports the error once with
+`Console.reportStacktrace`, so the error also shows in production mode,
+where `Console.error` logs nothing. The server sends a snippet the bundle
+lacks by its id when it can not tell what the bundle has, or when the
+snippet's interface has `@JsDefinitionImport`. Otherwise, with the mode
+`OFF`, it sends a plain expression or the source of a snippet instead, as
+described for strings below. `BundledEventData` decides for both the
+build and the server which values those are and what their ids are:
+property paths, including mapped ones such as `]event.target`, and the
+keys of a `@PrebuiltEventData` event stay plain expressions.
 
 ```json
 {
@@ -402,18 +405,24 @@ parameters. The constant is one of two things:
   `context(element)` right before the call runs and uses the result as
   `this`, failing the call when it is `null` or `undefined`.
 
-A call of declared JavaScript can also arrive as **a string**. In production
-mode with the Content Security Policy mode `OFF`, `UidlWriter` sends the
-declared JavaScript of a call whose function the bundle lacks, when
-`JsDefinitionProxy.isSentAsExpression` allows it and the call carries no
-context. A connector call never arrives as a string. The string wraps the
-JavaScript the way the build generates the function, so the parameters are
-the same as for the object form.
+A call of declared JavaScript can also arrive as **a string**. With the
+Content Security Policy mode `OFF`, in production mode and with a development
+bundle, `UidlWriter` sends the declared JavaScript of a call whose function the
+bundle lacks, when `JsDefinitionProxy.isSentAsExpression` allows it. A
+connector call never arrives as a string, since only the bundle creates the
+connector. The string
+wraps the JavaScript the way the build generates the function, so the
+parameters are the same as for the object form. For a call with a context
+function, the script in the string calls the context function with the
+element and runs the JavaScript on the result, failing on `null` or
+`undefined` as the client does.
 
 A snippet whose function the bundle lacks is sent the same way. Its `@v-fn`
 carries `src` instead of `id`: the source of the function the bundle would
 register. `JsDefinitionProxy.renderSnippetFunction` renders it, and the build
-uses the same method. The settings of a declared snippet of an event listener
+uses the same method for a snippet without imports. A snippet whose interface
+has `@JsDefinitionImport` is never sent as source, since only the build
+resolves its modules. The settings of a declared snippet of an event listener
 carry `EVENT_SETTINGS_SOURCE` instead of `EVENT_SETTINGS_FUNCTION`, and an
 `@EventData` value or `@DomEvent` filter is sent as a plain expression. The
 client compiles a source once and keeps it by its text. Unlike an expression,
@@ -455,8 +464,10 @@ travels as a single-key wrapper object whose key is reserved:
   modules from `window.Vaadin.Flow.jsDefinitionModules` while it is
   decoded, so the declared expression gets the imported names without
   waiting for anything. A module that no loaded chunk registered is logged
-  to the console at that point, and the value decodes to a function that
-  throws the same error, as for a missing id.
+  with `Console.error` at that point, so only outside production mode or
+  with the `vaadin.browserLog` flag, and
+  the value decodes to a function that throws the same error, as for a
+  missing id.
 
 `ClientJsonCodec.decodeWithTypeInfo` decodes these **recursively through
 objects and arrays**. So that user data can never be mistaken for one of
@@ -468,8 +479,39 @@ codec itself: the wrapper keys above, and any other `@v-` key is rejected
 outright. The codec tells its own node references apart from user data by
 type, not by key: while encoding, `JacksonUtils.NodeSerializer` writes a
 node as an embedded `NodeReference` that only the codec turns into
-`@v-node`. A new wrapper type has to be added to both codecs at once,
-under a new `@v-` key.
+`@v-node`. Declared snippets follow the same rule: a `JsSnippet` or
+`JsFunction` that server code puts into a JSON parameter with `putPOJO`,
+or into a map, a list or a bean, is written as an unescaped `@v-fn` with
+its id and captures, so a library configuration can carry functions at
+nested paths. While encoding, `JacksonUtils.SnippetSerializer` writes a
+snippet as an embedded POJO, as for a node. Only a snippet declared by a
+`@JsDefinition` qualifies, and any other snippet in such a place, such as
+a `JsFunction` with a body, fails to encode. Parsing JSON text never
+creates a POJO, so data can not produce this marker. This applies only to
+parameters of JavaScript calls, not to property values. Elsewhere, such
+as in the JSON text of a tree, Jackson writes a function or a declared
+snippet as the JSON the client gets for it, as data. The session can be
+serialized while such a tree is still kept on the server: by a call that
+waits for its response or for a detached element to be attached, by an
+initializer that runs again on each attach, or by a snippet that either of
+them holds. Java serialization writes a JSON tree as JSON text, which
+would turn the snippet into `{}`, or fail for a POJO such as an element.
+So the three holders of call arguments, `JavaScriptInvocation` for its
+parameters, `JsCall` for its arguments and `JsFunction` for its captures,
+write them with `JacksonCodec.toSerializableArguments`: a JSON argument
+that holds a snippet, an element or a component becomes plain Java maps
+and lists that keep those objects, also inside the array of a variadic
+call such as `callJsFunction`, and is turned back into a tree when read.
+Any other POJO in it is written as JSON text, as before, since it can hold
+values that Java serialization can not write. This covers an argument
+itself and a JSON tree inside an array, a map or a collection of an
+argument, but not one inside a bean, where Java serialization still
+writes the tree as JSON text. The holder writes its own copy of a
+converted tree, so after a restore it is no longer the tree that server
+code may still hold. That tree is written by Jackson as JSON text and
+loses its snippets anyway, so code that keeps such a tree in the session
+should build it again when it sends it. A new wrapper type has
+to be added to both codecs at once, under a new `@v-` key.
 
 ### Client side
 
@@ -515,8 +557,8 @@ it, and by its function id otherwise.
   [`CONVENTIONS.md`](../CONVENTIONS.md#client-side-javascript) asks for in
   new framework code, because of the properties above: it works without
   `unsafe-eval`, sends no JavaScript code over the wire at runtime when
-  bundled, as framework definitions always are, and keeps Java names off
-  the wire.
+  bundled, as framework definitions are in the pre-compiled bundles, and
+  keeps Java names off the wire.
 - **A value concatenated into an expression is a leak.** Every distinct
   expression string becomes a pool entry that is never evicted, so an
   expression with a value baked in adds one per call for the lifetime of

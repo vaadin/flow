@@ -15,19 +15,21 @@
  */
 package com.vaadin.flow.quarkus.it;
 
+import java.util.Locale;
 import java.util.Map;
 
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;
 import io.quarkus.test.common.WithTestResource;
 import io.quarkus.test.junit.QuarkusIntegrationTest;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.openqa.selenium.By;
 
 import com.vaadin.flow.test.AbstractChromeIT;
 
 /**
- * Verifies that a system property set when the application starts reaches the
+ * Verifies that system properties set when the application starts reach the
  * deployment configuration. It only fails in a native image, where the Vaadin
  * servlets would otherwise be initialized while the image is built.
  */
@@ -51,6 +53,24 @@ public class RuntimeConfigurationIT extends AbstractChromeIT {
         Assertions.assertEquals(HEARTBEAT_INTERVAL,
                 findElement(
                         By.id(RuntimeConfigurationView.HEARTBEAT_INTERVAL_ID))
+                        .getText());
+    }
+
+    @Test
+    void contentSecurityPolicyOverrideAtStartup_appliedToDeploymentConfiguration() {
+        // The application is started with this override, and the production
+        // builds of the test modules allow it
+        String override = System
+                .getProperty("vaadin.contentSecurityPolicyOverride");
+        Assumptions.assumeTrue(override != null,
+                "The application is started without an override");
+        open();
+        waitForElementPresent(
+                By.id(RuntimeConfigurationView.CONTENT_SECURITY_POLICY_MODE_ID));
+
+        Assertions.assertEquals(override.toUpperCase(Locale.ENGLISH),
+                findElement(By.id(
+                        RuntimeConfigurationView.CONTENT_SECURITY_POLICY_MODE_ID))
                         .getText());
     }
 

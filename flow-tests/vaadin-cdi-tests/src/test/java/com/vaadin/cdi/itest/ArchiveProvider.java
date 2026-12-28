@@ -62,14 +62,16 @@ public class ArchiveProvider {
     }
 
     /**
-     * Passes the {@code vaadin.contentSecurityPolicy} system property of the
-     * test JVM to the deployment as a {@code contentSecurityPolicy} context
-     * parameter. The containers run in their own JVM, and each takes its JVM
-     * options in a different way. A web fragment in a library JAR is used
-     * because some tests add their own {@code web.xml}.
+     * Passes the {@code vaadin.contentSecurityPolicyOverride} system property
+     * of the test JVM to the deployment as a
+     * {@code contentSecurityPolicyOverride} context parameter. The containers
+     * run in their own JVM, and each takes its JVM options in a different way.
+     * A web fragment in a library JAR is used because some tests add their own
+     * {@code web.xml}.
      */
     private static void addContentSecurityPolicyMode(WebArchive archive) {
-        String cspMode = System.getProperty("vaadin.contentSecurityPolicy");
+        String cspMode = System
+                .getProperty("vaadin.contentSecurityPolicyOverride");
         if (cspMode == null || cspMode.isBlank()) {
             return;
         }
@@ -83,7 +85,8 @@ public class ArchiveProvider {
                     <param-value>%s</param-value>
                   </context-param>
                 </web-fragment>
-                """.formatted(InitParameters.CONTENT_SECURITY_POLICY, cspMode);
+                """.formatted(InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE,
+                cspMode);
         archive.addAsLibrary(
                 ShrinkWrap.create(JavaArchive.class, "vaadin-csp-mode.jar")
                         .addAsManifestResource(new StringAsset(webFragment),

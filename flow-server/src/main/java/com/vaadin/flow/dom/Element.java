@@ -1974,12 +1974,20 @@ public class Element extends Node<Element> {
      *            Jackson for JSON serialization are supported. Special cases:
      *            {@link Element} instances (will be sent as DOM element
      *            references to the browser if attached when invoked, or as
-     *            <code>null</code> if not attached). A <code>null</code> array
-     *            is treated as no arguments.
+     *            <code>null</code> if not attached). A snippet declared by a
+     *            {@link JsSnippets} interface, also inside a JSON tree, a map,
+     *            a list or a bean, is sent as a callable JavaScript function.
+     *            If the session is serialized before the call is sent, a JSON
+     *            tree inside a bean loses its snippets. A <code>null</code>
+     *            array is treated as no arguments.
      * @return a pending result that can be used to get a return value from the
      *         execution
      * @see #executeJs(Class)
      * @since 25.0
+     * @throws IllegalArgumentException
+     *             if an argument has a type that can not be sent to the
+     *             browser, such as a {@link JsFunction} with a body inside a
+     *             map
      */
     public PendingJavaScriptResult callJsFunction(String functionName,
             @Nullable Object @Nullable... arguments) {
@@ -2042,6 +2050,12 @@ public class Element extends Node<Element> {
      * <li>{@link BaseJsonNode} (sent as-is without additional wrapping)
      * <li>{@link JsFunction} (manifested as a callable JavaScript function with
      * its captured parameters pre-bound)
+     * <li>A snippet declared by a {@link JsSnippets} interface, also inside a
+     * JSON tree, a map, a list or a bean (manifested as a callable JavaScript
+     * function). A {@link JsFunction} with a body is only supported as a
+     * parameter of its own, not inside one of these. If the session is
+     * serialized before the call is sent, a JSON tree inside a bean loses its
+     * snippets.
      * </ul>
      * Note that the parameter variables can only be used in contexts where a
      * JavaScript variable can be used. You should for instance do
@@ -2067,6 +2081,10 @@ public class Element extends Node<Element> {
      *         the expression
      * @see #executeJs(Class)
      * @since 25.0
+     * @throws IllegalArgumentException
+     *             if a parameter has a type that can not be sent to the
+     *             browser, such as a {@link JsFunction} with a body inside a
+     *             map
      * @throws ContentSecurityPolicyViolationException
      *             in the {@link ContentSecurityPolicyMode#STRICT} Content
      *             Security Policy mode, unless the string is declared in an
@@ -2140,8 +2158,8 @@ public class Element extends Node<Element> {
      * sent to a production browser either. A method without
      * {@link JsExpression} is the exception: the JavaScript it runs is a call
      * of the method of the same name, so that name is in the bundle. When the
-     * production bundle lacks the JavaScript, it may be sent as a string
-     * instead, as described for {@link JsDefinition}.
+     * bundle lacks the JavaScript, it may be sent as a string instead, as
+     * described for {@link JsDefinition}.
      * <p>
      * The scheduled invocation carries the call as a {@link JsCall}, so a
      * driver of the client side that can not run JavaScript can recognize it,
@@ -2215,16 +2233,16 @@ public class Element extends Node<Element> {
      * }
      *
      * &#64;JsDefinition
-     * public interface ConnectorLookupJs extends JsSnippets {
+     * public interface ConnectorContextJs extends JsSnippets {
      *     &#64;JsExpression("return element.$connector;")
      *     &#64;JsFunctionParameterNames("element")
      *     JsFunction connector();
      * }
      *
-     * getElement()
-     *         .executeJs(MyConnector.class,
-     *                 JsSnippets.of(ConnectorLookupJs.class).connector())
-     *         .doSomething("foo", 42);
+     * JsFunction connector = JsSnippets.of(ConnectorContextJs.class)
+     *         .connector();
+     * getElement().executeJs(MyConnector.class, connector).doSomething("foo",
+     *         42);
      * </pre>
      *
      * The object is resolved when each call runs, not when this method is
@@ -2240,7 +2258,12 @@ public class Element extends Node<Element> {
      * A function that is compiled from a string, as from
      * {@link JsFunction#of(String, Object...)}, is reported or refused by the
      * {@link ContentSecurityPolicyMode} of the application. A function declared
-     * by a method of a {@link JsSnippets} interface is not.
+     * by a method of a {@link JsSnippets} interface is not. When the bundle
+     * lacks such a function, it may be sent as a string instead, as described
+     * for {@link JsDefinition}. In production mode with the mode
+     * {@link ContentSecurityPolicyMode#WARN WARN} or
+     * {@link ContentSecurityPolicyMode#STRICT STRICT}, each call through the
+     * returned implementation throws an {@link IllegalStateException} instead.
      *
      * @param <T>
      *            the JavaScript definition type
@@ -2253,12 +2276,19 @@ public class Element extends Node<Element> {
      *         JavaScript through, not <code>null</code>
      * @throws IllegalArgumentException
      *             for the same reasons as {@link #executeJs(Class)}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
      */
     public <T extends JsInvokers> T executeJs(Class<T> definitionType,
             JsFunction context) {
         Objects.requireNonNull(context, "Context cannot be null");
         return createContextProxy(definitionType,
-                JsDefinitionProxy.Role.ELEMENT_WITH_CONTEXT, context);
+                JsDefinitionProxy.Role.ELEMENT, context);
     }
 
     /**
@@ -2425,6 +2455,20 @@ public class Element extends Node<Element> {
      * a fresh DOM node). It is <strong>not</strong> re-run for a server-side
      * detach + re-attach inside a single round trip, since the client never
      * discarded its DOM.
+     * <p>
+     * When the browser creates a new DOM node for this element, the initializer
+     * runs before the element's other pending calls, including calls made
+     * before the initializer was added. So the initializer must not depend on
+     * them. This applies to an initializer added before the element is first
+     * sent to the browser, such as in the component's constructor, and to every
+     * re-run after a real re-attach. For an existing DOM node, adding the
+     * initializer and removing the registration take effect in the order of the
+     * Java calls, like any other call of the element.
+     * <p>
+     * Initializers of the same element run in the order they were added, with
+     * one exception. An initializer added while the element is attached, in the
+     * round trip in which the element is then detached, runs before the
+     * element's other initializers after the next attach.
      * <p>
      * The return value is read synchronously. The expression must return a
      * function, {@code null}, or {@code undefined} (the latter being the
