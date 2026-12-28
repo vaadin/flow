@@ -17,6 +17,8 @@ package com.vaadin.flow.spring.securitymvc;
 
 import org.junit.Assert;
 import org.junit.Test;
+import org.openqa.selenium.By;
+import org.openqa.selenium.TimeoutException;
 
 import com.vaadin.flow.testutil.ChromeBrowserTest;
 import com.vaadin.testbench.TestBenchElement;
@@ -53,8 +55,14 @@ public class SecurityMvcIT extends ChromeBrowserTest {
         open("admin");
         loginAs("john");
 
-        waitUntil(driver -> driver.getPageSource()
-                .contains("Could not navigate to 'admin'"));
+        String expected = "Could not navigate to 'admin'";
+        try {
+            waitUntil(driver -> getBodyText().contains(expected));
+        } catch (TimeoutException e) {
+            Assert.fail("Expected the page to contain \"" + expected
+                    + "\". Actual URL: " + getDriver().getCurrentUrl()
+                    + ", page text: " + getBodyText());
+        }
         Assert.assertTrue($("*").withId("admin-view").all().isEmpty());
     }
 
@@ -69,12 +77,21 @@ public class SecurityMvcIT extends ChromeBrowserTest {
     }
 
     private void loginAs(String username) {
-        waitUntil(driver -> driver.getCurrentUrl().endsWith("/login"));
+        try {
+            waitUntil(driver -> driver.getCurrentUrl().endsWith("/login"));
+        } catch (TimeoutException e) {
+            Assert.fail("Expected a redirect to the login view. Actual URL: "
+                    + getDriver().getCurrentUrl());
+        }
         checkLogsForErrors();
 
         $("*").id("username").sendKeys(username);
         $("*").id("password").sendKeys(username);
         $("*").id("submit").click();
+    }
+
+    private String getBodyText() {
+        return getDriver().findElement(By.tagName("body")).getText();
     }
 
     private void open(String path) {
