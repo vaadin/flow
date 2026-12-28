@@ -94,8 +94,8 @@ import com.vaadin.flow.spring.security.VaadinRolePrefixHolder;
  * <p>
  * A Spring Boot application must not import this class.
  * {@link SpringSecurityAutoConfiguration} registers the same beans under the
- * same names, so the import makes startup fail with a
- * {@code BeanDefinitionOverrideException}.
+ * same names. With Spring Boot's default settings, the import makes startup
+ * fail with a {@code BeanDefinitionOverrideException}.
  *
  * @author Vaadin Ltd
  */
