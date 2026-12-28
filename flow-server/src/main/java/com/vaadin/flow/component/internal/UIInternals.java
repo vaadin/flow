@@ -1412,6 +1412,7 @@ public class UIInternals implements Serializable {
      * @return the id of the UI that the preserved navigation chain was taken
      *         from, or {@code -1} if this UI has not taken a preserved chain
      *         from another UI
+     * @since 25.5
      */
     public int getPreservedChainSourceUIId() {
         return preservedChainSourceUIId;
@@ -1425,6 +1426,7 @@ public class UIInternals implements Serializable {
      *            the id of the UI that the preserved navigation chain was taken
      *            from
      * @see #getPreservedChainSourceUIId()
+     * @since 25.5
      */
     public void setPreservedChainSourceUIId(int sourceUIId) {
         preservedChainSourceUIId = sourceUIId;
@@ -1561,7 +1563,7 @@ public class UIInternals implements Serializable {
      *
      * @return {@code true} if the changes should be applied within a view
      *         transition, {@code false} otherwise
-     * @since 25.5
+     * @since 25.4.1
      */
     public boolean isViewTransitionRequested() {
         return viewTransitionRequested;
@@ -1577,7 +1579,7 @@ public class UIInternals implements Serializable {
      * @param viewTransitionRequested
      *            {@code true} to apply the changes within a view transition,
      *            {@code false} otherwise
-     * @since 25.5
+     * @since 25.4.1
      */
     public void setViewTransitionRequested(boolean viewTransitionRequested) {
         session.checkHasLock();

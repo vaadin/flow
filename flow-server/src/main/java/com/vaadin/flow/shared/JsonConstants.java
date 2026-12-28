@@ -323,7 +323,7 @@ public class JsonConstants implements Serializable {
      * Key used to request that the client applies the changes in the message
      * within a view transition.
      * 
-     * @since 25.5
+     * @since 25.4.1
      */
     public static final String META_VIEW_TRANSITION = "viewTransition";
 
@@ -418,6 +418,8 @@ public class JsonConstants implements Serializable {
      * snippet, which the client compiles. It is sent only when the bundle lacks
      * the function and the Content Security Policy mode lets the browser
      * compile a string.
+     * 
+     * @since 25.5
      */
     public static final String EVENT_SETTINGS_SOURCE = "j";
 

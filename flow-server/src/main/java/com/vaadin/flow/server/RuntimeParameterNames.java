@@ -41,6 +41,7 @@ import org.jspecify.annotations.NullMarked;
  * For internal use only. May be renamed or removed in a future release.
  *
  * @author Vaadin Ltd
+ * @since 25.5
  */
 @NullMarked
 public final class RuntimeParameterNames implements Serializable {
