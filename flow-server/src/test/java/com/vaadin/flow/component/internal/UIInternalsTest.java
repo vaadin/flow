@@ -423,11 +423,20 @@ class UIInternalsTest {
                 .getFeature(ElementChildrenList.class);
         StateNode owner = new StateNode(ElementData.class);
         StateNode other = new StateNode(ElementData.class);
+        StateNode third = new StateNode(ElementData.class);
         children.add(0, owner);
         children.add(1, other);
+        children.add(2, third);
 
+        // Already ahead of its owner's first in-order invocation, so it must
+        // keep its place and be sent only once
+        internals.addJavaScriptInvocation(third,
+                new UIInternals.JavaScriptInvocation("thirdEarly"),
+                InvocationOrder.OWNER_FIRST);
         internals.addJavaScriptInvocation(other,
                 new UIInternals.JavaScriptInvocation("other1"));
+        internals.addJavaScriptInvocation(third,
+                new UIInternals.JavaScriptInvocation("third"));
         internals.addJavaScriptInvocation(owner,
                 new UIInternals.JavaScriptInvocation("owner"));
         internals.addJavaScriptInvocation(other,
@@ -444,10 +453,14 @@ class UIInternalsTest {
         internals.addJavaScriptInvocation(owner,
                 new UIInternals.JavaScriptInvocation("inOrder"),
                 InvocationOrder.IN_ORDER);
+        internals.addJavaScriptInvocation(third,
+                new UIInternals.JavaScriptInvocation("thirdLate"),
+                InvocationOrder.OWNER_FIRST);
 
         assertEquals(
-                List.of("aheadOfOther", "other1", "ahead", "secondAhead",
-                        "owner", "other2", "inOrder"),
+                List.of("thirdEarly", "aheadOfOther", "other1", "thirdLate",
+                        "third", "ahead", "secondAhead", "owner", "other2",
+                        "inOrder"),
                 internals.dumpPendingJavaScriptInvocations().stream()
                         .map(pending -> pending.getInvocation().getExpression())
                         .toList());
