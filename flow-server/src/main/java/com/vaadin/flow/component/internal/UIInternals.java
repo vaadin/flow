@@ -146,6 +146,24 @@ public class UIInternals implements Serializable {
     private static Set<String> bundledImports = BundleUtils.loadBundleImports();
 
     /**
+     * Where an invocation goes among the pending invocations of its owner.
+     * Invocations of other owners keep their place either way.
+     */
+    public enum InvocationOrder {
+        /**
+         * The invocation is sent after every invocation added before it.
+         */
+        IN_ORDER,
+        /**
+         * The invocation is sent ahead of the owner's pending {@link #IN_ORDER}
+         * invocations, but after the owner's {@link #OWNER_FIRST} invocations
+         * added before it. Used for setup that the owner's other invocations
+         * expect to have run, such as an initializer on a new DOM element.
+         */
+        OWNER_FIRST
+    }
+
+    /**
      * A {@link Page#executeJs(String, Object...)} invocation that has not yet
      * been sent to the client.
      */
@@ -1007,6 +1025,31 @@ public class UIInternals implements Serializable {
     }
 
     /**
+     * Adds a JavaScript invocation to be sent to the client, owned by the given
+     * node, and placed among the owner's pending invocations as the given order
+     * says.
+     *
+     * @param owner
+     *            the node the invocation belongs to, not <code>null</code>
+     * @param invocation
+     *            the invocation to add, not <code>null</code>
+     * @param order
+     *            where the invocation goes among the owner's pending
+     *            invocations, not <code>null</code>
+     * @return the invocation, which answers with what the client returns
+     */
+    public PendingJavaScriptResult addJavaScriptInvocation(StateNode owner,
+            JavaScriptInvocation invocation, InvocationOrder order) {
+        session.checkHasLock();
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, invocation, order);
+        // The queue stays append-only, and the order is applied once when it
+        // is sent, so many owner-first invocations don't each copy the queue
+        addJavaScriptInvocation(pending);
+        return pending;
+    }
+
+    /**
      * Returns the next unique id for a JavaScript initializer registered
      * through {@link Element#addJsInitializer(String, Object...)} on any
      * element in this UI. Shared across the UI so cleanups can be keyed by the
@@ -1050,7 +1093,7 @@ public class UIInternals implements Serializable {
                 .map(PendingJavaScriptInvocation::getOwner)
                 .collect(Collectors.toCollection(HashSet::new));
 
-        return readyToSend;
+        return inSendOrder(readyToSend);
     }
 
     /**
@@ -1118,6 +1161,35 @@ public class UIInternals implements Serializable {
         session.checkHasLock();
         return pendingJsInvocations.stream()
                 .filter(invocation -> !invocation.isCanceled());
+    }
+
+    /**
+     * Moves each {@link InvocationOrder#OWNER_FIRST} invocation to just before
+     * the first {@link InvocationOrder#IN_ORDER} invocation of its owner,
+     * unless it is already ahead of it. Everything else keeps its place.
+     */
+    private static List<PendingJavaScriptInvocation> inSendOrder(
+            List<PendingJavaScriptInvocation> invocations) {
+        Map<StateNode, List<PendingJavaScriptInvocation>> ownerFirst = invocations
+                .stream()
+                .filter(invocation -> invocation
+                        .getOrder() == InvocationOrder.OWNER_FIRST)
+                .collect(Collectors
+                        .groupingBy(PendingJavaScriptInvocation::getOwner));
+        if (ownerFirst.isEmpty()) {
+            return invocations;
+        }
+
+        // The set ignores an invocation that has already been added
+        Set<PendingJavaScriptInvocation> ordered = new LinkedHashSet<>();
+        for (PendingJavaScriptInvocation invocation : invocations) {
+            if (invocation.getOrder() == InvocationOrder.IN_ORDER
+                    && ownerFirst.containsKey(invocation.getOwner())) {
+                ordered.addAll(ownerFirst.remove(invocation.getOwner()));
+            }
+            ordered.add(invocation);
+        }
+        return new ArrayList<>(ordered);
     }
 
     /**
