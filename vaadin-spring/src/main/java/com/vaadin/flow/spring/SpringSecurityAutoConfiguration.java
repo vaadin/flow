@@ -97,7 +97,7 @@ public class SpringSecurityAutoConfiguration
      *             {@link #accessPathChecker(RequestUtil, WebInvocationPrivilegeEvaluator)}
      *             instead; this method is no longer called by Spring
      */
-    @Deprecated(forRemoval = true)
+    @Deprecated(since = "25.5", forRemoval = true)
     public AccessPathChecker accessPatchChecker(
             VaadinConfigurationProperties vaadinProperties,
             WebInvocationPrivilegeEvaluator evaluator) {
