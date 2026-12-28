@@ -67,6 +67,7 @@ import com.vaadin.flow.internal.AnnotationReader;
 import com.vaadin.flow.internal.BootstrapHandlerHelper;
 import com.vaadin.flow.internal.CssBundler;
 import com.vaadin.flow.internal.DevBundleUtils;
+import com.vaadin.flow.internal.DevModeHandlerManager;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.ReflectTools;
@@ -125,6 +126,13 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
 
     private static final String BOOTSTRAP_JS = readResource(
             "BootstrapHandler.js");
+    /**
+     * Inlined into the bootstrap {@code <script>}. Must not contain {@code //}
+     * comments — they would swallow the rest of the line if the inline script
+     * is collapsed to one line by HTML processing. Must not contain {@code <}
+     * either, as the inline script must not contain it unescaped.
+     */
+    public static final String READY_JS = readResource("ready.js");
     private static final String CSS_TYPE_ATTRIBUTE_VALUE = "text/css";
 
     private static final String CAPTION = "caption";
@@ -1152,6 +1160,7 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
                 result = result.replace("{{GWT_STAT_EVENTS}}", "");
             }
 
+            result = result.replace("{{READY}}", READY_JS);
             result = result.replace("{{APP_ID}}", context.getAppId());
             result = result.replace("{{CONFIG_JSON}}", appConfigString);
             // {{INITIAL_UIDL}} should be the last replaced so that it may have
@@ -1589,23 +1598,8 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
         String statsJson = DevBundleUtils.findBundleStatsJson(
                 config.getProjectFolder(), config.getBuildFolder());
         Objects.requireNonNull(statsJson,
-                """
-                        Frontend development bundle is expected to be in the project or on the classpath, but not found.
-                        Add 'com.vaadin:vaadin-dev' dependency to let Vaadin re-use the pre-compiled development bundle
-                        or 'com.vaadin:vaadin-dev-server' for minimal working configuration.
-
-                        Maven:
-                            <dependency>
-                                <groupId>com.vaadin</groupId>
-                                <artifactId>vaadin-dev</artifactId>
-                            </dependency>
-
-                        Gradle:
-                            dependencies {
-                                implementation('com.vaadin:vaadin-dev')
-                            }
-
-                        """);
+                "Frontend development bundle is expected to be in the project or on the classpath, but not found.\n"
+                        + DevModeHandlerManager.DEV_MODE_NOT_AVAILABLE_MESSAGE);
         return JacksonUtils.readTree(statsJson);
     }
 

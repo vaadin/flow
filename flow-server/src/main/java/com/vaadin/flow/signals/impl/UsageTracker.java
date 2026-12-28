@@ -179,6 +179,7 @@ public class UsageTracker {
          *            the listener to use, not <code>null</code>
          * @return a {@link Registration} for removing the listener, not
          *         <code>null</code>
+         * @since 25.5
          */
         default Registration onNextWrite(TransientListener listener) {
             return onNextChange(listener);

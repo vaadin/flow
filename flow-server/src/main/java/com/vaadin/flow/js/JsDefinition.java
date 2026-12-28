@@ -74,20 +74,45 @@ import com.vaadin.flow.dom.JsFunction;
  * other definition, the server logs the same message as an error once, and its
  * calls fail in the browser.
  * <p>
- * In production mode with the Content Security Policy mode
+ * With the Content Security Policy mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, some calls
- * still work when the bundle lacks their JavaScript. Their JavaScript is then
- * sent as a string, as {@link Element#executeJs(String, Object...)} sends one.
- * This applies to an interface that extends {@link JsInvokers}. None of the
+ * still work when the bundle lacks their JavaScript: in production mode, and in
+ * development mode without the frontend development server. Their JavaScript is
+ * then sent as a string, as {@link Element#executeJs(String, Object...)} or
+ * {@link JsFunction#of(String, Object...)} sends one. This applies to an
+ * interface that extends {@link JsInvokers} or {@link JsSnippets}. None of the
  * interfaces that declare its methods, inherited ones included, may have a
- * {@link JsDefinitionImport}. Otherwise every call of the interface needs the
- * bundle. The browser does not transpile the string. A dynamic
- * <code>import()</code> in it must use a URL the browser can load, such as an
- * absolute path, marked with <code>/* &#64;vite-ignore *&#47;</code> so that
- * the build leaves it alone when the definition is bundled:
- * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. A
- * <code>./</code> path or a package name fails, since only the build resolves
- * those.
+ * {@link JsDefinitionImport}, and none of its methods may set
+ * {@link JsExpression#requiresBundle()}. Otherwise every call of the interface
+ * needs the bundle, and so does every call of an interface that extends
+ * {@link JsModuleInvokers}. In development mode with the mode
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, the bundle
+ * check at startup does not rebuild the development bundle for JavaScript that
+ * can be sent as a string. With another mode, it rebuilds the bundle for it.
+ * The bundle check reads the mode from
+ * {@link com.vaadin.flow.server.InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE},
+ * also from a servlet init parameter. The production build uses the mode of its
+ * {@code contentSecurityPolicy} setting in the same way: with
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, JavaScript
+ * that can be sent as a string is no reason to build a production bundle. With
+ * another mode, the production bundle has all of it.
+ * <p>
+ * The browser does not transpile the string. A dynamic <code>import()</code> in
+ * it must use a literal URL the browser can load, such as an absolute path.
+ * Mark it with <code>/* &#64;vite-ignore *&#47;</code> so that the build leaves
+ * it alone in the bundle. For example:
+ * <code>import(/* &#64;vite-ignore *&#47; '/my-module.js')</code>. Only the
+ * build resolves another path, such as a <code>./</code> path, a package name
+ * or a computed path. A string compiled by the browser can not use
+ * <code>import.meta</code> either. A method with such an import or with
+ * <code>import.meta</code> needs the bundle, also when they are only in a
+ * comment or a string. In development mode without the frontend development
+ * server, the bundle check at startup rebuilds the development bundle for such
+ * a method. After a hotswap, the bundle is not rebuilt until the next start. In
+ * production mode, a definition that the build leaves out, as described above,
+ * is not checked. With the mode
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, such a
+ * definition is sent as a string, so such an import fails in the browser.
  * <p>
  * The annotation, rather than the marker interface, is what the interface is
  * found by, since a servlet container is not required to report the interfaces
@@ -102,6 +127,13 @@ import com.vaadin.flow.dom.JsFunction;
  *     void scrollTo(int top);
  * }
  * </pre>
+ * <p>
+ * Prefer a public interface. A browserless test can then implement it in any
+ * package to simulate the client-side behavior, and pass the implementation to
+ * {@link JsCall#invokeOn(Object)}. A package-private interface works too, but
+ * only an implementation in the same package can simulate it. A definition that
+ * is not meant to be used by applications can still be public, with Javadoc
+ * that says it is for internal use only.
  *
  * <h2>Which marker to extend</h2>
  *
@@ -111,10 +143,13 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link PendingJavaScriptResult}. For an implementation obtained from
  * {@link Element#executeJs(Class)}, <code>this</code> is the element; one
  * obtained from {@link Page#executeJs(Class)} runs on nothing in particular.
+ * With {@link Element#executeJs(Class, com.vaadin.flow.dom.JsFunction)} or
+ * {@link Page#executeJs(Class, com.vaadin.flow.dom.JsFunction)},
+ * <code>this</code> is the object that the given function resolves.
  * <p>
  * A method of a {@link JsInvokers} interface that is not annotated with
- * {@link JsExpression} calls the method of the same name on the element, with
- * the arguments of the call, so <code>void showPopover();</code> runs
+ * {@link JsExpression} calls the method of the same name on <code>this</code>,
+ * with the arguments of the call, so <code>void showPopover();</code> runs
  * <code>return this.showPopover();</code>. See {@link JsExpression} for where
  * that applies.
  * <p>

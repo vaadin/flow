@@ -92,6 +92,13 @@
       </plugin>
       <plugin>
         <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <!-- Started without vaadin.contentSecurityPolicyOverride, so that
+                 the mode is the one of the build -->
+            <quarkus.test.arg-line combine.self="override"/>
+          </systemPropertyVariables>
+        </configuration>
       </plugin>
     </plugins>
   </build>

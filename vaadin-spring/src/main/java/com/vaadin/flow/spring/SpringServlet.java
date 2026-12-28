@@ -22,11 +22,10 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.Closeable;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
-import java.util.stream.Collectors;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationContext;
@@ -34,7 +33,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.web.servlet.mvc.ServletForwardingController;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
-import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.PropertyDeploymentConfiguration;
+import com.vaadin.flow.server.RuntimeParameterNames;
 import com.vaadin.flow.server.ServiceException;
 import com.vaadin.flow.server.VaadinServlet;
 import com.vaadin.flow.server.VaadinServletService;
@@ -58,22 +58,15 @@ public class SpringServlet extends VaadinServlet {
 
     /**
      * Property names that are read from the application.properties file
-     * 
+     *
      * @since 12.0.2
+     * @deprecated not meant for application code; it will be removed. There is
+     *             no public replacement; Vaadin reads these names itself. The
+     *             list cannot be modified.
      */
-    protected static final List<String> PROPERTY_NAMES = Arrays
-            .stream(InitParameters.class.getDeclaredFields())
-            // thanks to java code coverage which adds non-existent
-            // initially variables everywhere: we should skip this extra
-            // field
-            .filter(field -> !field.isSynthetic()).map(field -> {
-                try {
-                    return (String) field.get(null);
-                } catch (IllegalAccessException e) {
-                    throw new IllegalStateException("unable to access field",
-                            e);
-                }
-            }).collect(Collectors.toList());
+    @Deprecated(since = "25.5", forRemoval = true)
+    protected static final List<String> PROPERTY_NAMES = RuntimeParameterNames
+            .getAll();
 
     /** The application context the servlet and its service are wired to. */
     private final ApplicationContext context;
@@ -188,6 +181,24 @@ public class SpringServlet extends VaadinServlet {
         return super.createDeploymentConfiguration(properties);
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Reads the system properties first, then the {@code vaadin.}-prefixed
+     * property from the Spring {@link Environment}, and then the servlet init
+     * parameter.
+     */
+    @Override
+    protected @Nullable String getRuntimeValue(String name) {
+        String value = PropertyDeploymentConfiguration
+                .getSystemProperty(getClass(), name);
+        if (value == null) {
+            value = SpringUtil.getVaadinProperty(
+                    context.getBean(Environment.class), name);
+        }
+        return value != null ? value : super.getRuntimeValue(name);
+    }
+
     private HttpServletRequest wrapRequest(HttpServletRequest request) {
         if (rootMapping && request.getPathInfo() == null) {
             /*
@@ -203,7 +214,8 @@ public class SpringServlet extends VaadinServlet {
     private Properties config(Properties initParameters) {
         Properties properties = new Properties();
         properties.putAll(initParameters);
-        PROPERTY_NAMES.forEach(property -> setProperty(property, properties));
+        RuntimeParameterNames.getAll()
+                .forEach(property -> setProperty(property, properties));
         return properties;
     }
 

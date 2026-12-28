@@ -120,6 +120,19 @@ class JsStringFallbacksTest {
     }
 
     @JsDefinition
+    @JsStringFallback
+    interface ElementMethodFallbacks extends JsInvokers {
+        void click();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface DeclaredClickFallbacks extends JsInvokers {
+        @JsExpression("return this.click();")
+        void click();
+    }
+
+    @JsDefinition
     interface BlurJs extends JsInvokers {
         @JsExpression("this.blur()")
         void blur();
@@ -263,6 +276,17 @@ class JsStringFallbacksTest {
         ui.getElement().executeJs("return this.scrollTop");
 
         assertNull(ui.onlyScheduledInvocation().getJsCall());
+    }
+
+    @Test
+    void functionId_elementMethod_identifiedByTheJavaScriptItRuns()
+            throws Exception {
+        // A method without @JsExpression calls the element method of its name
+        assertEquals(
+                JsStringFallbacks.functionId(DeclaredClickFallbacks.class,
+                        DeclaredClickFallbacks.class.getMethod("click")),
+                JsStringFallbacks.functionId(ElementMethodFallbacks.class,
+                        ElementMethodFallbacks.class.getMethod("click")));
     }
 
     @Test

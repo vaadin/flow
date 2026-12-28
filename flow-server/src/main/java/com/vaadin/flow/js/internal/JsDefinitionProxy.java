@@ -38,6 +38,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -145,6 +147,14 @@ public final class JsDefinitionProxy {
          * the same name on.
          */
         PAGE,
+        /**
+         * Calls run through the page on the object that a function resolves in
+         * the browser, as through {@link Page#executeJs(Class, JsFunction)}.
+         * The checks of {@link #PAGE} apply, except that a method without
+         * {@link JsExpression} is allowed, since it calls the method of the
+         * same name on that object.
+         */
+        PAGE_WITH_CONTEXT,
         /**
          * Calls are not run in the browser but recorded by a test, for example
          * to name the method of a definition that a test asks about. The
@@ -271,7 +281,8 @@ public final class JsDefinitionProxy {
         }
         switch (role) {
         case ELEMENT -> checkElementCalls(definitionType);
-        case PAGE -> checkPageCalls(definitionType, kind);
+        case PAGE -> checkPageCalls(definitionType, kind, true);
+        case PAGE_WITH_CONTEXT -> checkPageCalls(definitionType, kind, false);
         case TEST -> {
             // A test may ask about a definition used in either role
         }
@@ -311,8 +322,9 @@ public final class JsDefinitionProxy {
         // often created in a static initializer, where an exception would
         // break the whole class and no configuration may be current
         if (!requiresBundle(getCurrentConfiguration())) {
-            BundleUtils.checkJsFunctionsBundled(definitionType,
-                    () -> collectFunctionIds(definitionType));
+            BundleUtils.verifyJsFunctionsBundled(definitionType,
+                    () -> collectFunctionIds(definitionType),
+                    canRunWithoutBundle(definitionType));
         }
         return (T) Proxy.newProxyInstance(definitionType.getClassLoader(),
                 new Class<?>[] { definitionType },
@@ -344,7 +356,9 @@ public final class JsDefinitionProxy {
      *             be generated or, for a definition that extends
      *             {@link JsModuleInvokers}, do not name exactly one module as
      *             <code>this</code>, or extends {@link JsModuleInvokers} and is
-     *             annotated with {@link JsStringFallback}
+     *             annotated with {@link JsStringFallback}, or is annotated with
+     *             {@link JsStringFallback} and has a method that sets
+     *             {@link JsExpression#requiresBundle()}
      */
     public static Kind checkDefinition(Class<?> definitionType) {
         if (!definitionType.isInterface()) {
@@ -410,64 +424,200 @@ public final class JsDefinitionProxy {
     /**
      * Checks whether the given call is sent to the browser as the JavaScript it
      * declares, the way {@code Element.executeJs(String, Object...)} sends a
-     * string, rather than as the identifier of the function that the bundle
-     * registers for it.
+     * string or {@code JsFunction.of(String, Object...)} sends a function,
+     * rather than as the identifier of the function that the bundle registers
+     * for it.
      * <p>
-     * That is the case in production mode when the bundle does not register the
-     * function, the {@link ContentSecurityPolicyMode} is
-     * {@link ContentSecurityPolicyMode#OFF OFF}, so the browser may compile the
-     * string, and the definition can run without the bundle: it extends
-     * {@link JsInvokers}, and no interface that declares its methods has a
-     * {@link JsDefinitionImport}, whose modules only the build can resolve.
-     * Otherwise the call is sent as usual, and a missing function fails in the
-     * browser.
+     * That is the case when the bundle that the browser runs, the production
+     * bundle or the development bundle, does not register the function, the
+     * {@link ContentSecurityPolicyMode} is {@link ContentSecurityPolicyMode#OFF
+     * OFF}, so the browser may compile the string, and the definition can run
+     * without the bundle: it extends {@link JsInvokers} or {@link JsSnippets},
+     * and no method that declares JavaScript gets imports, which only the build
+     * resolves, or an execution context, which only a generated function gets,
+     * or sets {@link JsExpression#requiresBundle()}. Otherwise the call is sent
+     * as usual, and a missing function fails in the browser.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
      * @param call
-     *            the call to send, not <code>null</code>
+     *            the call or snippet to send, not <code>null</code>
      * @param configuration
      *            the configuration of the application, not <code>null</code>
      * @return <code>true</code> if the call is sent as its JavaScript,
      *         <code>false</code> if it is sent as the identifier of its
      *         function
+     * @since 25.5
      */
     public static boolean isSentAsExpression(JsCall call,
             DeploymentConfiguration configuration) {
-        return configuration.isProductionMode()
-                && canRunWithoutBundle(call.definitionType(), configuration)
-                && BundleUtils.lacksJsFunction(call.getFunctionId());
+        return canRunWithoutBundle(call.definitionType())
+                && isSentWithoutBundle(call.getFunctionId(), configuration);
     }
 
     /**
-     * Checks whether calls of the given definition can be sent as the
-     * JavaScript they declare when the bundle lacks their functions, see
-     * {@link #isSentAsExpression(JsCall, DeploymentConfiguration)}.
+     * Checks whether the given call is sent as the JavaScript it declares, see
+     * {@link #isSentAsExpression(JsCall, DeploymentConfiguration)}, with the
+     * configuration of the current service. Without a current service, such as
+     * when a value is encoded outside of a request, the call is sent as the
+     * identifier of its function.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param call
+     *            the call or snippet to send, not <code>null</code>
+     * @return <code>true</code> if the call is sent as its JavaScript,
+     *         <code>false</code> if it is sent as the identifier of its
+     *         function
      */
-    private static boolean canRunWithoutBundle(Class<?> definitionType,
-            @Nullable DeploymentConfiguration configuration) {
-        return configuration != null && configuration
+    public static boolean isSentAsExpression(JsCall call) {
+        return canRunWithoutBundle(call.definitionType())
+                && isSentWithoutBundle(call.getFunctionId());
+    }
+
+    private static boolean isSentWithoutBundle(String functionId,
+            DeploymentConfiguration configuration) {
+        return configuration
                 .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF
-                && definitions.get(definitionType).runsWithoutBundle();
+                && BundleUtils.lacksJsFunction(functionId, configuration);
+    }
+
+    /**
+     * Checks whether JavaScript that can run without the bundle, such as an
+     * {@code @EventData} value, and whose function has the given identifier, is
+     * sent to the browser as a string. That is the case when the
+     * {@link ContentSecurityPolicyMode} of the current service is
+     * {@link ContentSecurityPolicyMode#OFF OFF}, so the browser may compile the
+     * string, and the bundle that the browser runs, the production bundle or
+     * the development bundle, does not register the function. With the
+     * development server, the browser gets every function from it. Without a
+     * current service the identifier is sent.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param functionId
+     *            the identifier of the function, not <code>null</code>
+     * @return <code>true</code> if the JavaScript is sent as a string
+     */
+    public static boolean isSentWithoutBundle(String functionId) {
+        DeploymentConfiguration configuration = getCurrentConfiguration();
+        return configuration != null
+                && isSentWithoutBundle(functionId, configuration);
+    }
+
+    /**
+     * Checks whether the JavaScript of every method of the given definition can
+     * be sent to the browser as a string when the bundle lacks it. That is the
+     * case for a definition that extends {@link JsInvokers} or
+     * {@link JsSnippets}, unless a method that declares JavaScript gets
+     * imports, which only the build resolves, or an execution context, which
+     * only a generated function gets, or sets
+     * {@link JsExpression#requiresBundle()}. A definition that extends
+     * {@link JsModuleInvokers} runs with a module that only the build imports.
+     * <p>
+     * This does not look at the JavaScript itself. The build also requires the
+     * bundle for JavaScript with a dynamic import of a path that only the build
+     * resolves, which it finds anyway.
+     *
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @return <code>true</code> if the definition can run without the bundle
+     * @throws IllegalArgumentException
+     *             if the type is not a valid JavaScript definition
+     */
+    private static boolean canRunWithoutBundle(Class<?> definitionType) {
+        return definitions.get(definitionType).runsWithoutBundle();
+    }
+
+    /**
+     * Renders the function that the bundle registers for a method that declares
+     * a snippet: a function of the arguments of the call, referenced as
+     * <code>$0</code>, <code>$1</code>, &hellip;, that returns the function the
+     * invoker calls with the parameters of the snippet. The last parameter of a
+     * variadic method collects the arguments that follow the fixed ones into an
+     * array, as it does in Java.
+     * <p>
+     * The build writes this function into the bundle, and the server sends the
+     * same function as a string when the bundle lacks it, so that both run the
+     * same JavaScript.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param parameterCount
+     *            the number of parameters of the method
+     * @param variadic
+     *            whether the method is variadic
+     * @param parameterNames
+     *            the names of the parameters the snippet is called with, not
+     *            <code>null</code>
+     * @param expression
+     *            the JavaScript of the snippet, not <code>null</code>
+     * @return the lines of the function, without a trailing semicolon
+     */
+    public static List<String> renderSnippetFunction(int parameterCount,
+            boolean variadic, List<String> parameterNames, String expression) {
+        return List.of(
+                "function (" + renderParameters(parameterCount, variadic)
+                        + ") {",
+                "  return function (" + String.join(", ", parameterNames)
+                        + ") {",
+                expression, "  };", "}");
+    }
+
+    /**
+     * Renders the parameters of the function that the bundle registers for a
+     * method: the arguments of the call, referenced as <code>$0</code>,
+     * <code>$1</code>, &hellip; by the declared expression. The last parameter
+     * of a variadic method collects the arguments that follow the fixed ones
+     * into an array, as it does in Java.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param parameterCount
+     *            the number of parameters of the method
+     * @param variadic
+     *            whether the method is variadic
+     * @return the parameters, separated by commas, not <code>null</code>
+     */
+    public static String renderParameters(int parameterCount,
+            boolean variadic) {
+        return IntStream.range(0, parameterCount)
+                .mapToObj(index -> (variadic && index == parameterCount - 1
+                        ? "...$"
+                        : "$") + index)
+                .collect(Collectors.joining(", "));
+    }
+
+    /**
+     * Renders the function that the bundle registers for the given snippet, as
+     * {@link #renderSnippetFunction(int, boolean, List, String)} does, as one
+     * string to send to the browser instead of the identifier of the function.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param snippet
+     *            a call of a method that declares a snippet, not
+     *            <code>null</code>
+     * @return the source of the function, not <code>null</code>
+     */
+    public static String renderSnippetSource(JsCall snippet) {
+        return String.join("\n", renderSnippetFunction(
+                snippet.arguments().size(), snippet.isVariadic(),
+                snippet.getFunctionParameterNames(), snippet.getExpression()));
     }
 
     /**
      * Checks that the production bundle carries the functions of the given
-     * definition. A Content Security Policy mode other than
+     * definition, see
+     * {@link BundleUtils#verifyJsFunctionsBundled(Class, java.util.function.Supplier, boolean)}.
+     * A Content Security Policy mode other than
      * {@link ContentSecurityPolicyMode#OFF OFF} requires them, so a missing
-     * function fails here rather than in the browser. Otherwise a missing
-     * function is logged, unless the calls of the definition are sent as
-     * strings instead.
+     * function fails here rather than in the browser.
      */
     private static void checkBundled(Class<?> definitionType) {
-        DeploymentConfiguration configuration = getCurrentConfiguration();
-        if (requiresBundle(configuration)) {
-            BundleUtils.requireJsFunctionsBundled(definitionType,
-                    () -> collectFunctionIds(definitionType));
-        } else if (!canRunWithoutBundle(definitionType, configuration)) {
-            BundleUtils.checkJsFunctionsBundled(definitionType,
-                    () -> collectFunctionIds(definitionType));
-        }
+        BundleUtils.verifyJsFunctionsBundled(definitionType,
+                () -> collectFunctionIds(definitionType),
+                canRunWithoutBundle(definitionType));
     }
 
     private static boolean requiresBundle(
@@ -501,6 +651,7 @@ public final class JsDefinitionProxy {
      *            the value to check, or <code>null</code>
      * @throws IllegalStateException
      *             if the bundle lacks the function of a snippet in the value
+     * @since 25.5
      */
     public static void requireSnippetsBundled(@Nullable Object value) {
         if (value != null && requiresBundle(getCurrentConfiguration())) {
@@ -541,21 +692,37 @@ public final class JsDefinitionProxy {
 
     /**
      * Tells whether the JavaScript of every method of the given definition can
-     * be sent as a string: the definition runs its calls on an element or the
-     * page, and its methods get no imports and no execution context, which only
-     * a generated function has.
+     * be sent as a string, see
+     * {@link #isSentAsExpression(JsCall, DeploymentConfiguration)}.
+     * <p>
+     * Not cached, so that the build, which checks every definition once, holds
+     * no reference to the classes of the project it builds.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     *
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @param kind
+     *            what the definition declares, as
+     *            {@link #checkDefinition(Class)} tells it, not
+     *            <code>null</code>
+     * @return <code>true</code> if the definition can run without the bundle
      */
-    private static boolean collectRunsWithoutBundle(Class<?> definitionType,
+    public static boolean collectRunsWithoutBundle(Class<?> definitionType,
             Kind kind) {
-        if (kind != Kind.CALLS) {
+        if (kind == Kind.MODULE_CALLS) {
             return false;
         }
         for (Method method : ReflectTools
                 .getCurrentPublicMethods(definitionType)) {
-            if (JsCall.declaredExpression(method) != null && (method
-                    .isAnnotationPresent(JsWithExecutionContext.class)
+            if (JsCall.declaredExpression(method) == null) {
+                continue;
+            }
+            JsExpression expression = method.getAnnotation(JsExpression.class);
+            if ((expression != null && expression.requiresBundle())
+                    || method.isAnnotationPresent(JsWithExecutionContext.class)
                     || !JsDefinitionImports.collect(method.getDeclaringClass())
-                            .isEmpty())) {
+                            .isEmpty()) {
                 return false;
             }
         }
@@ -636,6 +803,22 @@ public final class JsDefinitionProxy {
                 // A string is matched by the text of the expression, which a
                 // method of the same name on the element never is
                 unmatchable.add(method.getName());
+            } else if (fallback && method.getAnnotation(JsExpression.class)
+                    .requiresBundle()) {
+                // The string the method stands in for runs as it is written,
+                // and the call of a fallback is only matched to it when it can
+                // run as a string
+                throw new IllegalArgumentException(definitionType.getName()
+                        + " is annotated with @JsStringFallback, which does"
+                        + " not apply to a method that requires the bundle,"
+                        + " but has " + method.getName()
+                        + (method.getDeclaringClass() == definitionType ? ""
+                                : (", declared by "
+                                        + method.getDeclaringClass().getName()
+                                        + ","))
+                        + " with @JsExpression(requiresBundle = true). Remove"
+                        + " requiresBundle, or call the method through an"
+                        + " interface without @JsStringFallback");
             } else if (!snippets
                     && method.getReturnType() == JavaScriptResult.class
                     && typedResultType(method, definitionType, types) == null) {
@@ -762,7 +945,7 @@ public final class JsDefinitionProxy {
         if (kind == Kind.SNIPPETS) {
             return new Definition(kind, Map.of(),
                     new CallOwners(Map.of(), List.of(), List.of()), List.of(),
-                    false);
+                    collectRunsWithoutBundle(definitionType, kind));
         }
         return new Definition(kind, collectResultTypes(definitionType),
                 collectCallOwners(definitionType),
@@ -840,11 +1023,14 @@ public final class JsDefinitionProxy {
      * one parameter that can own a call made through the page, so that which
      * element a call waits for is never a guess. A call on an element is always
      * owned by that element, so an interface used through an element is not
-     * checked for this. Also checks that a method of an interface that does not
-     * call a module declares its JavaScript with {@link JsExpression}.
+     * checked for this. Also checks, when asked to, that a method of an
+     * interface that does not call a module declares its JavaScript with
+     * {@link JsExpression}, which it must unless a function resolves an object
+     * for the call to run on.
      */
-    private static void checkPageCalls(Class<?> definitionType, Kind kind) {
-        if (kind == Kind.CALLS) {
+    private static void checkPageCalls(Class<?> definitionType, Kind kind,
+            boolean requireExpressions) {
+        if (requireExpressions && kind == Kind.CALLS) {
             List<String> shorthand = definitions.get(definitionType)
                     .shorthandMethods();
             if (!shorthand.isEmpty()) {
@@ -853,8 +1039,10 @@ public final class JsDefinitionProxy {
                         + " without @JsExpression, which calls the method of"
                         + " the same name on the element the call runs on. A"
                         + " call through the page runs on no element, so"
-                        + " annotate them with @JsExpression, or call them"
-                        + " through Element.executeJs(Class)");
+                        + " annotate them with @JsExpression, call them"
+                        + " through Element.executeJs(Class), or give the"
+                        + " page a function that resolves what to call them on"
+                        + " with Page.executeJs(Class, JsFunction)");
             }
         }
         List<String> ambiguous = definitions.get(definitionType).callOwners()
@@ -968,13 +1156,13 @@ public final class JsDefinitionProxy {
 
     /**
      * Checks the {@link JsDefinitionImport imports} of an interface that
-     * declares methods of the given definition: they are only for a definition
-     * whose functions are asynchronous and run what was declared, every one of
-     * them names something, except the one that names the module of a
-     * definition that calls a module, which every interface declaring its
-     * methods has exactly one of, every name can be a parameter of the
-     * generated function, once, and the interface declares a method that gets
-     * them.
+     * declares methods of the given definition: they are not for a definition
+     * that stands in for strings, every one of them names something, except the
+     * one that names the module of a definition that calls a module, which
+     * every interface declaring its methods has exactly one of, every name can
+     * be a parameter of the generated function, once, no snippet is called with
+     * a parameter of the same name, and the interface declares a method that
+     * gets them.
      */
     private static void checkImports(Class<?> definitionType,
             Class<?> importingType, boolean snippets, boolean module,
@@ -990,13 +1178,6 @@ public final class JsDefinitionProxy {
         }
         if (imports.length == 0) {
             return;
-        }
-        if (snippets) {
-            throw new IllegalArgumentException(declarer
-                    + " is annotated with @JsDefinitionImport, which only"
-                    + " applies to an interface that extends JsInvokers or"
-                    + " JsModuleInvokers. The function of a snippet does not"
-                    + " get imports");
         }
         if (definitionType.isAnnotationPresent(JsStringFallback.class)) {
             throw new IllegalArgumentException(declarer
@@ -1042,6 +1223,9 @@ public final class JsDefinitionProxy {
                 }
             }
         }
+        if (snippets) {
+            checkSnippetParameterNames(declarer, importingType, names);
+        }
         if (!declaresMethods) {
             // The imports of an interface are given to the methods it
             // declares, so these would reach no JavaScript at all
@@ -1051,6 +1235,33 @@ public final class JsDefinitionProxy {
                     + " methods of the interface that declares them, so"
                     + " annotate the interface that declares the methods"
                     + " that use them");
+        }
+    }
+
+    /**
+     * Checks that no snippet the given interface declares is called with a
+     * parameter of the same name as one of its imports, which would hide the
+     * import from its JavaScript.
+     */
+    private static void checkSnippetParameterNames(String declarer,
+            Class<?> importingType, Set<String> importedNames) {
+        for (Method method : ReflectTools
+                .getCurrentPublicMethods(importingType)) {
+            if (method.getDeclaringClass() != importingType
+                    || JsCall.declaredExpression(method) == null) {
+                continue;
+            }
+            List<String> hidden = JsCall.getFunctionParameterNames(method)
+                    .stream().filter(importedNames::contains).toList();
+            if (!hidden.isEmpty()) {
+                throw new IllegalArgumentException(declarer + " has "
+                        + method.getName() + " called with "
+                        + String.join(", ", hidden)
+                        + ", which @JsDefinitionImport also declares. The"
+                        + " parameter would hide the import, so give one of"
+                        + " them another name, or import the module as a"
+                        + " namespace");
+            }
         }
     }
 
@@ -1263,24 +1474,33 @@ public final class JsDefinitionProxy {
     }
 
     /**
-     * Gets the call that declared the given snippet, if it is an implementation
-     * of a snippet type of the application, which is sent to the client as the
-     * function the call names and the arguments of the call.
+     * Gets the call of the {@link JsSnippets} method that declared the given
+     * snippet. The client looks up the function that the call names in the
+     * bundle and runs it with the arguments of the call. This works for every
+     * snippet that a {@link JsSnippets} method returns: a {@link JsFunction}, a
+     * {@link DomEventFilter}, a {@link DomEventData}, and an implementation of
+     * an interface that extends {@link JsSnippet}, whichever artifact declares
+     * that interface.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
      * @param snippet
      *            the snippet, not <code>null</code>
-     * @return the declaring call, or <code>null</code> if the snippet is of one
-     *         of the snippet types of Flow
+     * @return the declaring call, or <code>null</code> if no {@link JsSnippets}
+     *         method declared the snippet, such as a {@link JsFunction} with a
+     *         body
      */
     public static @Nullable JsCall findDeclaredCall(JsSnippet snippet) {
-        if (Proxy.isProxyClass(snippet.getClass())
+        return switch (snippet) {
+        case JsFunction function -> function.getDeclaredCall();
+        case DomEventFilter filter -> filter.getDeclaredCall();
+        case DomEventData<?> data -> data.getDeclaredCall();
+        default -> Proxy.isProxyClass(snippet.getClass())
                 && Proxy.getInvocationHandler(
-                        snippet) instanceof DeclaredSnippetHandler handler) {
-            return handler.call();
-        }
-        return null;
+                        snippet) instanceof DeclaredSnippetHandler handler
+                                ? handler.call()
+                                : null;
+        };
     }
 
     /**

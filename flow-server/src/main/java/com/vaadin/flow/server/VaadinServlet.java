@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -299,10 +300,35 @@ public class VaadinServlet extends HttpServlet {
      */
     protected DeploymentConfiguration createDeploymentConfiguration()
             throws ServletException {
+        VaadinServletConfig vaadinConfig = new VaadinServletConfig(
+                getServletConfig());
         return createDeploymentConfiguration(
                 new DeploymentConfigurationFactory().createInitParameters(
-                        getClass(),
-                        new VaadinServletConfig(getServletConfig())));
+                        getClass(), vaadinConfig, this::getRuntimeValue, true));
+    }
+
+    /**
+     * Gets the value set at runtime for this servlet for a property whose value
+     * the build decides, such as {@code productionMode}.
+     * <p>
+     * Only called when the build info has no value for the property. When this
+     * returns {@code null}, the servlet uses the application configuration
+     * value. When the build info has a value, only the servlet init parameter
+     * and the package-prefixed system property are checked against it, see
+     * {@link BuildTimeProperties}.
+     * <p>
+     * The default implementation reads the system property named with the
+     * package of the servlet class as prefix, then the one with the
+     * {@code vaadin.} prefix, and then the servlet init parameter. Integrations
+     * override it to also read their own configuration.
+     *
+     * @param name
+     *            the property name, without a prefix, not {@code null}
+     * @return the value set at runtime, or {@code null} if it is not set
+     */
+    protected @Nullable String getRuntimeValue(String name) {
+        return DeploymentConfigurationFactory.getDefaultRuntimeValue(getClass(),
+                new VaadinServletConfig(getServletConfig()), name);
     }
 
     /**
