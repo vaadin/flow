@@ -25,7 +25,6 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1045,7 +1044,7 @@ public class UIInternals implements Serializable {
         PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
                 owner, invocation, order);
         // The queue stays append-only, and the order is applied once when it
-        // is read, so many owner-first invocations don't each copy the queue
+        // is sent, so many owner-first invocations don't each copy the queue
         addJavaScriptInvocation(pending);
         return pending;
     }
@@ -1094,7 +1093,7 @@ public class UIInternals implements Serializable {
                 .map(PendingJavaScriptInvocation::getOwner)
                 .collect(Collectors.toCollection(HashSet::new));
 
-        return readyToSend;
+        return inSendOrder(readyToSend);
     }
 
     /**
@@ -1160,65 +1159,37 @@ public class UIInternals implements Serializable {
     // Non-private for testing purposes
     Stream<PendingJavaScriptInvocation> getPendingJavaScriptInvocations() {
         session.checkHasLock();
-        return applyInvocationOrder(pendingJsInvocations).stream()
-                .filter(invocation -> !invocation.isCanceled());
-    }
-
-    /**
-     * Gets the pending invocations like
-     * {@link #getPendingJavaScriptInvocations()}, but without applying their
-     * {@link InvocationOrder}, for checks that don't depend on the order.
-     *
-     * @return the pending invocations in the order they were added, never
-     *         <code>null</code>
-     */
-    private Stream<PendingJavaScriptInvocation> getUnorderedPendingJavaScriptInvocations() {
-        session.checkHasLock();
         return pendingJsInvocations.stream()
                 .filter(invocation -> !invocation.isCanceled());
     }
 
     /**
-     * Applies the {@link InvocationOrder} of the given invocations, which are
-     * in the order they were added. An {@link InvocationOrder#OWNER_FIRST}
-     * invocation goes just before the first {@link InvocationOrder#IN_ORDER}
-     * invocation of its owner that was added before it, after the owner's
-     * owner-first invocations that already went there. If the owner has no such
-     * invocation, it keeps its place. Applying the order again to the result
-     * changes nothing.
+     * Moves each {@link InvocationOrder#OWNER_FIRST} invocation to just before
+     * the first {@link InvocationOrder#IN_ORDER} invocation of its owner,
+     * unless it is already ahead of it. Everything else keeps its place.
      */
-    private static Collection<PendingJavaScriptInvocation> applyInvocationOrder(
-            Collection<PendingJavaScriptInvocation> queue) {
-        Map<StateNode, PendingJavaScriptInvocation> firstInOrder = new IdentityHashMap<>();
-        Map<PendingJavaScriptInvocation, List<PendingJavaScriptInvocation>> movedAhead = new IdentityHashMap<>();
-        Set<PendingJavaScriptInvocation> moved = Collections
-                .newSetFromMap(new IdentityHashMap<>());
-        for (PendingJavaScriptInvocation pending : queue) {
-            if (pending.getOrder() == InvocationOrder.IN_ORDER) {
-                firstInOrder.putIfAbsent(pending.getOwner(), pending);
-                continue;
-            }
-            PendingJavaScriptInvocation target = firstInOrder
-                    .get(pending.getOwner());
-            if (target != null) {
-                movedAhead.computeIfAbsent(target, key -> new ArrayList<>())
-                        .add(pending);
-                moved.add(pending);
-            }
+    private static List<PendingJavaScriptInvocation> inSendOrder(
+            List<PendingJavaScriptInvocation> invocations) {
+        Map<StateNode, List<PendingJavaScriptInvocation>> ownerFirst = invocations
+                .stream()
+                .filter(invocation -> invocation
+                        .getOrder() == InvocationOrder.OWNER_FIRST)
+                .collect(Collectors
+                        .groupingBy(PendingJavaScriptInvocation::getOwner));
+        if (ownerFirst.isEmpty()) {
+            return invocations;
         }
-        if (moved.isEmpty()) {
-            return queue;
-        }
-        List<PendingJavaScriptInvocation> ordered = new ArrayList<>(
-                queue.size());
-        for (PendingJavaScriptInvocation pending : queue) {
-            if (moved.contains(pending)) {
-                continue;
+
+        // The set ignores an invocation that has already been added
+        Set<PendingJavaScriptInvocation> ordered = new LinkedHashSet<>();
+        for (PendingJavaScriptInvocation invocation : invocations) {
+            if (invocation.getOrder() == InvocationOrder.IN_ORDER
+                    && ownerFirst.containsKey(invocation.getOwner())) {
+                ordered.addAll(ownerFirst.remove(invocation.getOwner()));
             }
-            ordered.addAll(movedAhead.getOrDefault(pending, List.of()));
-            ordered.add(pending);
+            ordered.add(invocation);
         }
-        return ordered;
+        return new ArrayList<>(ordered);
     }
 
     /**
@@ -1231,7 +1202,7 @@ public class UIInternals implements Serializable {
      * @since 24.4
      */
     public boolean containsPendingJavascript(String containsFilter) {
-        return getUnorderedPendingJavaScriptInvocations().anyMatch(js -> js
+        return getPendingJavaScriptInvocations().anyMatch(js -> js
                 .getInvocation().getExpression().contains(containsFilter));
     }
 
@@ -1256,7 +1227,7 @@ public class UIInternals implements Serializable {
      */
     public boolean containsPendingJsCall(Class<?> definitionType,
             String methodName) {
-        return getUnorderedPendingJavaScriptInvocations()
+        return getPendingJavaScriptInvocations()
                 .map(js -> js.getInvocation().getJsCall())
                 .anyMatch(call -> call != null
                         && call.definitionType() == definitionType
@@ -2112,9 +2083,8 @@ public class UIInternals implements Serializable {
      *         <code>false</code> otherwise
      */
     public boolean isDirty() {
-        return getStateTree().isDirty()
-                || getUnorderedPendingJavaScriptInvocations().anyMatch(
-                        invocation -> invocation.getOwner().isVisible());
+        return getStateTree().isDirty() || getPendingJavaScriptInvocations()
+                .anyMatch(invocation -> invocation.getOwner().isVisible());
     }
 
     /**
