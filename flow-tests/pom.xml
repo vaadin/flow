@@ -46,7 +46,7 @@
          does not. The feature pack carries no version on purpose - the
          channel is what pins it, which is how Red Hat documents EAP 8.1
          provisioning. -->
-    <eap.channel.version>1.8.0.GA-redhat-00006</eap.channel.version>
+    <jboss-eap.channel.version>1.8.0.GA-redhat-00006</jboss-eap.channel.version>
     <wildfly.plugin.version>6.2.1.Final</wildfly.plugin.version>
     <!-- This property is needed to allow some Win-specific IT tests -->
     <!-- to be disabled via system property in CI until they got fixed-->

@@ -399,7 +399,7 @@
                       <manifest>
                         <groupId>org.jboss.eap.channels</groupId>
                         <artifactId>eap-8.1</artifactId>
-                        <version>${eap.channel.version}</version>
+                        <version>${jboss-eap.channel.version}</version>
                       </manifest>
                     </channel>
                   </channels>
