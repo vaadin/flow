@@ -19,7 +19,9 @@ import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.MalformedURLException;
@@ -456,7 +458,8 @@ class VaadinServletServiceTest {
     @CsvSource(delimiter = '|', value = {
             "/sw-runtime-resources-precache.js|application/javascript|js",
             "/manifest.webmanifest|application/manifest+json;charset=utf-8|{}",
-            "/offline-stub.html|text/html|<html></html>" })
+            "/offline-stub.html|text/html|<html></html>",
+            "/icons/icon.png|image/png|icon" })
     void handleRequest_pwaResource_servedWithoutSession(String pathInfo,
             String contentType, String expectedBody) throws Exception {
         PwaRegistry registry = mock(PwaRegistry.class);
@@ -471,6 +474,15 @@ class VaadinServletServiceTest {
         when(registry.getRuntimeServiceWorkerJs(any())).thenReturn("js");
         when(registry.getManifestJson()).thenReturn("{}");
         when(registry.getOfflineHtml()).thenReturn("<html></html>");
+        PwaIcon icon = mock(PwaIcon.class);
+        when(icon.getRelHref()).thenReturn("/icons/icon.png");
+        when(icon.getType()).thenReturn("image/png");
+        doAnswer(invocation -> {
+            invocation.<OutputStream> getArgument(0)
+                    .write("icon".getBytes(StandardCharsets.UTF_8));
+            return null;
+        }).when(icon).write(any());
+        when(registry.getIcons()).thenReturn(List.of(icon));
         when(mocks.getServletContext()
                 .getAttribute(PwaRegistry.class.getName()))
                 .thenReturn(registry);
@@ -479,6 +491,8 @@ class VaadinServletServiceTest {
         VaadinResponse response = mock(VaadinResponse.class);
         StringWriter body = new StringWriter();
         when(response.getWriter()).thenReturn(new PrintWriter(body));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        when(response.getOutputStream()).thenReturn(bytes);
         // Handlers added through ServiceInitEvent come first
         RequestHandler customHandler = mock(RequestHandler.class);
         service.getRequestHandlers().add(0, customHandler);
@@ -486,7 +500,8 @@ class VaadinServletServiceTest {
         service.handleRequest(servlet.createVaadinRequest(httpRequest),
                 response);
 
-        assertEquals(expectedBody, body.toString());
+        assertEquals(expectedBody,
+                body + bytes.toString(StandardCharsets.UTF_8));
         verify(response).setContentType(contentType);
         verify(customHandler, never()).handleRequest(any(), any(), any());
         verify(httpRequest, never()).getSession();

@@ -105,8 +105,10 @@ public class PwaResourcesIT extends AbstractSpringTest {
 
     /**
      * Sends a GET request, retrying while the frontend development server is
-     * still starting up, since until then every request is answered with a
-     * loading page marked by the {@code X-DevModePending} header.
+     * still starting up, since until then requests such as static resources
+     * are answered with a loading page marked by the {@code X-DevModePending}
+     * header. The PWA resources Flow generates are served without waiting for
+     * the development server.
      */
     private HttpResponse<String> send(String path) throws Exception {
         HttpRequest request = HttpRequest.newBuilder().GET()
