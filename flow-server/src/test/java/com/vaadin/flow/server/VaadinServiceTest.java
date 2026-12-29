@@ -996,6 +996,7 @@ class VaadinServiceTest {
         Set<?> set = handlers.stream().map(Object::getClass)
                 .collect(Collectors.toSet());
         assertTrue(set.contains(WebComponentBootstrapHandler.class));
+        assertFalse(set.contains(PwaHandler.class));
         Set<?> sessionless = service.createSessionlessRequestHandlers().stream()
                 .map(Object::getClass).collect(Collectors.toSet());
         assertEquals(

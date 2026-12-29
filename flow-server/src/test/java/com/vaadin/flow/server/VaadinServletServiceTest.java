@@ -45,6 +45,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.vaadin.flow.component.UI;
@@ -452,10 +453,12 @@ class VaadinServletServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "/sw-runtime-resources-precache.js",
-            "/manifest.webmanifest", "/offline-stub.html" })
-    void handleRequest_pwaResource_servedWithoutSession(String pathInfo)
-            throws Exception {
+    @CsvSource(delimiter = '|', value = {
+            "/sw-runtime-resources-precache.js|application/javascript|js",
+            "/manifest.webmanifest|application/manifest+json;charset=utf-8|{}",
+            "/offline-stub.html|text/html|<html></html>" })
+    void handleRequest_pwaResource_servedWithoutSession(String pathInfo,
+            String contentType, String expectedBody) throws Exception {
         PwaRegistry registry = mock(PwaRegistry.class);
         when(registry.getPwaConfiguration()).thenReturn(new PwaConfiguration(
                 true, PwaConfiguration.DEFAULT_NAME, "PWA", "",
@@ -483,7 +486,8 @@ class VaadinServletServiceTest {
         service.handleRequest(servlet.createVaadinRequest(httpRequest),
                 response);
 
-        assertFalse(body.toString().isEmpty());
+        assertEquals(expectedBody, body.toString());
+        verify(response).setContentType(contentType);
         verify(customHandler, never()).handleRequest(any(), any(), any());
         verify(httpRequest, never()).getSession();
         verify(httpRequest, never()).getSession(anyBoolean());
