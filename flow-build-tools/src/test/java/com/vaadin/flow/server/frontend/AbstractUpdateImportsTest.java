@@ -38,6 +38,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 
 import com.vaadin.experimental.FeatureFlags;
@@ -324,9 +326,10 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
                 flowImports.toString());
     }
 
-    @Test
-    void themedImport_importsCssWithAndWithoutInlineQuery_bothImportsAdded()
-            throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void themedImport_importsCssWithInlineQuery_translatedImportKeepsQuery(
+            boolean alsoImportedWithoutQuery) throws IOException {
         // The active theme LumoTest comes from MainLayout, which imports
         // common-js-file.js
         Class<?>[] testClasses = { MainLayout.class, LumoTest.class };
@@ -343,7 +346,9 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
                 "./common-js-file.js");
         Files.writeString(resource.toPath(),
                 "import styles from 'src/themed-styles.css?inline';\n"
-                        + "import 'src/themed-styles.css';");
+                        + (alsoImportedWithoutQuery
+                                ? "import 'src/themed-styles.css';"
+                                : ""));
         updater.run();
 
         // The route may be loaded in its own chunk
@@ -353,7 +358,7 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
                 flowImports.contains(
                         "import 'theme/lumo/themed-styles.css?inline';"),
                 flowImports.toString());
-        assertTrue(
+        assertEquals(alsoImportedWithoutQuery,
                 flowImports.contains("import 'theme/lumo/themed-styles.css';"),
                 flowImports.toString());
     }

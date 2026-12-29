@@ -15,11 +15,13 @@
  */
 package com.vaadin.flow.devbuild;
 
+import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.uitest.servlet.ViewTestLayout;
 
+@JsModule("./unused-inline-import.js")
 @Route(value = "com.vaadin.flow.devbuild.DevBundleThemeView", layout = ViewTestLayout.class)
 public class DevBundleThemeView extends Div {
 
