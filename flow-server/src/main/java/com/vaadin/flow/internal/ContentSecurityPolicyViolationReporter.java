@@ -461,10 +461,15 @@ public final class ContentSecurityPolicyViolationReporter {
                 }
             }
             boolean last = count == MAX_BROWSER_REPORTS_PER_UI;
-            if (logger.isWarnEnabled() && (isNew || last)) {
-                logger.warn(isNew && last
-                        ? (report.describe() + "\n" + NO_MORE_FROM_PAGE)
-                        : isNew ? report.describe() : NO_MORE_FROM_PAGE);
+            if (!logger.isWarnEnabled()) {
+                continue;
+            }
+            if (isNew && last) {
+                logger.warn(report.describe() + "\n" + NO_MORE_FROM_PAGE);
+            } else if (isNew) {
+                logger.warn(report.describe());
+            } else if (last) {
+                logger.warn(NO_MORE_FROM_PAGE);
             }
         }
     }
