@@ -919,15 +919,15 @@ class ContentSecurityPolicyModeTest {
 
             int uiId = 1;
             for (int first = 0; first <= remembered; first += perUi - 1) {
-                MockUI ui = new MockUI(setup.getSession());
-                ui.doInit(null, uiId++, "app");
+                MockUI reportingUi = new MockUI(setup.getSession());
+                reportingUi.doInit(null, uiId++, "app");
                 ArrayNode reports = JacksonUtils.createArrayNode();
                 // One less than the limit, so that no limit note is logged
                 for (int i = first; i < Math.min(first + perUi - 1,
                         remembered + 1); i++) {
                     reports.add(createImageReport(i));
                 }
-                fireBrowserReports(ui, reports);
+                fireBrowserReports(reportingUi, reports);
             }
             // The set started over with the last one, so the first one is
             // new again and the last one is not
