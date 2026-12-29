@@ -116,8 +116,15 @@ export class PendingMessageQueue {
     return this.#pending.length;
   }
 
-  clear(): void {
+  /**
+   * Drops all pending messages.
+   *
+   * @returns the dropped messages
+   */
+  clear(): ValueMap[] {
+    const dropped = this.#pending.map((message) => message.getJson());
     this.#pending = [];
+    return dropped;
   }
 
   /** The index of the next pending message that can be handled now, or -1. */
