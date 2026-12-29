@@ -1160,9 +1160,11 @@ abstract class AbstractUpdateImports implements Runnable {
             if (theme != null && (resolvedPath.startsWith(theme.getBaseUrl())
                     || resolvedPath.startsWith("./" + theme.getBaseUrl()))) {
                 String translatedPath = theme.translateUrl(resolvedPath);
-                if (!visitedImports.contains(translatedPath)
+                // With the query, as an import with ?inline does not apply
+                // the CSS that an import without it does
+                if (!visitedImports.contains(translatedPath + query)
                         && importedFileExists(translatedPath)) {
-                    visitedImports.add(translatedPath);
+                    visitedImports.add(translatedPath + query);
                     imports.add(normalizeImportPath(translatedPath) + query);
                 }
             } else {
