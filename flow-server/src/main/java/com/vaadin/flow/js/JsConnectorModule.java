@@ -25,9 +25,9 @@ import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.dom.Element;
 
 /**
- * Declares the JavaScript module whose connector class the calls of a
- * {@link JsInvokers} definition run on. The definition is used through
- * {@link Element#initializeConnector(Class)}.
+ * Names the JavaScript module that holds a connector class. The calls of the
+ * annotated {@link JsInvokers} definition run on an instance of that class. Use
+ * the definition through {@link Element#initializeConnector(Class)}.
  *
  * <pre>
  * &#64;JsDefinition
