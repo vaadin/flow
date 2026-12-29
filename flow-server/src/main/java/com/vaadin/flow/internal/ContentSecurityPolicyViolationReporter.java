@@ -121,7 +121,7 @@ public final class ContentSecurityPolicyViolationReporter {
 
     // What has been logged of what the browsers reported, for each service,
     // so that a violation that every page load reports is logged once
-    private static final Map<VaadinService, Set<String>> loggedBrowserReports = Collections
+    private static final Map<VaadinService, LoggedBrowserReports> loggedBrowserReports = Collections
             .synchronizedMap(new WeakHashMap<>());
 
     // The client sends the reports, so the set starts over rather than grow
@@ -439,8 +439,8 @@ public final class ContentSecurityPolicyViolationReporter {
         if (service == null || reports == null) {
             return;
         }
-        Set<String> logged = loggedBrowserReports.computeIfAbsent(service,
-                k -> new HashSet<>());
+        LoggedBrowserReports logged = loggedBrowserReports
+                .computeIfAbsent(service, k -> new LoggedBrowserReports());
         Logger logger = LoggerFactory
                 .getLogger(ContentSecurityPolicyViolationReporter.class);
         for (BrowserReport report : reports) {
@@ -454,20 +454,14 @@ public final class ContentSecurityPolicyViolationReporter {
 
     // Returns false when the UI has already sent the most reports it may, so
     // the report is dropped
-    private static boolean logBrowserReport(Logger logger, Set<String> logged,
-            AtomicInteger received, BrowserReport report) {
+    private static boolean logBrowserReport(Logger logger,
+            LoggedBrowserReports logged, AtomicInteger received,
+            BrowserReport report) {
         int count = received.incrementAndGet();
         if (count > MAX_BROWSER_REPORTS_PER_UI) {
             return false;
         }
-        boolean isNew;
-        synchronized (logged) {
-            isNew = logged.add(report.key());
-            if (isNew && logged.size() > MAX_REMEMBERED_BROWSER_REPORTS) {
-                logged.clear();
-                logged.add(report.key());
-            }
-        }
+        boolean isNew = logged.add(report.key());
         boolean last = count == MAX_BROWSER_REPORTS_PER_UI;
         if ((isNew || last) && logger.isWarnEnabled()) {
             String message = isNew ? report.describe() : null;
@@ -478,6 +472,29 @@ public final class ContentSecurityPolicyViolationReporter {
             logger.warn(message);
         }
         return true;
+    }
+
+    /**
+     * The keys of the browser reports that a service has logged. Several
+     * requests can report at once.
+     */
+    private static final class LoggedBrowserReports {
+
+        private final Set<String> keys = new HashSet<>();
+
+        /**
+         * Remembers the key, starting over when too many are remembered.
+         *
+         * @return whether the key is new, i.e. the report is to be logged
+         */
+        synchronized boolean add(String key) {
+            boolean isNew = keys.add(key);
+            if (isNew && keys.size() > MAX_REMEMBERED_BROWSER_REPORTS) {
+                keys.clear();
+                keys.add(key);
+            }
+            return isNew;
+        }
     }
 
     /**
