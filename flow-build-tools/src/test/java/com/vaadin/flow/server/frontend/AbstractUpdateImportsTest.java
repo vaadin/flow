@@ -296,6 +296,35 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
     }
 
     @Test
+    void copiedJarResources_importsCssWithInlineQuery_importKeepsQuery()
+            throws IOException {
+        Class<?>[] testClasses = { UI.class, AllEagerAppConf.class,
+                NodeTestComponents.ReferenceView.class,
+                NodeTestComponents.VaadinBowerComponent.class };
+        ClassFinder classFinder = getClassFinder(testClasses);
+        updater = new UpdateImports(options
+                .withFrontendDependenciesScanner(getScanner(classFinder)));
+
+        createExpectedImport(frontendDirectory, nodeModulesPath,
+                "./generated/jar-resources/sub/example-styles.css");
+        var resource = resolveImportFile(frontendDirectory, nodeModulesPath,
+                "./generated/jar-resources/ExampleConnector.js");
+        Files.writeString(resource.toPath(),
+                "import styles from \"./sub/example-styles.css?inline\";");
+        updater.run();
+
+        List<String> flowImports = updater.getOutput()
+                .get(updater.generatedFlowImports);
+
+        assertTrue(flowImports.contains(
+                "import 'Frontend/generated/jar-resources/sub/example-styles.css?inline';"),
+                flowImports.toString());
+        assertFalse(flowImports.contains(
+                "import 'Frontend/generated/jar-resources/sub/example-styles.css';"),
+                flowImports.toString());
+    }
+
+    @Test
     void getModuleLines_npmPackagesDontExist_logExplanation() {
         boolean atLeastOneRemoved = false;
         for (String imprt : getExpectedImports()) {
