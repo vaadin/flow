@@ -41,6 +41,8 @@ import org.hamcrest.MatcherAssert;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
 
@@ -287,6 +289,72 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
         assertTrue(flowImports.contains(
                 "import 'Frontend/generated/jar-resources/sub/example-import.js';"));
 
+    }
+
+    @Test
+    void copiedJarResources_importsCssWithInlineQuery_importKeepsQuery()
+            throws IOException {
+        Class<?>[] testClasses = { UI.class, AllEagerAppConf.class,
+                NodeTestComponents.ReferenceView.class,
+                NodeTestComponents.VaadinBowerComponent.class };
+        ClassFinder classFinder = getClassFinder(testClasses);
+        updater = new UpdateImports(options
+                .withFrontendDependenciesScanner(getScanner(classFinder)));
+
+        createExpectedImport(frontendDirectory, nodeModulesPath,
+                "./generated/jar-resources/sub/example-styles.css");
+        var resource = resolveImportFile(frontendDirectory, nodeModulesPath,
+                "./generated/jar-resources/ExampleConnector.js");
+        Files.writeString(resource.toPath(),
+                "import styles from \"./sub/example-styles.css?inline\";");
+        updater.run();
+
+        List<String> flowImports = updater.getOutput()
+                .get(updater.generatedFlowImports);
+
+        assertTrue(flowImports.contains(
+                "import 'Frontend/generated/jar-resources/sub/example-styles.css?inline';"),
+                flowImports.toString());
+        assertFalse(flowImports.contains(
+                "import 'Frontend/generated/jar-resources/sub/example-styles.css';"),
+                flowImports.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void themedImport_importsCssWithInlineQuery_translatedImportKeepsQuery(
+            boolean alsoImportedWithoutQuery) throws IOException {
+        // The active theme LumoTest comes from MainLayout, which imports
+        // common-js-file.js
+        Class<?>[] testClasses = { MainLayout.class, LumoTest.class };
+        updater = new UpdateImports(options.withFrontendDependenciesScanner(
+                getScanner(getClassFinder(testClasses))));
+        File css = new File(nodeModulesPath, "src/themed-styles.css");
+        File themedCss = new File(nodeModulesPath,
+                "theme/lumo/themed-styles.css");
+        assertTrue(css.getParentFile().mkdirs());
+        assertTrue(themedCss.getParentFile().mkdirs());
+        Files.writeString(css.toPath(), "p { color: red; }");
+        Files.writeString(themedCss.toPath(), "p { color: blue; }");
+        var resource = resolveImportFile(frontendDirectory, nodeModulesPath,
+                "./common-js-file.js");
+        Files.writeString(resource.toPath(),
+                "import styles from 'src/themed-styles.css?inline';\n"
+                        + (alsoImportedWithoutQuery
+                                ? "import 'src/themed-styles.css';"
+                                : ""));
+        updater.run();
+
+        // The route may be loaded in its own chunk
+        List<String> flowImports = updater.getMergedOutput();
+
+        assertTrue(
+                flowImports.contains(
+                        "import 'theme/lumo/themed-styles.css?inline';"),
+                flowImports.toString());
+        assertEquals(alsoImportedWithoutQuery,
+                flowImports.contains("import 'theme/lumo/themed-styles.css';"),
+                flowImports.toString());
     }
 
     @Test
