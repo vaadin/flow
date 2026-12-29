@@ -557,6 +557,8 @@ public class Page implements Serializable {
      * from. So every method of the interface is annotated with
      * {@link JsExpression}, even when {@link Element#executeJs(Class)} would
      * call the method of the same name on the element for a method without it.
+     * Use {@link #executeJs(Class, JsFunction)} to call the methods of an
+     * object such as <code>window</code> that way.
      * <p>
      * What differs from an expression is that nothing about the JavaScript is
      * decided at the call site: the build collects the declarations of the
@@ -612,6 +614,82 @@ public class Page implements Serializable {
     public <T extends JsInvokers> T executeJs(Class<T> definitionType) {
         return JsDefinitionProxy.create(definitionType,
                 JsDefinitionProxy.Role.PAGE, this::scheduleJsCall);
+    }
+
+    /**
+     * Asynchronously runs the JavaScript that the given interface declares in
+     * the browser, on the object that the given function resolves, through an
+     * implementation of the interface that this method answers with.
+     * <p>
+     * This is for calling a global object, such as <code>window</code>, the way
+     * {@link Element#executeJs(Class, JsFunction)} calls an object that belongs
+     * to an element. The function is called with <code>null</code> right before
+     * each call runs, and the object it returns is <code>this</code> in the
+     * declared JavaScript. So, unlike with {@link #executeJs(Class)}, a method
+     * without {@link JsExpression} is allowed, and calls the method of the same
+     * name on that object:
+     *
+     * <pre>
+     * &#64;JsDefinition
+     * public interface WindowJs extends JsInvokers {
+     *     // Runs return this.alert($0) on the window
+     *     void alert(String message);
+     * }
+     *
+     * &#64;JsDefinition
+     * public interface WindowContextJs extends JsSnippets {
+     *     &#64;JsExpression("return window;")
+     *     JsFunction window();
+     * }
+     *
+     * JsFunction window = JsSnippets.of(WindowContextJs.class).window();
+     * page.executeJs(WindowJs.class, window).alert("Hello!");
+     * </pre>
+     *
+     * A call fails if the function returns <code>null</code> or
+     * <code>undefined</code>: the error is logged in the browser and sent to a
+     * handler of the result of the call.
+     * <p>
+     * Everything else works as described for {@link #executeJs(Class)},
+     * including which element argument owns a call.
+     * <p>
+     * A function that is compiled from a string, as from
+     * {@link JsFunction#of(String, Object...)}, is reported or refused by the
+     * {@link ContentSecurityPolicyMode} of the application. A function declared
+     * by a method of a {@link JsSnippets} interface is not. When the bundle
+     * lacks such a function, it may be sent as a string instead, as described
+     * for {@link JsDefinition}. In production mode with the mode
+     * {@link ContentSecurityPolicyMode#WARN WARN} or
+     * {@link ContentSecurityPolicyMode#STRICT STRICT}, each call through the
+     * returned implementation throws an {@link IllegalStateException} instead.
+     *
+     * @param <T>
+     *            the JavaScript definition type
+     * @param definitionType
+     *            the JavaScript definition, not <code>null</code>
+     * @param context
+     *            the function that resolves the object to run the calls on, not
+     *            <code>null</code>
+     * @return an implementation of the interface, to call the declared
+     *         JavaScript through, not <code>null</code>
+     * @throws IllegalArgumentException
+     *             for the same reasons as {@link #executeJs(Class)}, except
+     *             that a method without {@link JsExpression} is allowed
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the JavaScript of the
+     *             interface
+     */
+    public <T extends JsInvokers> T executeJs(Class<T> definitionType,
+            JsFunction context) {
+        Objects.requireNonNull(context, "Context cannot be null");
+        return JsDefinitionProxy.create(definitionType,
+                JsDefinitionProxy.Role.PAGE_WITH_CONTEXT,
+                call -> scheduleJsCall(new JavaScriptInvocation(call, context,
+                        call.getExpression(), call.parametersFor(null))));
     }
 
     /**
@@ -705,9 +783,14 @@ public class Page implements Serializable {
      * application cannot tell. So after the owner is attached again, do not
      * rely on the calls made before it was detached: set the owner up again on
      * attach. A call that waited for the owner to be attached again is queued
-     * ahead of the owner calls made by attach listeners. A setup call made on
-     * attach and owned by the same element therefore runs after it, and a call
-     * that needs that setup can fail in the browser.
+     * ahead of the owner calls that the component of the owner makes from its
+     * attach listeners or from
+     * {@link com.vaadin.flow.component.Component#onAttach(com.vaadin.flow.component.AttachEvent)}.
+     * A setup call made there and owned by the same element therefore runs
+     * after it, and a call that needs that setup can fail in the browser. A
+     * call made while the owner is detached is queued by an attach listener of
+     * the element of the owner, so the owner calls made by the attach listeners
+     * that were added to that element before the call are queued ahead of it.
      * <p>
      * To run a setup call before the other calls of an element, such as one
      * that installs a connector, annotate its element parameter with
@@ -772,13 +855,18 @@ public class Page implements Serializable {
      * reach the client in the order they were made.
      */
     private PendingJavaScriptResult scheduleJsCall(JsCall call) {
+        return scheduleJsCall(new JavaScriptInvocation(call,
+                call.getExpression(), call.parametersFor(null)));
+    }
+
+    private PendingJavaScriptResult scheduleJsCall(
+            JavaScriptInvocation invocation) {
+        JsCall call = Objects.requireNonNull(invocation.getJsCall());
         StateNode owner = JsDefinitionProxy.findCallOwner(call);
         if (owner == null) {
-            return ui.getInternals().addJavaScriptInvocation(call);
+            return ui.getInternals().addJavaScriptInvocation(invocation);
         }
-        return PendingJavaScriptInvocation.schedule(owner,
-                new JavaScriptInvocation(call, call.getExpression(),
-                        call.parametersFor(null)));
+        return PendingJavaScriptInvocation.schedule(owner, invocation);
     }
 
     // When updating JavaDocs here, keep in sync with Element.executeJavaScript
@@ -824,6 +912,15 @@ public class Page implements Serializable {
      * <code>'prefix' + $0</code> instead of <code>'prefix$0'</code> and
      * <code>value[$0]</code> instead of <code>value.$0</code> since JavaScript
      * variables aren't evaluated inside strings or property names.
+     * <p>
+     * The invocation belongs to the UI, not to an element, so an
+     * {@link Element} parameter does not hold it: it is sent with the next
+     * response, with all its parameters, even while that element is hidden.
+     * Send the data of a component that can be hidden in a call that its
+     * element owns instead, such as one made with
+     * {@link Element#executeJs(Class)}, or with {@link #executeJs(Class)} or
+     * {@link #executeModuleJs(Class)} with the element as an argument. Such a
+     * call is held while the element is hidden.
      * <p>
      * The expression is sent to the browser and compiled there, which a content
      * security policy without <code>unsafe-eval</code> does not allow, so the

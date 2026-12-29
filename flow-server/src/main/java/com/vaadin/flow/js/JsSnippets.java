@@ -88,6 +88,26 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * <code>unsafe-eval</code>. When the bundle lacks a function, it may be sent as
  * a string instead, as described for {@link JsDefinition}.
  * <p>
+ * The JavaScript of a snippet can use what a module exports, named with
+ * {@link JsDefinitionImport}. The browser takes the module without waiting, so
+ * the module has to be loaded by then: it is loaded with the views that reach
+ * the definition. A snippet passed to a call takes it when the browser receives
+ * the snippet. A snippet used as {@link com.vaadin.flow.dom.DomEventData} or
+ * {@link com.vaadin.flow.dom.DomEventFilter} takes it on each event. When the
+ * module is not loaded, an event data value is <code>null</code> and a filter
+ * does not pass.
+ *
+ * <pre>
+ * &#64;JsDefinition
+ * &#64;JsDefinitionImport(from = "./format.js", exports = "formatPrice")
+ * public interface PriceJs extends JsSnippets {
+ *
+ *     &#64;JsExpression("return formatPrice(item.price, $0);")
+ *     &#64;JsFunctionParameterNames("item")
+ *     JsFunction createFormatter(String currency);
+ * }
+ * </pre>
+ * <p>
  * In production mode with the Content Security Policy mode
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN WARN} or
  * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT STRICT}, a
@@ -107,6 +127,7 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * <code>static final</code> field does not break the class that holds it.
  *
  * @see JsSnippet
+ * @see JsDefinitionImport
  * @see JsFunctionParameterNames
  * @since 25.4
  */

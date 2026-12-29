@@ -211,7 +211,7 @@
                 <configuration>
                   <executable>${project.build.directory}/${project.artifactId}</executable>
                   <arguments>
-                    <argument>-Dvaadin.contentSecurityPolicy=${vaadin.contentSecurityPolicy}</argument>
+                    <argument>-Dvaadin.contentSecurityPolicyOverride=${vaadin.contentSecurityPolicyOverride}</argument>
                   </arguments>
                   <async>true</async>
                   <asyncDestroyOnShutdown>true</asyncDestroyOnShutdown>

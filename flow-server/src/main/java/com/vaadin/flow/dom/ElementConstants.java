@@ -326,13 +326,13 @@ public class ElementConstants {
     /**
      * The style property for view-transition-name.
      * 
-     * @since 25.5
+     * @since 25.4.1
      */
     public static final String STYLE_VIEW_TRANSITION_NAME = "view-transition-name";
     /**
      * The style property for view-transition-class.
      * 
-     * @since 25.5
+     * @since 25.4.1
      */
     public static final String STYLE_VIEW_TRANSITION_CLASS = "view-transition-class";
     /**

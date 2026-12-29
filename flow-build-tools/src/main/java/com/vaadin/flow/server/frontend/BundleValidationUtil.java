@@ -1114,7 +1114,7 @@ public final class BundleValidationUtil {
      * do not list the identifiers is accepted only if it was built from the
      * same generated file.
      * <p>
-     * In development mode with the Content Security Policy mode off, see
+     * With the Content Security Policy mode off, see
      * {@link Options#isUnbundledJsDefinitionsAllowed()}, a bundle that lacks a
      * function is still accepted when the server can send its JavaScript as a
      * string instead, see
@@ -1143,9 +1143,9 @@ public final class BundleValidationUtil {
                     JacksonUtils.stream((ArrayNode) bundledIds)
                             .map(JsonNode::asString).toList());
             // JavaScript that the server sends as a string when the bundle
-            // lacks it does not need a new development bundle
-            boolean unbundledAllowed = !options.isProductionMode()
-                    && options.isUnbundledJsDefinitionsAllowed();
+            // lacks it does not need a new bundle
+            boolean unbundledAllowed = options
+                    .isUnbundledJsDefinitionsAllowed();
             Set<String> missingFrom = new TreeSet<>();
             Set<String> sentAsStrings = new TreeSet<>();
             rendered.functionIds().forEach((id, declaredBy) -> {

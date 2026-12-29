@@ -415,7 +415,7 @@ public class DevModeInitializer implements Serializable {
             ApplicationConfiguration config, VaadinContext context) {
         return Stream.concat(
                 Stream.of(config.getStringProperty(
-                        InitParameters.CONTENT_SECURITY_POLICY,
+                        InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE,
                         ContentSecurityPolicyMode.OFF.name())),
                 getServletContentSecurityPolicyModes(context)).allMatch(
                         ContentSecurityPolicyMode.OFF.name()::equalsIgnoreCase);
@@ -440,7 +440,7 @@ public class DevModeInitializer implements Serializable {
         }
         return registrations.values().stream()
                 .map(registration -> registration.getInitParameter(
-                        InitParameters.CONTENT_SECURITY_POLICY))
+                        InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE))
                 .filter(Objects::nonNull);
     }
 

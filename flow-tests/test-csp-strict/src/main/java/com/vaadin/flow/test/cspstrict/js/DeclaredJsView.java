@@ -17,9 +17,11 @@ package com.vaadin.flow.test.cspstrict.js;
 
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.router.Route;
 
 /**
@@ -34,6 +36,23 @@ public class DeclaredJsView extends Div {
 
         @JsExpression("this.textContent = $0;")
         void setStatus(String status);
+
+        @JsExpression("this.$connector = { setText: (text) => { this.textContent = text; } };")
+        void installConnector();
+    }
+
+    @JsDefinition
+    interface ConnectorJs extends JsInvokers {
+
+        // Runs on the connector the element stores, not on the element
+        void setText(String text);
+    }
+
+    @JsDefinition
+    interface WindowJs extends JsInvokers {
+
+        // Runs window.btoa($0)
+        PendingJavaScriptResult btoa(String text);
     }
 
     public DeclaredJsView() {
@@ -42,5 +61,22 @@ public class DeclaredJsView extends Div {
         add(status);
         status.getElement().executeJs(StatusJs.class)
                 .setStatus("declared JavaScript ran");
+
+        Span connectorStatus = new Span("waiting");
+        connectorStatus.setId("connector-status");
+        add(connectorStatus);
+        connectorStatus.getElement().executeJs(StatusJs.class)
+                .installConnector();
+        connectorStatus.getElement()
+                .executeJs(ConnectorJs.class,
+                        JsFunctions.elementProperty("$connector"))
+                .setText("connector ran");
+
+        Span windowStatus = new Span("waiting");
+        windowStatus.setId("window-status");
+        add(windowStatus);
+        addAttachListener(event -> event.getUI().getPage()
+                .executeJs(WindowJs.class, JsFunctions.window()).btoa("ok")
+                .then(String.class, windowStatus::setText));
     }
 }

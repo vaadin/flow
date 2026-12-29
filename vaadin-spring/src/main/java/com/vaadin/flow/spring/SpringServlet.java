@@ -187,6 +187,8 @@ public class SpringServlet extends VaadinServlet {
      * Reads the system properties first, then the {@code vaadin.}-prefixed
      * property from the Spring {@link Environment}, and then the servlet init
      * parameter.
+     * 
+     * @since 25.5
      */
     @Override
     protected @Nullable String getRuntimeValue(String name) {
