@@ -146,6 +146,24 @@ public class UIInternals implements Serializable {
     private static Set<String> bundledImports = BundleUtils.loadBundleImports();
 
     /**
+     * Where an invocation goes among the pending invocations of its owner.
+     * Invocations of other owners keep their place either way.
+     */
+    public enum InvocationOrder {
+        /**
+         * The invocation is sent after every invocation added before it.
+         */
+        IN_ORDER,
+        /**
+         * The invocation is sent ahead of the owner's pending {@link #IN_ORDER}
+         * invocations, but after the owner's {@link #OWNER_FIRST} invocations
+         * added before it. Used for setup that the owner's other invocations
+         * expect to have run, such as an initializer on a new DOM element.
+         */
+        OWNER_FIRST
+    }
+
+    /**
      * A {@link Page#executeJs(String, Object...)} invocation that has not yet
      * been sent to the client.
      */
@@ -155,6 +173,7 @@ public class UIInternals implements Serializable {
         // objects that server code put into it
         private transient List<Object> parameters = new ArrayList<>();
         private final @Nullable JsCall jsCall;
+        private final @Nullable JsFunction context;
 
         /**
          * Creates a new invocation.
@@ -166,7 +185,7 @@ public class UIInternals implements Serializable {
          * @since 25.0
          */
         public JavaScriptInvocation(String expression, Object... parameters) {
-            this(expression, parameters, (JsCall) null);
+            this(expression, parameters, (JsCall) null, null);
         }
 
         /**
@@ -187,11 +206,39 @@ public class UIInternals implements Serializable {
         public JavaScriptInvocation(JsCall jsCall, String expression,
                 Object... parameters) {
             this(expression, parameters,
-                    Objects.requireNonNull(jsCall, "jsCall"));
+                    Objects.requireNonNull(jsCall, "jsCall"), null);
+        }
+
+        /**
+         * Creates a new invocation for the given call that runs on the object
+         * the given function resolves in the browser rather than on the element
+         * among the parameters. The function is called with that element, or
+         * <code>null</code> when there is none, right before the call runs.
+         *
+         * @param jsCall
+         *            the call that this invocation performs, not
+         *            <code>null</code>
+         * @param context
+         *            the function that resolves the object to run the call on,
+         *            not <code>null</code>
+         * @param expression
+         *            the expression to invoke
+         * @param parameters
+         *            a list of parameters to use when invoking the script,
+         *            ending in the element to resolve the object from, which is
+         *            <code>null</code> when there is none
+         * @throws IllegalArgumentException
+         *             if there are no parameters
+         */
+        public JavaScriptInvocation(JsCall jsCall, JsFunction context,
+                String expression, Object... parameters) {
+            this(expression, requireElementParameter(parameters),
+                    Objects.requireNonNull(jsCall, "jsCall"),
+                    Objects.requireNonNull(context, "context"));
         }
 
         private JavaScriptInvocation(String expression, Object[] parameters,
-                @Nullable JsCall jsCall) {
+                @Nullable JsCall jsCall, @Nullable JsFunction context) {
             /*
              * To ensure attached elements are actually attached, the parameters
              * won't be serialized until the phase the UIDL message is created.
@@ -199,14 +246,31 @@ public class UIInternals implements Serializable {
              * that can't be serialized, we do a dry run at this point.
              */
             for (Object argument : parameters) {
-                // Throws IAE for unsupported types
-                JacksonCodec.encodeWithTypeInfo(argument);
-                JsDefinitionProxy.requireSnippetsBundled(argument);
+                checkParameter(argument);
+            }
+            if (context != null) {
+                // Sent as a parameter too, so it is checked like one
+                checkParameter(context);
             }
 
             this.expression = expression;
             Collections.addAll(this.parameters, parameters);
             this.jsCall = jsCall;
+            this.context = context;
+        }
+
+        private static void checkParameter(@Nullable Object parameter) {
+            // Throws IAE for unsupported types
+            JacksonCodec.encodeWithTypeInfo(parameter);
+            JsDefinitionProxy.requireSnippetsBundled(parameter);
+        }
+
+        private static Object[] requireElementParameter(Object[] parameters) {
+            if (parameters.length == 0) {
+                throw new IllegalArgumentException(
+                        "The last parameter must be the element to resolve the object from, or null");
+            }
+            return parameters;
         }
 
         /**
@@ -239,6 +303,19 @@ public class UIInternals implements Serializable {
          */
         public @Nullable JsCall getJsCall() {
             return jsCall;
+        }
+
+        /**
+         * Gets the function that resolves the object the call of this
+         * invocation runs on in the browser. The client calls it with the
+         * element among the parameters, or <code>null</code> when there is
+         * none, and runs the call on what it returns.
+         *
+         * @return the function, or <code>null</code> if the call runs on the
+         *         element among the parameters
+         */
+        public @Nullable JsFunction getContext() {
+            return context;
         }
 
         /*
@@ -341,6 +418,8 @@ public class UIInternals implements Serializable {
     private Location locationForRefresh = null;
 
     private ContinueNavigationAction continueNavigationAction = null;
+
+    private int preservedChainSourceUIId = -1;
 
     // Both only have a value while the router handles a navigation, which
     // happens within one request, so they are not serialized
@@ -946,6 +1025,31 @@ public class UIInternals implements Serializable {
     }
 
     /**
+     * Adds a JavaScript invocation to be sent to the client, owned by the given
+     * node, and placed among the owner's pending invocations as the given order
+     * says.
+     *
+     * @param owner
+     *            the node the invocation belongs to, not <code>null</code>
+     * @param invocation
+     *            the invocation to add, not <code>null</code>
+     * @param order
+     *            where the invocation goes among the owner's pending
+     *            invocations, not <code>null</code>
+     * @return the invocation, which answers with what the client returns
+     */
+    public PendingJavaScriptResult addJavaScriptInvocation(StateNode owner,
+            JavaScriptInvocation invocation, InvocationOrder order) {
+        session.checkHasLock();
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, invocation, order);
+        // The queue stays append-only, and the order is applied once when it
+        // is sent, so many owner-first invocations don't each copy the queue
+        addJavaScriptInvocation(pending);
+        return pending;
+    }
+
+    /**
      * Returns the next unique id for a JavaScript initializer registered
      * through {@link Element#addJsInitializer(String, Object...)} on any
      * element in this UI. Shared across the UI so cleanups can be keyed by the
@@ -989,7 +1093,7 @@ public class UIInternals implements Serializable {
                 .map(PendingJavaScriptInvocation::getOwner)
                 .collect(Collectors.toCollection(HashSet::new));
 
-        return readyToSend;
+        return inSendOrder(readyToSend);
     }
 
     /**
@@ -1057,6 +1161,35 @@ public class UIInternals implements Serializable {
         session.checkHasLock();
         return pendingJsInvocations.stream()
                 .filter(invocation -> !invocation.isCanceled());
+    }
+
+    /**
+     * Moves each {@link InvocationOrder#OWNER_FIRST} invocation to just before
+     * the first {@link InvocationOrder#IN_ORDER} invocation of its owner,
+     * unless it is already ahead of it. Everything else keeps its place.
+     */
+    private static List<PendingJavaScriptInvocation> inSendOrder(
+            List<PendingJavaScriptInvocation> invocations) {
+        Map<StateNode, List<PendingJavaScriptInvocation>> ownerFirst = invocations
+                .stream()
+                .filter(invocation -> invocation
+                        .getOrder() == InvocationOrder.OWNER_FIRST)
+                .collect(Collectors
+                        .groupingBy(PendingJavaScriptInvocation::getOwner));
+        if (ownerFirst.isEmpty()) {
+            return invocations;
+        }
+
+        // The set ignores an invocation that has already been added
+        Set<PendingJavaScriptInvocation> ordered = new LinkedHashSet<>();
+        for (PendingJavaScriptInvocation invocation : invocations) {
+            if (invocation.getOrder() == InvocationOrder.IN_ORDER
+                    && ownerFirst.containsKey(invocation.getOwner())) {
+                ordered.addAll(ownerFirst.remove(invocation.getOwner()));
+            }
+            ordered.add(invocation);
+        }
+        return new ArrayList<>(ordered);
     }
 
     /**
@@ -1339,6 +1472,39 @@ public class UIInternals implements Serializable {
     }
 
     /**
+     * Gets the id of the UI that this UI last took a preserved navigation chain
+     * from.
+     * <p>
+     * The router hands the navigation chain of a
+     * {@link com.vaadin.flow.router.PreserveOnRefresh} route over to a new UI
+     * of the same browser window, e.g. when the page is reloaded. Integrations
+     * that keep state for the components of the chain use this to move that
+     * state along with the components.
+     *
+     * @return the id of the UI that the preserved navigation chain was taken
+     *         from, or {@code -1} if this UI has not taken a preserved chain
+     *         from another UI
+     * @since 25.5
+     */
+    public int getPreservedChainSourceUIId() {
+        return preservedChainSourceUIId;
+    }
+
+    /**
+     * Records that this UI has taken the preserved navigation chain of another
+     * UI. Called by the router when it hands the chain over.
+     *
+     * @param sourceUIId
+     *            the id of the UI that the preserved navigation chain was taken
+     *            from
+     * @see #getPreservedChainSourceUIId()
+     * @since 25.5
+     */
+    public void setPreservedChainSourceUIId(int sourceUIId) {
+        preservedChainSourceUIId = sourceUIId;
+    }
+
+    /**
      * Gets the currently active router target and parent layouts.
      *
      * @return a list of active router target and parent layout instances,
@@ -1469,7 +1635,7 @@ public class UIInternals implements Serializable {
      *
      * @return {@code true} if the changes should be applied within a view
      *         transition, {@code false} otherwise
-     * @since 25.5
+     * @since 25.4.1
      */
     public boolean isViewTransitionRequested() {
         return viewTransitionRequested;
@@ -1485,7 +1651,7 @@ public class UIInternals implements Serializable {
      * @param viewTransitionRequested
      *            {@code true} to apply the changes within a view transition,
      *            {@code false} otherwise
-     * @since 25.5
+     * @since 25.4.1
      */
     public void setViewTransitionRequested(boolean viewTransitionRequested) {
         session.checkHasLock();

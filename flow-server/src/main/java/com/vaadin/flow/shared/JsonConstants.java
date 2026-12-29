@@ -186,6 +186,15 @@ public class JsonConstants implements Serializable {
     public static final String UIDL_KEY_JS_ARGUMENT_COUNT = "n";
 
     /**
+     * Key of the flag in the constant that an invocation of declared JavaScript
+     * names, present only when the invocation carries a function between the
+     * arguments and the element. The client calls that function with the
+     * element and runs the declared function on what it returns instead of on
+     * the element.
+     */
+    public static final String UIDL_KEY_JS_CONTEXT = "c";
+
+    /**
      * Key used to hold the feature id when synchronizing node values.
      */
     public static final String RPC_FEATURE = "feature";
@@ -314,7 +323,7 @@ public class JsonConstants implements Serializable {
      * Key used to request that the client applies the changes in the message
      * within a view transition.
      * 
-     * @since 25.5
+     * @since 25.4.1
      */
     public static final String META_VIEW_TRANSITION = "viewTransition";
 
@@ -409,6 +418,8 @@ public class JsonConstants implements Serializable {
      * snippet, which the client compiles. It is sent only when the bundle lacks
      * the function and the Content Security Policy mode lets the browser
      * compile a string.
+     * 
+     * @since 25.5
      */
     public static final String EVENT_SETTINGS_SOURCE = "j";
 

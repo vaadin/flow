@@ -66,11 +66,13 @@ import com.vaadin.flow.spring.security.SpringAccessPathChecker;
 import com.vaadin.flow.spring.security.SpringNavigationAccessControl;
 import com.vaadin.flow.spring.security.VaadinAwareSecurityContextHolderStrategy;
 import com.vaadin.flow.spring.security.VaadinDefaultRequestCache;
+import com.vaadin.flow.spring.security.VaadinRolePrefixHolder;
 import com.vaadin.flow.spring.security.VaadinSecurityConfigurer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -148,6 +150,45 @@ class SpringSecurityAutoConfigurationTest {
                     assertThat(context).hasSingleBean(AccessPathChecker.class);
                     assertThat(context).getBean(AccessPathChecker.class)
                             .isSameAs(DISABLED_PATH_CHECKER);
+                });
+    }
+
+    @Test
+    void accessPathChecker_urlMapping_appliedToCheckedPath() {
+        WebInvocationPrivilegeEvaluator evaluator = mock(
+                WebInvocationPrivilegeEvaluator.class);
+        this.contextRunner.withPropertyValues("vaadin.urlMapping=/ui/*")
+                .withBean(WebInvocationPrivilegeEvaluator.class,
+                        () -> evaluator)
+                .run(context -> {
+                    context.getBean(AccessPathChecker.class).hasAccess(
+                            "private", new UsernamePasswordAuthenticationToken(
+                                    "user", "n/a"),
+                            role -> false);
+                    verify(evaluator).isAllowed(eq("/ui/private"), any());
+                });
+    }
+
+    @Test
+    void customRolePrefixHolderAndAuthenticationContext() {
+        VaadinRolePrefixHolder rolePrefixHolder = new VaadinRolePrefixHolder(
+                "CUSTOM_");
+        AuthenticationContext authenticationContext = new AuthenticationContext();
+        this.contextRunner
+                .withBean("customRolePrefixHolder",
+                        VaadinRolePrefixHolder.class, () -> rolePrefixHolder)
+                .withBean("customAuthenticationContext",
+                        AuthenticationContext.class,
+                        () -> authenticationContext)
+                .run(context -> {
+                    assertThat(context)
+                            .hasSingleBean(VaadinRolePrefixHolder.class);
+                    assertThat(context).getBean(VaadinRolePrefixHolder.class)
+                            .isSameAs(rolePrefixHolder);
+                    assertThat(context)
+                            .hasSingleBean(AuthenticationContext.class);
+                    assertThat(context).getBean(AuthenticationContext.class)
+                            .isSameAs(authenticationContext);
                 });
     }
 

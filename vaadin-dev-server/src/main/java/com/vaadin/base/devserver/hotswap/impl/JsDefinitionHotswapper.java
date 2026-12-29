@@ -97,10 +97,13 @@ import com.vaadin.flow.server.startup.ApplicationConfiguration;
  * arguments it takes have to match for an interface to pass silently. The check
  * is per function. For a function that only works from the bundle, the file is
  * what the bundle was built from, since the bundle is rebuilt when it lacks
- * such a function. The bundle may lack the other functions even when the file
- * carries them. With a Content Security Policy mode other than {@code off},
- * these functions are checked against the bundle instead. When the stats of the
- * bundle do not list its functions, such a function is not warned about.
+ * such a function. Such a function is also checked against the bundle, since a
+ * hotswap that only adds {@link JsExpression#requiresBundle()} leaves its text
+ * in the file unchanged. The bundle may lack the other functions even when the
+ * file carries them. With a Content Security Policy mode other than
+ * {@code off}, these functions are checked against the bundle instead. When the
+ * stats of the bundle do not list its functions, such a function is not warned
+ * about.
  * <p>
  * A snippet type of the application, an interface that extends
  * {@link JsSnippet}, can declare with {@link JsFunctionParameterNames} what the
@@ -178,15 +181,27 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
             // only a build produces, so a change can only be reported
             missing = TaskGenerateJsDefinitions
                     .findMissingFromGeneratedFile(options, definitions);
-            List<Class<?>> requiringBundle = findRequiringBundle(options,
-                    missing);
+            List<Class<?>> requiringBundle = new ArrayList<>(
+                    findRequiringBundle(options, missing));
+            // One whose imports name a module that can not be found is told by
+            // the error about the module, which a restart stops on too
+            List<Class<?>> resolved = new ArrayList<>(definitions);
+            resolved.removeAll(TaskGenerateJsDefinitions
+                    .findImportingMissingModule(options, definitions));
+            // A function the hotswap marks with requiresBundle keeps its text,
+            // so the file still carries it, while the bundle may lack it, as
+            // it ran as a string before
+            requiringBundle.addAll(resolved.stream()
+                    .filter(type -> !requiringBundle.contains(type)
+                            && lacksFunctionRequiringBundle(type, service))
+                    .toList());
             if (service.getDeploymentConfiguration()
                     .getContentSecurityPolicyMode() != ContentSecurityPolicyMode.OFF) {
                 // No string is sent, so what counts is what the bundle has. The
                 // generated file is written at every start, while the bundle
                 // is kept when it lacks only such JavaScript, so the file is no
                 // guide to it
-                List<Class<?>> notSent = definitions.stream()
+                List<Class<?>> notSent = resolved.stream()
                         .filter(type -> TaskGenerateJsDefinitions
                                 .findFunctionsRunningWithoutBundle(type)
                                 .stream()
@@ -330,6 +345,19 @@ public class JsDefinitionHotswapper implements VaadinHotswapper {
     List<Class<?>> findRequiringBundle(Options options,
             List<Class<?>> missing) {
         return TaskGenerateJsDefinitions.findRequiringBundle(options, missing);
+    }
+
+    /**
+     * Checks whether the development bundle lacks a function of the given
+     * definition that only works from the bundle.
+     */
+    private boolean lacksFunctionRequiringBundle(Class<?> definition,
+            VaadinService service) {
+        // The identifiers the build gives the functions, which differ from
+        // those of the calls for a method that stands in for a string
+        return TaskGenerateJsDefinitions
+                .findFunctionsRequiringBundle(definition).stream()
+                .anyMatch(id -> lacksJsFunction(id, service));
     }
 
     /**

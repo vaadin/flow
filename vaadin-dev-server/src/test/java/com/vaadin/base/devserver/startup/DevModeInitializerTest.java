@@ -302,11 +302,12 @@ class DevModeInitializerTest extends DevModeInitializerTestBase {
             throws Exception {
         // Spring and Quarkus configuration reach the application
         // configuration
-        when(appConfig.getStringProperty(InitParameters.CONTENT_SECURITY_POLICY,
-                "OFF")).thenReturn(policy);
+        when(appConfig.getStringProperty(
+                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, "OFF"))
+                .thenReturn(policy);
         ServletRegistration registration = mock(ServletRegistration.class);
-        when(registration
-                .getInitParameter(InitParameters.CONTENT_SECURITY_POLICY))
+        when(registration.getInitParameter(
+                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE))
                 .thenReturn(servletPolicy);
         Mockito.<Map<String, ? extends ServletRegistration>> when(
                 servletContext.getServletRegistrations())
@@ -320,8 +321,9 @@ class DevModeInitializerTest extends DevModeInitializerTestBase {
     @CsvSource({ "OFF, true", "STRICT, false" })
     void contentSecurityPolicy_servletsNotListed_readFromTheApplication(
             String policy, boolean allowed) throws Exception {
-        when(appConfig.getStringProperty(InitParameters.CONTENT_SECURITY_POLICY,
-                "OFF")).thenReturn(policy);
+        when(appConfig.getStringProperty(
+                InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, "OFF"))
+                .thenReturn(policy);
         when(servletContext.getServletRegistrations())
                 .thenThrow(UnsupportedOperationException.class);
 

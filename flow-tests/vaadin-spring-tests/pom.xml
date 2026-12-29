@@ -178,7 +178,7 @@
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-enforcer-plugin</artifactId>
-          <version>3.7.0</version>
+          <version>3.8.0</version>
           <dependencies>
             <dependency>
               <groupId>de.skuzzle.enforcer</groupId>
@@ -337,6 +337,7 @@
         <module>test-mvc-without-endpoints</module>
 
         <module>test-spring-security-flow</module>
+        <module>test-spring-security-mvc</module>
         <module>test-spring-security-flow-websocket</module>
         <module>test-spring-security-webicons</module>
         <module>test-spring-security-webicons-urlmapping</module>
