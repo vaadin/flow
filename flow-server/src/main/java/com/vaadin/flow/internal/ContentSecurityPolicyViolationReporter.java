@@ -445,33 +445,38 @@ public final class ContentSecurityPolicyViolationReporter {
                 .getLogger(ContentSecurityPolicyViolationReporter.class);
         for (BrowserReport report : reports) {
             // The client sends the reports, so an item can be anything
-            if (report == null) {
-                continue;
-            }
-            int count = received.incrementAndGet();
-            if (count > MAX_BROWSER_REPORTS_PER_UI) {
+            if (report != null
+                    && !logBrowserReport(logger, logged, received, report)) {
                 return;
             }
-            boolean isNew;
-            synchronized (logged) {
-                isNew = logged.add(report.key());
-                if (isNew && logged.size() > MAX_REMEMBERED_BROWSER_REPORTS) {
-                    logged.clear();
-                    logged.add(report.key());
-                }
-            }
-            boolean last = count == MAX_BROWSER_REPORTS_PER_UI;
-            if (!logger.isWarnEnabled()) {
-                continue;
-            }
-            if (isNew && last) {
-                logger.warn(report.describe() + "\n" + NO_MORE_FROM_PAGE);
-            } else if (isNew) {
-                logger.warn(report.describe());
-            } else if (last) {
-                logger.warn(NO_MORE_FROM_PAGE);
+        }
+    }
+
+    // Returns false once the UI has sent as many reports as it may
+    private static boolean logBrowserReport(Logger logger, Set<String> logged,
+            AtomicInteger received, BrowserReport report) {
+        int count = received.incrementAndGet();
+        if (count > MAX_BROWSER_REPORTS_PER_UI) {
+            return false;
+        }
+        boolean isNew;
+        synchronized (logged) {
+            isNew = logged.add(report.key());
+            if (isNew && logged.size() > MAX_REMEMBERED_BROWSER_REPORTS) {
+                logged.clear();
+                logged.add(report.key());
             }
         }
+        boolean last = count == MAX_BROWSER_REPORTS_PER_UI;
+        if ((isNew || last) && logger.isWarnEnabled()) {
+            String message = isNew ? report.describe() : null;
+            if (last) {
+                message = (message == null) ? NO_MORE_FROM_PAGE
+                        : (message + "\n" + NO_MORE_FROM_PAGE);
+            }
+            logger.warn(message);
+        }
+        return true;
     }
 
     /**
