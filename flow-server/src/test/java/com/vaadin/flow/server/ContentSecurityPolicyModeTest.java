@@ -901,6 +901,59 @@ class ContentSecurityPolicyModeTest {
     }
 
     @Test
+    void warn_browserReportsBeyondTheRememberedLimit_startOver() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        // The number of logged violations that a service remembers, and of
+        // reports that a UI may send
+        int remembered = 1000;
+        int perUi = 100;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            int uiId = 1;
+            for (int first = 0; first <= remembered; first += perUi - 1) {
+                MockUI ui = new MockUI(setup.getSession());
+                ui.doInit(null, uiId++, "app");
+                ArrayNode reports = JacksonUtils.createArrayNode();
+                // One less than the limit, so that no limit note is logged
+                for (int i = first; i < Math.min(first + perUi - 1,
+                        remembered + 1); i++) {
+                    reports.add(createImageReport(i));
+                }
+                fireBrowserReports(ui, reports);
+            }
+            // The set started over with the last one, so the first one is
+            // new again and the last one is not
+            MockUI again = new MockUI(setup.getSession());
+            again.doInit(null, uiId, "app");
+            fireBrowserReports(again,
+                    JacksonUtils.createArrayNode().add(createImageReport(0))
+                            .add(createImageReport(remembered)));
+        }
+
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        verify(logger, times(remembered + 2)).warn(messages.capture());
+        List<String> all = messages.getAllValues();
+        assertTrue(all.get(remembered).contains("images" + remembered + "."),
+                all.get(remembered));
+        assertTrue(all.get(remembered + 1).contains("images0."),
+                all.get(remembered + 1));
+    }
+
+    private static ObjectNode createImageReport(int origin) {
+        return createBrowserReport("img-src",
+                "https://images" + origin + ".example.org/a.png",
+                "https://example.com/view.js", "");
+    }
+
+    @Test
     void warn_browserReportsOfInlineCode_identifiedByTheirCode() {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
