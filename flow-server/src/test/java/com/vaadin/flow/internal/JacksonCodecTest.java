@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,6 +28,7 @@ import java.util.Set;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonRawValue;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.type.TypeReference;
@@ -44,6 +46,8 @@ import tools.jackson.databind.util.RawValue;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.dom.DomEventData;
+import com.vaadin.flow.dom.DomEventFilter;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.ElementFactory;
 import com.vaadin.flow.dom.JsFunction;
@@ -54,14 +58,18 @@ import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 class JacksonCodecTest {
     private static final List<Object> complexTypeValues = Arrays.asList(
@@ -494,6 +502,35 @@ class JacksonCodecTest {
         assertJsonEquals(expected, json);
     }
 
+    @Test
+    void encodeWithTypeInfo_declaredJsFunctionNotBundled_sendsTheFunctionAsSource() {
+        JsFunction logger = JsSnippets.of(LoggerJs.class)
+                .createLogger("Greeting:");
+
+        JsonNode json;
+        try (MockedStatic<JsDefinitionProxy> proxy = mockStatic(
+                JsDefinitionProxy.class, CALLS_REAL_METHODS)) {
+            proxy.when(() -> JsDefinitionProxy
+                    .isSentAsExpression(logger.getDeclaredCall()))
+                    .thenReturn(true);
+            json = JacksonCodec.encodeWithTypeInfo(logger);
+        }
+
+        // What the bundle would register, for the client to compile
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("src", """
+                function ($0) {
+                  return function (value) {
+                console.log($0, value);
+                  };
+                }""");
+        payload.set("captures",
+                objectMapper.createArrayNode().add("Greeting:"));
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.set("@v-fn", payload);
+        assertJsonEquals(expected, json);
+    }
+
     @JsFunctionParameterNames({ "html", "item" })
     interface TemplateSnippet extends JsSnippet {
     }
@@ -530,6 +567,170 @@ class JacksonCodecTest {
         expected.set("@v-fn", wrap);
 
         assertJsonEquals(expected, json);
+    }
+
+    @JsDefinition
+    interface DataTemplateJs extends JsSnippets {
+        @JsExpression("return html`${JSON.stringify($0)}`;")
+        TemplateSnippet show(Map<String, Object> data);
+    }
+
+    static class SnippetOfTheApplication implements JsSnippet {
+    }
+
+    @Test
+    void encodeWithTypeInfo_declaredSnippetInJsonTree_encodedAsFunction()
+            throws NoSuchMethodException {
+        TemplateJs templates = JsSnippets.of(TemplateJs.class);
+        ObjectNode config = objectMapper.createObjectNode();
+        config.putObject("tooltip").putPOJO("formatter",
+                templates.label("Name"));
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(config);
+
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("id", JsCall
+                .functionId(TemplateJs.class.getMethod("label", String.class)));
+        payload.set("captures", objectMapper.createArrayNode().add("Name"));
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.putObject("tooltip").putObject("formatter").set("@v-fn",
+                payload);
+        assertJsonEquals(expected, json);
+    }
+
+    @Test
+    void encodeWithTypeInfo_declaredJsFunctionInJsonTree_encodedAsFunction() {
+        JsFunction logger = JsSnippets.of(LoggerJs.class)
+                .createLogger("Greeting:");
+        ObjectNode config = objectMapper.createObjectNode();
+        config.putPOJO("logger", logger);
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(config);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.set("logger", JacksonCodec.encodeWithTypeInfo(logger));
+        assertJsonEquals(expected, json);
+        assertTrue(json.get("logger").get("@v-fn").has("id"));
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsFunctionWithBodyInJsonTree_throws() {
+        ObjectNode config = objectMapper.createObjectNode();
+        config.putPOJO("formatter", JsFunction.of("return 1;"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.encodeWithTypeInfo(config));
+    }
+
+    @Test
+    void encodeWithTypeInfo_snippetNotDeclaredInJsonTree_throws() {
+        ObjectNode config = objectMapper.createObjectNode();
+        config.putPOJO("formatter", new SnippetOfTheApplication());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.encodeWithTypeInfo(config));
+    }
+
+    record ChartOptions(String title, TemplateSnippet formatter) {
+    }
+
+    @Test
+    void encodeWithTypeInfo_declaredSnippetsInMapAndBean_encodedAsFunctions() {
+        TemplateJs templates = JsSnippets.of(TemplateJs.class);
+        JsFunction logger = JsSnippets.of(LoggerJs.class)
+                .createLogger("Greeting:");
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("logger", logger);
+        config.put("options",
+                new ChartOptions("Sales", templates.label("Name")));
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(config);
+
+        ObjectNode expected = objectMapper.createObjectNode();
+        expected.set("logger", JacksonCodec.encodeWithTypeInfo(logger));
+        ObjectNode options = expected.putObject("options");
+        options.put("title", "Sales");
+        options.set("formatter",
+                JacksonCodec.encodeWithTypeInfo(templates.label("Name")));
+        assertJsonEquals(expected, json);
+        assertTrue(json.get("options").get("formatter").has("@v-fn"));
+    }
+
+    @Test
+    void encodeWithTypeInfo_eventFilterAndData_encodedAsFunctions() {
+        DomEventFilter filter = DomEventFilter.isButton(1);
+        DomEventData<String> data = DomEventData.clipboardData("text/plain");
+        ObjectNode expectedFilter = declaredFunction(filter.getDeclaredCall());
+        ObjectNode expectedData = declaredFunction(data.getDeclaredCall());
+
+        assertJsonEquals(expectedFilter,
+                JacksonCodec.encodeWithTypeInfo(filter));
+        assertJsonEquals(expectedData, JacksonCodec.encodeWithTypeInfo(data));
+
+        ObjectNode tree = objectMapper.createObjectNode();
+        tree.putPOJO("filter", filter);
+        ObjectNode expectedTree = objectMapper.createObjectNode();
+        expectedTree.set("filter", expectedFilter);
+        assertJsonEquals(expectedTree, JacksonCodec.encodeWithTypeInfo(tree));
+
+        ObjectNode expectedMap = objectMapper.createObjectNode();
+        expectedMap.set("data", expectedData);
+        assertJsonEquals(expectedMap,
+                JacksonCodec.encodeWithTypeInfo(Map.of("data", data)));
+
+        // Also as the JSON text of a value outside a JavaScript call
+        assertJsonEquals(expectedFilter,
+                JacksonUtils.getMapper().valueToTree(filter));
+    }
+
+    private ObjectNode declaredFunction(JsCall call) {
+        ObjectNode function = objectMapper.createObjectNode();
+        ObjectNode payload = function.putObject("@v-fn");
+        payload.put("id", call.getFunctionId());
+        ArrayNode captures = payload.putArray("captures");
+        call.flattenArguments().forEach(
+                argument -> captures.add(objectMapper.valueToTree(argument)));
+        return function;
+    }
+
+    @Test
+    void encodeWithTypeInfo_jsFunctionWithBodyInMap_throws() {
+        Map<String, Object> config = Map.of("formatter",
+                JsFunction.of("return 1;"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> JacksonCodec.encodeWithTypeInfo(config));
+    }
+
+    @Test
+    void encodeWithTypeInfo_parsedJsonNamingDeclaredSnippet_keysPrefixed()
+            throws NoSuchMethodException {
+        // JSON text is data, also when it names a declared snippet
+        String id = JsCall
+                .functionId(TemplateJs.class.getMethod("label", String.class));
+        JsonNode parsed = JacksonUtils.readTree("{\"formatter\":{\"@v-fn\":"
+                + "{\"id\":\"" + id + "\",\"captures\":[\"Name\"]}}}");
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(parsed);
+
+        assertTrue(json.get("formatter").has("@@v-fn"));
+        assertFalse(json.get("formatter").has("@v-fn"));
+    }
+
+    @Test
+    void encodeWithTypeInfo_declaredSnippetInJsonTree_keysOfCapturesPrefixed() {
+        Map<String, Object> data = new HashMap<>();
+        data.put("@v-fn", Map.of("body", "console.log(1)"));
+        ObjectNode config = objectMapper.createObjectNode();
+        config.putPOJO("formatter",
+                JsSnippets.of(DataTemplateJs.class).show(data));
+
+        JsonNode json = JacksonCodec.encodeWithTypeInfo(config);
+
+        JsonNode capture = json.get("formatter").get("@v-fn").get("captures")
+                .get(0);
+        assertTrue(capture.has("@@v-fn"));
+        assertFalse(capture.has("@v-fn"));
     }
 
     private static void assertJsonEquals(JsonNode expected, JsonNode actual) {

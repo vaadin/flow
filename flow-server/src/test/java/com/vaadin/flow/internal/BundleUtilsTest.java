@@ -15,6 +15,9 @@
  */
 package com.vaadin.flow.internal;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -22,8 +25,10 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
+import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
@@ -34,12 +39,16 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.Mode;
 import com.vaadin.flow.server.VaadinService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -243,6 +252,51 @@ class BundleUtilsTest {
     }
 
     @ParameterizedTest
+    @CsvSource({ "OFF, true, false, false", "OFF, false, true, false",
+            "WARN, true, false, true", "STRICT, false, false, true" })
+    void verifyJsFunctionsBundled_policyMode_throwsOrLogsAsTheModeRequires(
+            ContentSecurityPolicyMode mode, boolean runsWithoutBundle,
+            boolean logged, boolean thrown) {
+        Logger logger = mock(Logger.class);
+        // The check reads nothing from the class: it only uses its name, in
+        // the message and to log once per class. That set is static, so each
+        // case gets a class of its own, which no other test has reported
+        Class<?> declaringType = switch (mode) {
+        case OFF ->
+            runsWithoutBundle ? StringCapableJs.class : StringIncapableJs.class;
+        case WARN -> WarnedJs.class;
+        case STRICT -> RefusedJs.class;
+        };
+
+        runCheck(logger, true, true, () -> {
+            when(VaadinService.getCurrent().getDeploymentConfiguration()
+                    .getContentSecurityPolicyMode()).thenReturn(mode);
+            Runnable check = () -> BundleUtils.verifyJsFunctionsBundled(
+                    declaringType, () -> List.of("dead"), runsWithoutBundle);
+            if (thrown) {
+                assertThrows(IllegalStateException.class, check::run);
+            } else {
+                check.run();
+            }
+        });
+
+        verify(logger, times(logged ? 1 : 0)).error(contains("@Uses({}.class)"),
+                eq(declaringType.getName()), any(), any());
+    }
+
+    interface StringCapableJs {
+    }
+
+    interface StringIncapableJs {
+    }
+
+    interface WarnedJs {
+    }
+
+    interface RefusedJs {
+    }
+
+    @ParameterizedTest
     @CsvSource({ "false, true", "true, false" })
     void checkAndRequireJsFunctionsBundled_developmentModeOrUnlistedFunctions_reportNothing(
             boolean productionMode, boolean statsListFunctions) {
@@ -255,6 +309,8 @@ class BundleUtilsTest {
                     () -> List.of("dead"));
             BundleUtils.requireJsFunctionsBundled(declaringType,
                     () -> List.of("dead"));
+            BundleUtils.verifyJsFunctionsBundled(declaringType,
+                    () -> List.of("dead"), false);
         });
 
         verifyNoInteractions(logger);
@@ -280,9 +336,113 @@ class BundleUtilsTest {
             "false, dead, false" })
     void lacksJsFunction_answersFromTheListedFunctions(
             boolean statsListFunctions, String functionId, boolean expected) {
-        runCheck(mock(Logger.class), true, statsListFunctions,
-                () -> assertEquals(expected,
-                        BundleUtils.lacksJsFunction(functionId)));
+        runCheck(mock(Logger.class), true, statsListFunctions, () -> {
+            assertEquals(expected, BundleUtils.lacksJsFunction(functionId));
+            assertEquals(expected, BundleUtils.lacksJsFunction(functionId,
+                    VaadinService.getCurrent().getDeploymentConfiguration()));
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "DEVELOPMENT_BUNDLE, true, f00d, false",
+            "DEVELOPMENT_BUNDLE, true, dead, true",
+            // Nothing is known to be missing without the stats of a bundle
+            "DEVELOPMENT_BUNDLE, false, dead, false",
+            // The development server serves every function
+            "DEVELOPMENT_FRONTEND_LIVERELOAD, true, dead, false" })
+    void lacksJsFunction_developmentMode_answersFromTheDevelopmentBundle(
+            Mode mode, boolean bundleBuilt, String functionId, boolean expected,
+            @TempDir File projectFolder) throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(mode,
+                projectFolder);
+        if (bundleBuilt) {
+            writeDevBundleStats(projectFolder, "f00d");
+        }
+
+        assertEquals(expected,
+                BundleUtils.lacksJsFunction(functionId, configuration));
+    }
+
+    @Test
+    void lacksJsFunction_developmentBundleRebuiltOnRestart_answersFromTheNewBundle(
+            @TempDir File projectFolder) throws IOException {
+        writeDevBundleStats(projectFolder, "f00d");
+        assertTrue(BundleUtils.lacksJsFunction("beef", developmentConfiguration(
+                Mode.DEVELOPMENT_BUNDLE, projectFolder)));
+
+        // A restart, which rebuilds the bundle, starts with a new configuration
+        writeDevBundleStats(projectFolder, "beef");
+
+        assertFalse(
+                BundleUtils.lacksJsFunction("beef", developmentConfiguration(
+                        Mode.DEVELOPMENT_BUNDLE, projectFolder)));
+    }
+
+    @Test
+    void lacksJsFunction_developmentBundle_readOncePerConfiguration(
+            @TempDir File projectFolder) throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(
+                Mode.DEVELOPMENT_BUNDLE, projectFolder);
+        writeDevBundleStats(projectFolder, "f00d");
+        assertFalse(BundleUtils.lacksJsFunction("f00d", configuration));
+
+        // Without the stats, no function could be told missing
+        FileUtils.deleteDirectory(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"));
+
+        assertTrue(BundleUtils.lacksJsFunction("dead", configuration),
+                "the bundle is not rebuilt while the application runs, so its stats should not be read again for every call");
+    }
+
+    @ParameterizedTest
+    // Invalid JSON and another root than an object can not be read, and
+    // stats without a function list list nothing
+    @CsvSource(delimiter = '|', value = { "{|true", "[]|true", "{}|false" })
+    void lacksJsFunction_unusableDevelopmentBundleStats_nothingMissingReadOnce(
+            String content, boolean warned, @TempDir File projectFolder)
+            throws IOException {
+        DeploymentConfiguration configuration = developmentConfiguration(
+                Mode.DEVELOPMENT_BUNDLE, projectFolder);
+        File stats = new File(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"),
+                "config/stats.json");
+        stats.getParentFile().mkdirs();
+        Files.writeString(stats.toPath(), content);
+        Logger logger = mock(Logger.class);
+
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory.when(() -> LoggerFactory.getLogger(BundleUtils.class))
+                    .thenReturn(logger);
+            assertFalse(BundleUtils.lacksJsFunction("dead", configuration));
+
+            writeDevBundleStats(projectFolder, "f00d");
+            assertFalse(BundleUtils.lacksJsFunction("dead", configuration),
+                    "the stats should be read once, also when they can not be used");
+        }
+
+        verify(logger, times(warned ? 1 : 0)).warn(
+                contains("Could not read the stats"), any(Throwable.class));
+    }
+
+    private static DeploymentConfiguration developmentConfiguration(Mode mode,
+            File projectFolder) {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.getMode()).thenReturn(mode);
+        when(configuration.getProjectFolder()).thenReturn(projectFolder);
+        when(configuration.getBuildFolder()).thenReturn("target");
+        return configuration;
+    }
+
+    private static void writeDevBundleStats(File projectFolder,
+            String functionId) throws IOException {
+        File stats = new File(
+                DevBundleUtils.getDevBundleFolder(projectFolder, "target"),
+                "config/stats.json");
+        stats.getParentFile().mkdirs();
+        Files.writeString(stats.toPath(),
+                "{\"jsDefinitionFunctionIds\":[\"" + functionId + "\"]}");
     }
 
     /**
