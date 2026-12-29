@@ -143,6 +143,9 @@ class VaadinSecurityConfigurerTest {
             + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
             + "font-src 'self' data:; connect-src 'self' data:; "
             + "worker-src 'self'; object-src 'none'; base-uri 'self'";
+    // The browser then adds the beginning of blocked code to its reports
+    private static final String REPORT_ONLY_CSP_PATTERN = DEFAULT_CSP_PATTERN
+            .replace("'strict-dynamic';", "'strict-dynamic' 'report-sample';");
 
     @Autowired
     private ApplicationContext applicationContext;
@@ -236,7 +239,9 @@ class VaadinSecurityConfigurerTest {
 
         assertThat(servedResponse
                 .getHeaders(enforced ? CSP_HEADER : CSP_REPORT_ONLY_HEADER))
-                .singleElement().asString().matches(DEFAULT_CSP_PATTERN);
+                .singleElement().asString()
+                .matches(enforced ? DEFAULT_CSP_PATTERN
+                        : REPORT_ONLY_CSP_PATTERN);
         assertThat(servedResponse
                 .getHeaders(enforced ? CSP_REPORT_ONLY_HEADER : CSP_HEADER))
                 .isEmpty();
@@ -255,7 +260,7 @@ class VaadinSecurityConfigurerTest {
 
         assertThat(servedResponse.getHeaders(CSP_HEADER)).isEmpty();
         assertThat(servedResponse.getHeaders(CSP_REPORT_ONLY_HEADER))
-                .singleElement().asString().matches(DEFAULT_CSP_PATTERN);
+                .singleElement().asString().matches(REPORT_ONLY_CSP_PATTERN);
     }
 
     @ParameterizedTest
