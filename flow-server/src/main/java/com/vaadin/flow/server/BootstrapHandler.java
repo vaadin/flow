@@ -131,6 +131,8 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
      * comments — they would swallow the rest of the line if the inline script
      * is collapsed to one line by HTML processing. Must not contain {@code <}
      * either, as the inline script must not contain it unescaped.
+     * 
+     * @since 25.5
      */
     public static final String READY_JS = readResource("ready.js");
     private static final String CSS_TYPE_ATTRIBUTE_VALUE = "text/css";

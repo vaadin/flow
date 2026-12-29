@@ -274,6 +274,31 @@ describe('ClientJsonCodec', () => {
         expect(fn).to.throw('No JavaScript in the bundle for constructor');
       });
 
+      it('answers a snippet whose module is not loaded with one that throws its error when called', () => {
+        // As the bundle generates a snippet that imports a module no chunk
+        // registered: the lookup throws while the snippet is evaluated
+        const error = new Error('./format.js is not loaded');
+        flow().jsSnippets = {
+          ...flow().jsSnippets,
+          'fn-id': () => {
+            throw error;
+          }
+        };
+
+        const errors: string[] = [];
+        const originalError = console.error;
+        console.error = (message: unknown) => errors.push(String(message));
+        let fn: () => unknown;
+        try {
+          fn = decodeWithTypeInfo(tree, { '@v-fn': { id: 'fn-id', captures: [] } }) as () => unknown;
+        } finally {
+          console.error = originalError;
+        }
+
+        expect(errors).to.deep.equal(['Error: ./format.js is not loaded'], 'reported when decoded');
+        expect(fn).to.throw(error);
+      });
+
       it('compiles the function from the source the server sends when the bundle lacks it', () => {
         // Beyond the Java suite: the source form of @v-fn is new in the port.
         // The source is what the bundle would register, for a snippet

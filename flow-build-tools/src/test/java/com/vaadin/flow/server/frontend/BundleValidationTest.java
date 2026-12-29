@@ -1447,9 +1447,13 @@ class BundleValidationTest {
                 // Unless the policy mode keeps strings from being sent
                 Arguments.of(dev, BundledJs.class, false, true),
                 Arguments.of(dev, SnippetJs.class, false, true),
-                // A production build ignores the setting
+                // A production build too, by the mode of the build
                 Arguments.of(Mode.PRODUCTION_PRECOMPILED_BUNDLE,
-                        BundledJs.class, true, true),
+                        BundledJs.class, true, false),
+                Arguments.of(Mode.PRODUCTION_PRECOMPILED_BUNDLE,
+                        BundledJs.class, false, true),
+                Arguments.of(Mode.PRODUCTION_PRECOMPILED_BUNDLE,
+                        ImportingAppModuleJs.class, true, true),
                 // Imports a module that only the build resolves
                 Arguments.of(dev, ImportingAppModuleJs.class, true, true),
                 Arguments.of(dev, ModuleInvokersJs.class, true, true),
@@ -1457,14 +1461,16 @@ class BundleValidationTest {
                 // The client passes the execution context to bundled code only
                 Arguments.of(dev, ExecutionContextJs.class, true, true),
                 // The browser loads a URL on its own
-                Arguments.of(dev, UrlImportJs.class, true, false));
+                Arguments.of(dev, UrlImportJs.class, true, false),
+                // Marked as needing the bundle
+                Arguments.of(dev, BuildConstantJs.class, true, true));
     }
 
     @ParameterizedTest
     @MethodSource("unbundledDefinitions")
-    void definitionMissingFromBundle_rebuiltUnlessItCanRunAsStringInDevelopmentMode(
-            Mode mode, Class<?> definition, boolean policyOff,
-            boolean expectedNeedsBuild) throws IOException {
+    void definitionMissingFromBundle_rebuiltUnlessItCanRunAsString(Mode mode,
+            Class<?> definition, boolean policyOff, boolean expectedNeedsBuild)
+            throws IOException {
         setupMode(mode);
         options.withUnbundledJsDefinitionsAllowed(policyOff);
         createPackageJsonStub(BLANK_PACKAGE_JSON_WITH_HASH);
@@ -3610,6 +3616,13 @@ class BundleValidationTest {
     interface UrlImportJs extends JsInvokers {
         @JsExpression("import('/VAADIN/static/a.js').then(a => a.render(this))")
         void render();
+    }
+
+    @JsDefinition
+    interface BuildConstantJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
     }
 
     @JsDefinition

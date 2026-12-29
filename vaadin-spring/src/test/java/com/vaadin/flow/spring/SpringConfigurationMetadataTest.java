@@ -60,8 +60,18 @@ class SpringConfigurationMetadataTest {
     @Test
     void additionalMetadata_eachPropertyIsReadAsOneRuntimeParameter()
             throws IOException {
-        for (String property : readPropertyNames(
-                "META-INF/additional-spring-configuration-metadata.json")) {
+        String resource = "META-INF/additional-spring-configuration-metadata.json";
+        List<String> notAccepted = readValues(resource, "properties",
+                "deprecation", "level");
+        List<String> properties = readPropertyNames(resource);
+        for (int i = 0; i < properties.size(); i++) {
+            String property = properties.get(i);
+            if ("error".equals(notAccepted.get(i))) {
+                // No longer read, only listed to point to its replacement
+                assertTrue(findParametersReading(property).isEmpty(),
+                        "'" + property + "' is still read");
+                continue;
+            }
             Set<String> parameters = findParametersReading(property);
             assertEquals(1, parameters.size(), "'" + property
                     + "' must be read as exactly one Vaadin parameter, but is read as "
@@ -139,14 +149,18 @@ class SpringConfigurationMetadataTest {
     }
 
     private static List<String> readValues(String resource, String section,
-            String field) throws IOException {
+            String... path) throws IOException {
         try (InputStream stream = SpringConfigurationMetadataTest.class
                 .getClassLoader().getResourceAsStream(resource)) {
             assertNotNull(stream, resource + " not found");
             JsonNode metadata = JsonMapper.builder().build().readTree(stream);
-            return metadata.get(section).valueStream().map(
-                    item -> item.has(field) ? item.get(field).asString() : null)
-                    .toList();
+            return metadata.get(section).valueStream().map(item -> {
+                JsonNode value = item;
+                for (String field : path) {
+                    value = value.path(field);
+                }
+                return value.isMissingNode() ? null : value.asString();
+            }).toList();
         }
     }
 }

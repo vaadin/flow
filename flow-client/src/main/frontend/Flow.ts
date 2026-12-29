@@ -2,6 +2,7 @@ import { ConnectionIndicator } from './ConnectionIndicator';
 import { ConnectionState, type ConnectionStateChangeListener, type ConnectionStateStore } from './ConnectionState';
 import { collectBrowserDetails } from './BrowserHelpers';
 import { loadAtmosphere } from './internal/client/communication/AtmosphereLoader';
+import { contentSecurityPolicyViolationSender } from './ContentSecurityPolicyViolations';
 import { notifyActivityChanged } from './internal/client/ActivityNotifier';
 
 export interface FlowConfig {
@@ -738,6 +739,7 @@ export class Flow {
       // the dev server serve the ~90 modules of the client engine one by one.
       const clientMod = await import('vaadin-flow-client');
       await this.flowInitClient(clientMod, atmosphere);
+      contentSecurityPolicyViolationSender.startSending();
 
       // hide flow progress indicator
       this.loadingFinished();

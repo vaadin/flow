@@ -323,8 +323,13 @@ public class IndexHtmlRequestHandlerTest {
                 .matcher(header);
         assertTrue(matcher.find(), header);
         String nonce = matcher.group(1);
+        // A report-only policy asks the browser for the beginning of
+        // blocked code in its reports
+        String reportSample = headerName.equals("Content-Security-Policy") ? ""
+                : " 'report-sample'";
         assertEquals("default-src 'self'; script-src 'nonce-" + nonce
-                + "' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; "
+                + "' 'strict-dynamic'" + reportSample
+                + "; style-src 'self' 'unsafe-inline'; "
                 + "img-src 'self' data:; font-src 'self' data:; "
                 + "connect-src 'self' data: "
                 + (productionMode || !usageStatisticsEnabled ? ""
@@ -494,8 +499,7 @@ public class IndexHtmlRequestHandlerTest {
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class, () -> indexHtmlRequestHandler
                         .synchronizedHandleRequest(session, request, response));
-        assertTrue(
-                exception.getMessage().contains("contentSecurityPolicy=strict"),
+        assertTrue(exception.getMessage().contains("mode 'strict'"),
                 exception.getMessage());
         verify(response, never()).setHeader(eq("Content-Security-Policy"),
                 any());
@@ -503,9 +507,8 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-            "WARN | true | contentSecurityPolicy=warn",
-            "WARN | false | contentSecurityPolicy=warn",
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "WARN | true | mode 'warn'", "WARN | false | mode 'warn'",
             "STRICT | false | development mode" })
     public void serveIndexHtml_reportOnlyPolicyAndEnforcedHeaderAlreadyPresent_keepsItAndWarnsOnce(
             ContentSecurityPolicyMode contentSecurityPolicyMode,
@@ -537,7 +540,7 @@ public class IndexHtmlRequestHandlerTest {
         // The strict mode in production refuses this page, so the developer
         // is told before getting there
         verify(logger).warn(anyString(), eq("Content-Security-Policy"),
-                contains(keptIn), eq("contentSecurityPolicy"));
+                contains(keptIn));
     }
 
     @ParameterizedTest
@@ -571,11 +574,10 @@ public class IndexHtmlRequestHandlerTest {
 
         verify(logger).warn(anyString(),
                 eq("Content-Security-Policy-Report-Only"),
-                eq("contentSecurityPolicy"),
                 eq(contentSecurityPolicyMode.name().toLowerCase(Locale.ROOT)));
         // No enforced header, so nothing to warn about for the strict mode
         verify(logger, never()).warn(anyString(), eq("Content-Security-Policy"),
-                any(), any());
+                any());
 
         verify(response, never())
                 .setHeader(eq("Content-Security-Policy-Report-Only"), any());
