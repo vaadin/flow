@@ -704,17 +704,13 @@ public final class VaadinSecurityConfigurer
      * the Content Security Policy mode {@code warn}, it is sent as a
      * {@code Content-Security-Policy-Report-Only} header. Vaadin then runs
      * JavaScript in ways the policy blocks, so the browser only reports them. A
-     * policy that Vaadin makes report-only, also in the mode {@code off}
-     * described below, has {@code 'report-sample'} in {@code script-src}, so
-     * that a report shows how the blocked code begins. A policy made
-     * report-only with {@code config.reportOnly()} in
-     * {@link #contentSecurityPolicy(Consumer, Customizer)} does not get it,
-     * since the policy is built before that customizer runs; add it in the
-     * policy customizer then. With the Content Security Policy mode
-     * {@code off}, which is the default, the policy is report-only too, and a
-     * warning is logged when the filter chain is built. When the filter chain
-     * is built before Vaadin knows whether it runs in production mode, as in a
-     * war deployment, the policy of the strict mode is enforced.
+     * report-only policy has {@code 'report-sample'} in {@code script-src}, so
+     * that a report shows how the blocked code begins. With the Content
+     * Security Policy mode {@code off}, which is the default, the policy is
+     * report-only too, and a warning is logged when the filter chain is built.
+     * When the filter chain is built before Vaadin knows whether it runs in
+     * production mode, as in a war deployment, the policy of the strict mode is
+     * enforced.
      *
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)
@@ -775,7 +771,9 @@ public final class VaadinSecurityConfigurer
      * It runs after the policy directives are set, so directives it sets
      * replace the policy. It can make an enforced policy report-only with
      * {@code config.reportOnly()}, but it cannot enforce a policy that is sent
-     * as report-only.
+     * as report-only. A policy made report-only with
+     * {@code config.reportOnly()} does not get {@code 'report-sample'}. Add it
+     * with the policy customizer then.
      * <p>
      * These options can leave Vaadin pages without the protection of the strict
      * mode, and nothing reports it: a Vaadin page of a request that the request
