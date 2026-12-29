@@ -704,13 +704,17 @@ public final class VaadinSecurityConfigurer
      * the Content Security Policy mode {@code warn}, it is sent as a
      * {@code Content-Security-Policy-Report-Only} header. Vaadin then runs
      * JavaScript in ways the policy blocks, so the browser only reports them. A
-     * report-only policy also has {@code 'report-sample'} in
-     * {@code script-src}, so that a report shows how the blocked code begins.
-     * With the Content Security Policy mode {@code off}, which is the default,
-     * the policy is report-only too, and a warning is logged when the filter
-     * chain is built. When the filter chain is built before Vaadin knows
-     * whether it runs in production mode, as in a war deployment, the policy of
-     * the strict mode is enforced.
+     * policy that Vaadin makes report-only, also in the mode {@code off}
+     * described below, has {@code 'report-sample'} in {@code script-src}, so
+     * that a report shows how the blocked code begins. A policy made
+     * report-only with {@code config.reportOnly()} in
+     * {@link #contentSecurityPolicy(Consumer, Customizer)} does not get it,
+     * since the policy is built before that customizer runs; add it in the
+     * policy customizer then. With the Content Security Policy mode
+     * {@code off}, which is the default, the policy is report-only too, and a
+     * warning is logged when the filter chain is built. When the filter chain
+     * is built before Vaadin knows whether it runs in production mode, as in a
+     * war deployment, the policy of the strict mode is enforced.
      *
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)

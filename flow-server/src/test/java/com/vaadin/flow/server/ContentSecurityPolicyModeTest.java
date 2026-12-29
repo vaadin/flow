@@ -28,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
@@ -984,13 +985,24 @@ class ContentSecurityPolicyModeTest {
         assertTrue(messages.getAllValues().get(1).contains("\"b()\""));
     }
 
-    @Test
-    void warn_browserReportsOfDisabledUi_logged() {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void warn_browserReportsOfDisabledOrInertUi_logged(boolean inert) {
         setup.getDeploymentConfiguration()
                 .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
         MockUI initializedUi = new MockUI(setup.getSession());
         initializedUi.doInit(null, 1, "app");
-        initializedUi.setEnabled(false);
+        if (inert) {
+            // A modal component makes the rest of the UI inert
+            initializedUi.addModal(new RouteView());
+            // Inertness applies once the changes are collected for the client
+            initializedUi.getInternals().getStateTree()
+                    .collectChanges(change -> {
+                    });
+            assertTrue(initializedUi.getElement().getNode().isInert());
+        } else {
+            initializedUi.setEnabled(false);
+        }
         Logger logger = mock(Logger.class);
         when(logger.isWarnEnabled()).thenReturn(true);
         try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
