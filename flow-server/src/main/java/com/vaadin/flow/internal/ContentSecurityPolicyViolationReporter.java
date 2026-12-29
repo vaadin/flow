@@ -452,7 +452,8 @@ public final class ContentSecurityPolicyViolationReporter {
         }
     }
 
-    // Returns false once the UI has sent as many reports as it may
+    // Returns false when the UI has already sent the most reports it may, so
+    // the report is dropped
     private static boolean logBrowserReport(Logger logger, Set<String> logged,
             AtomicInteger received, BrowserReport report) {
         int count = received.incrementAndGet();
