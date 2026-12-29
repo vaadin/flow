@@ -325,6 +325,39 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
     }
 
     @Test
+    void themedImport_importsCssWithInlineQuery_translatedImportKeepsQuery()
+            throws IOException {
+        // The active theme LumoTest comes from MainLayout, which imports
+        // common-js-file.js
+        Class<?>[] testClasses = { MainLayout.class, LumoTest.class };
+        updater = new UpdateImports(options.withFrontendDependenciesScanner(
+                getScanner(getClassFinder(testClasses))));
+        File css = new File(nodeModulesPath, "src/themed-styles.css");
+        File themedCss = new File(nodeModulesPath,
+                "theme/lumo/themed-styles.css");
+        assertTrue(css.getParentFile().mkdirs());
+        assertTrue(themedCss.getParentFile().mkdirs());
+        Files.writeString(css.toPath(), "p { color: red; }");
+        Files.writeString(themedCss.toPath(), "p { color: blue; }");
+        var resource = resolveImportFile(frontendDirectory, nodeModulesPath,
+                "./common-js-file.js");
+        Files.writeString(resource.toPath(),
+                "import styles from 'src/themed-styles.css?inline';");
+        updater.run();
+
+        // The route may be loaded in its own chunk
+        List<String> flowImports = updater.getMergedOutput();
+
+        assertTrue(
+                flowImports.contains(
+                        "import 'theme/lumo/themed-styles.css?inline';"),
+                flowImports.toString());
+        assertFalse(
+                flowImports.contains("import 'theme/lumo/themed-styles.css';"),
+                flowImports.toString());
+    }
+
+    @Test
     void getModuleLines_npmPackagesDontExist_logExplanation() {
         boolean atLeastOneRemoved = false;
         for (String imprt : getExpectedImports()) {

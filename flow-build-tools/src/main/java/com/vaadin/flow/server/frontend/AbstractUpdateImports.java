@@ -1040,7 +1040,7 @@ abstract class AbstractUpdateImports implements Runnable {
         boolean found = importedFileExists(cssFile);
         String cssImport = toValidBrowserImport(cssFile);
         // Without this, Vite adds the CSS also to the document
-        cssImport += "?inline";
+        cssImport += INLINE_QUERY;
 
         Map<String, String> optionalsMap = new LinkedHashMap<>();
         if (cssData.getInclude() != null) {
@@ -1117,10 +1117,9 @@ abstract class AbstractUpdateImports implements Runnable {
             ImportExtractor extractor = new ImportExtractor(content);
             resolvedImportPathsCache.put(filePath,
                     extractor.getImportedPaths().stream().map(importedPath -> {
-                        // A CSS file imported with ?inline only provides
-                        // its content as a string, so the generated import
-                        // keeps the query: without it, Vite would inject the
-                        // CSS into the document
+                        // A CSS file imported with ?inline only provides its
+                        // content as a string. Keep the query, or Vite also
+                        // injects the CSS into the document.
                         String query = importedPath.endsWith(INLINE_QUERY)
                                 ? INLINE_QUERY
                                 : "";
