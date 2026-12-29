@@ -514,7 +514,18 @@ export class MessageHandler {
     if (!this.#handlePendingMessages() && !this.#ordering.isEmpty()) {
       // There are messages but the next id was not found, likely it has been
       // lost. Drop pending messages and resynchronize.
-      this.#ordering.clear();
+      const dropped = this.#ordering.clear();
+      // The dropped messages still tell which client messages the server has
+      // processed. Such a message must not be sent again: the server would only
+      // repeat a response that cannot be handled either, and the resynchronize
+      // request would never be sent. The highest id is the current one, as a
+      // message can have been created before the server processed the last one.
+      const nextClientIds = dropped
+        .map((json) => json[CLIENT_TO_SERVER_ID])
+        .filter((id): id is number => typeof id === 'number');
+      if (nextClientIds.length > 0) {
+        this.#registry.getMessageSender().setClientToServerMessageId(Math.max(...nextClientIds), false);
+      }
       // Inform the message sender that resynchronize is desired already, since
       // endRequest may already send out a next request.
       this.#registry.getMessageSender().requestResynchronize();
