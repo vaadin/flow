@@ -770,8 +770,8 @@ class ContentSecurityPolicyModeTest {
 
     @ParameterizedTest
     @CsvSource({ "WARN, false, true", "WARN, true, true", "STRICT, false, true",
-            "STRICT, true, false", "OFF, false, false" })
-    void browserReports_loggedOncePerViolationOnlyWhenPolicyIsReportOnly(
+            "STRICT, true, true", "OFF, false, false" })
+    void browserReports_loggedOncePerViolationUnlessModeIsOff(
             ContentSecurityPolicyMode mode, boolean productionMode,
             boolean logged) {
         setup.getDeploymentConfiguration().setContentSecurityPolicyMode(mode);
@@ -789,13 +789,20 @@ class ContentSecurityPolicyModeTest {
 
             ArrayNode reports = JacksonUtils.createArrayNode();
             reports.add(createBrowserReport("script-src", "eval",
-                    "https://example.com/app.js", "eval('1')\nFAKE ENTRY"));
+                    "https://example.com/app.js",
+                    "eval('1')\nFAKE\u2028ENTRY"));
+            // The client sends the reports, so an item can be anything
+            reports.addNull();
             reports.add(createBrowserReport("img-src",
                     "https://images.example.org/a.png",
                     "https://example.com/view.js", ""));
             // Reported again, e.g. by the next page load
             reports.add(createBrowserReport("script-src", "eval",
                     "https://example.com/app.js", "eval('2')"));
+            // The same origin
+            reports.add(createBrowserReport("img-src",
+                    "https://images.example.org/b.png",
+                    "https://example.com/view.js", ""));
             fireBrowserReports(initializedUi, reports);
         }
 
@@ -836,7 +843,7 @@ class ContentSecurityPolicyModeTest {
             ArrayNode reports = JacksonUtils.createArrayNode();
             for (int i = 0; i < limit + 5; i++) {
                 reports.add(createBrowserReport("img-src",
-                        "https://images.example.org/" + i + ".png",
+                        "https://images" + i + ".example.org/a.png",
                         "https://example.com/view.js", ""));
             }
             fireBrowserReports(flooding, reports);
@@ -850,9 +857,66 @@ class ContentSecurityPolicyModeTest {
 
         ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
         verify(logger, times(limit + 1)).warn(messages.capture());
-        assertTrue(messages.getAllValues().get(limit - 1)
-                .contains("/" + (limit - 1) + ".png"));
+        String last = messages.getAllValues().get(limit - 1);
+        assertTrue(last.contains("images" + (limit - 1) + "."), last);
+        assertTrue(last.contains("further ones from it are not logged"), last);
         assertTrue(messages.getAllValues().get(limit).contains("eval"));
+    }
+
+    @Test
+    void warn_browserReportsOfInlineCode_identifiedByTheirCode() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        MockUI initializedUi = new MockUI(setup.getSession());
+        initializedUi.doInit(null, 1, "app");
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            fireBrowserReports(initializedUi,
+                    JacksonUtils.createArrayNode()
+                            .add(createBrowserReport("script-src-attr",
+                                    "inline", "https://example.com/", "a()"))
+                            .add(createBrowserReport("script-src-attr",
+                                    "inline", "https://example.com/", "b()"))
+                            .add(createBrowserReport("script-src-attr",
+                                    "inline", "https://example.com/", "a()")));
+        }
+
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        verify(logger, times(2)).warn(messages.capture());
+        assertTrue(messages.getAllValues().get(0).contains("\"a()\""));
+        assertTrue(messages.getAllValues().get(1).contains("\"b()\""));
+    }
+
+    @Test
+    void warn_browserReportsOfDisabledUi_logged() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        MockUI initializedUi = new MockUI(setup.getSession());
+        initializedUi.doInit(null, 1, "app");
+        initializedUi.setEnabled(false);
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            fireBrowserReports(initializedUi,
+                    JacksonUtils.createArrayNode()
+                            .add(createBrowserReport("script-src", "eval",
+                                    "https://example.com/app.js", "")));
+        }
+
+        verify(logger).warn(org.mockito.ArgumentMatchers.anyString());
     }
 
     @ParameterizedTest
@@ -904,10 +968,17 @@ class ContentSecurityPolicyModeTest {
                                 "https://example.com/app.js", "x".repeat(300)),
                         List.of("\"" + "x".repeat(200) + "...\""),
                         List.of("x".repeat(201))),
-                Arguments.of(withoutSource,
-                        List.of("\"font-src\"",
-                                "\"https://fonts.example.org/a.woff2\"."),
-                        List.of(", in ", "It begins with")));
+                Arguments.of(withoutSource, List.of("\"font-src\"",
+                        "\"https://fonts.example.org/a.woff2\".",
+                        "nothing is blocked yet",
+                        "add \"https://fonts.example.org\" to the directive"),
+                        List.of(", in ", "It begins with")),
+                Arguments.of(createBrowserReport("img-src",
+                        "https://images.example.org/a.png?token=secret#part",
+                        "https://example.com/view.js?v=secret", ""),
+                        List.of("\"https://images.example.org/a.png\", in "
+                                + "https://example.com/view.js:12:7."),
+                        List.of("secret", "part")));
     }
 
     private static ObjectNode createBrowserReport(String directive,

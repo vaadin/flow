@@ -15,8 +15,11 @@
  */
 package com.vaadin.flow.test.csp;
 
+import java.util.function.Predicate;
+
 import org.openqa.selenium.By;
 import org.openqa.selenium.TimeoutException;
+import org.openqa.selenium.WebElement;
 
 import com.vaadin.flow.test.AbstractDefaultIT;
 import com.vaadin.flow.test.TestFor;
@@ -29,23 +32,47 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 public class BrowserReportIT extends AbstractDefaultIT {
 
     @BrowserTest
-    public void imageFromOtherOrigin_violationLoggedOnServer() {
+    public void imageFromOtherOrigin_violationLoggedWithoutQuery() {
         open();
+        assumeReportOnly();
+        String src = findElement(By.id("image")).getAttribute("src");
+        String withoutQuery = src.substring(0, src.indexOf('?'));
+
+        waitForLog(log -> log.contains("\"img-src\"")
+                && log.contains("\"" + withoutQuery + "\"")
+                && !log.contains("token"));
+    }
+
+    @BrowserTest
+    public void inlineEventHandler_violationLoggedWithCode() {
+        open();
+        assumeReportOnly();
+        WebElement handler = findElement(By.id("handler"));
+        String code = handler.getAttribute("onclick");
+
+        // The browser compiles the handler, and reports it, when it runs
+        handler.click();
+
+        waitForLog(log -> log.contains("\"script-src-attr\"")
+                && log.contains("It begins with \"" + code + "\""));
+    }
+
+    private void assumeReportOnly() {
         assumeTrue("report-only".equals(findElement(By.id("policy")).getText()),
                 "The policy is report-only only in development mode with "
                         + "the warn or strict setting");
-        String src = findElement(By.id("image")).getAttribute("src");
+    }
 
-        // The violation reaches the server in a round trip of its own
+    // The violation reaches the server in a round trip of its own
+    private void waitForLog(Predicate<String> expected) {
         try {
             waitUntil(driver -> {
                 findElement(By.id("show-log")).click();
-                String log = findElement(By.id("log")).getText();
-                return log.contains("\"img-src\"") && log.contains(src);
+                return expected.test(findElement(By.id("log")).getText());
             });
         } catch (TimeoutException e) {
-            fail("Expected the server log to name img-src and " + src
-                    + ", but it was: " + findElement(By.id("log")).getText());
+            fail("The server log does not have the expected violation: "
+                    + findElement(By.id("log")).getText());
         }
     }
 }

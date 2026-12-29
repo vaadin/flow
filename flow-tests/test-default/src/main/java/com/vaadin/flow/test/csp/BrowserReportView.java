@@ -27,6 +27,7 @@ import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Image;
 import com.vaadin.flow.component.html.NativeButton;
+import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.ContentSecurityPolicyViolationReporter;
 import com.vaadin.flow.router.Route;
@@ -35,7 +36,8 @@ import com.vaadin.flow.server.VaadinService;
 
 /**
  * Loads an image from an origin that the report-only policy of development mode
- * does not allow, and shows what the server has logged.
+ * does not allow, has an inline event handler that it does not allow either,
+ * and shows what the server has logged.
  */
 @Route("csp-browser-report")
 public class BrowserReportView extends Div {
@@ -43,10 +45,18 @@ public class BrowserReportView extends Div {
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
 
     public BrowserReportView() {
-        // A new URL for each view, since the server logs a violation once
+        // A new origin and handler for each view, since the server logs a
+        // violation once. The browser reports the first 40 characters of the
+        // handler
+        String id = UUID.randomUUID().toString().substring(0, 8);
         Image image = new Image(
-                "https://csp-report.invalid/" + UUID.randomUUID() + ".png", "");
+                "https://r" + id + ".csp-report.invalid/a.png?token=secret",
+                "");
         image.setId("image");
+        Span handler = new Span("Inline handler");
+        handler.setId("handler");
+        handler.getElement().setAttribute("onclick",
+                "window.cspReport_" + id + "=1");
 
         Div log = new Div();
         log.setId("log");
@@ -67,7 +77,7 @@ public class BrowserReportView extends Div {
         Div policy = new Div(reportOnly ? "report-only" : "other");
         policy.setId("policy");
 
-        add(policy, image, showLog, log);
+        add(policy, image, handler, showLog, log);
     }
 
     @Override

@@ -81,8 +81,11 @@ public enum ContentSecurityPolicyMode {
      * violations as warnings on the server, without a Java stack trace. This
      * includes the violations since Flow's client code loaded, before the UI
      * started. A logged violation is not logged again when other pages report
-     * it, unless 1000 different violations have been logged since. A
-     * {@code report-uri} directive added through
+     * it. Vaadin remembers up to 1000 logged violations and then starts over,
+     * so a violation can be logged again. The policy has
+     * {@code 'report-sample'} in {@code script-src}, so that a report of inline
+     * code or {@code eval} shows how the code begins. A {@code report-uri}
+     * directive added through
      * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
      * also sends the reports to a collector of the application. A
      * {@code report-to} directive only names an endpoint group, which the
@@ -139,7 +142,9 @@ public enum ContentSecurityPolicyMode {
      * also in development mode, and sends no header of its own, so
      * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
      * returns <code>null</code> and the policy is adjusted in the security
-     * framework.
+     * framework. When the policy of the security framework is report-only,
+     * Vaadin logs its violations as in development mode, also in production
+     * mode.
      * <p>
      * <strong>Note:</strong> An API that needs {@code eval} throws for every
      * caller, including a Vaadin component or an add-on that uses one. Run the

@@ -94,11 +94,30 @@ describe('ContentSecurityPolicyViolationSender', () => {
     expect(received[1].map((violation: any) => violation.blockedURI)).to.deep.equal(['https://cdn.example.org/lib.js']);
   });
 
+  it('sends one violation per origin of a URL, and per code of inline code', async () => {
+    const sender = new ContentSecurityPolicyViolationSender();
+    sender.startSending();
+    for (let i = 0; i < 150; i++) {
+      sender.collectViolation(createViolation(`https://cdn.example.org/${i}.png`, ''));
+    }
+    sender.collectViolation(createViolation('inline', 'a()'));
+    sender.collectViolation(createViolation('inline', 'b()'));
+    sender.collectViolation(createViolation('inline', 'a()'));
+    sender.collectViolation(createViolation('eval', "eval('1')"));
+    await waitForFlush();
+    expect(received.flat().map((violation: any) => `${violation.blockedURI} ${violation.sample}`)).to.deep.equal([
+      'https://cdn.example.org/0.png ',
+      'inline a()',
+      'inline b()',
+      "eval eval('1')"
+    ]);
+  });
+
   it('sends at most 100 different violations from a page', async () => {
     const sender = new ContentSecurityPolicyViolationSender();
     sender.startSending();
     for (let i = 0; i < 120; i++) {
-      sender.collectViolation(createViolation(`https://cdn.example.org/${i}.js`, ''));
+      sender.collectViolation(createViolation(`https://cdn${i}.example.org/lib.js`, ''));
     }
     await waitForFlush();
     expect(received.flat()).to.have.length(100);

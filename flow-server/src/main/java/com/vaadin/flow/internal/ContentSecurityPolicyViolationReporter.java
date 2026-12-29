@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -40,6 +41,7 @@ import com.vaadin.flow.component.ShortcutRegistration;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.BundledEventData;
 import com.vaadin.flow.component.page.Page;
+import com.vaadin.flow.dom.DisabledUpdateMode;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.server.ContentSecurityPolicyMode;
@@ -134,8 +136,20 @@ public final class ContentSecurityPolicyViolationReporter {
     // readable
     private static final int MAX_BROWSER_VALUE_LENGTH = 200;
 
+    private static final String NO_MORE_FROM_PAGE = """
+            The page has now sent %d Content Security Policy violation \
+            reports, so further ones from it are not logged."""
+            .formatted(MAX_BROWSER_REPORTS_PER_UI);
+
+    // Also the Unicode line and paragraph separators, which some log viewers
+    // show as a line break
     private static final Pattern CONTROL_CHARACTERS = Pattern
-            .compile("\\p{Cntrl}");
+            .compile("[\\p{Cc}\\p{Zl}\\p{Zp}]");
+
+    // A blocked URL of these schemes is allowed by its origin, which is also
+    // what identifies the violation
+    private static final Pattern URL_ORIGIN = Pattern
+            .compile("^(?:https?|wss?)://[^/?#]*", Pattern.CASE_INSENSITIVE);
 
     private ContentSecurityPolicyViolationReporter() {
         // Only static helpers
@@ -372,20 +386,29 @@ public final class ContentSecurityPolicyViolationReporter {
     }
 
     /**
-     * Logs the violations of the Content Security Policy that the browser
-     * reports for the page of the given UI, when the policy Vaadin sends is
-     * report-only. That is in the {@link ContentSecurityPolicyMode#WARN} mode,
-     * and in the {@link ContentSecurityPolicyMode#STRICT} mode in development
-     * mode. Does nothing in other cases.
+     * Logs the violations of a report-only Content Security Policy that the
+     * browser reports for the page of the given UI. Does nothing in the
+     * {@link ContentSecurityPolicyMode#OFF} mode.
+     * <p>
+     * The policy Vaadin sends is report-only in the
+     * {@link ContentSecurityPolicyMode#WARN} mode, and in the
+     * {@link ContentSecurityPolicyMode#STRICT} mode in development mode. A
+     * security framework can also send a report-only policy in the
+     * {@link ContentSecurityPolicyMode#STRICT} mode in production mode. Flow's
+     * client code does not send the violations of an enforced policy.
      * <p>
      * The browser reports what the policy would block, such as an inline script
      * without the nonce, a string compiled as JavaScript or a resource from
      * another origin. Flow's client code collects the reports from when it
      * loads, and sends them once the UI is connected. Each report is logged as
-     * a warning that names the directive, what the browser blocked and where,
-     * but has no Java stack trace. A report that the service has already logged
-     * is not logged again, unless it has logged 1000 different ones since. At
-     * most 100 reports are taken from a UI.
+     * a warning that names the directive, what the policy would block and
+     * where, but has no Java stack trace. The query and fragment of a URL are
+     * left out. A violation of a URL is identified by the origin of the URL,
+     * and a violation of inline code by the beginning of the code, when the
+     * browser reports it. A violation that the service has already logged is
+     * not logged again. The service remembers up to 1000 logged violations and
+     * then starts over, so a violation can be logged again. At most 100 reports
+     * are taken from a UI, and the last one taken says so.
      *
      * @param ui
      *            the UI whose page reports the violations, not
@@ -395,7 +418,8 @@ public final class ContentSecurityPolicyViolationReporter {
         VaadinService service = VaadinService.getCurrent();
         DeploymentConfiguration configuration = (service == null) ? null
                 : service.getDeploymentConfiguration();
-        if (configuration == null || !isReportOnly(configuration)) {
+        if (configuration == null || configuration
+                .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF) {
             return;
         }
         AtomicInteger received = new AtomicInteger();
@@ -404,17 +428,10 @@ public final class ContentSecurityPolicyViolationReporter {
         ui.getElement().addEventListener(BROWSER_REPORTS_EVENT,
                 event -> logBrowserReports(VaadinService.getCurrent(), received,
                         event.getEventDetail(BROWSER_REPORTS_TYPE)))
-                .addEventDetail().allowInert();
-    }
-
-    // The same condition as for the header that Vaadin sends, and as for the
-    // one that VaadinSecurityConfigurer configures
-    private static boolean isReportOnly(DeploymentConfiguration configuration) {
-        ContentSecurityPolicyMode mode = configuration
-                .getContentSecurityPolicyMode();
-        return mode == ContentSecurityPolicyMode.WARN
-                || (mode == ContentSecurityPolicyMode.STRICT
-                        && !configuration.isProductionMode());
+                .addEventDetail().allowInert()
+                // The client does not send the reports again, and the state
+                // of the UI does not change what they report
+                .setDisabledUpdateMode(DisabledUpdateMode.ALWAYS);
     }
 
     private static void logBrowserReports(@Nullable VaadinService service,
@@ -424,23 +441,30 @@ public final class ContentSecurityPolicyViolationReporter {
         }
         Set<String> logged = loggedBrowserReports.computeIfAbsent(service,
                 k -> new HashSet<>());
+        Logger logger = LoggerFactory
+                .getLogger(ContentSecurityPolicyViolationReporter.class);
         for (BrowserReport report : reports) {
-            if (received.getAndIncrement() >= MAX_BROWSER_REPORTS_PER_UI) {
+            // The client sends the reports, so an item can be anything
+            if (report == null) {
+                continue;
+            }
+            int count = received.incrementAndGet();
+            if (count > MAX_BROWSER_REPORTS_PER_UI) {
                 return;
             }
+            boolean isNew;
             synchronized (logged) {
-                if (!logged.add(report.key())) {
-                    continue;
-                }
-                if (logged.size() > MAX_REMEMBERED_BROWSER_REPORTS) {
+                isNew = logged.add(report.key());
+                if (isNew && logged.size() > MAX_REMEMBERED_BROWSER_REPORTS) {
                     logged.clear();
                     logged.add(report.key());
                 }
             }
-            Logger logger = LoggerFactory
-                    .getLogger(ContentSecurityPolicyViolationReporter.class);
-            if (logger.isWarnEnabled()) {
-                logger.warn(report.describe());
+            boolean last = count == MAX_BROWSER_REPORTS_PER_UI;
+            if (logger.isWarnEnabled() && (isNew || last)) {
+                logger.warn(isNew && last
+                        ? (report.describe() + "\n" + NO_MORE_FROM_PAGE)
+                        : isNew ? report.describe() : NO_MORE_FROM_PAGE);
             }
         }
     }
@@ -453,19 +477,27 @@ public final class ContentSecurityPolicyViolationReporter {
             @Nullable String blockedURI, @Nullable String sourceFile,
             int lineNumber, int columnNumber, @Nullable String sample) {
 
+        // Every URL of an origin is allowed by the same source, and inline
+        // code at the same place, such as event handlers that Flow's client
+        // code adds, differs by the code
         String key() {
-            return clean(effectiveDirective) + '\n' + clean(blockedURI) + '\n'
-                    + clean(sourceFile) + '\n' + lineNumber + '\n'
+            String blocked = clean(blockedURI);
+            String target = findOrigin(blocked).orElse(blocked);
+            if ("inline".equals(blocked)) {
+                target += '\n' + clean(sample);
+            }
+            return clean(effectiveDirective) + '\n' + target + '\n'
+                    + clean(withoutQuery(sourceFile)) + '\n' + lineNumber + '\n'
                     + columnNumber;
         }
 
         String describe() {
-            String blocked = clean(blockedURI);
+            String blocked = clean(withoutQuery(blockedURI));
             StringBuilder message = new StringBuilder(
                     "The browser reports a Content Security Policy violation: "
                             + "the directive \"")
                     .append(clean(effectiveDirective))
-                    .append("\" does not allow ");
+                    .append("\" would block ");
             switch (blocked) {
             case "inline" ->
                 message.append(clean(effectiveDirective).startsWith("style")
@@ -478,7 +510,7 @@ public final class ContentSecurityPolicyViolationReporter {
                             + "new Function");
             default -> message.append('"').append(blocked).append('"');
             }
-            String source = clean(sourceFile);
+            String source = clean(withoutQuery(sourceFile));
             if (!source.isEmpty()) {
                 message.append(", in ").append(source);
                 if (lineNumber > 0) {
@@ -494,7 +526,37 @@ public final class ContentSecurityPolicyViolationReporter {
                 message.append(" It begins with \"").append(cleanSample)
                         .append("\".");
             }
+            message.append(" The policy is report-only, so nothing is blocked "
+                    + "yet, but enforcing the policy would block it.");
+            findOrigin(blocked).ifPresent(origin -> message
+                    .append(" To allow it, add \"").append(origin)
+                    .append("\" to the directive through "
+                            + "IndexHtmlResponse.getContentSecurityPolicy() "
+                            + "in an IndexHtmlRequestListener, or in "
+                            + "VaadinSecurityConfigurer.contentSecurityPolicy() "
+                            + "when Spring Security sends the policy."));
             return message.toString();
+        }
+
+        private static Optional<String> findOrigin(String url) {
+            Matcher origin = URL_ORIGIN.matcher(url);
+            return origin.find() ? Optional.of(origin.group())
+                    : Optional.empty();
+        }
+
+        // A query can carry a secret, such as the signature of a signed URL
+        private static @Nullable String withoutQuery(@Nullable String url) {
+            if (url == null || !URL_ORIGIN.matcher(url).find()) {
+                return url;
+            }
+            int end = url.length();
+            for (char separator : new char[] { '?', '#' }) {
+                int index = url.indexOf(separator);
+                if (index >= 0) {
+                    end = Math.min(end, index);
+                }
+            }
+            return url.substring(0, end);
         }
 
         // The values come from the browser, so a line break must not start

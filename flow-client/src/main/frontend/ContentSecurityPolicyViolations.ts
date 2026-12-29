@@ -34,6 +34,24 @@ interface ContentSecurityPolicyViolation {
 // loop, must not flood the server
 const MAX_VIOLATIONS = 100;
 
+// Every URL of an origin is allowed by the same source, so that many images
+// from one origin do not use up the limit. Inline code at the same place, such
+// as event handlers that Flow's client code adds, differs by the code
+function getViolationTarget(event: SecurityPolicyViolationEvent): string {
+  const blocked = event.blockedURI;
+  if (blocked === 'inline') {
+    return `${blocked}\n${event.sample}`;
+  }
+  if (/^(https?|wss?):\/\//i.test(blocked)) {
+    try {
+      return new URL(blocked).origin;
+    } catch {
+      return blocked;
+    }
+  }
+  return blocked;
+}
+
 /**
  * Collects the violations of a report-only policy and sends them to the
  * server-side listener on the UI element once sending has started.
@@ -56,7 +74,7 @@ export class ContentSecurityPolicyViolationSender {
     }
     const key = [
       event.effectiveDirective,
-      event.blockedURI,
+      getViolationTarget(event),
       event.sourceFile,
       event.lineNumber,
       event.columnNumber
