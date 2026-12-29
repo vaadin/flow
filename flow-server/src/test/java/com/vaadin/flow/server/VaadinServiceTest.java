@@ -982,7 +982,7 @@ class VaadinServiceTest {
     }
 
     @Test
-    void createRequestHandlers_pwaHandlerIsInList_webComponentHandlersAreInList()
+    void createRequestHandlers_webComponentHandlersAreInList_pwaHandlerIsSessionless()
             throws ServiceException {
         TestVaadinService service = mock(TestVaadinService.class);
         I18NProvider i18NProvider = mock(DefaultI18NProvider.class);
@@ -995,12 +995,13 @@ class VaadinServiceTest {
         List<RequestHandler> handlers = service.createRequestHandlers();
         Set<?> set = handlers.stream().map(Object::getClass)
                 .collect(Collectors.toSet());
-        assertTrue(set.contains(PwaHandler.class));
         assertTrue(set.contains(WebComponentBootstrapHandler.class));
         Set<?> sessionless = service.createSessionlessRequestHandlers().stream()
                 .map(Object::getClass).collect(Collectors.toSet());
-        assertEquals(Set.of(WebComponentProvider.class,
-                TranslationFileRequestHandler.class), sessionless);
+        assertEquals(
+                Set.of(WebComponentProvider.class,
+                        TranslationFileRequestHandler.class, PwaHandler.class),
+                sessionless);
     }
 
     @Test
