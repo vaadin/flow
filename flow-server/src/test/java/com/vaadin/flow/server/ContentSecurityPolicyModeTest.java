@@ -799,10 +799,10 @@ class ContentSecurityPolicyModeTest {
             // Reported again, e.g. by the next page load
             reports.add(createBrowserReport("script-src", "eval",
                     "https://example.com/app.js", "eval('2')"));
-            // The same origin
+            // The same origin, from the same file with another query
             reports.add(createBrowserReport("img-src",
                     "https://images.example.org/b.png",
-                    "https://example.com/view.js", ""));
+                    "https://example.com/view.js?v=2", ""));
             fireBrowserReports(initializedUi, reports);
         }
 
@@ -860,7 +860,44 @@ class ContentSecurityPolicyModeTest {
         String last = messages.getAllValues().get(limit - 1);
         assertTrue(last.contains("images" + (limit - 1) + "."), last);
         assertTrue(last.contains("further ones from it are not logged"), last);
+        String beforeLast = messages.getAllValues().get(limit - 2);
+        assertFalse(beforeLast.contains("further ones from it are not logged"),
+                beforeLast);
         assertTrue(messages.getAllValues().get(limit).contains("eval"));
+    }
+
+    @Test
+    void warn_browserReportAtTheLimitOfTheUiAlreadyLogged_onlyLimitLogged() {
+        setup.getDeploymentConfiguration()
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.WARN);
+        MockUI initializedUi = new MockUI(setup.getSession());
+        initializedUi.doInit(null, 1, "app");
+        Logger logger = mock(Logger.class);
+        when(logger.isWarnEnabled()).thenReturn(true);
+        int limit = 100;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            ContentSecurityPolicyViolationReporter.class))
+                    .thenReturn(logger);
+
+            ArrayNode reports = JacksonUtils.createArrayNode();
+            for (int i = 0; i < limit; i++) {
+                // The last one repeats the first one
+                reports.add(createBrowserReport("img-src",
+                        "https://images" + (i % (limit - 1))
+                                + ".example.org/a.png",
+                        "https://example.com/view.js", ""));
+            }
+            fireBrowserReports(initializedUi, reports);
+        }
+
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        verify(logger, times(limit)).warn(messages.capture());
+        String last = messages.getAllValues().get(limit - 1);
+        assertTrue(last.startsWith("The page has now sent " + limit), last);
+        assertFalse(last.contains("img-src"), last);
     }
 
     @Test
@@ -955,9 +992,11 @@ class ContentSecurityPolicyModeTest {
         withoutSource.put("effectiveDirective", "font-src");
         withoutSource.put("blockedURI", "https://fonts.example.org/a.woff2");
         return Stream.of(
-                Arguments.of(createBrowserReport("script-src-elem", "inline",
-                        "https://example.com/", ""),
-                        List.of("inline JavaScript"), List.of("inline style")),
+                Arguments.of(
+                        createBrowserReport("script-src-elem", "inline",
+                                "https://example.com/", ""),
+                        List.of("inline JavaScript"),
+                        List.of("inline style", "To allow it")),
                 Arguments.of(
                         createBrowserReport("style-src-attr", "inline",
                                 "https://example.com/", ""),
@@ -967,7 +1006,13 @@ class ContentSecurityPolicyModeTest {
                         createBrowserReport("script-src", "eval",
                                 "https://example.com/app.js", "x".repeat(300)),
                         List.of("\"" + "x".repeat(200) + "...\""),
-                        List.of("x".repeat(201))),
+                        List.of("x".repeat(201), "To allow it")),
+                Arguments.of(
+                        createBrowserReport("script-src-elem",
+                                "https://cdn.example.org/lib.js",
+                                "https://example.com/", ""),
+                        List.of("with a <script> element"),
+                        List.of("to the directive")),
                 Arguments.of(withoutSource, List.of("\"font-src\"",
                         "\"https://fonts.example.org/a.woff2\".",
                         "nothing is blocked yet",

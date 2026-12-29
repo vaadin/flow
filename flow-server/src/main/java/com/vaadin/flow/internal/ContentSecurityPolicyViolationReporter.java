@@ -528,13 +528,21 @@ public final class ContentSecurityPolicyViolationReporter {
             }
             message.append(" The policy is report-only, so nothing is blocked "
                     + "yet, but enforcing the policy would block it.");
-            findOrigin(blocked).ifPresent(origin -> message
-                    .append(" To allow it, add \"").append(origin)
-                    .append("\" to the directive through "
-                            + "IndexHtmlResponse.getContentSecurityPolicy() "
-                            + "in an IndexHtmlRequestListener, or in "
-                            + "VaadinSecurityConfigurer.contentSecurityPolicy() "
-                            + "when Spring Security sends the policy."));
+            Optional<String> origin = findOrigin(blocked);
+            if (origin.isPresent()
+                    && clean(effectiveDirective).startsWith("script-src")) {
+                // The browser ignores host sources next to 'strict-dynamic'
+                message.append(" To allow it, load the script with a "
+                        + "<script> element of the page, which gets the "
+                        + "nonce, or from a script that is already trusted.");
+            } else if (origin.isPresent()) {
+                message.append(" To allow it, add \"").append(origin.get())
+                        .append("\" to the directive through "
+                                + "IndexHtmlResponse.getContentSecurityPolicy() "
+                                + "in an IndexHtmlRequestListener, or in "
+                                + "VaadinSecurityConfigurer.contentSecurityPolicy() "
+                                + "when Spring Security sends the policy.");
+            }
             return message.toString();
         }
 
