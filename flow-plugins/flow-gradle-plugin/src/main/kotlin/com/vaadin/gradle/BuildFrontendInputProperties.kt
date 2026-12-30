@@ -128,6 +128,10 @@ internal class BuildFrontendInputProperties(
         config.forceProductionBuild
 
     @Input
+    fun getContentSecurityPolicy(): Provider<String> =
+        config.contentSecurityPolicy
+
+    @Input
     fun getReactEnable(): Provider<Boolean> = config.reactEnable
 
     @Input
@@ -135,8 +139,16 @@ internal class BuildFrontendInputProperties(
         config.frontendExtraFileExtensions
 
     @Input
+    fun getApplicationIdentifier(): Provider<String> =
+        config.applicationIdentifier
+
+    @Input
     fun getNpmExcludeWebComponents(): Provider<Boolean> =
         config.npmExcludeWebComponents
+
+    @Input
+    fun getNpmAllowExoticVersions(): Provider<Boolean> =
+        config.npmAllowExoticVersions
 
     @Input
     fun getCleanFrontendFiles(): Provider<Boolean> =

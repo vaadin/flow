@@ -1,7 +1,11 @@
 #!/bin/bash
 
+# Usage: update-frontend-dependencies.sh [flow-checkout]
+# The checkout defaults to the one this script is in. Passing it lets the
+# frontend update workflow run this copy of the script on every branch.
 scriptDir=$(dirname $0)
-depsFolder=$scriptDir/../flow-server/src/main/resources/com/vaadin/flow/server/frontend/dependencies
+repoDir=${1:-$scriptDir/..}
+depsFolder=$repoDir/flow-server/src/main/resources/com/vaadin/flow/server/frontend/dependencies
 
 ncuVersion=22.2.3
 # Skip versions younger than this. Must be at least the minimum frontend
@@ -11,7 +15,7 @@ ncuVersion=22.2.3
 cooldown=1
 
 # Get current git branch
-currentBranch=$(git rev-parse --abbrev-ref HEAD)
+currentBranch=$(git -C "$repoDir" rev-parse --abbrev-ref HEAD)
 
 # Determine update strategy based on branch
 if [ "$currentBranch" = "main" ]; then
@@ -22,30 +26,31 @@ fi
 
 # Packages to never auto-update on this branch (space separated patterns).
 # @vaadin/common-frontend releases newer than 0.0.19 are not compatible with
-# Vaadin 24, so it must never be auto-updated on the 24.x maintenance branches.
+# Vaadin 23 and 24, so it must never be auto-updated on the 23.x and 24.x
+# maintenance branches.
 reject=""
 case "$currentBranch" in
-  24.*) reject="@vaadin/common-frontend" ;;
+  23.*|24.*) reject="@vaadin/common-frontend" ;;
 esac
 
-# @babel/* must stay on the 7.x line: Babel 8 is not compatible, so cap it at
-# minor on every branch. The packages are excluded from the main update pass
-# below and updated separately with a forced "minor" target, which keeps 7.x
-# patches/minors flowing while blocking the jump to 8.x.
-babelFilter="@babel/*"
-mainReject="$babelFilter${reject:+ $reject}"
+# Packages capped at minor on every branch. They are excluded from the main
+# update pass below and updated separately with a forced "minor" target, which
+# keeps patches/minors flowing while blocking the next major.
+# - @babel/*: Babel 8 is not compatible, so it must stay on the 7.x line.
+minorFilter="@babel/*"
+mainReject="$minorFilter${reject:+ $reject}"
 
 echo "Current branch: $currentBranch"
 echo "Update strategy: $updateTarget"
 echo "Rejected packages (main pass): $mainReject"
-echo "Capped at minor: $babelFilter"
+echo "Capped at minor: $minorFilter"
 
 for a in "$depsFolder"/*
 do
   pushd $a
   npx npm-check-updates@$ncuVersion -u -t "$updateTarget" --cooldown $cooldown --reject "$mainReject"
-  # Babel: never cross into the incompatible 8.x major.
-  npx npm-check-updates@$ncuVersion -u -t minor --cooldown $cooldown --filter "$babelFilter"
+  # Never cross into a major that is not compatible yet.
+  npx npm-check-updates@$ncuVersion -u -t minor --cooldown $cooldown --filter "$minorFilter"
   popd
 done
 

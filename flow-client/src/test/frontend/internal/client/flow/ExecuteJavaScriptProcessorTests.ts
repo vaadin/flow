@@ -1,4 +1,6 @@
 import { expect } from '@open-wc/testing';
+import sinon from 'sinon';
+import { Console } from '../../../../../main/frontend/internal/client/Console';
 import { UIState } from '../../../../../main/frontend/internal/client/UILifecycle';
 import { ExecuteJavaScriptProcessor } from '../../../../../main/frontend/internal/client/flow/ExecuteJavaScriptProcessor';
 import { ExistingElementMap } from '../../../../../main/frontend/internal/client/ExistingElementMap';
@@ -97,7 +99,11 @@ describe('ExecuteJavaScriptProcessor', () => {
 
     type DefinitionWindow = Window & {
       Vaadin?: {
-        Flow?: { jsDefinitions?: Record<string, DefinitionFunction>; jsDefinitionNames?: Record<string, string> };
+        Flow?: {
+          jsDefinitions?: Record<string, DefinitionFunction>;
+          jsDefinitionsWithExecutionContext?: Record<string, DefinitionFunction>;
+          jsDefinitionNames?: Record<string, string>;
+        };
       };
     };
 
@@ -113,6 +119,16 @@ describe('ExecuteJavaScriptProcessor', () => {
         vaadin.Flow.jsDefinitionNames = vaadin.Flow.jsDefinitionNames ?? {};
         vaadin.Flow.jsDefinitionNames[functionId] = name;
       }
+    }
+
+    // Registers a function the way the generated bundle does for a method
+    // that gets the execution context.
+    function registerDefinitionWithExecutionContext(functionId: string, fn: DefinitionFunction): void {
+      const vaadin = (window as DefinitionWindow).Vaadin ?? {};
+      (window as DefinitionWindow).Vaadin = vaadin;
+      vaadin.Flow = vaadin.Flow ?? {};
+      vaadin.Flow.jsDefinitionsWithExecutionContext = vaadin.Flow.jsDefinitionsWithExecutionContext ?? {};
+      vaadin.Flow.jsDefinitionsWithExecutionContext[functionId] = fn;
     }
 
     function fixture(): { processor: ExecuteJavaScriptProcessor; registry: TestRegistry } {
@@ -133,6 +149,7 @@ describe('ExecuteJavaScriptProcessor', () => {
       const flow = (window as DefinitionWindow).Vaadin?.Flow;
       for (const functionId of [GREETING, VALUE]) {
         delete flow?.jsDefinitions?.[functionId];
+        delete flow?.jsDefinitionsWithExecutionContext?.[functionId];
         delete flow?.jsDefinitionNames?.[functionId];
       }
     });
@@ -147,8 +164,49 @@ describe('ExecuteJavaScriptProcessor', () => {
       run(['Hello', element, greeting]);
 
       expect(calls).to.have.lengthOf(1);
-      expect(calls[0].thisArg).to.equal(element);
+      expect(calls[0].thisArg).to.eql(element);
       expect(calls[0].args).to.eql(['Hello']);
+    });
+
+    it('runs a call with a declared function argument without compiling a string', () => {
+      // What a page without unsafe-eval allows: both the call and its function
+      // argument come from the bundle, so neither Function nor eval is needed
+      const SNIPPET = 'c'.repeat(64);
+      let target: { text?: string } | undefined;
+      registerDefinition(GREETING, function (this: unknown, greeter: unknown) {
+        target = this as { text?: string };
+        (greeter as (this: unknown, name: string) => void).call(this, 'World');
+      });
+      const vaadinFlow = (window as DefinitionWindow).Vaadin!.Flow as Record<string, unknown>;
+      const snippets = (vaadinFlow.jsSnippets ?? {}) as Record<string, DefinitionFunction>;
+      vaadinFlow.jsSnippets = snippets;
+      snippets[SNIPPET] = function (greeting: unknown) {
+        return function (this: { text?: string }, name: unknown) {
+          this.text = `${greeting} ${name}`;
+        };
+      };
+      const originalFunction = window.Function;
+      const originalEval = window.eval;
+      const compiled: string[] = [];
+      window.Function = function (...args: string[]) {
+        compiled.push(args.join(','));
+        throw new EvalError('Refused to compile a string');
+      } as unknown as FunctionConstructor;
+      window.eval = (code: string) => {
+        compiled.push(code);
+        throw new EvalError('Refused to evaluate a string');
+      };
+      const element = { tagName: 'div' };
+      try {
+        run([{ '@v-fn': { id: SNIPPET, captures: ['Hello'] } }, element, greeting]);
+      } finally {
+        window.Function = originalFunction;
+        window.eval = originalEval;
+        Reflect.deleteProperty(snippets, SNIPPET);
+      }
+
+      expect(compiled).to.eql([]);
+      expect(target?.text).to.equal('Hello World');
     });
 
     it('runs a call that has nothing to run on without a this', () => {
@@ -164,6 +222,134 @@ describe('ExecuteJavaScriptProcessor', () => {
       expect(calls).to.eql([{ thisArg: null, greeting: 'Hello' }]);
     });
 
+    it('runs the function on the object the context resolves from the element', async () => {
+      const calls: Array<{ thisArg: unknown; args: unknown[] }> = [];
+      registerDefinition(GREETING, function (this: unknown, greeting: unknown) {
+        calls.push({ thisArg: this, args: [greeting] });
+        return 'done';
+      });
+      const connector = { name: 'connector' };
+      const element = { tagName: 'div', $connector: connector };
+      const resolvedFrom: unknown[] = [];
+      const contexts: unknown[] = [];
+      const context = (from: { $connector: unknown }): unknown => {
+        resolvedFrom.push(from);
+        contexts.push(from.$connector);
+        return from.$connector;
+      };
+      const resolved: unknown[] = [];
+
+      run(['Hello', context, element, (value: unknown) => resolved.push(value), () => {}, { f: GREETING, c: true }]);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Decoding copies a plain object, so the stand-in element and its
+      // connector arrive as equal copies rather than as themselves
+      expect(resolvedFrom).to.eql([element]);
+      expect(calls).to.have.lengthOf(1);
+      expect(calls[0].thisArg).to.equal(contexts[0]);
+      expect(calls[0].args).to.eql(['Hello']);
+      expect(resolved).to.eql(['done']);
+    });
+
+    [null, undefined].forEach((missing) => {
+      it(`fails the call when the context resolves ${missing}`, () => {
+        sinon.stub(Console, 'reportStacktrace');
+        const logged = sinon.stub(Console, 'error');
+        let calls = 0;
+        registerDefinition(
+          GREETING,
+          (_greeting: unknown) => {
+            calls += 1;
+          },
+          'ConnectorJs.greet'
+        );
+        const errors: unknown[] = [];
+        try {
+          run([
+            'Hello',
+            () => missing,
+            { tagName: 'div' },
+            () => {},
+            (error: unknown) => errors.push(error),
+            { f: GREETING, c: true }
+          ]);
+        } finally {
+          sinon.restore();
+        }
+
+        expect(calls).to.equal(0);
+        expect(logged.callCount).to.equal(1);
+        expect(errors).to.have.lengthOf(1);
+        expect(String(errors[0])).to.contain('ConnectorJs.greet').and.contain(String(missing));
+      });
+    });
+
+    it('runs a variadic call that is not subscribed to on the resolved object', () => {
+      const calls: Array<{ thisArg: unknown; args: unknown[] }> = [];
+      registerDefinition(GREETING, function (this: unknown, name: unknown, ...rest: unknown[]) {
+        calls.push({ thisArg: this, args: [name, rest] });
+      });
+      const connector = { name: 'connector' };
+
+      run(['greet', 'Alice', 'Bob', () => connector, { tagName: 'div' }, { f: GREETING, n: 3, c: true }]);
+
+      expect(calls).to.have.lengthOf(1);
+      expect(calls[0].thisArg).to.equal(connector);
+      expect(calls[0].args).to.eql(['greet', ['Alice', 'Bob']]);
+    });
+
+    it('fails the call when the context throws', () => {
+      sinon.stub(Console, 'reportStacktrace');
+      sinon.stub(Console, 'error');
+      let calls = 0;
+      registerDefinition(GREETING, (_greeting: unknown) => {
+        calls += 1;
+      });
+      const errors: unknown[] = [];
+      try {
+        run([
+          'Hello',
+          () => {
+            throw new Error('no connector');
+          },
+          { tagName: 'div' },
+          () => {},
+          (error: unknown) => errors.push(error),
+          { f: GREETING, c: true }
+        ]);
+      } finally {
+        sinon.restore();
+      }
+
+      expect(calls).to.equal(0);
+      expect(errors).to.eql(['Error: no connector']);
+    });
+
+    [
+      { description: 'without a context function', parameters: ['Hello', { tagName: 'div' }] },
+      { description: 'with something else than a function', parameters: ['Hello', 'notAFunction', { tagName: 'div' }] }
+    ].forEach(({ description, parameters }) => {
+      it(`does not run a call flagged with a context ${description}`, () => {
+        const logged = sinon.stub(Console, 'error');
+        let calls = 0;
+        registerDefinition(GREETING, (_greeting: unknown) => {
+          calls += 1;
+        });
+        const errors: unknown[] = [];
+        try {
+          run([...parameters, () => {}, (error: unknown) => errors.push(error), { f: GREETING, c: true }]);
+        } finally {
+          sinon.restore();
+        }
+
+        expect(calls).to.equal(0);
+        expect(logged.callCount).to.equal(1);
+        expect(errors).to.have.lengthOf(1);
+        expect(String(errors[0])).to.contain('a context function');
+      });
+    });
+
     it('passes the return value to the success channel', async () => {
       registerDefinition(VALUE, () => 'answer');
       const resolved: unknown[] = [];
@@ -176,6 +362,83 @@ describe('ExecuteJavaScriptProcessor', () => {
       await Promise.resolve();
 
       expect(resolved).to.eql(['answer']);
+    });
+
+    describe('an error in the function', () => {
+      let reported: unknown[];
+      let logged: unknown[];
+
+      beforeEach(() => {
+        reported = [];
+        logged = [];
+        sinon.stub(Console, 'reportStacktrace').callsFake((exception: unknown) => reported.push(exception));
+        sinon.stub(Console, 'error').callsFake((message: unknown) => logged.push(message));
+      });
+
+      afterEach(() => {
+        sinon.restore();
+      });
+
+      async function settle(): Promise<void> {
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+
+      const throwing = (error: Error) => (): never => {
+        throw error;
+      };
+      const rejecting = (error: Error) => async () => Promise.reject(error);
+
+      [throwing, rejecting].forEach((definition) => {
+        it(`is reported when ${definition === throwing ? 'thrown' : 'rejected'} and the call is not subscribed to`, async () => {
+          const error = new Error('boom');
+          registerDefinition(GREETING, definition(error), 'ErrorJs.throwError');
+
+          run([{ tagName: 'div' }, greeting]);
+          await settle();
+
+          expect(reported).to.eql([error]);
+          expect(logged).to.eql([
+            'Exception is thrown while running ErrorJs.throwError. Stacktrace will be dumped separately.'
+          ]);
+        });
+      });
+
+      function runSubscribed(definition: DefinitionFunction): { resolved: unknown[]; errors: unknown[] } {
+        registerDefinition(VALUE, definition, 'ErrorJs.value');
+        const resolved: unknown[] = [];
+        const errors: unknown[] = [];
+        run([
+          { tagName: 'div' },
+          (returned: unknown) => resolved.push(returned),
+          (e: unknown) => errors.push(e),
+          value
+        ]);
+        return { resolved, errors };
+      }
+
+      it('is reported and sent to the error channel when thrown and the call is subscribed to', async () => {
+        const error = new Error('boom');
+        const { resolved, errors } = runSubscribed(throwing(error));
+        await settle();
+
+        expect(reported).to.eql([error]);
+        expect(logged).to.have.lengthOf(1);
+        expect(resolved).to.eql([]);
+        expect(errors).to.eql(['Error: boom']);
+      });
+
+      it('is only sent to the error channel when rejected and the call is subscribed to', async () => {
+        // The server may expect the rejection, as for a denied permission,
+        // and executeJs(String) does not log it either
+        const { resolved, errors } = runSubscribed(rejecting(new Error('boom')));
+        await settle();
+
+        expect(errors).to.eql(['Error: boom']);
+        expect(resolved).to.eql([]);
+        expect(reported).to.eql([]);
+        expect(logged).to.eql([]);
+      });
     });
 
     it('does not run a call whose parameters do not match the function', () => {
@@ -231,7 +494,61 @@ describe('ExecuteJavaScriptProcessor', () => {
       run(['greet', 'Alice', 'Bob', element, { f: GREETING, n: 3 }]);
 
       expect(calls).to.have.lengthOf(1);
-      expect(calls[0].thisArg).to.equal(element);
+      expect(calls[0].thisArg).to.eql(element);
+      expect(calls[0].args).to.eql(['greet', ['Alice', 'Bob']]);
+    });
+
+    it('passes the execution context ahead of the arguments to a function registered as getting it', () => {
+      const lifecycleStates: UIState[] = [];
+      const registry = treeRegistry();
+      registry.register('ApplicationConfiguration', {
+        getApplicationId: () => 'ROOT-1',
+        isProductionMode: () => false
+      });
+      registry.register('UILifecycle', {
+        isTerminated: () => false,
+        setState: (state: UIState) => lifecycleStates.push(state)
+      });
+      const node = registeredNode(registry, 10);
+      const element = document.createElement('div');
+      node.setDomNode(element);
+      const calls: Array<{ thisArg: unknown; args: unknown[]; nodeOfElement: unknown }> = [];
+      registerDefinitionWithExecutionContext(
+        GREETING,
+        function (this: unknown, $executionContext: unknown, target: unknown, greeting: unknown) {
+          const context = $executionContext as { getNode: (element: unknown) => unknown; stopApplication: () => void };
+          calls.push({ thisArg: this, args: [target, greeting], nodeOfElement: context.getNode(target) });
+          context.stopApplication();
+        }
+      );
+
+      execute(new ExecuteJavaScriptProcessor(registry), registry, [
+        [{ '@v-node': node.getId() }, 'Hello', null, greeting]
+      ]);
+
+      expect(calls).to.have.lengthOf(1);
+      expect(calls[0].thisArg).to.equal(null);
+      expect(calls[0].args).to.eql([element, 'Hello']);
+      // The same context an expression runs against: an element parameter
+      // maps back to its node, and the callbacks reach the application
+      expect(calls[0].nodeOfElement).to.equal(node);
+      expect(lifecycleStates).to.eql([UIState.TERMINATED]);
+    });
+
+    it('splits the parameters of a variadic call that gets the execution context by the count the server sent', () => {
+      const calls: Array<{ thisArg: unknown; args: unknown[] }> = [];
+      registerDefinitionWithExecutionContext(
+        GREETING,
+        function (this: unknown, _executionContext: unknown, name: unknown, ...rest: unknown[]) {
+          calls.push({ thisArg: this, args: [name, rest] });
+        }
+      );
+      const element = { tagName: 'div' };
+
+      run(['greet', 'Alice', 'Bob', element, { f: GREETING, n: 3 }]);
+
+      expect(calls).to.have.lengthOf(1);
+      expect(calls[0].thisArg).to.eql(element);
       expect(calls[0].args).to.eql(['greet', ['Alice', 'Bob']]);
     });
 
@@ -244,6 +561,20 @@ describe('ExecuteJavaScriptProcessor', () => {
       expect(errors).to.have.lengthOf(1);
       // Nothing registered it, so the message has only the identifier
       expect(String(errors[0])).to.contain(VALUE);
+    });
+
+    it('does not resolve a function or its name to what the registry inherits', () => {
+      const flow = ((window as DefinitionWindow).Vaadin ??= {});
+      flow.Flow = flow.Flow ?? {};
+      flow.Flow.jsDefinitions = flow.Flow.jsDefinitions ?? {};
+      flow.Flow.jsDefinitionNames = flow.Flow.jsDefinitionNames ?? {};
+      const errors: unknown[] = [];
+      const element = { tagName: 'div' };
+
+      run([element, () => {}, (error: unknown) => errors.push(error), { f: 'constructor' }]);
+
+      expect(errors).to.have.lengthOf(1);
+      expect(String(errors[0])).to.contain('No JavaScript in the bundle for constructor.');
     });
   });
 
@@ -527,9 +858,58 @@ describe('ExecuteJavaScriptProcessor', () => {
       expect((globalThis as Record<string, unknown>).__ejpParam).to.equal('ReferenceError');
     });
 
-    it('catches exceptions thrown by the executed code', () => {
-      // Beyond the Java suite.
-      expect(() => runExpression('throw new Error("boom");')).to.not.throw();
+    describe('an error in the executed code', () => {
+      let reported: unknown[];
+      let logged: unknown[];
+
+      beforeEach(() => {
+        reported = [];
+        logged = [];
+        sinon.stub(Console, 'reportStacktrace').callsFake((exception: unknown) => reported.push(exception));
+        sinon.stub(Console, 'error').callsFake((message: unknown) => logged.push(message));
+      });
+
+      afterEach(() => {
+        sinon.restore();
+        delete (globalThis as Record<string, unknown>).__ejpParam;
+      });
+
+      async function settle(): Promise<void> {
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+
+      // As the server wraps a string for a call that is not subscribed to
+      const wrap = (body: string): string => `'use strict';\nreturn (async function () {\n${body}\n}).apply($0, [])`;
+
+      [
+        { name: 'thrown', code: 'throw globalThis.__ejpParam;' },
+        { name: 'rejected', code: wrap('throw globalThis.__ejpParam') }
+      ].forEach(({ name, code }) => {
+        it(`is reported when ${name}`, async () => {
+          const error = new Error('boom');
+          (globalThis as Record<string, unknown>).__ejpParam = error;
+          const registry = makeRegistry().registry;
+          execute(new ExecuteJavaScriptProcessor(registry), registry, [[null, code]]);
+          await settle();
+
+          expect(reported).to.eql([error]);
+          expect(logged).to.eql([
+            'Exception is thrown during JavaScript execution. Stacktrace will be dumped separately.',
+            error,
+            `The error has occurred in the JS code: '$0, ${code}'`
+          ]);
+        });
+      });
+
+      it('is not reported when the returned promise resolves', async () => {
+        const registry = makeRegistry().registry;
+        execute(new ExecuteJavaScriptProcessor(registry), registry, [[null, wrap('return 1;')]]);
+        await settle();
+
+        expect(reported).to.eql([]);
+        expect(logged).to.eql([]);
+      });
     });
 
     it('exposes stopApplication on the context, terminating the UI lifecycle', () => {

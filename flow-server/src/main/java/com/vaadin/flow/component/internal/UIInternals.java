@@ -15,6 +15,11 @@
  */
 package com.vaadin.flow.component.internal;
 
+import java.io.IOException;
+import java.io.InvalidObjectException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serial;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -50,6 +55,7 @@ import com.vaadin.flow.component.ModalityMode;
 import com.vaadin.flow.component.Tag;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.dependency.JavaScript;
+import com.vaadin.flow.component.dependency.JsModule;
 import com.vaadin.flow.component.dependency.StyleSheet;
 import com.vaadin.flow.component.dependency.Uses;
 import com.vaadin.flow.component.geolocation.GeolocationAvailability;
@@ -65,6 +71,7 @@ import com.vaadin.flow.component.webshare.WebShareSupport;
 import com.vaadin.flow.di.Instantiator;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.ElementUtil;
+import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.dom.impl.BasicElementStateProvider;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.ActiveStyleSheetTracker;
@@ -75,7 +82,6 @@ import com.vaadin.flow.internal.ConstantPool;
 import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.internal.StateTree;
-import com.vaadin.flow.internal.UrlUtil;
 import com.vaadin.flow.internal.nodefeature.LoadingIndicatorConfigurationMap;
 import com.vaadin.flow.internal.nodefeature.NodeFeature;
 import com.vaadin.flow.internal.nodefeature.PollConfigurationMap;
@@ -85,6 +91,9 @@ import com.vaadin.flow.internal.streams.ActiveTransfer;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.router.AfterNavigationListener;
 import com.vaadin.flow.router.BeforeEnterListener;
 import com.vaadin.flow.router.BeforeLeaveEvent.ContinueNavigationAction;
@@ -106,6 +115,7 @@ import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.server.communication.PushConnection;
 import com.vaadin.flow.shared.Registration;
 import com.vaadin.flow.shared.communication.PushMode;
+import com.vaadin.flow.shared.ui.Dependency;
 import com.vaadin.flow.shared.ui.LoadMode;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.local.ValueSignal;
@@ -122,6 +132,12 @@ import com.vaadin.flow.signals.local.ValueSignal;
  */
 public class UIInternals implements Serializable {
 
+    private static final ChunkJs CHUNK_JS = JsSnippets.of(ChunkJs.class);
+
+    // One entry per chunk id, which is per component class name in development
+    // mode.
+    private static final Map<String, Dependency> chunkDependencies = new ConcurrentHashMap<>();
+
     private static final Pattern APP_ID_REPLACE_PATTERN = Pattern
             .compile("-\\d+$");
 
@@ -131,13 +147,34 @@ public class UIInternals implements Serializable {
     private static Set<String> bundledImports = BundleUtils.loadBundleImports();
 
     /**
+     * Where an invocation goes among the pending invocations of its owner.
+     * Invocations of other owners keep their place either way.
+     */
+    public enum InvocationOrder {
+        /**
+         * The invocation is sent after every invocation added before it.
+         */
+        IN_ORDER,
+        /**
+         * The invocation is sent ahead of the owner's pending {@link #IN_ORDER}
+         * invocations, but after the owner's {@link #OWNER_FIRST} invocations
+         * added before it. Used for setup that the owner's other invocations
+         * expect to have run, such as an initializer on a new DOM element.
+         */
+        OWNER_FIRST
+    }
+
+    /**
      * A {@link Page#executeJs(String, Object...)} invocation that has not yet
      * been sent to the client.
      */
     public static class JavaScriptInvocation implements Serializable {
         private final String expression;
-        private final List<Object> parameters = new ArrayList<>();
+        // Written by writeObject, so that a JSON parameter keeps the Java
+        // objects that server code put into it
+        private transient List<Object> parameters = new ArrayList<>();
         private final @Nullable JsCall jsCall;
+        private final @Nullable JsFunction context;
 
         /**
          * Creates a new invocation.
@@ -149,24 +186,60 @@ public class UIInternals implements Serializable {
          * @since 25.0
          */
         public JavaScriptInvocation(String expression, Object... parameters) {
-            this((JsCall) null, expression, parameters);
+            this(expression, parameters, (JsCall) null, null);
         }
 
         /**
          * Creates a new invocation for the given call, whose expression and
-         * parameters the caller has already resolved.
+         * parameters the caller has already resolved. Use
+         * {@link #JavaScriptInvocation(String, Object...)} for plain
+         * JavaScript.
          *
          * @param jsCall
-         *            the call that this invocation performs, or
-         *            <code>null</code> if the invocation is plain JavaScript
+         *            the call that this invocation performs, not
+         *            <code>null</code>
          * @param expression
          *            the expression to invoke
          * @param parameters
          *            a list of parameters to use when invoking the script
          * @since 25.4
          */
-        public JavaScriptInvocation(@Nullable JsCall jsCall, String expression,
+        public JavaScriptInvocation(JsCall jsCall, String expression,
                 Object... parameters) {
+            this(expression, parameters,
+                    Objects.requireNonNull(jsCall, "jsCall"), null);
+        }
+
+        /**
+         * Creates a new invocation for the given call that runs on the object
+         * the given function resolves in the browser rather than on the element
+         * among the parameters. The function is called with that element, or
+         * <code>null</code> when there is none, right before the call runs.
+         *
+         * @param jsCall
+         *            the call that this invocation performs, not
+         *            <code>null</code>
+         * @param context
+         *            the function that resolves the object to run the call on,
+         *            not <code>null</code>
+         * @param expression
+         *            the expression to invoke
+         * @param parameters
+         *            a list of parameters to use when invoking the script,
+         *            ending in the element to resolve the object from, which is
+         *            <code>null</code> when there is none
+         * @throws IllegalArgumentException
+         *             if there are no parameters
+         */
+        public JavaScriptInvocation(JsCall jsCall, JsFunction context,
+                String expression, Object... parameters) {
+            this(expression, requireElementParameter(parameters),
+                    Objects.requireNonNull(jsCall, "jsCall"),
+                    Objects.requireNonNull(context, "context"));
+        }
+
+        private JavaScriptInvocation(String expression, Object[] parameters,
+                @Nullable JsCall jsCall, @Nullable JsFunction context) {
             /*
              * To ensure attached elements are actually attached, the parameters
              * won't be serialized until the phase the UIDL message is created.
@@ -174,13 +247,31 @@ public class UIInternals implements Serializable {
              * that can't be serialized, we do a dry run at this point.
              */
             for (Object argument : parameters) {
-                // Throws IAE for unsupported types
-                JacksonCodec.encodeWithTypeInfo(argument);
+                checkParameter(argument);
+            }
+            if (context != null) {
+                // Sent as a parameter too, so it is checked like one
+                checkParameter(context);
             }
 
             this.expression = expression;
             Collections.addAll(this.parameters, parameters);
             this.jsCall = jsCall;
+            this.context = context;
+        }
+
+        private static void checkParameter(@Nullable Object parameter) {
+            // Throws IAE for unsupported types
+            JacksonCodec.encodeWithTypeInfo(parameter);
+            JsDefinitionProxy.requireSnippetsBundled(parameter);
+        }
+
+        private static Object[] requireElementParameter(Object[] parameters) {
+            if (parameters.length == 0) {
+                throw new IllegalArgumentException(
+                        "The last parameter must be the element to resolve the object from, or null");
+            }
+            return parameters;
         }
 
         /**
@@ -213,6 +304,43 @@ public class UIInternals implements Serializable {
          */
         public @Nullable JsCall getJsCall() {
             return jsCall;
+        }
+
+        /**
+         * Gets the function that resolves the object the call of this
+         * invocation runs on in the browser. The client calls it with the
+         * element among the parameters, or <code>null</code> when there is
+         * none, and runs the call on what it returns.
+         *
+         * @return the function, or <code>null</code> if the call runs on the
+         *         element among the parameters
+         */
+        public @Nullable JsFunction getContext() {
+            return context;
+        }
+
+        /*
+         * An invocation waits for its response, or for its element to be
+         * attached, and the session can be serialized meanwhile. The parameters
+         * are written so that a JSON parameter keeps the Java objects that
+         * server code put into it. The call writes its own arguments the same
+         * way.
+         */
+
+        @Serial
+        private void writeObject(ObjectOutputStream out) throws IOException {
+            out.defaultWriteObject();
+            out.writeObject(JacksonCodec.toSerializableArguments(parameters));
+        }
+
+        @Serial
+        private void readObject(ObjectInputStream in)
+                throws IOException, ClassNotFoundException {
+            in.defaultReadObject();
+            if (!(in.readObject() instanceof List<?> written)) {
+                throw new InvalidObjectException("The parameters are missing");
+            }
+            parameters = JacksonCodec.fromSerializableArguments(written);
         }
     }
 
@@ -284,13 +412,15 @@ public class UIInternals implements Serializable {
     private final Signal<RouterState> readonlyRouterStateSignal = routerStateSignal
             .asReadonly();
 
-    private HashMap<Class<?>, List<?>> listeners = new HashMap<>();
+    private final HashMap<Class<?>, List<?>> listeners = new HashMap<>();
 
     private Location lastHandledNavigation = null;
 
     private Location locationForRefresh = null;
 
     private ContinueNavigationAction continueNavigationAction = null;
+
+    private int preservedChainSourceUIId = -1;
 
     // Both only have a value while the router handles a navigation, which
     // happens within one request, so they are not serialized
@@ -372,6 +502,8 @@ public class UIInternals implements Serializable {
     private LinkedHashSet<Component> overlayComponents;
 
     private Element wrapperElement;
+
+    private boolean viewTransitionRequested;
 
     /*
      * Unlike the rest of the UI state, this is not protected by the session
@@ -896,6 +1028,31 @@ public class UIInternals implements Serializable {
     }
 
     /**
+     * Adds a JavaScript invocation to be sent to the client, owned by the given
+     * node, and placed among the owner's pending invocations as the given order
+     * says.
+     *
+     * @param owner
+     *            the node the invocation belongs to, not <code>null</code>
+     * @param invocation
+     *            the invocation to add, not <code>null</code>
+     * @param order
+     *            where the invocation goes among the owner's pending
+     *            invocations, not <code>null</code>
+     * @return the invocation, which answers with what the client returns
+     */
+    public PendingJavaScriptResult addJavaScriptInvocation(StateNode owner,
+            JavaScriptInvocation invocation, InvocationOrder order) {
+        session.checkHasLock();
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, invocation, order);
+        // The queue stays append-only, and the order is applied once when it
+        // is sent, so many owner-first invocations don't each copy the queue
+        addJavaScriptInvocation(pending);
+        return pending;
+    }
+
+    /**
      * Returns the next unique id for a JavaScript initializer registered
      * through {@link Element#addJsInitializer(String, Object...)} on any
      * element in this UI. Shared across the UI so cleanups can be keyed by the
@@ -939,7 +1096,7 @@ public class UIInternals implements Serializable {
                 .map(PendingJavaScriptInvocation::getOwner)
                 .collect(Collectors.toCollection(HashSet::new));
 
-        return readyToSend;
+        return inSendOrder(readyToSend);
     }
 
     /**
@@ -1007,6 +1164,35 @@ public class UIInternals implements Serializable {
         session.checkHasLock();
         return pendingJsInvocations.stream()
                 .filter(invocation -> !invocation.isCanceled());
+    }
+
+    /**
+     * Moves each {@link InvocationOrder#OWNER_FIRST} invocation to just before
+     * the first {@link InvocationOrder#IN_ORDER} invocation of its owner,
+     * unless it is already ahead of it. Everything else keeps its place.
+     */
+    private static List<PendingJavaScriptInvocation> inSendOrder(
+            List<PendingJavaScriptInvocation> invocations) {
+        Map<StateNode, List<PendingJavaScriptInvocation>> ownerFirst = invocations
+                .stream()
+                .filter(invocation -> invocation
+                        .getOrder() == InvocationOrder.OWNER_FIRST)
+                .collect(Collectors
+                        .groupingBy(PendingJavaScriptInvocation::getOwner));
+        if (ownerFirst.isEmpty()) {
+            return invocations;
+        }
+
+        // The set ignores an invocation that has already been added
+        Set<PendingJavaScriptInvocation> ordered = new LinkedHashSet<>();
+        for (PendingJavaScriptInvocation invocation : invocations) {
+            if (invocation.getOrder() == InvocationOrder.IN_ORDER
+                    && ownerFirst.containsKey(invocation.getOwner())) {
+                ordered.addAll(ownerFirst.remove(invocation.getOwner()));
+            }
+            ordered.add(invocation);
+        }
+        return new ArrayList<>(ordered);
     }
 
     /**
@@ -1289,6 +1475,39 @@ public class UIInternals implements Serializable {
     }
 
     /**
+     * Gets the id of the UI that this UI last took a preserved navigation chain
+     * from.
+     * <p>
+     * The router hands the navigation chain of a
+     * {@link com.vaadin.flow.router.PreserveOnRefresh} route over to a new UI
+     * of the same browser window, e.g. when the page is reloaded. Integrations
+     * that keep state for the components of the chain use this to move that
+     * state along with the components.
+     *
+     * @return the id of the UI that the preserved navigation chain was taken
+     *         from, or {@code -1} if this UI has not taken a preserved chain
+     *         from another UI
+     * @since 25.5
+     */
+    public int getPreservedChainSourceUIId() {
+        return preservedChainSourceUIId;
+    }
+
+    /**
+     * Records that this UI has taken the preserved navigation chain of another
+     * UI. Called by the router when it hands the chain over.
+     *
+     * @param sourceUIId
+     *            the id of the UI that the preserved navigation chain was taken
+     *            from
+     * @see #getPreservedChainSourceUIId()
+     * @since 25.5
+     */
+    public void setPreservedChainSourceUIId(int sourceUIId) {
+        preservedChainSourceUIId = sourceUIId;
+    }
+
+    /**
      * Gets the currently active router target and parent layouts.
      *
      * @return a list of active router target and parent layout instances,
@@ -1347,6 +1566,21 @@ public class UIInternals implements Serializable {
         return session;
     }
 
+    /**
+     * Checks whether the current thread may use the related UI directly: the UI
+     * is the current UI and the current thread holds the lock of its session.
+     * <p>
+     * The current UI alone is not enough, as code that sets the current UI
+     * without locking the session would otherwise use the UI without the lock.
+     *
+     * @return {@code true} if the related UI is the current UI and its session
+     *         is locked by the current thread, {@code false} otherwise
+     * @since 25.4
+     */
+    public boolean isCurrentAndLocked() {
+        return UI.getCurrent() == ui && session != null && session.hasLock();
+    }
+
     private static Logger getLogger() {
         return LoggerFactory.getLogger(UIInternals.class.getName());
     }
@@ -1396,6 +1630,35 @@ public class UIInternals implements Serializable {
      */
     public void clearPendingStyleSheetRemovals() {
         pendingStyleSheetRemovals.clear();
+    }
+
+    /**
+     * Checks whether the changes sent to the client in the response currently
+     * being built should be applied within a view transition.
+     *
+     * @return {@code true} if the changes should be applied within a view
+     *         transition, {@code false} otherwise
+     * @since 25.4.1
+     */
+    public boolean isViewTransitionRequested() {
+        return viewTransitionRequested;
+    }
+
+    /**
+     * Sets whether the changes sent to the client in the response currently
+     * being built should be applied within a view transition.
+     * <p>
+     * The flag is reset once the response has been written, so it only affects
+     * a single response.
+     *
+     * @param viewTransitionRequested
+     *            {@code true} to apply the changes within a view transition,
+     *            {@code false} otherwise
+     * @since 25.4.1
+     */
+    public void setViewTransitionRequested(boolean viewTransitionRequested) {
+        session.checkHasLock();
+        this.viewTransitionRequested = viewTransitionRequested;
     }
 
     /**
@@ -1460,8 +1723,11 @@ public class UIInternals implements Serializable {
         } else {
             chunkIds.add(BundleUtils.getChunkId(componentClass));
         }
-        chunkIds.forEach(chunkId -> ui.getPage().addDynamicImport(
-                "return window.Vaadin.Flow.loadOnDemand('" + chunkId + "');"));
+        // What Page.addDynamicImport(JsFunction) adds, created once per chunk
+        // rather than every time a response attaches a component of it
+        chunkIds.forEach(chunkId -> dependencyList
+                .add(chunkDependencies.computeIfAbsent(chunkId,
+                        id -> new Dependency(CHUNK_JS.loadChunk(id)))));
     }
 
     private static void collectProductionChunkIds(
@@ -1486,7 +1752,12 @@ public class UIInternals implements Serializable {
         // the imports of a @Uses target are only loaded through its own chunk
         for (Uses uses : AnnotationReader.getAnnotationsFor(componentClass,
                 Uses.class)) {
-            collectProductionChunkIds(uses.value(), chunkIds, visited);
+            // Only components have chunks of their own
+            if (Component.class.isAssignableFrom(uses.value())) {
+                collectProductionChunkIds(
+                        uses.value().asSubclass(Component.class), chunkIds,
+                        visited);
+            }
         }
     }
 
@@ -1499,15 +1770,16 @@ public class UIInternals implements Serializable {
         }
 
         List<String> jsDeps = new ArrayList<>();
-        // type=MODULE values are deliberately kept out of the bundle and are
-        // loaded at runtime instead, so their absence is not a problem
-        jsDeps.addAll(dependencies.getJavaScripts().stream()
-                .filter(dep -> dep.type() != JavaScript.Type.MODULE)
-                .map(dep -> dep.value()).filter(src -> !UrlUtil.isExternal(src))
-                .collect(Collectors.toList()));
-        jsDeps.addAll(dependencies.getJsModules().stream()
-                .map(dep -> dep.value()).filter(src -> !UrlUtil.isExternal(src))
-                .collect(Collectors.toList()));
+        // type=MODULE values and values with a runtime prefix are deliberately
+        // kept out of the bundle and are loaded at runtime instead, so their
+        // absence is not a problem
+        jsDeps.addAll(dependencies.getJavaScripts().stream().filter(
+                js -> !FrontendDependencyUrlResolver.isRuntimeJavaScript(js))
+                .map(JavaScript::value).toList());
+        jsDeps.addAll(dependencies.getJsModules().stream().map(JsModule::value)
+                .filter(src -> !FrontendDependencyUrlResolver
+                        .isRuntimeDependencyUrl(src))
+                .toList());
 
         if (!jsDeps.isEmpty()) {
             maybeWarnAboutDependencies(componentClass, jsDeps);
@@ -1537,7 +1809,16 @@ public class UIInternals implements Serializable {
             Class<? extends Component> componentClass,
             DependencyInfo dependency) {
         Page page = ui.getPage();
-        dependency.getJavaScripts().stream().filter(this::isRuntimeJavaScript)
+        boolean productionMode = ui.getSession() != null
+                && ui.getSession().getConfiguration().isProductionMode();
+        // Bundled developmentOnly values are left out of the production bundle
+        // by the build. Runtime values never go through the bundle, so the
+        // same rule has to be applied here (for both @JavaScript and
+        // @JsModule), otherwise a developmentOnly script would be loaded in
+        // production too.
+        dependency.getJavaScripts().stream()
+                .filter(FrontendDependencyUrlResolver::isRuntimeJavaScript)
+                .filter(js -> !productionMode || !js.developmentOnly())
                 .forEach(js -> {
                     // Checked before resolving the value so that an
                     // unsupported combination is reported even when the value
@@ -1549,40 +1830,27 @@ public class UIInternals implements Serializable {
                                 + componentClass.getName()
                                 + " uses LoadMode.INLINE together with Type.MODULE, which is not supported. Use LoadMode.EAGER or LoadMode.LAZY, or Type.SCRIPT if the contents must be inlined into the page.");
                     }
-                    String resolved = resolveRuntimeJavaScript(js.value());
+                    String resolved = FrontendDependencyUrlResolver
+                            .resolveRuntimeJavaScript(js.value());
                     if (resolved == null) {
                         return;
                     }
                     page.addJavaScript(resolved, js.loadMode(), js.type());
                 });
+        // Must match the runtime URL check that keeps @JsModule values out of
+        // the bundle at build time (FrontendClassVisitor and
+        // FullDependenciesScanner), so each value is loaded exactly once.
         dependency.getJsModules().stream()
-                .filter(js -> UrlUtil.isExternal(js.value()))
-                .forEach(js -> page.addJavaScript(js.value(), LoadMode.EAGER,
-                        JavaScript.Type.MODULE));
-    }
-
-    private boolean isRuntimeJavaScript(JavaScript js) {
-        return js.type() == JavaScript.Type.MODULE
-                || UrlUtil.isExternal(js.value());
-    }
-
-    /**
-     * Normalizes a runtime {@link JavaScript} annotation value so that the
-     * bootstrap URI resolver can expand it.
-     * <p>
-     * Values with a protocol (external URLs but also {@code context://} and
-     * {@code base://}) are passed through untouched, the same way they were
-     * before {@link JavaScript.Type#MODULE} existed. Only bare relative values,
-     * which are new with {@code Type.MODULE}, need normalizing to the context
-     * root.
-     *
-     * @return the normalized value, or {@code null} if the value was rejected
-     */
-    private String resolveRuntimeJavaScript(String value) {
-        if (UrlUtil.isExternal(value)) {
-            return value;
-        }
-        return FrontendDependencyUrlResolver.resolveToContextRoot(value);
+                .filter(js -> FrontendDependencyUrlResolver
+                        .isRuntimeDependencyUrl(js.value()))
+                .filter(js -> !productionMode || !js.developmentOnly())
+                // Resolved like a runtime @JavaScript value, so that the same
+                // value is accepted or rejected for both annotations
+                .map(js -> FrontendDependencyUrlResolver
+                        .resolveRuntimeJavaScript(js.value()))
+                .filter(Objects::nonNull)
+                .forEach(resolved -> page.addJavaScript(resolved,
+                        LoadMode.EAGER, JavaScript.Type.MODULE));
     }
 
     /**
@@ -2169,7 +2437,7 @@ public class UIInternals implements Serializable {
      * without making the UI inert.
      *
      * @return {@code true} if a component with modality is defined
-     * @since 25.4
+     * @since 25.3.5
      */
     public boolean hasModalityComponent() {
         return modalityStack != null && !modalityStack.isEmpty();
@@ -2181,7 +2449,7 @@ public class UIInternals implements Serializable {
      * set first.
      *
      * @return the components with modality, never {@code null}
-     * @since 25.4
+     * @since 25.3.5
      */
     public List<Component> getModalityComponents() {
         if (!hasModalityComponent()) {
@@ -2204,7 +2472,7 @@ public class UIInternals implements Serializable {
      *
      * @return the most recently set component with modality, or {@code null} if
      *         there is none
-     * @since 25.4
+     * @since 25.3.5
      */
     public Component getActiveModalityComponent() {
         if (!hasModalityComponent()) {
@@ -2265,7 +2533,7 @@ public class UIInternals implements Serializable {
      *            the child component to change modality for
      * @param mode
      *            the modality mode, not {@code null}
-     * @since 25.4
+     * @since 25.3.5
      */
     public void setChildModal(Component child, ModalityMode mode) {
         setModality(child, Objects.requireNonNull(mode));
@@ -2533,7 +2801,7 @@ public class UIInternals implements Serializable {
      * @since 25.4
      */
     @JsDefinition
-    public interface TitleJs extends Serializable {
+    public interface TitleJs extends JsInvokers {
 
         /**
          * What setting the title does, shared by the plain call and the one
@@ -2571,5 +2839,29 @@ public class UIInternals implements Serializable {
         @JsExpression("if(window.Vaadin.Flow.navigation) { window.addEventListener('vaadin-navigated', function(event) {"
                 + SET_TITLE + "}, {once:true}); }  else { " + SET_TITLE + " }")
         PendingJavaScriptResult setTitleAfterNavigation(String title);
+    }
+
+    /**
+     * How the chunk of a component is loaded, as a JavaScript definition for
+     * {@link JsSnippets#of(Class)}, so that loading it compiles nothing in the
+     * browser.
+     * <p>
+     * For internal use only. May be renamed or removed in a future release.
+     * 
+     * @since 25.4
+     */
+    @JsDefinition
+    public interface ChunkJs extends JsSnippets {
+
+        /**
+         * Declares the function that loads a chunk, for
+         * {@link Page#addDynamicImport(JsFunction)}.
+         *
+         * @param chunkId
+         *            the id of the chunk to load
+         * @return the function, which returns the promise of the chunk
+         */
+        @JsExpression("return window.Vaadin.Flow.loadOnDemand($0);")
+        JsFunction loadChunk(String chunkId);
     }
 }

@@ -33,12 +33,13 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 
 import com.vaadin.experimental.FeatureFlags;
@@ -215,12 +216,8 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
         nodeModulesPath = new File(tmpRoot, NODE_MODULES);
         tokenFile = new File(tmpRoot, TOKEN_FILE);
 
-        ClassFinder classFinder = getClassFinder();
         featureFlags = mock(FeatureFlags.class);
-        options = new MockOptions(classFinder, tmpRoot).withTokenFile(tokenFile)
-                .withProductionMode(true).withFeatureFlags(featureFlags)
-                .withBundleBuild(true)
-                .withFrontendDependenciesScanner(getScanner(classFinder));
+        options = createOptions(getClassFinder());
         updater = new UpdateImports(options);
         assertTrue(nodeModulesPath.mkdirs());
         createExpectedImports(frontendDirectory, nodeModulesPath);
@@ -235,6 +232,17 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
 
     protected abstract FrontendDependenciesScanner getScanner(
             ClassFinder finder);
+
+    /**
+     * Creates the options of a production build that finds its classes, and
+     * scans them, with the given finder.
+     */
+    protected Options createOptions(ClassFinder classFinder) {
+        return new MockOptions(classFinder, tmpRoot).withTokenFile(tokenFile)
+                .withProductionMode(true).withFeatureFlags(featureFlags)
+                .withBundleBuild(true)
+                .withFrontendDependenciesScanner(getScanner(classFinder));
+    }
 
     @Test
     void importsFilesAreNotFound_throws() {
@@ -287,6 +295,72 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
         assertTrue(flowImports.contains(
                 "import 'Frontend/generated/jar-resources/sub/example-import.js';"));
 
+    }
+
+    @Test
+    void copiedJarResources_importsCssWithInlineQuery_importKeepsQuery()
+            throws IOException {
+        Class<?>[] testClasses = { UI.class, AllEagerAppConf.class,
+                NodeTestComponents.ReferenceView.class,
+                NodeTestComponents.VaadinBowerComponent.class };
+        ClassFinder classFinder = getClassFinder(testClasses);
+        updater = new UpdateImports(options
+                .withFrontendDependenciesScanner(getScanner(classFinder)));
+
+        createExpectedImport(frontendDirectory, nodeModulesPath,
+                "./generated/jar-resources/sub/example-styles.css");
+        var resource = resolveImportFile(frontendDirectory, nodeModulesPath,
+                "./generated/jar-resources/ExampleConnector.js");
+        Files.writeString(resource.toPath(),
+                "import styles from \"./sub/example-styles.css?inline\";");
+        updater.run();
+
+        List<String> flowImports = updater.getOutput()
+                .get(updater.generatedFlowImports);
+
+        assertTrue(flowImports.contains(
+                "import 'Frontend/generated/jar-resources/sub/example-styles.css?inline';"),
+                flowImports.toString());
+        assertFalse(flowImports.contains(
+                "import 'Frontend/generated/jar-resources/sub/example-styles.css';"),
+                flowImports.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void themedImport_importsCssWithInlineQuery_translatedImportKeepsQuery(
+            boolean alsoImportedWithoutQuery) throws IOException {
+        // The active theme LumoTest comes from MainLayout, which imports
+        // common-js-file.js
+        Class<?>[] testClasses = { MainLayout.class, LumoTest.class };
+        updater = new UpdateImports(options.withFrontendDependenciesScanner(
+                getScanner(getClassFinder(testClasses))));
+        File css = new File(nodeModulesPath, "src/themed-styles.css");
+        File themedCss = new File(nodeModulesPath,
+                "theme/lumo/themed-styles.css");
+        assertTrue(css.getParentFile().mkdirs());
+        assertTrue(themedCss.getParentFile().mkdirs());
+        Files.writeString(css.toPath(), "p { color: red; }");
+        Files.writeString(themedCss.toPath(), "p { color: blue; }");
+        var resource = resolveImportFile(frontendDirectory, nodeModulesPath,
+                "./common-js-file.js");
+        Files.writeString(resource.toPath(),
+                "import styles from 'src/themed-styles.css?inline';\n"
+                        + (alsoImportedWithoutQuery
+                                ? "import 'src/themed-styles.css';"
+                                : ""));
+        updater.run();
+
+        // The route may be loaded in its own chunk
+        List<String> flowImports = updater.getMergedOutput();
+
+        assertTrue(
+                flowImports.contains(
+                        "import 'theme/lumo/themed-styles.css?inline';"),
+                flowImports.toString());
+        assertEquals(alsoImportedWithoutQuery,
+                flowImports.contains("import 'theme/lumo/themed-styles.css';"),
+                flowImports.toString());
     }
 
     @Test
@@ -463,7 +537,7 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
                 .compile(".*moduleId: '(flow_css_mod_[^']*)'.*");
         List<String> moduleIds = mergedOutput.stream()
                 .map(moduleIdPattern::matcher).filter(Matcher::matches)
-                .map(m -> m.group(1)).collect(Collectors.toList());
+                .map(m -> m.group(1)).toList();
         long uniqueModuleIds = moduleIds.stream().distinct().count();
         assertTrue(moduleIds.size() > 0, "expected modules");
         assertEquals(moduleIds.size(), uniqueModuleIds,
@@ -583,7 +657,7 @@ abstract class AbstractUpdateImportsTest extends NodeUpdateTestUtil {
                     Matcher matcher = injectGlobalCssPattern.matcher(line);
                     matcher.find();
                     return matcher.group(1);
-                }).collect(Collectors.toList());
+                }).toList();
 
         assertTrue(
                 updater.webComponentImports.stream()

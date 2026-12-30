@@ -4,7 +4,7 @@
   <parent>
     <groupId>com.vaadin</groupId>
     <artifactId>flow-project</artifactId>
-    <version>25.4-SNAPSHOT</version>
+    <version>25.5-SNAPSHOT</version>
   </parent>
   <artifactId>flow-polymer2lit</artifactId>
   <packaging>jar</packaging>
@@ -29,15 +29,6 @@
       <artifactId>flow-build-tools</artifactId>
       <version>${project.version}</version>
       <classifier>shaded</classifier>
-    </dependency>
-    <dependency>
-      <groupId>commons-io</groupId>
-      <artifactId>commons-io</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.commons</groupId>
-      <artifactId>commons-text</artifactId>
-      <version>1.15.0</version>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>

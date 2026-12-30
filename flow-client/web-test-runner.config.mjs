@@ -1,6 +1,7 @@
 import { esbuildPlugin } from '@web/dev-server-esbuild';
 import { defaultReporter } from '@web/test-runner';
 import { junitReporter } from '@web/test-runner-junit-reporter';
+import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 
 export default {
@@ -41,6 +42,17 @@ export default {
   // diagnostic, and set VAADIN_TEST_QUIET_OUTPUT=false to see it all again.
   // This mirrors what QuietTestOutputListener does for the Java tests.
   filterBrowserLogs: (log, session) => session?.passed !== true || process.env.VAADIN_TEST_QUIET_OUTPUT === 'false',
+  // A navigation to this path fires a trusted beforeunload but leaves the page
+  // in place, as the response has no content.
+  middleware: [
+    (context, next) => {
+      if (context.path === '/no-content') {
+        context.status = 204;
+        return undefined;
+      }
+      return next();
+    }
+  ],
   plugins: [
     {
       // Flow.ts loads the client through the bare `vaadin-flow-client`
@@ -52,8 +64,29 @@ export default {
         return source === 'vaadin-flow-client' ? '/src/main/frontend/FlowClient.js' : undefined;
       }
     },
+    {
+      // window.Vaadin.Flow.ready() lives in flow-server, which inlines it into
+      // the bootstrap page, so serve it from there for ReadyTests.
+      name: 'flow-server-ready-script',
+      serve(context) {
+        if (context.path === '/flow-server/ready.js') {
+          return {
+            body: readFileSync(
+              new URL('../flow-server/src/main/resources/com/vaadin/flow/server/ready.js', import.meta.url),
+              'utf8'
+            ),
+            type: 'js'
+          };
+        }
+      }
+    },
     esbuildPlugin({
       ts: true,
+      // esbuild does not read the target from tsconfig and defaults to
+      // esnext, which leaves the standard decorators and accessor fields of
+      // the ConnectionIndicator Lit element untransformed, and the browser
+      // can not parse those. Match the tsconfig target so they are lowered.
+      target: 'es2023',
       tsconfig: fileURLToPath(new URL('./tsconfig.json', import.meta.url))
     })
   ],

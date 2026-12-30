@@ -15,13 +15,13 @@
  */
 package com.vaadin.flow.component;
 
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.SerializationUtils;
 import org.junit.jupiter.api.Test;
@@ -32,10 +32,12 @@ import com.vaadin.flow.function.SerializableBiPredicate;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.function.SerializableSupplier;
 import com.vaadin.tests.PublicApiAnalyzer;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -304,16 +306,14 @@ class AbstractFieldTest {
         ValueChangeMonitor<String> eventMonitor = new ValueChangeMonitor<>(
                 field);
 
+        // Application code can throw a checked exception it does not declare
         field.setPresentationValue = value -> {
-            throw new IllegalStateException(value);
+            throw TestUtil.sneakyThrow(new IOException(value));
         };
 
-        try {
-            field.setValue("foo");
-            fail("Exception should have been thrown");
-        } catch (IllegalStateException e) {
-            assertEquals("foo", e.getMessage());
-        }
+        IOException e = assertThrows(IOException.class,
+                () -> field.setValue("foo"));
+        assertEquals("foo", e.getMessage());
 
         eventMonitor.assertNoEvent();
         assertNull(field.getValue());
@@ -503,8 +503,7 @@ class AbstractFieldTest {
     @Test
     void noOwnPublicApi() {
         List<Method> newPublicMethods = PublicApiAnalyzer
-                .findNewPublicMethods(AbstractField.class)
-                .collect(Collectors.toList());
+                .findNewPublicMethods(AbstractField.class).toList();
         assertEquals(Collections.emptyList(), newPublicMethods);
     }
 

@@ -19,6 +19,17 @@ exact, no fluff.
 - Length: under 72 chars
 - Allowed types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`
 - Breaking changes: append `!` before the colon (`feat!`, `fix!`, `chore!`)
+  - This includes a behaviour change that working application code can trip
+    over: same API, but a different return value, default, timing, calling
+    context or thrown exception that a reasonable caller or subclass could
+    have depended on, so that code has to change. This covers overriders too,
+    such as a protected hook that is now invoked at a different time. A method
+    that stops throwing a documented exception callers catch, replaces it with
+    a different type, or now rejects valid input it used to accept is breaking
+  - Skip `!` when no reasonable caller or subclass could have depended on the
+    old behaviour, such as a crash, an exception on input the API never
+    supported, or obviously wrong output nobody works around. Most bug fixes
+    are like this and stay a plain `fix:`
 - Start with an imperative verb — "add", "fix", "remove" — not "added", "adds", "adding"
 - Use English articles only when omitting them would be ambiguous
   - Good: `fix: handle null in parser`
@@ -74,12 +85,15 @@ reads well as a commit message a year from now: issue links, a lede they can
 understand without opening the diff, the risks spelled out, and a bullet list of
 what changed.
 
-Three rules shape it.
+Four rules shape it.
 
 - **Plain markdown only.** No HTML, no `<details>`, no checkboxes, no images —
-  they are unreadable in `git log`. Wrap lines at about 75 characters for the
-  same reason.
-- **The whole thing is a budget, not a summary of everything.** About 25 lines.
+  they are unreadable in `git log`.
+- **One line per paragraph and per bullet.** Do not wrap lines by hand: GitHub
+  renders every newline in a description as a line break, so wrapped text
+  looks broken on the pull request page. `git log` and terminals wrap long
+  lines on their own.
+- **The whole thing is a budget, not a summary of everything.** About 250 words.
   Long tables, API diffs and per-test rationale belong in the first comment.
 - **Anything that can surprise a reviewer is promoted to the top**, even when it
   is one line buried in a 60-line implementation section.
@@ -185,8 +199,8 @@ would hide that the author checked at all.
 
 | Flag | Icon | Look for |
 |---|---|---|
-| Breaking change | ⚠️ | a signature, default or contract that existing code depends on |
-| Behaviour change | ⚠️ | same API, different outcome — including "it was wrong before" |
+| Breaking change | ⚠️ | a signature, default, thrown exception or contract that a reasonable caller or subclass could have depended on — the title gets `!` (see the subject line rules) |
+| Behaviour change | ⚠️ | same API, different outcome — including "it was wrong before"; the title gets `!` only when a reasonable caller or subclass could have depended on the old outcome (see the subject line rules) |
 | Public API | ⚠️ | additions, `protected` members that subclasses override, deprecations |
 | Security | 🔒 | authentication, authorization, permit lists, path matching, input trusted from the client |
 | Memory & leaks | 🧠 | anything held per UI, per session or per binder; who releases it |
@@ -305,12 +319,13 @@ Only when the change genuinely needs them, always after `How to test`:
 ## Before posting
 
 - Read the description as if it were the commit message, because it will be one:
-  plain markdown, no HTML, no headings, wrapped at about 75 characters.
+  plain markdown, no HTML, no headings, one line per paragraph and per bullet.
 - Type of change, how to test and every `<details>` block are in the first
   comment, not in the description.
 - Summary at most 3 sentences, no class or method names in it.
 - Every risk flag walked; non-empty ones at the top, the rest in one ✅ line.
 - Every behaviour change is in **Risks**, not only in the bullets.
+- The title has `!` when the change is breaking under the subject line rules, including a behaviour change a reasonable caller or subclass could have depended on.
 - Issue link present when there is an issue, with the right relation.
 - No `## Checklist`, no footer, no AI attribution.
 - Open the pull request as a draft, and self-review before marking it ready.

@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.internal;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -50,6 +51,7 @@ import com.vaadin.flow.internal.nodefeature.ElementPropertyMap;
 import com.vaadin.flow.internal.nodefeature.InertData;
 import com.vaadin.flow.internal.nodefeature.NodeFeature;
 import com.vaadin.flow.shared.Registration;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.hamcrest.CoreMatchers.hasItem;
 import static org.hamcrest.CoreMatchers.instanceOf;
@@ -880,8 +882,7 @@ public class StateNodeTest {
                 .count());
         List<String> changedMapKeys = changes.stream()
                 .filter(c -> c instanceof MapPutChange)
-                .map(c -> ((MapPutChange) c).getKey())
-                .collect(Collectors.toList());
+                .map(c -> ((MapPutChange) c).getKey()).toList();
         assertTrue(changedMapKeys.contains("visible"));
         assertTrue(changedMapKeys.contains("tag"));
 
@@ -893,8 +894,7 @@ public class StateNodeTest {
         assertEquals(2, changes.stream().filter(c -> c instanceof MapPutChange)
                 .count());
         changedMapKeys = changes.stream().filter(c -> c instanceof MapPutChange)
-                .map(c -> ((MapPutChange) c).getKey())
-                .collect(Collectors.toList());
+                .map(c -> ((MapPutChange) c).getKey()).toList();
         assertTrue(changedMapKeys.contains("visible"));
         assertTrue(changedMapKeys.contains("foo"));
     }
@@ -927,8 +927,7 @@ public class StateNodeTest {
                 .count());
         List<String> changedMapKeys = changes.stream()
                 .filter(c -> c instanceof MapPutChange)
-                .map(c -> ((MapPutChange) c).getKey())
-                .collect(Collectors.toList());
+                .map(c -> ((MapPutChange) c).getKey()).toList();
         assertTrue(changedMapKeys.contains("tag"));
 
         // Check that previously changed property is returned when visibility
@@ -939,8 +938,7 @@ public class StateNodeTest {
         assertEquals(1, changes.stream().filter(c -> c instanceof MapPutChange)
                 .count());
         changedMapKeys = changes.stream().filter(c -> c instanceof MapPutChange)
-                .map(c -> ((MapPutChange) c).getKey())
-                .collect(Collectors.toList());
+                .map(c -> ((MapPutChange) c).getKey()).toList();
         assertTrue(changedMapKeys.contains("foo"));
     }
 
@@ -1892,10 +1890,9 @@ public class StateNodeTest {
 
         List<MapPutChange> attributeChanges = changes.stream()
                 .filter(MapPutChange.class::isInstance)
-                .map(MapPutChange.class::cast)
-                .filter(change -> change
+                .map(MapPutChange.class::cast).filter(change -> change
                         .getFeature() == ElementAttributeMap.class)
-                .collect(Collectors.toList());
+                .toList();
 
         // Only "slot" should be sent, not "data-secret"
         assertEquals(1, attributeChanges.size(),
@@ -1960,9 +1957,7 @@ public class StateNodeTest {
 
         assertTrue(description.contains(BrokenComponent.class.getName()),
                 description);
-        assertTrue(
-                description.contains(
-                        UnsupportedOperationException.class.getName()),
+        assertTrue(description.contains(IOException.class.getName()),
                 description);
     }
 
@@ -1998,7 +1993,9 @@ public class StateNodeTest {
         @Override
         public String toString() {
             if (brokenToString) {
-                throw new UnsupportedOperationException("broken toString");
+                // Application code can throw a checked exception it does not
+                // declare
+                throw TestUtil.sneakyThrow(new IOException("broken toString"));
             }
             return super.toString();
         }

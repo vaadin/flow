@@ -105,10 +105,11 @@ public class ChromeBrowserTest extends ViewOrUITest {
 
     /**
      * Allows modifying the chrome options to be used when running on a local
-     * Chrome.
+     * headless Chrome or on a test Hub. They are not used when the test runs
+     * with a debugger attached.
      *
      * @param chromeOptions
-     *            chrome options to use when running on a local Chrome
+     *            chrome options to use for the browser
      */
     protected void updateHeadlessChromeOptions(ChromeOptions chromeOptions) {
     }
@@ -164,8 +165,11 @@ public class ChromeBrowserTest extends ViewOrUITest {
 
         capabilities.stream()
                 .filter(cap -> "chrome".equalsIgnoreCase(cap.getBrowserName()))
-                .forEach(cap -> cap.setCapability(ChromeOptions.CAPABILITY,
-                        createHeadlessChromeOptions()));
+                .forEach(cap -> {
+                    ChromeOptions options = createHeadlessChromeOptions();
+                    updateHeadlessChromeOptions(options);
+                    cap.setCapability(ChromeOptions.CAPABILITY, options);
+                });
 
         return capabilities;
     }

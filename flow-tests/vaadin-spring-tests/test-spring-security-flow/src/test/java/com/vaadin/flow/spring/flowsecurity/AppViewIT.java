@@ -22,7 +22,6 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
 
 import org.apache.commons.io.IOUtils;
 import org.junit.Assert;
@@ -456,6 +455,12 @@ public class AppViewIT extends AbstractIT {
         TestBenchElement menuList = waitUntil(driver -> $("*").id("menu-list"));
         String menuListText = menuList.getText();
         Assert.assertTrue(menuListText.contains(expected));
+
+        TestBenchElement uiAccessMenuList = waitUntil(
+                driver -> $("*").id("menu-list-ui-access"));
+        Assert.assertEquals(
+                "Menu routes listed in UI.access without a request should match the ones listed during the request",
+                menuListText, uiAccessMenuList.getText());
     }
 
     private void navigateToClientMenuList() {
@@ -506,7 +511,7 @@ public class AppViewIT extends AbstractIT {
                 available = false;
             }
             return new MenuItem(href, text, available);
-        }).collect(Collectors.toList());
+        }).toList();
     }
 
     /*

@@ -92,8 +92,7 @@ abstract class AbstractDevLoopIT {
      * Where the application is served, with no trailing slash: the port, and
      * the context root for a fixture that cannot serve from {@code /}.
      */
-    static final String ROOT_URL = "http://localhost:" + SERVER_PORT
-            + contextPath();
+    static final String ROOT_URL = rootUrl("localhost");
 
     protected VaadinDevCli cli;
 
@@ -197,6 +196,19 @@ abstract class AbstractDevLoopIT {
      */
     private static String contextPath() {
         return readPomProperty("devloop.context.path").orElse("");
+    }
+
+    /**
+     * Where the application is served for a client on the given host name, with
+     * no trailing slash. A browser on the Selenium hub needs this machine's
+     * address, as {@code localhost} there is the hub itself.
+     *
+     * @param hostname
+     *            the host name the client reaches this machine by
+     * @return the root URL of the application
+     */
+    static String rootUrl(String hostname) {
+        return "http://" + hostname + ":" + SERVER_PORT + contextPath();
     }
 
     private static Optional<String> readPomProperty(String name) {

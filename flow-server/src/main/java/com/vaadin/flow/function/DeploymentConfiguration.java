@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 
 import com.vaadin.flow.server.AbstractConfiguration;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.DefaultDeploymentConfiguration;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.SessionLockCheckStrategy;
@@ -402,6 +403,29 @@ public interface DeploymentConfiguration
      */
     default SessionLockCheckStrategy getSessionLockCheckStrategy() {
         return SessionLockCheckStrategy.ASSERT;
+    }
+
+    /**
+     * Returns the Content Security Policy mode of the application, which tells
+     * whether the application is meant to run under a strict, nonce-based
+     * policy.
+     * <p>
+     * In production mode, the mode is the one the application was built with,
+     * set with the {@code contentSecurityPolicy} setting of the Vaadin Maven or
+     * Gradle plugin, or the {@code vaadin.build.content-security-policy}
+     * property of a Quarkus build, and the
+     * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE} configuration
+     * parameter can change it as far as the build mode allows. In development
+     * mode, only the override parameter sets the mode. By default, it returns
+     * {@link ContentSecurityPolicyMode#OFF}.
+     * <p>
+     * See {@link ContentSecurityPolicyMode} for what each mode does.
+     *
+     * @return the Content Security Policy mode, never null
+     * @since 25.4
+     */
+    default ContentSecurityPolicyMode getContentSecurityPolicyMode() {
+        return ContentSecurityPolicyMode.OFF;
     }
 
     /**

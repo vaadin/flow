@@ -39,6 +39,8 @@ Always read `CONVENTIONS.md` in full when **authoring** or **reviewing** code, a
 
 Design and implementation guidelines live in `guidelines/`. Read the chapters mapped in `guidelines/overview.md` selectively for the topics your work touches.
 
+`CONVENTIONS.md` decides and `guidelines/` explains: a rule is written once, in `CONVENTIONS.md`, and a chapter carries its reasoning and links to it. When you add or change guidance, follow the Conventions and Guidelines section of `CONVENTIONS.md`.
+
 The commit message format, the PR description format and the expectations for opening a pull request are in the `commit-and-pr` skill (`.claude/skills/commit-and-pr/SKILL.md`), linked from the Commit & PR Hygiene section of `CONVENTIONS.md`.
 
 ## Development Commands
@@ -69,12 +71,23 @@ mvn test -Dtest=JacksonCodecTest#testComplexTypeSerialization
 # Run tests matching pattern
 mvn test -Dtest="*Codec*Test"
 
+# Install one IT module and what it depends on, without running tests.
+# -DskipTests turns off the it-test-modules profile, so turn it on with -P.
+mvn install -DskipTests -Pit-test-modules -pl flow-tests/test-default -am
+
 # Run integration tests (automatically starts and stops server)
 mvn verify -pl flow-tests/test-root-context
 
 # Run single integration test
 mvn verify -pl flow-tests/test-root-context -Dit.test=ExecJavaScriptIT
 ```
+
+Most modules in `flow-tests/` are only in the reactor through the
+`it-test-modules` profile of `flow-tests/pom.xml`, which `-DskipTests`
+deactivates. Without `-Pit-test-modules`, `-pl flow-tests/<module>` then fails
+with "Could not find the selected project in the reactor". The modules of the
+`it-shared-modules` profile are also selected with `-DsharedModules`.
+`flow-tests/README.md` lists which profile each module is in.
 
 ### Code Quality
 

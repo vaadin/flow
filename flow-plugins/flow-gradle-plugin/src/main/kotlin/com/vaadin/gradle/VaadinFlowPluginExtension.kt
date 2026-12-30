@@ -19,6 +19,7 @@ import java.io.File
 import java.io.Serializable
 import javax.inject.Inject
 import com.vaadin.flow.internal.StringUtil
+import com.vaadin.flow.server.BuildTimeProperties
 import com.vaadin.flow.server.Constants
 import com.vaadin.flow.server.InitParameters
 import com.vaadin.flow.server.frontend.FrontendTools
@@ -164,6 +165,9 @@ public abstract class VaadinFlowPluginExtension @Inject constructor(private val 
      * Example: "/usr/local/custom-node" or "C:\custom\node"
      *
      * Defaults to null (use default node resolution).
+     *
+     * Responds to the `-Pvaadin.node.folder` and `-Dvaadin.node.folder`
+     * properties.
      */
     public abstract val nodeFolder: Property<String>
 
@@ -309,6 +313,24 @@ public abstract class VaadinFlowPluginExtension @Inject constructor(private val 
     public abstract val forceProductionBuild: Property<Boolean>
 
     /**
+     * The Content Security Policy mode that the application is built for:
+     * `off`, `warn` or `strict`. The application runs with it in production
+     * mode, and the `vaadin.contentSecurityPolicyOverride` runtime property can
+     * change it only for a build with `warn`.
+     *
+     * With `off`, JavaScript that the server can send to the browser as a
+     * string, such as the functions of a `@JsDefinition` interface, is no
+     * reason to build a production bundle. With another mode, the bundle has
+     * all JavaScript that the application uses.
+     *
+     * The `vaadin.contentSecurityPolicy` Gradle or system property overrides
+     * this setting.
+     *
+     * Defaults to `off`.
+     */
+    public abstract val contentSecurityPolicy: Property<String>
+
+    /**
      * Prevents tracking state of the `vaadinPrepareFrontend` task, so that it
      * will re-run every time it is called.
      *
@@ -349,6 +371,13 @@ public abstract class VaadinFlowPluginExtension @Inject constructor(private val 
      * Whether to exclude Vaadin web component npm packages in packages.json
      */
     public abstract val npmExcludeWebComponents: Property<Boolean>
+
+    /**
+     * Whether npm packages may be declared with an exotic version, such as a
+     * tarball URL or a git repository, rather than a registry version or a
+     * local path. Defaults to `false`.
+     */
+    public abstract val npmAllowExoticVersions: Property<Boolean>
 
     /**
      * Whether to ignore node/npm tool version checks or not. Defaults to
@@ -443,6 +472,9 @@ public class PluginEffectiveConfiguration(
             }
 
 
+    // Falls back to the deprecated webpackOutputDirectory so builds that
+    // still set it keep working.
+    @Suppress("DEPRECATION")
     public val frontendOutputDirectory: Provider<File> =
         extension.frontendOutputDirectory.convention(
             extension.webpackOutputDirectory
@@ -538,9 +570,13 @@ public class PluginEffectiveConfiguration(
         extension.requireHomeNodeExec
             .convention(false)
 
-    public val nodeFolder: Property<String> =
+    public val nodeFolder: Provider<String> =
         extension.nodeFolder
             .convention(null as String?)
+            .overrideWithSystemProperty(
+                project,
+                "vaadin.${InitParameters.NODE_FOLDER}"
+            )
 
     public val eagerServerLoad: Provider<Boolean> = extension.eagerServerLoad
         .convention(false)
@@ -622,7 +658,7 @@ public class PluginEffectiveConfiguration(
 
     public val ciBuild: Provider<Boolean> = extension.ciBuild
         .convention(false)
-        .overrideWithSystemPropertyFlag(project, InitParameters.CI_BUILD)
+        .overrideWithSystemPropertyFlag(project, BuildTimeProperties.CI_BUILD)
 
     public val skipDevBundleBuild: Property<Boolean> =
         extension.skipDevBundleBuild
@@ -633,7 +669,15 @@ public class PluginEffectiveConfiguration(
             .convention(false)
             .overrideWithSystemPropertyFlag(
                 project,
-                InitParameters.FORCE_PRODUCTION_BUILD
+                BuildTimeProperties.FORCE_PRODUCTION_BUILD
+            )
+
+    public val contentSecurityPolicy: Provider<String> =
+        extension.contentSecurityPolicy
+            .convention("off")
+            .overrideWithSystemProperty(
+                project,
+                "vaadin.${BuildTimeProperties.CONTENT_SECURITY_POLICY}"
             )
 
     public val alwaysExecutePrepareFrontend: Property<Boolean> =
@@ -688,11 +732,14 @@ public class PluginEffectiveConfiguration(
     public val npmExcludeWebComponents: Provider<Boolean> = extension
         .npmExcludeWebComponents.convention(false)
 
+    public val npmAllowExoticVersions: Provider<Boolean> = extension
+        .npmAllowExoticVersions.convention(false)
+
     public val commercialWithBanner: Provider<Boolean> =
         extension.commercialWithBanner.convention(false)
             .overrideWithSystemPropertyFlag(
                 project,
-                "vaadin.${InitParameters.COMMERCIAL_WITH_BANNER}"
+                "vaadin.${BuildTimeProperties.COMMERCIAL_WITH_BANNER}"
             )
 
     public val toolsSettings: Provider<FrontendToolsSettings> = npmFolder.map {
@@ -756,6 +803,7 @@ public class PluginEffectiveConfiguration(
             "bunEnable=${bunEnable.get()}, " +
             "ciBuild=${ciBuild.get()}, " +
             "forceProductionBuild=${forceProductionBuild.get()}, " +
+            "contentSecurityPolicy=${contentSecurityPolicy.get()}, " +
             "useGlobalPnpm=${useGlobalPnpm.get()}, " +
             "requireHomeNodeExec=${requireHomeNodeExec.get()}, " +
             "eagerServerLoad=${eagerServerLoad.get()}, " +
@@ -780,7 +828,8 @@ public class PluginEffectiveConfiguration(
             "reactEnable=${reactEnable.get()}," +
             "cleanFrontendFiles=${cleanFrontendFiles.get()}," +
             "frontendExtraFileExtensions=${frontendExtraFileExtensions.get()}," +
-            "npmExcludeWebComponents=${npmExcludeWebComponents.get()}" +
+            "npmExcludeWebComponents=${npmExcludeWebComponents.get()}," +
+            "npmAllowExoticVersions=${npmAllowExoticVersions.get()}," +
             "commercialWithBanner=${commercialWithBanner.get()}" +
             ")"
 

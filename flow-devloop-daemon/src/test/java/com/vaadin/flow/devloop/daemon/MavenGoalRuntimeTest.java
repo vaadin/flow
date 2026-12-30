@@ -302,7 +302,7 @@ class MavenGoalRuntimeTest {
 
         List<String> passed = MavenGoalRuntime.withCommasInArgFile(List.of(
                 "-javaagent:/ha.jar",
-                "-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty,JacksonPlugin",
+                "-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty",
                 "-XX:+AllowEnhancedClassRedefinition"), file);
 
         assertEquals(
@@ -310,7 +310,7 @@ class MavenGoalRuntimeTest {
                         "-XX:+AllowEnhancedClassRedefinition", "@" + file),
                 passed);
         assertEquals(
-                "\"-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty,JacksonPlugin\"\n",
+                "\"-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty\"\n",
                 Files.readString(file));
     }
 
@@ -445,8 +445,29 @@ class MavenGoalRuntimeTest {
                         .startsWith(launch.appJvm().home().resolve("bin")
                                 + File.pathSeparator),
                 invocation.environment().get("PATH"));
+        // Payara Server's plugin reads JDK_HOME before JAVA_HOME, so an
+        // inherited one must not pick another JDK.
+        assertEquals(launch.appJvm().home().toString(),
+                invocation.environment().get("JDK_HOME"));
         assertFalse(Files.exists(launch.reactor().app().classesDir()
                 .resolve("hotswap-agent.properties")));
+    }
+
+    /**
+     * An embedded server adds only the java.net open to the jdk.internal.loader
+     * one every launch has: the two together let HotswapAgent honour
+     * extraClasspath, and without java.net that fails in silence.
+     */
+    @Test
+    void embeddedServer_addsOnlyTheJavaNetOpen() throws IOException {
+        MavenGoalRuntime runtime = runtimeOf(
+                launchOf(module("jetty-app", JETTY)));
+
+        assertEquals(
+                List.of("-DexcludedClassLoaderPatterns="
+                        + "com.vaadin.flow.plugin.maven.Reflector.*",
+                        "--add-opens", "java.base/java.net=ALL-UNNAMED"),
+                runtime.extraJvmFlags());
     }
 
     /**

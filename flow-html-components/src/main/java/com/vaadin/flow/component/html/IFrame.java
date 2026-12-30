@@ -15,7 +15,6 @@
  */
 package com.vaadin.flow.component.html;
 
-import java.io.Serializable;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -29,10 +28,12 @@ import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.internal.UrlUtil;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.server.AbstractStreamResource;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.StreamResource;
-import com.vaadin.flow.server.streams.AbstractDownloadHandler;
+import com.vaadin.flow.server.StreamResourceRegistry;
+import com.vaadin.flow.server.streams.DownloadDisposition;
 import com.vaadin.flow.server.streams.DownloadHandler;
 
 /**
@@ -206,10 +207,12 @@ public class IFrame extends HtmlComponent implements HasAriaLabel {
      * Creates a new iframe with download handler callback that provides a
      * resource from server.
      *
-     * Sets the <code>Content-Disposition</code> header to <code>inline</code>
-     * for pre-defined download handlers, created by factory methods in
-     * {@link DownloadHandler}, as well as for other
-     * {@link AbstractDownloadHandler} implementations.
+     * The content is served inline, so that the browser shows it: a file name
+     * the handler gives with
+     * {@link com.vaadin.flow.server.streams.DownloadEvent#fileName(String)}, as
+     * the built-in handlers do, is sent with a
+     * <code>Content-Disposition: inline</code> header. A handler that asks for
+     * <code>attachment</code> itself keeps that choice.
      *
      * @param downloadHandler
      *            the download handler callback that provides a resource from
@@ -286,10 +289,12 @@ public class IFrame extends HtmlComponent implements HasAriaLabel {
      * Sets the source of the iframe with a source URL with the URL of the given
      * {@link DownloadHandler} callback.
      *
-     * Sets the <code>Content-Disposition</code> header to <code>inline</code>
-     * for pre-defined download handlers, created by factory methods in
-     * {@link DownloadHandler}, as well as for other
-     * {@link AbstractDownloadHandler} implementations.
+     * The content is served inline, so that the browser shows it: a file name
+     * the handler gives with
+     * {@link com.vaadin.flow.server.streams.DownloadEvent#fileName(String)}, as
+     * the built-in handlers do, is sent with a
+     * <code>Content-Disposition: inline</code> header. A handler that asks for
+     * <code>attachment</code> itself keeps that choice.
      *
      * The handler is wrapped with {@link DownloadHandler#allowDisabled()} so
      * that the iframe content is still served when the component, or one of its
@@ -305,12 +310,10 @@ public class IFrame extends HtmlComponent implements HasAriaLabel {
      */
     public void setSrc(DownloadHandler downloadHandler) {
         UrlUtil.cancelUrlValidation(this, SRC);
-        if (downloadHandler instanceof AbstractDownloadHandler<?> handler) {
-            // change disposition to inline in pre-defined handlers,
-            // where it is 'attachment' by default
-            handler.inline();
-        }
-        getElement().setAttribute(SRC, downloadHandler.allowDisabled());
+        getElement().setAttribute(SRC,
+                new StreamResourceRegistry.ElementStreamResource(
+                        downloadHandler.allowDisabled(), getElement(),
+                        DownloadDisposition.INLINE));
     }
 
     /**
@@ -323,10 +326,22 @@ public class IFrame extends HtmlComponent implements HasAriaLabel {
     }
 
     /**
-     * Sets the srcdoc of the iframe.
+     * Sets the srcdoc of the iframe, i.e. the inline HTML document to show
+     * instead of loading {@link #setSrc(String) src}.
+     * <p>
+     * Note that it is the developer's responsibility to sanitize and remove any
+     * dangerous parts of the HTML before sending it to the user through this
+     * method. Without a sandbox, the document runs with the same origin as the
+     * application, so its scripts can read the application page and act in the
+     * user's session. Passing raw input data to the user will possibly lead to
+     * cross-site scripting attacks. For content that is not fully trusted, also
+     * restrict the document with {@link #setSandbox(SandboxType...)}. Do not
+     * combine {@link SandboxType#ALLOW_SCRIPTS} with
+     * {@link SandboxType#ALLOW_SAME_ORIGIN}: together they let the document
+     * remove its own sandbox.
      *
      * @param srcdoc
-     *            srcdoc URL.
+     *            the HTML content of the document to show in the iframe
      */
     public void setSrcdoc(String srcdoc) {
         set(srcdocDescriptor, srcdoc);
@@ -436,11 +451,9 @@ public class IFrame extends HtmlComponent implements HasAriaLabel {
      * @return the current {@link SandboxType}s.
      */
     public Optional<SandboxType[]> getSandbox() {
-        return get(sandboxDescriptor)
-                .map(value -> Stream.of(value.split(" "))
-                        .map(SandboxType::fromAttributeValue)
-                        .filter(Optional::isPresent).map(Optional::get)
-                        .collect(Collectors.toList()))
+        return get(sandboxDescriptor).map(value -> Stream.of(value.split(" "))
+                .map(SandboxType::fromAttributeValue)
+                .filter(Optional::isPresent).map(Optional::get).toList())
                 .map(collection -> collection
                         .toArray(new SandboxType[collection.size()]));
     }
@@ -461,7 +474,7 @@ public class IFrame extends HtmlComponent implements HasAriaLabel {
      * @since 25.4
      */
     @JsDefinition
-    public interface ReloadJs extends Serializable {
+    public interface ReloadJs extends JsInvokers {
 
         /**
          * Reloads the frame by assigning its address to itself, which is what

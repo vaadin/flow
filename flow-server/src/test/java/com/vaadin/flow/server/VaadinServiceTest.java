@@ -19,6 +19,7 @@ import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpSessionBindingEvent;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -36,13 +37,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 import kotlin.KotlinVersion;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 import com.vaadin.flow.component.Component;
@@ -56,6 +62,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.i18n.DefaultI18NProvider;
 import com.vaadin.flow.i18n.I18NProvider;
+import com.vaadin.flow.i18n.TranslationFileRequestHandler;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.UsageStatistics;
 import com.vaadin.flow.internal.menu.MenuRegistry;
@@ -73,6 +80,7 @@ import com.vaadin.flow.server.menu.AvailableViewInfo;
 import com.vaadin.flow.server.startup.ApplicationRouteRegistry;
 import com.vaadin.flow.theme.Theme;
 import com.vaadin.tests.util.MockDeploymentConfiguration;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -208,6 +216,53 @@ class VaadinServiceTest {
     }
 
     @Test
+    void applySessionLockCheckStrategy_productionMode_usesConfiguredStrategy() {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setProductionMode(true);
+        configuration.setLockCheckStrategy(SessionLockCheckStrategy.LOG);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration);
+        ReentrantLock lock = new ReentrantLock();
+        VaadinSessionTest.VaadinSessionWithMockLogger session = new VaadinSessionTest.VaadinSessionWithMockLogger(
+                service) {
+            @Override
+            public Lock getLockInstance() {
+                return lock;
+            }
+        };
+
+        service.applySessionLockCheckStrategy(session);
+
+        session.checkHasLock();
+        assertThat(session.mockLogger.getLogs(), containsString(
+                "Cannot access state in VaadinSession or UI without locking the session."));
+    }
+
+    @Test
+    void findVaadinSession_newSessionInDevelopmentMode_unlockedAccessThrows()
+            throws SessionExpiredException {
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setLockCheckStrategy(SessionLockCheckStrategy.LOG);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration);
+        Map<String, Object> attributes = new HashMap<>();
+        WrappedSession wrappedSession = mock(WrappedSession.class);
+        when(wrappedSession.getAttribute(anyString()))
+                .thenAnswer(i -> attributes.get(i.getArgument(0)));
+        doAnswer(i -> attributes.put(i.getArgument(0), i.getArgument(1)))
+                .when(wrappedSession).setAttribute(anyString(), any());
+        VaadinRequest request = mock(VaadinRequest.class);
+        when(request.getWrappedSession()).thenReturn(wrappedSession);
+        when(request.getWrappedSession(true)).thenReturn(wrappedSession);
+        when(request.getWrappedSession(false)).thenReturn(wrappedSession);
+
+        VaadinSession session = service.findVaadinSession(request);
+
+        assertFalse(session.hasLock());
+        assertThrows(IllegalStateException.class, session::checkHasLock);
+    }
+
+    @Test
     void requestEnd_serviceFailure_threadLocalsCleared() {
         MockVaadinServletService service = new MockVaadinServletService() {
             @Override
@@ -239,6 +294,33 @@ class VaadinServiceTest {
         } finally {
             CurrentInstance.clearAll();
         }
+    }
+
+    @Test
+    void init_sessionlessHandlerAddedByInitListener_runsBeforeBuiltInOnes() {
+        SessionlessRequestHandler builtIn1 = mock(
+                SessionlessRequestHandler.class);
+        SessionlessRequestHandler builtIn2 = mock(
+                SessionlessRequestHandler.class);
+        SessionlessRequestHandler added = mock(SessionlessRequestHandler.class);
+        MockVaadinServletService service = new MockVaadinServletService() {
+            @Override
+            protected List<SessionlessRequestHandler> createSessionlessRequestHandlers() {
+                // An immutable list must not break adding handlers
+                return List.of(builtIn1, builtIn2);
+            }
+        };
+
+        service.init(new MockInstantiator(event -> {
+            assertThrows(NullPointerException.class,
+                    () -> event.addSessionlessRequestHandler(null));
+            event.addSessionlessRequestHandler(added);
+        }));
+
+        assertEquals(List.of(added, builtIn2, builtIn1),
+                StreamSupport.stream(
+                        service.getSessionlessRequestHandlers().spliterator(),
+                        false).toList());
     }
 
     @Test
@@ -333,6 +415,49 @@ class VaadinServiceTest {
                 "@Theme on the app shell should be reported");
     }
 
+    @ParameterizedTest
+    @CsvSource({ "OFF, flow/csp-off", "WARN, flow/csp-warn",
+            "STRICT, flow/csp-strict" })
+    void contentSecurityPolicyMode_modeReported(ContentSecurityPolicyMode mode,
+            String expectedKey) {
+        UsageStatistics.resetEntries();
+        MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
+        configuration.setContentSecurityPolicyMode(mode);
+        MockVaadinServletService service = new MockVaadinServletService(
+                configuration, false);
+
+        service.init(new MockInstantiator());
+
+        assertEquals(List.of(expectedKey),
+                getUsageStatisticsNames().stream()
+                        .filter(name -> name.startsWith("flow/csp-")).toList(),
+                "Only the configured CSP mode should be reported");
+    }
+
+    @Test
+    void classPath_classPathReported() {
+        UsageStatistics.resetEntries();
+        MockVaadinServletService service = new MockVaadinServletService();
+
+        service.init(new MockInstantiator());
+
+        assertTrue(getUsageStatisticsNames().contains("flow/class-path"));
+        assertFalse(getUsageStatisticsNames().contains("flow/module-path"));
+    }
+
+    @Test
+    void namedModule_modulePathReported() {
+        UsageStatistics.resetEntries();
+        assertFalse(getUsageStatisticsNames().contains("flow/module-path"));
+
+        // java.base stands in for Flow loaded as a named module
+        UsageStatisticsCollector
+                .addModulePathUsageStatistics(Object.class.getModule());
+
+        assertTrue(getUsageStatisticsNames().contains("flow/module-path"));
+        assertFalse(getUsageStatisticsNames().contains("flow/class-path"));
+    }
+
     @Test
     void productionMode_noUsageStatisticsCollected() {
         UsageStatistics.resetEntries();
@@ -343,6 +468,8 @@ class VaadinServiceTest {
 
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
         configuration.setProductionMode(true);
+        configuration
+                .setContentSecurityPolicyMode(ContentSecurityPolicyMode.STRICT);
         configuration.setApplicationOrSystemProperty(
                 InitParameters.SERVLET_PARAMETER_ENABLE_PNPM, "true");
         VaadinServiceInitListener initListener = event -> {
@@ -855,7 +982,7 @@ class VaadinServiceTest {
     }
 
     @Test
-    void createRequestHandlers_pwaHandlerIsInList_webComponentHandlersAreInList()
+    void createRequestHandlers_webComponentHandlersAreInList_pwaHandlerIsSessionless()
             throws ServiceException {
         TestVaadinService service = mock(TestVaadinService.class);
         I18NProvider i18NProvider = mock(DefaultI18NProvider.class);
@@ -863,13 +990,19 @@ class VaadinServiceTest {
         when(instantiator.getI18NProvider()).thenReturn(i18NProvider);
         when(service.getInstantiator()).thenReturn(instantiator);
         doCallRealMethod().when(service).createRequestHandlers();
+        doCallRealMethod().when(service).createSessionlessRequestHandlers();
 
         List<RequestHandler> handlers = service.createRequestHandlers();
         Set<?> set = handlers.stream().map(Object::getClass)
                 .collect(Collectors.toSet());
-        assertTrue(set.contains(PwaHandler.class));
-        assertTrue(set.contains(WebComponentProvider.class));
         assertTrue(set.contains(WebComponentBootstrapHandler.class));
+        assertFalse(set.contains(PwaHandler.class));
+        Set<?> sessionless = service.createSessionlessRequestHandlers().stream()
+                .map(Object::getClass).collect(Collectors.toSet());
+        assertEquals(
+                Set.of(WebComponentProvider.class,
+                        TranslationFileRequestHandler.class, PwaHandler.class),
+                sessionless);
     }
 
     @Test
@@ -1111,6 +1244,28 @@ class VaadinServiceTest {
                 "A failing action should not prevent the service from being initialized");
         assertEquals(1, runs.get(),
                 "A failing action should not prevent other actions from running");
+    }
+
+    @Test
+    void whenInitialized_executorThrowsUndeclaredCheckedException_actionStillRuns()
+            throws InterruptedException {
+        // Application code can throw a checked exception it does not declare
+        AtomicBoolean executorUsed = new AtomicBoolean();
+        Executor executor = command -> {
+            executorUsed.set(true);
+            throw TestUtil.sneakyThrow(new IOException("executor failed"));
+        };
+        VaadinServiceInitListener initListener = event -> event
+                .setExecutor(executor);
+        MockVaadinServletService service = new MockVaadinServletService(false);
+
+        CountDownLatch done = new CountDownLatch(1);
+        service.whenInitialized(serviceReady -> done.countDown());
+        service.init(new MockInstantiator(initListener));
+
+        awaitAction(done);
+        assertTrue(executorUsed.get(),
+                "The action should have been handed to the executor first");
     }
 
     @Test

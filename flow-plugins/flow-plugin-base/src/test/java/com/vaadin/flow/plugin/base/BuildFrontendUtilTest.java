@@ -31,6 +31,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -42,6 +43,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Answers;
 import org.mockito.InOrder;
 import org.mockito.MockedConstruction;
@@ -55,13 +59,17 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.PwaConfiguration;
 import com.vaadin.flow.server.frontend.EndpointGeneratorTaskFactory;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
 import com.vaadin.flow.server.frontend.FrontendBuildUtils;
 import com.vaadin.flow.server.frontend.FrontendTools;
+import com.vaadin.flow.server.frontend.NodeTasks;
+import com.vaadin.flow.server.frontend.Options;
 import com.vaadin.flow.server.frontend.TaskGenerateEndpoint;
 import com.vaadin.flow.server.frontend.TaskGenerateOpenAPI;
 import com.vaadin.flow.server.frontend.TaskRunNpmInstall;
@@ -120,6 +128,8 @@ class BuildFrontendUtilTest {
                 .thenReturn(new File(baseDir, "src/main/frontend/generated"));
         when(adapter.projectBaseDirectory()).thenReturn(tmpDir);
         when(adapter.applicationIdentifier()).thenReturn("TEST_APP_ID");
+        when(adapter.contentSecurityPolicy())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
         when(adapter.optimizeBundle()).thenReturn(true);
         ClassFinder classFinder = new ClassFinder.DefaultClassFinder(
                 getClass().getClassLoader());
@@ -269,6 +279,32 @@ class BuildFrontendUtilTest {
     }
 
     @Test
+    void propagateBuildInfo_contentSecurityPolicyNotWritten() throws Exception {
+        when(adapter.contentSecurityPolicy())
+                .thenReturn(ContentSecurityPolicyMode.STRICT);
+        File tokenFile = prepareAndAssertTokenFile();
+
+        assertFalse(JacksonUtils.readTree(Files.readString(tokenFile.toPath()))
+                .has(BuildTimeProperties.CONTENT_SECURITY_POLICY));
+    }
+
+    @Test
+    void propagateBuildInfo_npmAllowExoticVersions_writtenOnlyWhenEnabled()
+            throws Exception {
+        File tokenFile = prepareAndAssertTokenFile();
+        assertFalse(JacksonUtils.readTree(Files.readString(tokenFile.toPath()))
+                .has(InitParameters.NPM_ALLOW_EXOTIC_VERSIONS));
+
+        when(adapter.isNpmAllowExoticVersions()).thenReturn(true);
+        BuildFrontendUtil.propagateBuildInfo(adapter);
+
+        JsonNode buildInfo = JacksonUtils
+                .readTree(Files.readString(tokenFile.toPath()));
+        assertTrue(buildInfo.get(InitParameters.NPM_ALLOW_EXOTIC_VERSIONS)
+                .booleanValue());
+    }
+
+    @Test
     void prepareFrontend_shouldCleanUnusedGeneratedFiles() throws Exception {
         fillAdapter();
         File frontendGeneratedFolder = new File(
@@ -323,6 +359,7 @@ class BuildFrontendUtilTest {
         when(adapter.isPrepareFrontendCacheDisabled()).thenReturn(true);
         when(adapter.isFrontendHotdeploy()).thenReturn(true);
         when(adapter.isNpmExcludeWebComponents()).thenReturn(true);
+        when(adapter.isNpmAllowExoticVersions()).thenReturn(true);
         when(adapter.frontendExtraFileExtensions()).thenReturn(List.of("svg"));
 
         File tokenFile = prepareAndAssertTokenFile();
@@ -339,7 +376,8 @@ class BuildFrontendUtilTest {
                 Set.of(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE,
                         InitParameters.SERVLET_PARAMETER_INITIAL_UIDL,
                         InitParameters.REACT_ENABLE,
-                        InitParameters.APPLICATION_IDENTIFIER),
+                        InitParameters.APPLICATION_IDENTIFIER,
+                        BuildTimeProperties.CONTENT_SECURITY_POLICY),
                 new HashSet<>(JacksonUtils.getKeys(buildInfoJsonProd)),
                 "Unexpected entries in the production token file");
     }
@@ -357,6 +395,60 @@ class BuildFrontendUtilTest {
                 buildInfoJsonProd.get(InitParameters.APPLICATION_IDENTIFIER)
                         .asString(),
                 "Wrong application identifier in token file");
+    }
+
+    @ParameterizedTest
+    @EnumSource(ContentSecurityPolicyMode.class)
+    void updateBuildFile_tokenExisting_contentSecurityPolicyAdded(
+            ContentSecurityPolicyMode mode) throws Exception {
+        when(adapter.contentSecurityPolicy()).thenReturn(mode);
+        File tokenFile = prepareAndAssertTokenFile();
+
+        BuildFrontendUtil.updateBuildFile(adapter, false, false);
+        JsonNode buildInfoJsonProd = JacksonUtils
+                .readTree(Files.readString(tokenFile.toPath()));
+        assertEquals(mode.name().toLowerCase(Locale.ENGLISH), buildInfoJsonProd
+                .get(BuildTimeProperties.CONTENT_SECURITY_POLICY).asString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "OFF, true", "WARN, false", "STRICT, false" })
+    void runNodeUpdater_contentSecurityPolicy_unbundledJsDefinitionsAllowedOnlyWhenOff(
+            ContentSecurityPolicyMode mode, boolean allowed) throws Exception {
+        setupPluginAdapterDefaults();
+        when(adapter.contentSecurityPolicy()).thenReturn(mode);
+        FrontendDependenciesScanner frontendDependencies = mock(
+                FrontendDependenciesScanner.class);
+        List<Options> captured = new ArrayList<>();
+        try (MockedConstruction<NodeTasks> ignored = mockConstruction(
+                NodeTasks.class, (nodeTasks, context) -> captured
+                        .add((Options) context.arguments().get(0)))) {
+            BuildFrontendUtil.runNodeUpdater(adapter, frontendDependencies);
+        }
+
+        assertEquals(allowed,
+                captured.get(0).isUnbundledJsDefinitionsAllowed());
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = { "null, OFF", "' ', OFF",
+            "Strict, STRICT", "warn, WARN" })
+    void parseContentSecurityPolicy_caseInsensitiveWithDefault(String value,
+            ContentSecurityPolicyMode expected) {
+        assertEquals(expected,
+                BuildFrontendUtil.parseContentSecurityPolicy(value));
+    }
+
+    @Test
+    void parseContentSecurityPolicy_unknownValue_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> BuildFrontendUtil.parseContentSecurityPolicy("stirct"));
+        assertTrue(exception.getMessage().contains("'stirct'"),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains(
+                "The permitted values are 'off', 'warn', 'strict' (case-insensitive)."),
+                exception.getMessage());
     }
 
     @Test
@@ -606,8 +698,8 @@ class BuildFrontendUtilTest {
                     "Exception should list all commercial products but "
                             + product + " is missing"));
             assertTrue(
-                    exception.getMessage()
-                            .contains(InitParameters.COMMERCIAL_WITH_BANNER),
+                    exception.getMessage().contains(
+                            BuildTimeProperties.COMMERCIAL_WITH_BANNER),
                     "Expected exception message to suggest usage of commercial banner build");
             assertFalse(adapter.frontendOutputDirectory().exists(),
                     "Expected output directory to be deleted but was not");
@@ -691,7 +783,9 @@ class BuildFrontendUtilTest {
             assertTrue(message.contains("provided"),
                     "Expected message to mention provided scope for add-on authors but was: "
                             + message);
-            assertTrue(message.contains(InitParameters.COMMERCIAL_WITH_BANNER),
+            assertTrue(
+                    message.contains(
+                            BuildTimeProperties.COMMERCIAL_WITH_BANNER),
                     "Expected message to still suggest the commercial banner build but was: "
                             + message);
             assertFalse(adapter.frontendOutputDirectory().exists(),
@@ -893,21 +987,11 @@ class BuildFrontendUtilTest {
     @Test
     @DisabledOnOs(OS.WINDOWS)
     void runVite_nonZeroExit_doesNotLeakEnvironment() throws Exception {
-        File fakeNode = new File(baseDir, "fake-node.sh");
-        Files.writeString(fakeNode.toPath(), """
+        FrontendTools frontendTools = mockFrontendToolsWithFakeNode("""
                 #!/bin/sh
                 echo TEST_OUTPUT_LINE
                 exit 7
                 """);
-        assertTrue(fakeNode.setExecutable(true));
-
-        File viteJs = new File(baseDir, "node_modules/vite/bin/vite.js");
-
-        FrontendTools frontendTools = mock(FrontendTools.class);
-        when(frontendTools.getNodeExecutable())
-                .thenReturn(fakeNode.getAbsolutePath());
-        when(frontendTools.getNpmPackageExecutable("vite", "vite", baseDir))
-                .thenReturn(viteJs.toPath());
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> BuildFrontendUtil.runVite(adapter, frontendTools));
@@ -923,6 +1007,51 @@ class BuildFrontendUtilTest {
                 () -> "leaked env marker in: " + message);
         // No zt-exec exception should be chained as cause.
         assertEquals(null, ex.getCause());
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void runVite_removesBundleFilesOfPreviousBuild() throws Exception {
+        Path webapp = adapter.frontendOutputDirectory().toPath();
+        Path newChunk = webapp.resolve("VAADIN/build/indexhtml-NEW.js");
+        // The fake Vite build writes a chunk, which must survive the cleanup
+        FrontendTools frontendTools = mockFrontendToolsWithFakeNode("""
+                #!/bin/sh
+                mkdir -p "%1$s"
+                echo new > "%2$s"
+                """.formatted(newChunk.getParent(), newChunk));
+
+        Path staleChunk = webapp.resolve("VAADIN/build/indexhtml-OLD.js");
+        Path themeResource = webapp
+                .resolve("VAADIN/static/themes/my-theme/styles.css");
+        Files.createDirectories(staleChunk.getParent());
+        Files.writeString(staleChunk, "old");
+        Files.createDirectories(themeResource.getParent());
+        Files.writeString(themeResource, "theme");
+
+        BuildFrontendUtil.runVite(adapter, frontendTools);
+
+        assertFalse(Files.exists(staleChunk),
+                "Chunk of the previous build should be removed");
+        assertTrue(Files.exists(newChunk),
+                "Chunk written by the build should be kept");
+        assertTrue(Files.exists(themeResource),
+                "Resources outside VAADIN/build should be kept");
+    }
+
+    private FrontendTools mockFrontendToolsWithFakeNode(String script)
+            throws Exception {
+        File fakeNode = new File(baseDir, "fake-node.sh");
+        Files.writeString(fakeNode.toPath(), script);
+        assertTrue(fakeNode.setExecutable(true));
+
+        FrontendTools frontendTools = mock(FrontendTools.class);
+        when(frontendTools.getNodeExecutable())
+                .thenReturn(fakeNode.getAbsolutePath());
+        when(frontendTools.getNpmPackageExecutable("vite", "vite", baseDir))
+                .thenReturn(new File(baseDir, "node_modules/vite/bin/vite.js")
+                        .toPath());
+        return frontendTools;
     }
 
     private static String statsJsonWithCommercialComponents() {

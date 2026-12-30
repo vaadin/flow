@@ -25,7 +25,7 @@ import jakarta.inject.Singleton;
 import java.util.List;
 import java.util.Set;
 
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 import org.jboss.shrinkwrap.api.asset.EmptyAsset;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -40,8 +40,9 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 public class VaadinServiceEnabledBeanUnremovableTest {
 
     @RegisterExtension
-    static QuarkusUnitTest unitTest = new QuarkusUnitTest().withApplicationRoot(
-            (jar) -> jar.addClasses(TestConfig.class, CustomI18NProvider.class)
+    static QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
+            .withApplicationRoot((jar) -> jar
+                    .addClasses(TestConfig.class, CustomI18NProvider.class)
                     .add(EmptyAsset.INSTANCE, "META-INF/beans.xml"));
 
     @Inject

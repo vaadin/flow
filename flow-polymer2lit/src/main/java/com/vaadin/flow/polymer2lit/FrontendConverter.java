@@ -15,7 +15,6 @@
  */
 package com.vaadin.flow.polymer2lit;
 
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -24,8 +23,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
-
-import org.apache.commons.io.IOUtils;
 
 import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
@@ -102,7 +99,8 @@ public class FrontendConverter implements AutoCloseable {
     public boolean convertFile(Path filePath, boolean useLit1,
             boolean disableOptionalChaining) throws IOException,
             InterruptedException, CommandExecutionException {
-        if (!readFile(filePath).contains("PolymerElement")) {
+        if (!new String(Files.readAllBytes(filePath), StandardCharsets.UTF_8)
+                .contains("PolymerElement")) {
             return false;
         }
 
@@ -121,11 +119,5 @@ public class FrontendConverter implements AutoCloseable {
 
         FrontendUtils.executeCommand(command);
         return true;
-    }
-
-    private String readFile(Path filePath) throws IOException {
-        try (FileInputStream stream = new FileInputStream(filePath.toFile())) {
-            return IOUtils.toString(stream, StandardCharsets.UTF_8);
-        }
     }
 }

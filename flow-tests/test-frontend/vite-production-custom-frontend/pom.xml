@@ -5,7 +5,7 @@
   <parent>
     <groupId>com.vaadin</groupId>
     <artifactId>test-frontend</artifactId>
-    <version>25.4-SNAPSHOT</version>
+    <version>25.5-SNAPSHOT</version>
   </parent>
   <artifactId>vite-production-custom-frontend</artifactId>
   <packaging>war</packaging>
@@ -61,6 +61,8 @@
         <groupId>com.vaadin</groupId>
         <artifactId>flow-maven-plugin</artifactId>
         <configuration>
+          <!-- A symbolic link to src/main/frontend-custom, at a different
+               depth below the project folder than its target -->
           <frontendDirectory>${project.basedir}/frontend-custom</frontendDirectory>
         </configuration>
         <executions>
