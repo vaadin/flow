@@ -85,10 +85,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
@@ -493,6 +495,21 @@ class JsDefinitionProxyTest {
     @JsDefinitionImport(from = "./grid.js", namespace = "grid")
     interface ImportingSnippetsParentJs {
         @JsExpression("grid.refresh()")
+        JsFunction refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js")
+    interface SnippetsImportWithoutNamesJs extends JsSnippets {
+        @JsExpression("this.refresh()")
+        JsFunction refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", exports = "item")
+    interface ImportOfSnippetParameterNameJs extends JsSnippets {
+        @JsExpression("item.refresh()")
+        @JsFunctionParameterNames("item")
         JsFunction refresh();
     }
 
@@ -915,6 +932,52 @@ class JsDefinitionProxyTest {
                 exception.getMessage());
     }
 
+    @JsDefinition
+    @JsStringFallback
+    interface BundledFallbacksJs extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    interface BundledParent extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface InheritingFallbacksJs extends BundledParent {
+    }
+
+    @Test
+    void checkDefinition_stringFallbackInheritingRequiresBundle_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(InheritingFallbacksJs.class));
+
+        assertEquals(InheritingFallbacksJs.class.getName()
+                + " is annotated with @JsStringFallback, which does not apply"
+                + " to a method that requires the bundle, but has hide,"
+                + " declared by " + BundledParent.class.getName() + ", with"
+                + " @JsExpression(requiresBundle = true). Remove"
+                + " requiresBundle, or call the method through an interface"
+                + " without @JsStringFallback", exception.getMessage());
+    }
+
+    @Test
+    void checkDefinition_stringFallbackRequiringTheBundle_throws() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .checkDefinition(BundledFallbacksJs.class));
+
+        assertEquals(BundledFallbacksJs.class.getName()
+                + " is annotated with @JsStringFallback, which does not apply"
+                + " to a method that requires the bundle, but has hide with"
+                + " @JsExpression(requiresBundle = true). Remove"
+                + " requiresBundle, or call the method through an interface"
+                + " without @JsStringFallback", exception.getMessage());
+    }
+
     @Test
     void create_methodWithoutDeclaredJavaScript_throws() {
         IllegalArgumentException exception = assertThrows(
@@ -1069,6 +1132,31 @@ class JsDefinitionProxyTest {
                 events.isKey("Enter").getDeclaredCall());
         assertEquals(new JsCall(EventJs.class, "attribute", List.of("id")),
                 events.attribute("id").getDeclaredCall());
+    }
+
+    @Test
+    void findDeclaredCall_everySnippetOfAJsSnippetsMethod_answersItsCall() {
+        EventJs events = JsDefinitionProxy.createSnippets(EventJs.class);
+        LoggerJs loggers = JsDefinitionProxy.createSnippets(LoggerJs.class);
+        TemplateJs templates = JsDefinitionProxy
+                .createSnippets(TemplateJs.class);
+
+        assertEquals(new JsCall(LoggerJs.class, "createLogger", List.of("A")),
+                JsDefinitionProxy.findDeclaredCall(loggers.createLogger("A")));
+        assertEquals(new JsCall(EventJs.class, "isKey", List.of("Enter")),
+                JsDefinitionProxy.findDeclaredCall(events.isKey("Enter")));
+        assertEquals(new JsCall(EventJs.class, "attribute", List.of("id")),
+                JsDefinitionProxy.findDeclaredCall(events.attribute("id")));
+        assertEquals(new JsCall(TemplateJs.class, "label", List.of("Name")),
+                JsDefinitionProxy.findDeclaredCall(templates.label("Name")));
+    }
+
+    @Test
+    void findDeclaredCall_snippetNotDeclared_answersNull() {
+        assertNull(
+                JsDefinitionProxy.findDeclaredCall(JsFunction.of("return 1;")));
+        assertNull(JsDefinitionProxy.findDeclaredCall(new JsSnippet() {
+        }));
     }
 
     @Test
@@ -1327,8 +1415,8 @@ class JsDefinitionProxyTest {
             MockedStatic<BundleUtils> bundleUtils, Class<?> definition) {
         ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
                 .forClass(Supplier.class);
-        bundleUtils.verify(() -> BundleUtils
-                .checkJsFunctionsBundled(eq(definition), ids.capture()));
+        bundleUtils.verify(() -> BundleUtils.verifyJsFunctionsBundled(
+                eq(definition), ids.capture(), anyBoolean()));
         return Set.copyOf(ids.getValue().get());
     }
 
@@ -1349,40 +1437,65 @@ class JsDefinitionProxyTest {
         void log();
     }
 
+    @JsDefinition
+    interface BuildConstantJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+
+        @JsExpression("this.hidden = false")
+        void show();
+    }
+
+    @JsDefinition
+    interface ExtendingBuildConstantJs extends BuildConstantJs {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
     static Stream<Arguments> sentAsExpression() {
         return Stream.of(
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
+                        ContentSecurityPolicyMode.OFF, false, true),
+                // A snippet is sent as the function the bundle would have
+                Arguments.of(LoggerJs.class, "createLogger",
                         ContentSecurityPolicyMode.OFF, false, true),
                 // The browser may not compile the string
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.WARN, false, false),
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.STRICT, false, false),
-                // Development mode builds what the application declares
-                Arguments.of(GreeterJs.class, "showGreeting", false,
-                        ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(GreeterJs.class, "showGreeting", true,
+                Arguments.of(GreeterJs.class, "showGreeting",
                         ContentSecurityPolicyMode.OFF, true, false),
                 // Only the generated function gets the imports or the context
-                Arguments.of(ImportingJs.class, "init", true,
+                Arguments.of(ImportingJs.class, "init",
                         ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(ImportingChildJs.class, "refresh", true,
+                Arguments.of(ImportingChildJs.class, "refresh",
                         ContentSecurityPolicyMode.OFF, false, false),
-                Arguments.of(ContextJs.class, "log", true,
+                Arguments.of(ImportingSnippetsJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ContextJs.class, "log",
                         ContentSecurityPolicyMode.OFF, false, false),
                 // Calls what only the bundle imports
-                Arguments.of(ModuleChildJs.class, "refresh", true,
+                Arguments.of(ModuleChildJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                // Declared to need what the build does with it, which applies
+                // to the other methods and to an extending definition too
+                Arguments.of(BuildConstantJs.class, "hide",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(BuildConstantJs.class, "show",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(ExtendingBuildConstantJs.class, "focus",
                         ContentSecurityPolicyMode.OFF, false, false));
     }
 
     @ParameterizedTest
     @MethodSource("sentAsExpression")
     void isSentAsExpression_onlyUnbundledCallThatCanRunAsString(
-            Class<?> definition, String methodName, boolean productionMode,
+            Class<?> definition, String methodName,
             ContentSecurityPolicyMode mode, boolean bundled, boolean expected) {
         DeploymentConfiguration configuration = mock(
                 DeploymentConfiguration.class);
-        when(configuration.isProductionMode()).thenReturn(productionMode);
         when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
         int parameterCount = Stream.of(definition.getMethods())
                 .filter(method -> method.getName().equals(methodName))
@@ -1391,13 +1504,34 @@ class JsDefinitionProxyTest {
                 Collections.nCopies(parameterCount, "value"));
         try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
                 BundleUtils.class, CALLS_REAL_METHODS)) {
-            bundleUtils.when(
-                    () -> BundleUtils.lacksJsFunction(call.getFunctionId()))
+            bundleUtils
+                    .when(() -> BundleUtils.lacksJsFunction(
+                            call.getFunctionId(), configuration))
                     .thenReturn(!bundled);
 
             assertEquals(expected,
                     JsDefinitionProxy.isSentAsExpression(call, configuration));
         }
+    }
+
+    @Test
+    void renderSnippetSource_variadicSnippet_rendersTheFunctionOfTheBundle() {
+        JsCall snippet = new JsCall(VariadicSnippetsJs.class, "join",
+                List.of("-", new Object[] { "a", "b" }));
+
+        assertEquals("""
+                function ($0, ...$1) {
+                  return function (value) {
+                return [$0, ...$1, value].join('');
+                  };
+                }""", JsDefinitionProxy.renderSnippetSource(snippet));
+    }
+
+    @JsDefinition
+    interface VariadicSnippetsJs extends JsSnippets {
+        @JsExpression("return [$0, ...$1, value].join('');")
+        @JsFunctionParameterNames("value")
+        JsFunction join(String separator, String... parts);
     }
 
     @Test
@@ -1416,11 +1550,17 @@ class JsDefinitionProxyTest {
                     JsDefinitionProxy.Role.ELEMENT, call -> null);
             JsDefinitionProxy.create(ImportingJs.class,
                     JsDefinitionProxy.Role.ELEMENT, call -> null);
+            JsSnippets.of(LoggerJs.class);
 
-            // A missing function of the first is sent as its JavaScript, so
-            // only the second is reported when the bundle lacks it
+            // A missing function of the first and the last is sent as its
+            // JavaScript, so only the second is reported when the bundle
+            // lacks it
             bundleUtils.verify(() -> BundleUtils
                     .checkJsFunctionsBundled(eq(GreeterJs.class), any()),
+                    never());
+            bundleUtils.verify(
+                    () -> BundleUtils
+                            .checkJsFunctionsBundled(eq(LoggerJs.class), any()),
                     never());
             bundleUtils.verify(() -> BundleUtils
                     .checkJsFunctionsBundled(eq(ImportingJs.class), any()));
@@ -1508,6 +1648,10 @@ class JsDefinitionProxyTest {
                 Arguments.of("call argument", function.getDeclaredCall(),
                         (Runnable) () -> new Element("div").executeJs("$0",
                                 function)),
+                Arguments.of("context function", function.getDeclaredCall(),
+                        (Runnable) () -> new Element("div")
+                                .executeJs(GreeterJs.class, function)
+                                .showGreeting("Hello")),
                 Arguments.of("in a list",
                         JsDefinitionProxy.findDeclaredCall(snippet),
                         (Runnable) () -> new Element("div").executeJs("$0",
@@ -1618,6 +1762,10 @@ class JsDefinitionProxyTest {
                 JsDefinitionProxy.checkDefinition(ImportingChildJs.class));
         assertEquals(JsDefinitionProxy.Kind.MODULE_CALLS,
                 JsDefinitionProxy.checkDefinition(ModuleChildJs.class));
+        assertEquals(JsDefinitionProxy.Kind.SNIPPETS,
+                JsDefinitionProxy.checkDefinition(ImportingSnippetsJs.class));
+        assertEquals(JsDefinitionProxy.Kind.SNIPPETS, JsDefinitionProxy
+                .checkDefinition(InheritingImportSnippetsJs.class));
     }
 
     static Stream<Arguments> refusedImports() {
@@ -1639,9 +1787,11 @@ class JsDefinitionProxyTest {
                         "'grid' more than once"),
                 Arguments.of(ImportOfNameFromTwoModulesJs.class,
                         "'refresh' more than once"),
-                Arguments.of(ImportingSnippetsJs.class, "JsInvokers"),
-                Arguments.of(InheritingImportSnippetsJs.class,
-                        ImportingSnippetsParentJs.class.getName()),
+                // Unlike for JsModuleInvokers, an import without names is
+                // not a module that a snippet runs on
+                Arguments.of(SnippetsImportWithoutNamesJs.class, "@JsModule"),
+                Arguments.of(ImportOfSnippetParameterNameJs.class,
+                        "called with item"),
                 Arguments.of(ImportingFallbacks.class, "@JsStringFallback"),
                 Arguments.of(ModuleWithoutThisJs.class, "imports no module"),
                 // Imports are not inherited, so the inherited method would

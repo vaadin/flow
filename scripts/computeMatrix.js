@@ -136,6 +136,7 @@ const moduleWeights = {
   'flow-tests/vaadin-spring-tests/test-spring-security-flow-routepathaccesschecker': { pos: 6, weight: 3 },
   'flow-tests/vaadin-spring-tests/test-spring-security-pwa': { pos: 6, weight: 3 },
   'flow-tests/vaadin-spring-tests/test-mvc-without-endpoints': { pos: 6, weight: 2 },
+  'flow-tests/vaadin-spring-tests/test-spring-security-mvc': { pos: 6, weight: 2 },
   'flow-tests/test-live-reload-multimodule': {pos:6},
   'flow-tests/test-live-reload-multimodule/ui': {pos:6},
   'flow-tests/test-live-reload-multimodule/library': {pos:6},

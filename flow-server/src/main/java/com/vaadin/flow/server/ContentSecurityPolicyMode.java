@@ -20,9 +20,11 @@ package com.vaadin.flow.server;
  * i.e. a nonce-based {@code script-src} policy without {@code 'unsafe-inline'}
  * and {@code 'unsafe-eval'}.
  * <p>
- * The mode is configured with the
- * {@link InitParameters#CONTENT_SECURITY_POLICY} configuration parameter and
- * read with
+ * The mode is set at build time with the {@code contentSecurityPolicy} setting
+ * of the Vaadin Maven or Gradle plugin, or the
+ * {@code vaadin.build.content-security-policy} property of a Quarkus build. It
+ * can be changed at runtime with
+ * {@link InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE}. It is read with
  * {@link com.vaadin.flow.function.DeploymentConfiguration#getContentSecurityPolicyMode()}.
  * <p>
  * The {@link #WARN} and {@link #STRICT} modes act on the APIs that send
@@ -46,32 +48,44 @@ public enum ContentSecurityPolicyMode {
      */
     OFF,
     /**
-     * The application runs unchanged, except for a JavaScript definition that
-     * the production bundle lacks, as described below. Every call that would
-     * not work under a strict Content Security Policy is logged as a warning,
-     * with a stack trace that leads from the API to its caller. When the stack
-     * reaches no application code, such as for JavaScript that Flow sends while
-     * it writes the response, the trace does not reach the code that set the
-     * JavaScript, and the warning says so. A warning is logged once per call
-     * site, or, when a component reports what the JavaScript belongs to, once
-     * per call site and reported part, such as a chart option.
+     * The application runs unchanged, except for JavaScript that the production
+     * bundle lacks, as described below. Every call that would not work under a
+     * strict Content Security Policy is logged as a warning, with a stack trace
+     * that leads from the API to its caller. When the stack reaches no
+     * application code, such as for JavaScript that Flow sends while it writes
+     * the response, the trace does not reach the code that set the JavaScript,
+     * and the warning says so. A warning is logged once per call site, or, when
+     * a component reports what the JavaScript belongs to, once per call site
+     * and reported part, such as a chart option.
      * <p>
      * In production mode, a {@link com.vaadin.flow.js.JsDefinition} interface
      * whose JavaScript the production bundle lacks causes an
      * {@link IllegalStateException}, as in the {@link #STRICT} mode. For
      * invokers, it is thrown when an implementation is got; for snippets, when
-     * a snippet is used. The message names the interface and says how to get it
-     * into the bundle. In the {@link #OFF} mode, some calls of such an
-     * interface are sent as strings instead, as described for
-     * {@link com.vaadin.flow.js.JsDefinition}.
+     * a snippet is used. Adding a listener for a
+     * {@link com.vaadin.flow.component.DomEvent} type whose filter or
+     * {@link com.vaadin.flow.component.EventData} values the production bundle
+     * lacks throws it too. The message names the interface or the event type
+     * and says how to get it into the bundle. In the {@link #OFF} mode, such
+     * JavaScript is sent as a string instead where it can be, as described for
+     * {@link com.vaadin.flow.js.JsDefinition} and
+     * {@link com.vaadin.flow.component.DomEvent#filter()}.
      * <p>
      * Vaadin also sends the policy of the {@link #STRICT} mode, with a new
      * nonce on the scripts of every index HTML response, but as a
      * {@code Content-Security-Policy-Report-Only} header. The browser then
      * reports in its console what the policy would block, such as inline
      * scripts, {@code eval} in client-side code or resources from other
-     * origins, but still runs and loads it. A {@code report-uri} directive
-     * added through
+     * origins, but still runs and loads it. Once the page has started a
+     * server-side UI, as it does for a Flow view, Vaadin also logs these
+     * violations as warnings on the server, without a Java stack trace. This
+     * includes the violations since Flow's client code loaded, before the UI
+     * started. A logged violation is not logged again when other pages report
+     * it. Vaadin remembers up to 1000 logged violations and then starts over,
+     * so a violation can be logged again. The policy has
+     * {@code 'report-sample'} in {@code script-src}, so that a report of inline
+     * code or {@code eval} shows how the code begins. A {@code report-uri}
+     * directive added through
      * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
      * also sends the reports to a collector of the application. A
      * {@code report-to} directive only names an endpoint group, which the
@@ -113,10 +127,11 @@ public enum ContentSecurityPolicyMode {
      * development. The browser then reports in its console what the policy
      * would block in production mode, such as inline scripts, {@code eval} in
      * client-side code or resources from other origins, without blocking it.
-     * When usage statistics are enabled, its {@code connect-src} also allows
-     * {@code https://tools.vaadin.com}, where the browser sends them. As in the
-     * {@link #WARN} mode, no header is sent if the response already has a
-     * {@code Content-Security-Policy-Report-Only} header. An enforced
+     * Vaadin also logs these violations on the server, as in the {@link #WARN}
+     * mode. When usage statistics are enabled, its {@code connect-src} also
+     * allows {@code https://tools.vaadin.com}, where the browser sends them. As
+     * in the {@link #WARN} mode, no header is sent if the response already has
+     * a {@code Content-Security-Policy-Report-Only} header. An enforced
      * {@code Content-Security-Policy} header is left as it is. Both cases are
      * logged as a warning once.
      * <p>
@@ -127,7 +142,9 @@ public enum ContentSecurityPolicyMode {
      * also in development mode, and sends no header of its own, so
      * {@link com.vaadin.flow.server.communication.IndexHtmlResponse#getContentSecurityPolicy()}
      * returns <code>null</code> and the policy is adjusted in the security
-     * framework.
+     * framework. When the policy of the security framework is report-only,
+     * Vaadin logs its violations as in development mode, also in production
+     * mode.
      * <p>
      * <strong>Note:</strong> An API that needs {@code eval} throws for every
      * caller, including a Vaadin component or an add-on that uses one. Run the
@@ -140,8 +157,11 @@ public enum ContentSecurityPolicyMode {
      * whose JavaScript the production bundle lacks causes an
      * {@link IllegalStateException}. For invokers, it is thrown when an
      * implementation is got; for snippets, when a snippet is used, as described
-     * for {@link com.vaadin.flow.js.JsDefinition}. The message names the
-     * interface and says how to get it into the bundle.
+     * for {@link com.vaadin.flow.js.JsDefinition}. Adding a listener for a
+     * {@link com.vaadin.flow.component.DomEvent} type whose filter or
+     * {@link com.vaadin.flow.component.EventData} values the production bundle
+     * lacks throws it too. The message names the interface or the event type
+     * and says how to get it into the bundle.
      */
     STRICT
 }

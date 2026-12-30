@@ -65,6 +65,8 @@ public class SpringApplicationConfigurationFactory
      * property from the Spring {@link Environment}, which also covers
      * environment variables and relaxed names such as
      * {@code vaadin.production-mode}, and then the context parameter.
+     * 
+     * @since 25.5
      */
     @Override
     protected @Nullable String getRuntimeValue(VaadinContext context,
