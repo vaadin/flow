@@ -116,10 +116,6 @@ public class SpringServlet extends VaadinServlet {
      * by the application itself, for example to {@code /*} next to a
      * {@code DispatcherServlet} for {@code /api/*}, must not receive the
      * requests that Spring MVC handlers leave unhandled.
-     * <p>
-     * This is tracked apart from the servlet that {@code VaadinServlet} stores
-     * on init, which is the first Vaadin servlet initialized and need not be
-     * the root mapped one.
      */
     private boolean isMappedForSpringMvc() {
         ServletRegistration registration = getServletContext()

@@ -50,6 +50,8 @@ class SpringServletController implements Controller {
     static final String SERVLET_NAME = ClassUtils
             .getShortNameAsProperty(SpringServlet.class);
 
+    // Not the servlet VaadinServlet stores on init: that is the first Vaadin
+    // servlet initialized, which need not be the root mapped one
     static final String SERVLET_ATTRIBUTE = SpringServletController.class
             .getName() + ".servlet";
 
