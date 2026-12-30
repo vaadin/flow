@@ -113,12 +113,13 @@ class VaadinServletRegistrationUtilTest {
 
         assertEquals(Optional.empty(), VaadinServletRegistrationUtil
                 .findVaadinServletUrlMapping(context));
+        assertEquals(Optional.empty(), VaadinServletRegistrationUtil
+                .findVaadinServletUrlMapping(context, "/*"));
     }
 
     @ParameterizedTest
-    @CsvSource({ "/ui/*, /ui/*", "/app2/*, /app2/*", "/ui/, /ui/*",
-            "/second/*, /second/*", "/ui, /app2/*", "/api/*, /app2/*",
-            "/VAADIN/*, /app2/*" })
+    @CsvSource({ "/ui/*, /ui/*", "/ui/, /ui/*", "/second/*, /second/*",
+            "/ui, /app2/*", "/api/*, /app2/*", "/VAADIN/*, /app2/*" })
     void findVaadinServletUrlMapping_preferredMapping_usedWhenAVaadinServletHasIt(
             String preferred, String expected) {
         ServletContext context = contextWith(
@@ -126,14 +127,7 @@ class VaadinServletRegistrationUtilTest {
                         "/VAADIN/*"),
                 registration("second", VaadinServlet.class, "/second/"),
                 registration("other", HttpServlet.class, "/api/*"));
-        // The first servlet is the initialized one
-        VaadinServlet servlet = mock(VaadinServlet.class);
-        ServletConfig servletConfig = mock(ServletConfig.class);
-        when(servlet.getServletConfig()).thenReturn(servletConfig);
-        when(servletConfig.getServletName()).thenReturn("vaadin");
-        when(servletConfig.getServletContext()).thenReturn(context);
-        when(context.getAttribute(VaadinServlet.class.getName()))
-                .thenReturn(servlet);
+        initialize(context, "vaadin");
 
         assertEquals(Optional.of(expected), VaadinServletRegistrationUtil
                 .findVaadinServletUrlMapping(context, preferred));
@@ -141,11 +135,25 @@ class VaadinServletRegistrationUtilTest {
 
     @Test
     void findVaadinServletUrlMapping_preferredRootAndForwardMapping_root() {
-        ServletContext context = contextWith(registration("vaadin",
-                VaadinServlet.class, "/vaadinServlet/*", "/extra/*"));
+        ServletContext context = contextWith(
+                registration("vaadin", VaadinServlet.class, "/vaadinServlet/*",
+                        "/extra/*"),
+                registration("second", VaadinServlet.class, "/second/*"));
+        // Without the preference, the initialized servlet's mapping is used
+        initialize(context, "second");
 
         assertEquals(Optional.of("/*"), VaadinServletRegistrationUtil
                 .findVaadinServletUrlMapping(context, "/*"));
+    }
+
+    @Test
+    void findVaadinServletUrlMapping_preferredMappingNoServletInitialized_usesPreferred() {
+        ServletContext context = contextWith(
+                registration("first", VaadinServlet.class, "/first/*"),
+                registration("second", VaadinServlet.class, "/second/*"));
+
+        assertEquals(Optional.of("/second/*"), VaadinServletRegistrationUtil
+                .findVaadinServletUrlMapping(context, "/second/"));
     }
 
     @Test
@@ -157,14 +165,14 @@ class VaadinServletRegistrationUtilTest {
                 .findVaadinServletUrlMapping(context, null));
     }
 
-    @Test
-    void findVaadinServletUrlMapping_preferredMappingAndRegistrationsNotReadable_empty() {
-        ServletContext context = mock(ServletContext.class);
-        when(context.getServletRegistrations())
-                .thenThrow(UnsupportedOperationException.class);
-
-        assertEquals(Optional.empty(), VaadinServletRegistrationUtil
-                .findVaadinServletUrlMapping(context, "/*"));
+    private static void initialize(ServletContext context, String servletName) {
+        VaadinServlet servlet = mock(VaadinServlet.class);
+        ServletConfig servletConfig = mock(ServletConfig.class);
+        when(servlet.getServletConfig()).thenReturn(servletConfig);
+        when(servletConfig.getServletName()).thenReturn(servletName);
+        when(servletConfig.getServletContext()).thenReturn(context);
+        when(context.getAttribute(VaadinServlet.class.getName()))
+                .thenReturn(servlet);
     }
 
     private ServletContext contextWith(ServletRegistration... registrations) {

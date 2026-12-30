@@ -591,7 +591,9 @@ public class RequestUtil {
 
     private void warnIfPropertyMappingWasUsed(String mapping) {
         String usedMapping = propertyUrlMapping;
-        if (usedMapping != null && !usedMapping.equals(mapping)) {
+        // Compare as path prefixes: "/ui/" and "/ui/*" are the same mapping
+        if (usedMapping != null && !applyUrlMapping(usedMapping, "")
+                .equals(applyUrlMapping(mapping, ""))) {
             // Matchers created before the servlet was registered, e.g. the
             // login page and permitted paths, use the property value
             getLogger().warn(
