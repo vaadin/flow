@@ -67,6 +67,17 @@ public class DefaultApplicationConfigurationFactory
         extends AbstractConfigurationFactory
         implements ApplicationConfigurationFactory {
 
+    // How to fix the build that packaged a development mode token file
+    private static final String DEVELOPMENT_BUILD_FILE_HINT = ". "
+            + "If the jar is a dependency, it packages the file by mistake. "
+            + "If the jar is a module of the application's build, run "
+            + "prepare-frontend (Maven) or vaadinPrepareFrontend (Gradle) "
+            + "only for the application. "
+            + "Put the frontend files of the module in "
+            + "'src/main/resources/META-INF/frontend'. "
+            + "If the jar is the application, build it in production mode "
+            + "or start it from its project";
+
     protected static class ApplicationConfigurationImpl extends
             AbstractPropertyConfiguration implements ApplicationConfiguration {
 
@@ -289,11 +300,7 @@ public class DefaultApplicationConfigurationFactory
             String reasonToIgnore = getReasonToIgnore(candidate, content);
             if (reasonToIgnore != null) {
                 getLogger().warn(
-                        "Ignoring the file '{}' found inside a jar, as {}. "
-                                + "If the jar is a dependency, it packages the file by mistake. "
-                                + "If it is a module of the application's build, run the Vaadin plugin's "
-                                + "prepare-frontend only for the application, and put the frontend files "
-                                + "of the module in 'src/main/resources/META-INF/frontend'.",
+                        "Ignoring the file '{}' found inside a jar, as {}.",
                         candidate.getPath(), reasonToIgnore);
                 continue;
             }
@@ -370,7 +377,8 @@ public class DefaultApplicationConfigurationFactory
         String projectFolder = buildInfo.get(NPM_TOKEN).asString();
         if (!new File(projectFolder).exists()) {
             return String.format(
-                    "it is not from a production build and the project it was written for, '%s', is not on this machine",
+                    "it is not from a production build and the project it was written for, '%s', is not on this machine"
+                            + DEVELOPMENT_BUILD_FILE_HINT,
                     projectFolder);
         }
         File project = new File(projectFolder);
@@ -393,7 +401,8 @@ public class DefaultApplicationConfigurationFactory
             File jar = ResourceFolderUtil.getJarFile(candidate);
             if (!insideWorkingDirectory && !isInsideFolder(jar, project)) {
                 return String.format(
-                        "it is not from a production build, its jar '%s' is not inside the project it was written for, '%s', and the working directory is not a project that contains it",
+                        "it is not from a production build, its jar '%s' is not inside the project it was written for, '%s', and the working directory is not a project that contains it"
+                                + DEVELOPMENT_BUILD_FILE_HINT,
                         jar, projectFolder);
             }
         }
@@ -403,7 +412,8 @@ public class DefaultApplicationConfigurationFactory
     private static String notWrittenForThisApplication(String projectFolder,
             File applicationProjectFolder) {
         return String.format(
-                "it is not from a production build and was written for the project in '%s', not for the application being run from '%s'",
+                "it is not from a production build and was written for the project in '%s', not for the application being run from '%s'"
+                        + DEVELOPMENT_BUILD_FILE_HINT,
                 projectFolder, applicationProjectFolder);
     }
 

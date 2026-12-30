@@ -33,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -230,9 +231,27 @@ class DefaultApplicationConfigurationFactoryTest {
                         + "\", \"node.version\": \"" + USABLE_NODE_VERSION
                         + "\" }");
 
-        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
-        ApplicationConfiguration configuration = factory.create(context);
+        Logger logger = mock(Logger.class);
+        ApplicationConfiguration configuration;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            DefaultApplicationConfigurationFactory.class))
+                    .thenReturn(logger);
+            configuration = new DefaultApplicationConfigurationFactory()
+                    .create(context);
+        }
 
+        String reason = captureIgnoredTokenFileReason(logger);
+        assertTrue(reason.contains(npmFolder.replace("\\\\", "\\")),
+                "The warning should name the missing project folder: "
+                        + reason);
+        assertTrue(
+                reason.contains("vaadinPrepareFrontend")
+                        && reason.contains("META-INF/frontend"),
+                "The warning should tell how to fix a module of the build: "
+                        + reason);
         assertNull(
                 configuration.getStringProperty(InitParameters.NODE_VERSION,
                         null),
@@ -568,8 +587,22 @@ class DefaultApplicationConfigurationFactoryTest {
 
         mockJarTokenFile(resourceProvider, "addon.jar", "not json at all");
 
-        DefaultApplicationConfigurationFactory factory = new DefaultApplicationConfigurationFactory();
-        ApplicationConfiguration configuration = factory.create(context);
+        Logger logger = mock(Logger.class);
+        ApplicationConfiguration configuration;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            DefaultApplicationConfigurationFactory.class))
+                    .thenReturn(logger);
+            configuration = new DefaultApplicationConfigurationFactory()
+                    .create(context);
+        }
+
+        // Advice on fixing a development build does not apply to a broken
+        // file
+        assertEquals("it cannot be read as JSON",
+                captureIgnoredTokenFileReason(logger));
 
         assertFalse(configuration.isProductionMode());
         assertFalse(Collections.list(configuration.getPropertyNames())
@@ -691,6 +724,14 @@ class DefaultApplicationConfigurationFactoryTest {
     private void mockClassPathTokenFile(ResourceProvider resourceProvider,
             String content) throws IOException, MalformedURLException {
         mockClassPathTokenFile(resourceProvider, "foo.jar!/", content);
+    }
+
+    private static String captureIgnoredTokenFileReason(Logger logger) {
+        ArgumentCaptor<Object> reason = ArgumentCaptor.forClass(Object.class);
+        verify(logger).warn(
+                eq("Ignoring the file '{}' found inside a jar, as {}."),
+                any(Object.class), reason.capture());
+        return (String) reason.getValue();
     }
 
     private void mockJarTokenFile(ResourceProvider resourceProvider,
