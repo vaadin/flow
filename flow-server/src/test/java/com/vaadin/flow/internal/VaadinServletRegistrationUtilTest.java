@@ -32,6 +32,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import com.vaadin.flow.server.VaadinServlet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -54,7 +56,8 @@ class VaadinServletRegistrationUtilTest {
 
     @ParameterizedTest
     @CsvSource({ "/gui/*, /gui/*", "/gui/*;/VAADIN/*, /gui/*",
-            "/vaadinServlet/*, /*" })
+            "/vaadinServlet/*, /*", "/vaadinServlet/*;/extra/*, /*",
+            "/ui/*;/app2/*, /app2/*" })
     void findVaadinServletUrlMapping_singleVaadinServlet_usesItsMapping(
             String servletMappings, String expected) {
         ServletContext context = contextWith(
@@ -112,6 +115,42 @@ class VaadinServletRegistrationUtilTest {
 
         assertEquals(Optional.empty(), VaadinServletRegistrationUtil
                 .findVaadinServletUrlMapping(context));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "/ui/*, true", "/app2/*, true", "/ui/, true", "/ui, false",
+            "/api/*, false", "/*, false", "/second/*, true" })
+    void hasVaadinServletUrlMapping_checksMappingsOfAllVaadinServlets(
+            String urlMapping, boolean expected) {
+        ServletContext context = contextWith(
+                registration("vaadin", VaadinServlet.class, "/ui/*", "/app2/*"),
+                registration("second", VaadinServlet.class, "/second/"),
+                registration("other", HttpServlet.class, "/api/*"));
+
+        assertEquals(expected, VaadinServletRegistrationUtil
+                .hasVaadinServletUrlMapping(context, urlMapping));
+    }
+
+    @Test
+    void hasVaadinServletUrlMapping_forwardMapping_matchesRoot() {
+        ServletContext context = contextWith(registration("vaadin",
+                VaadinServlet.class, "/vaadinServlet/*", "/extra/*"));
+
+        assertTrue(VaadinServletRegistrationUtil
+                .hasVaadinServletUrlMapping(context, "/*"));
+    }
+
+    @Test
+    void hasVaadinServletUrlMapping_registrationsNotReadableOrNullMapping_false() {
+        ServletContext context = mock(ServletContext.class);
+        when(context.getServletRegistrations())
+                .thenThrow(UnsupportedOperationException.class);
+
+        assertFalse(VaadinServletRegistrationUtil
+                .hasVaadinServletUrlMapping(context, "/*"));
+        assertFalse(VaadinServletRegistrationUtil.hasVaadinServletUrlMapping(
+                contextWith(registration("vaadin", VaadinServlet.class, "/*")),
+                null));
     }
 
     private ServletContext contextWith(ServletRegistration... registrations) {

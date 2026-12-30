@@ -34,6 +34,10 @@ import com.vaadin.flow.server.VaadinServletContext;
  */
 public final class VaadinServletRegistrationUtil {
 
+    private static final String DISPATCHER_FORWARD_MAPPING = "/vaadinServlet/*";
+
+    private static final String ROOT_MAPPING = "/*";
+
     private VaadinServletRegistrationUtil() {
         // Utility class
     }
@@ -122,9 +126,10 @@ public final class VaadinServletRegistrationUtil {
      * {@literal "/*"} or {@literal "/ui/*"}.
      * <p>
      * The servlet is the one {@link #findVaadinServletRegistration} finds. A
-     * servlet that is only mapped to {@literal "/vaadinServlet/*"}, where a
-     * root-mapped dispatcher servlet forwards to, has the mapping
-     * {@literal "/*"}.
+     * servlet mapped to {@literal "/vaadinServlet/*"}, where a root-mapped
+     * dispatcher servlet forwards to, has the mapping {@literal "/*"}. A
+     * servlet with several other mappings has the first one in alphabetical
+     * order.
      *
      * @param servletContext
      *            the servlet context to search
@@ -134,9 +139,54 @@ public final class VaadinServletRegistrationUtil {
     public static Optional<String> findVaadinServletUrlMapping(
             ServletContext servletContext) {
         return findVaadinServletRegistration(servletContext)
-                .map(BootstrapHandlerHelper::findFirstUrlMapping)
-                .map(mapping -> mapping.endsWith("/") ? (mapping + "*")
-                        : mapping);
+                .map(registration -> registration.getMappings()
+                        .contains(DISPATCHER_FORWARD_MAPPING) ? ROOT_MAPPING
+                                : toWildcardMapping(BootstrapHandlerHelper
+                                        .findFirstUrlMapping(registration)));
+    }
+
+    /**
+     * Checks whether a Vaadin servlet registered in the given context has the
+     * given url mapping.
+     * <p>
+     * Every registered Vaadin servlet is checked, whether it is initialized or
+     * not. A servlet mapped to {@literal "/vaadinServlet/*"} counts as mapped
+     * to {@literal "/*"}, and a mapping that ends with {@literal "/"} counts as
+     * the same mapping followed by {@literal "*"}. Nothing matches when the
+     * context doesn't allow reading its servlet registrations.
+     *
+     * @param servletContext
+     *            the servlet context to search
+     * @param urlMapping
+     *            the url mapping to look for, such as {@literal "/ui/*"}, may
+     *            be {@code null}
+     * @return {@code true} if a registered Vaadin servlet has the mapping,
+     *         {@code false} otherwise
+     */
+    public static boolean hasVaadinServletUrlMapping(
+            ServletContext servletContext, String urlMapping) {
+        if (urlMapping == null) {
+            return false;
+        }
+        String wanted = toWildcardMapping(urlMapping);
+        try {
+            return servletContext.getServletRegistrations().values().stream()
+                    .filter(registration -> isVaadinServlet(registration,
+                            servletContext))
+                    .flatMap(
+                            registration -> registration.getMappings().stream())
+                    .map(mapping -> DISPATCHER_FORWARD_MAPPING.equals(mapping)
+                            ? ROOT_MAPPING
+                            : toWildcardMapping(mapping))
+                    .anyMatch(wanted::equals);
+        } catch (UnsupportedOperationException e) {
+            getLogger().debug("Cannot read the servlet registrations", e);
+            return false;
+        }
+    }
+
+    private static String toWildcardMapping(String mapping) {
+        return mapping.endsWith("/") ? (mapping + "*") : mapping;
     }
 
     private static Logger getLogger() {

@@ -20,7 +20,6 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Collections;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -542,17 +541,20 @@ public class RequestUtil {
     /**
      * Gets the url mapping for the Vaadin servlet.
      * <p>
-     * The mapping is read from the registration of the Vaadin servlet in the
-     * servlet context. When the servlet is mapped to
-     * {@literal "/vaadinServlet/*"} behind a root-mapped
-     * {@code DispatcherServlet}, the mapping is {@literal "/*"}. If several
-     * Vaadin servlets are registered, the first one to be initialized is used.
-     * Once found, the servlet mapping doesn't change.
+     * The mapping is the {@code vaadin.urlMapping} property when a Vaadin
+     * servlet registered in the servlet context has that mapping. Without
+     * Spring Boot the property defaults to {@literal "/*"} if it is not set. A
+     * servlet mapped to {@literal "/vaadinServlet/*"} behind a root-mapped
+     * {@code DispatcherServlet} counts as mapped to {@literal "/*"}.
      * <p>
-     * The {@code vaadin.urlMapping} property is used until the servlet mapping
-     * is known: before the servlet is registered, or before one of several
-     * Vaadin servlets is initialized. Without Spring Boot it defaults to
-     * {@literal "/*"} if the property is not set.
+     * Otherwise the mapping is read from the registration of the Vaadin
+     * servlet. If several Vaadin servlets are registered, the first one to be
+     * initialized is used. If that servlet has several mappings, the first one
+     * in alphabetical order is used.
+     * <p>
+     * Once found in the registrations, the mapping doesn't change. The property
+     * is used until then: before the servlet is registered, or before one of
+     * several Vaadin servlets is initialized.
      *
      * @return the url mapping
      * @see VaadinConfigurationProperties#getUrlMapping()
@@ -602,9 +604,19 @@ public class RequestUtil {
     }
 
     private String findServletUrlMapping() {
-        return Optional.ofNullable(servletContext.getIfAvailable()).flatMap(
-                VaadinServletRegistrationUtil::findVaadinServletUrlMapping)
-                .orElse(null);
+        ServletContext context = servletContext.getIfAvailable();
+        if (context == null) {
+            return null;
+        }
+        // The property names the intended servlet mapping when a servlet has
+        // several mappings or another Vaadin servlet is initialized first
+        String propertyMapping = getPropertyUrlMapping();
+        if (VaadinServletRegistrationUtil.hasVaadinServletUrlMapping(context,
+                propertyMapping)) {
+            return propertyMapping;
+        }
+        return VaadinServletRegistrationUtil
+                .findVaadinServletUrlMapping(context).orElse(null);
     }
 
     /**

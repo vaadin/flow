@@ -843,6 +843,40 @@ class RequestUtilTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({ "/ui/*;/app2/*", "/ui/*;/ui" })
+    void testGetUrlMapping_servletHasPropertyMappingAmongOthers_usesProperty(
+            String servletMappings) {
+        MockServletContext servletContext = servletContextWith(registration(
+                "vaadin", SpringServlet.class, servletMappings.split(";")));
+
+        try (AnnotationConfigWebApplicationContext context = createContext(
+                servletContext, "/ui/*")) {
+            assertEquals("/ui/*",
+                    context.getBean(RequestUtil.class).getUrlMapping());
+        }
+    }
+
+    @Test
+    void testGetUrlMapping_otherVaadinServletInitializedFirst_usesPropertyOfRegisteredServlet() {
+        MockServletContext servletContext = servletContextWith(
+                registration("vaadin", SpringServlet.class, "/ui/*"),
+                registration("second", SpringServlet.class, "/second/*"));
+        SpringServlet servlet = mock(SpringServlet.class);
+        ServletConfig servletConfig = mock(ServletConfig.class);
+        when(servlet.getServletConfig()).thenReturn(servletConfig);
+        when(servletConfig.getServletName()).thenReturn("second");
+        when(servletConfig.getServletContext()).thenReturn(servletContext);
+        new VaadinServletContext(servletContext)
+                .setAttribute(VaadinServlet.class, servlet);
+
+        try (AnnotationConfigWebApplicationContext context = createContext(
+                servletContext, "/ui/*")) {
+            assertEquals("/ui/*",
+                    context.getBean(RequestUtil.class).getUrlMapping());
+        }
+    }
+
     private static AnnotationConfigWebApplicationContext createContext(
             MockServletContext servletContext, String urlMappingProperty) {
         MockEnvironment environment = new MockEnvironment();
