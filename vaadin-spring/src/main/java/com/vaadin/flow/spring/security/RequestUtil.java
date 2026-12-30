@@ -40,6 +40,7 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.internal.VaadinServletRegistrationUtil;
 import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.internal.hilla.FileRouterRequestUtil;
 import com.vaadin.flow.router.Location;
@@ -82,6 +83,12 @@ public class RequestUtil {
     @Autowired
     private Environment environment;
 
+    // Field injection like the other dependencies: constructor injection
+    // would remove the public no-argument constructor
+    @SuppressWarnings("java:S6813")
+    @Autowired
+    private ObjectProvider<ServletContext> servletContext;
+
     @Autowired(required = false)
     private EndpointRequestUtil endpointRequestUtil;
 
@@ -93,6 +100,10 @@ public class RequestUtil {
     private WebIconsRequestMatcher webIconsRequestMatcher;
 
     private PwaResourcesRequestMatcher pwaResourcesRequestMatcher;
+
+    private volatile String servletUrlMapping;
+
+    private volatile String propertyUrlMapping;
 
     /**
      * Creates the helper. Spring instantiates it as a bean.
@@ -530,9 +541,25 @@ public class RequestUtil {
     /**
      * Gets the url mapping for the Vaadin servlet.
      * <p>
-     * The mapping comes from the {@code vaadin.urlMapping} property. When there
-     * is no {@link VaadinConfigurationProperties} bean, for example without
-     * Spring Boot, it defaults to {@literal "/*"} if the property is not set.
+     * The mapping is the {@code vaadin.urlMapping} property when a Vaadin
+     * servlet registered in the servlet context has that mapping. Without
+     * Spring Boot the property defaults to {@literal "/*"} if it is not set. A
+     * servlet mapped to {@literal "/vaadinServlet/*"} behind a root-mapped
+     * {@code DispatcherServlet} counts as mapped to {@literal "/*"}.
+     * <p>
+     * The property is used in wildcard form: a root mapping such as
+     * {@literal ""} or {@literal "/**"} becomes {@literal "/*"}, and
+     * {@literal "/ui/"} becomes {@literal "/ui/*"}.
+     * <p>
+     * Otherwise the mapping is read from the registration of the Vaadin
+     * servlet. If several Vaadin servlets are registered, the first one to be
+     * initialized is used. If that servlet has several mappings, the first one
+     * in alphabetical order is used.
+     * <p>
+     * Once found in the registrations, the mapping doesn't change. If the
+     * property matches no registered servlet, it is used until the servlet
+     * mapping is found: before the servlet is registered, or before one of
+     * several Vaadin servlets is initialized.
      *
      * @return the url mapping
      * @see VaadinConfigurationProperties#getUrlMapping()
@@ -540,17 +567,73 @@ public class RequestUtil {
      * @since 25.0
      */
     public String getUrlMapping() {
+        String mapping = servletUrlMapping;
+        if (mapping == null) {
+            mapping = findServletUrlMapping();
+            if (mapping != null) {
+                servletUrlMapping = mapping;
+                warnIfPropertyMappingWasUsed(mapping);
+            }
+        }
+        if (mapping != null) {
+            return mapping;
+        }
+        mapping = getPropertyUrlMapping();
+        propertyUrlMapping = mapping;
+        return mapping;
+    }
+
+    private String getPropertyUrlMapping() {
         VaadinConfigurationProperties properties = configurationProperties
                 .getIfAvailable();
         if (properties != null) {
-            return properties.getUrlMapping();
+            return toWildcardMapping(properties.getUrlMapping());
         }
-        return Objects.requireNonNullElse(
-                RootMappedCondition.getUrlMapping(environment), "/*");
+        return toWildcardMapping(Objects.requireNonNullElse(
+                RootMappedCondition.getUrlMapping(environment), "/*"));
+    }
+
+    // Puts the property in the form servlet registrations use, so that it can
+    // be compared with them: Spring Boot maps every root mapping value to
+    // the same servlet, and "/ui/" maps the same paths as "/ui/*"
+    private static String toWildcardMapping(String mapping) {
+        if (mapping == null) {
+            return null;
+        }
+        if (RootMappedCondition.isRootMapping(mapping)) {
+            return "/*";
+        }
+        return mapping.endsWith("/") ? (mapping + "*") : mapping;
+    }
+
+    private void warnIfPropertyMappingWasUsed(String mapping) {
+        String usedMapping = propertyUrlMapping;
+        if (usedMapping != null && !usedMapping.equals(mapping)) {
+            // Matchers created before the servlet was registered, e.g. the
+            // login page and permitted paths, use the property value
+            getLogger().warn(
+                    "The url mapping '{}' was used before the Vaadin servlet "
+                            + "was registered, but the servlet is mapped to "
+                            + "'{}'. Set the vaadin.urlMapping property to "
+                            + "'{}' so that all security checks use the same "
+                            + "mapping.",
+                    usedMapping, mapping, mapping);
+        }
+    }
+
+    private String findServletUrlMapping() {
+        ServletContext context = servletContext.getIfAvailable();
+        if (context == null) {
+            return null;
+        }
+        return VaadinServletRegistrationUtil
+                .findVaadinServletUrlMapping(context, getPropertyUrlMapping())
+                .orElse(null);
     }
 
     /**
-     * Prepends to the given {@code path} with the configured url mapping.
+     * Prepends to the given {@code path} the url mapping of the Vaadin servlet,
+     * as returned by {@link #getUrlMapping()}.
      * <p>
      * A {@literal null} path is treated as empty string; the same applies for
      * url mapping.
