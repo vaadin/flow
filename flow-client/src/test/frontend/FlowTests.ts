@@ -139,7 +139,7 @@ describe('Flow', () => {
       .forEach((e) => e.remove());
 
     $wnd.addEventListener = (type, listener) => {
-      listeners.push({ target: $wnd, type: type, listener: listener });
+      listeners.push({ target: $wnd, type, listener });
       $wnd.originalAddEventListener(type, listener);
     };
     document.addEventListener = (type: string, listener: any, options?: any) => {
@@ -303,7 +303,7 @@ describe('Flow', () => {
   });
 
   it('should remove context-path in request', () => {
-    stubServerRemoteFunction('foobar-1111111', false, new RegExp('^Foo/Bar.baz$'));
+    stubServerRemoteFunction('foobar-1111111', false, /^Foo\/Bar.baz$/);
     mockInitResponse('foobar-1111111');
 
     const flow = new Flow();
@@ -760,11 +760,11 @@ describe('Flow', () => {
     sinon.assert.notCalled(consoleError);
 
     // @ts-ignore
-    let onBeforeEnterReturns = view.onBeforeEnter(params, {});
+    const onBeforeEnterReturns = view.onBeforeEnter(params, {});
     expect(onBeforeEnterReturns).to.equal(undefined);
 
     // @ts-ignore
-    let onBeforeLeaveReturns = view.onBeforeLeave(params, {});
+    const onBeforeLeaveReturns = view.onBeforeLeave(params, {});
     expect(onBeforeLeaveReturns).to.equal(undefined);
   });
 
@@ -808,11 +808,11 @@ describe('Flow', () => {
       expect(reportedError.message).to.contain(body);
 
       // @ts-ignore
-      let onBeforeEnterReturns = view.onBeforeEnter(params, {});
+      const onBeforeEnterReturns = view.onBeforeEnter(params, {});
       expect(onBeforeEnterReturns).to.equal(undefined);
 
       // @ts-ignore
-      let onBeforeLeaveReturns = view.onBeforeLeave(params, {});
+      const onBeforeLeaveReturns = view.onBeforeLeave(params, {});
       expect(onBeforeLeaveReturns).to.deep.equal(undefined);
     });
   });

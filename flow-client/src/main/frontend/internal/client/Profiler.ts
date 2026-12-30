@@ -87,7 +87,7 @@ function roundToSignificantFigures(num: number): number {
   const d = Math.ceil(Math.log10(num < 0 ? -num : num));
   const power = n - d;
 
-  const magnitude = Math.pow(10, power);
+  const magnitude = 10 ** power;
   const shifted = Math.round(num * magnitude);
   return shifted / magnitude;
 }
