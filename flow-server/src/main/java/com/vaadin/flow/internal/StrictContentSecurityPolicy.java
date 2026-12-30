@@ -40,19 +40,28 @@ public final class StrictContentSecurityPolicy {
     /**
      * Creates the default policy of the strict mode, which allows scripts by
      * the given nonce.
+     * <p>
+     * A report-only policy also has {@code 'report-sample'} in
+     * {@code script-src}. The browser then adds the first 40 characters of
+     * inline code or of a string compiled as JavaScript to its reports, which
+     * tells such violations apart. It allows nothing more.
      *
      * @param nonce
      *            the nonce of the scripts of the page, or the placeholder that
      *            whoever sends the policy replaces with it, not null
+     * @param reportOnly
+     *            whether the policy is sent as report-only
      * @return a new policy, which can be changed
      */
-    public static ContentSecurityPolicy create(String nonce) {
+    public static ContentSecurityPolicy create(String nonce,
+            boolean reportOnly) {
         // 'strict-dynamic' trusts the scripts that nonced scripts load, such
         // as the chunks of the bundle. connect-src also covers push. Workers
         // need their own directive since script-src only allows nonced
         // scripts. connect-src allows data: because vaadin-icon fetches the
         // src of SvgIcon, which can be a data: URL.
-        return new ContentSecurityPolicy().setDirective("default-src", SELF)
+        ContentSecurityPolicy policy = new ContentSecurityPolicy()
+                .setDirective("default-src", SELF)
                 .setDirective("script-src", "'nonce-" + nonce + "'",
                         "'strict-dynamic'")
                 .setDirective("style-src", SELF, "'unsafe-inline'")
@@ -62,5 +71,9 @@ public final class StrictContentSecurityPolicy {
                 .setDirective("worker-src", SELF)
                 .setDirective("object-src", "'none'")
                 .setDirective("base-uri", SELF);
+        if (reportOnly) {
+            policy.addSources("script-src", "'report-sample'");
+        }
+        return policy;
     }
 }

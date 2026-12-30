@@ -17,8 +17,6 @@ package com.vaadin.flow.server;
 
 import java.io.File;
 import java.io.Serializable;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 
 import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.FileIOUtils;
@@ -268,33 +266,30 @@ public interface AbstractConfiguration extends Serializable {
          * be a Maven or Gradle project. Check to avoid cluttering server
          * directories (see tickets #8249, #8403).
          */
-        String baseDirCandidate = System.getProperty("user.dir", ".");
-        Path path = Paths.get(baseDirCandidate);
-        if (path.toFile().isDirectory() && (path.resolve("pom.xml").toFile()
-                .exists() || path.resolve("build.gradle").toFile().exists()
-                || path.resolve("build.gradle.kts").toFile().exists())) {
-            return path.toAbsolutePath().toFile();
-        } else {
-            throw new IllegalStateException(String.format(
-                    """
-                            Failed to determine project directory for dev mode. Directory '%s' does not look like a Maven or Gradle project.
-
-                            If you run a packaged application, such as a WAR or an executable JAR,
-                            it was packaged without the Vaadin production build.
-                            Without that build, Vaadin runs in development mode.
-
-                            To run the production build when packaging:
-
-                            Maven: add the 'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'
-                            Gradle: apply the 'com.vaadin' plugin and build with '-Pvaadin.productionMode=true'
-
-                            See https://vaadin.com/docs/latest/flow/production/production-build for more details.
-
-                            If you want development mode, run the application from its project instead,
-                            for example from the IDE or with 'mvn spring-boot:run', 'mvn jetty:run' or 'gradle bootRun'.
-                            """,
-                    path.toString()));
+        File workingDirectory = FileIOUtils
+                .getProjectFolderFromWorkingDirectory();
+        if (workingDirectory != null) {
+            return workingDirectory;
         }
+        throw new IllegalStateException(String.format(
+                """
+                        Failed to determine project directory for dev mode. Directory '%s' does not look like a Maven or Gradle project.
+
+                        If you run a packaged application, such as a WAR or an executable JAR,
+                        it was packaged without the Vaadin production build.
+                        Without that build, Vaadin runs in development mode.
+
+                        To run the production build when packaging:
+
+                        Maven: add the 'build-frontend' goal of 'com.vaadin:vaadin-maven-plugin'
+                        Gradle: apply the 'com.vaadin' plugin and build with '-Pvaadin.productionMode=true'
+
+                        See https://vaadin.com/docs/latest/flow/production/production-build for more details.
+
+                        If you want development mode, run the application from its project instead,
+                        for example from the IDE or with 'mvn spring-boot:run', 'mvn jetty:run' or 'gradle bootRun'.
+                        """,
+                System.getProperty("user.dir", ".")));
     }
 
     /**
