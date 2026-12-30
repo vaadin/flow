@@ -547,6 +547,10 @@ public class RequestUtil {
      * servlet mapped to {@literal "/vaadinServlet/*"} behind a root-mapped
      * {@code DispatcherServlet} counts as mapped to {@literal "/*"}.
      * <p>
+     * The property is used in wildcard form: a root mapping such as
+     * {@literal ""} or {@literal "/**"} becomes {@literal "/*"}, and
+     * {@literal "/ui/"} becomes {@literal "/ui/*"}.
+     * <p>
      * Otherwise the mapping is read from the registration of the Vaadin
      * servlet. If several Vaadin servlets are registered, the first one to be
      * initialized is used. If that servlet has several mappings, the first one
@@ -583,17 +587,28 @@ public class RequestUtil {
         VaadinConfigurationProperties properties = configurationProperties
                 .getIfAvailable();
         if (properties != null) {
-            return properties.getUrlMapping();
+            return toWildcardMapping(properties.getUrlMapping());
         }
-        return Objects.requireNonNullElse(
-                RootMappedCondition.getUrlMapping(environment), "/*");
+        return toWildcardMapping(Objects.requireNonNullElse(
+                RootMappedCondition.getUrlMapping(environment), "/*"));
+    }
+
+    // Puts the property in the form servlet registrations use, so that it can
+    // be compared with them: Spring Boot maps every root mapping value to
+    // the same servlet, and "/ui/" maps the same paths as "/ui/*"
+    private static String toWildcardMapping(String mapping) {
+        if (mapping == null) {
+            return null;
+        }
+        if (RootMappedCondition.isRootMapping(mapping)) {
+            return "/*";
+        }
+        return mapping.endsWith("/") ? (mapping + "*") : mapping;
     }
 
     private void warnIfPropertyMappingWasUsed(String mapping) {
         String usedMapping = propertyUrlMapping;
-        // Compare as path prefixes: "/ui/" and "/ui/*" are the same mapping
-        if (usedMapping != null && !applyUrlMapping(usedMapping, "")
-                .equals(applyUrlMapping(mapping, ""))) {
+        if (usedMapping != null && !usedMapping.equals(mapping)) {
             // Matchers created before the servlet was registered, e.g. the
             // login page and permitted paths, use the property value
             getLogger().warn(

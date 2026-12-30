@@ -117,9 +117,9 @@ public final class VaadinServletRegistrationUtil {
      * <p>
      * The servlet is the one {@link #findVaadinServletRegistration} finds. A
      * servlet mapped to {@literal "/vaadinServlet/*"}, where a root-mapped
-     * dispatcher servlet forwards to, has the mapping {@literal "/*"}. A
-     * servlet with several other mappings has the first one in alphabetical
-     * order.
+     * dispatcher servlet forwards to, has the mapping {@literal "/*"}.
+     * Otherwise, of several mappings the first in alphabetical order is used,
+     * ignoring {@literal "/VAADIN/*"}.
      *
      * @param servletContext
      *            the servlet context to search

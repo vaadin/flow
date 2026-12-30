@@ -877,6 +877,30 @@ class RequestUtilTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource(value = { "'', /*", "/, /*", "/**, /*", "/*, /*",
+            "/ui/, /ui/*" })
+    void testGetUrlMapping_propertyInOtherForm_matchesServletOverInitializedOne(
+            String property, String expected) {
+        MockServletContext servletContext = servletContextWith(
+                registration("root", SpringServlet.class, "/vaadinServlet/*"),
+                registration("ui", SpringServlet.class, "/ui/*"),
+                registration("second", SpringServlet.class, "/second/*"));
+        SpringServlet servlet = mock(SpringServlet.class);
+        ServletConfig servletConfig = mock(ServletConfig.class);
+        when(servlet.getServletConfig()).thenReturn(servletConfig);
+        when(servletConfig.getServletName()).thenReturn("second");
+        when(servletConfig.getServletContext()).thenReturn(servletContext);
+        new VaadinServletContext(servletContext)
+                .setAttribute(VaadinServlet.class, servlet);
+
+        try (AnnotationConfigWebApplicationContext context = createContext(
+                servletContext, property)) {
+            assertEquals(expected,
+                    context.getBean(RequestUtil.class).getUrlMapping());
+        }
+    }
+
     private static AnnotationConfigWebApplicationContext createContext(
             MockServletContext servletContext, String urlMappingProperty) {
         MockEnvironment environment = new MockEnvironment();
