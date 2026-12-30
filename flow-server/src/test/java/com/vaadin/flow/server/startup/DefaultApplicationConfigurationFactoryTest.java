@@ -247,9 +247,9 @@ class DefaultApplicationConfigurationFactoryTest {
         assertTrue(reason.contains(npmFolder.replace("\\\\", "\\")),
                 "The warning should name the missing project folder: "
                         + reason);
-        assertTrue(
-                reason.contains("remove the Vaadin plugin from that module")
-                        && reason.contains("META-INF/frontend"),
+        assertTrue(reason.contains(
+                "configure the Vaadin plugin in the application module instead of that module")
+                && reason.contains("META-INF/frontend"),
                 "The warning should tell how to fix a module of the build: "
                         + reason);
         // The project is not here, so the jar cannot be started from it
@@ -412,9 +412,9 @@ class DefaultApplicationConfigurationFactoryTest {
         String reason = captureIgnoredTokenFileReason(logger);
         assertTrue(reason.contains(addonFolder.getAbsolutePath()),
                 "The warning should name the add-on project: " + reason);
-        assertTrue(
-                reason.contains("remove the Vaadin plugin from that module")
-                        && reason.contains("META-INF/frontend"),
+        assertTrue(reason.contains(
+                "configure the Vaadin plugin in the application module instead of that module")
+                && reason.contains("META-INF/frontend"),
                 "The warning should tell how to fix a module of the build: "
                         + reason);
         // When the class path tells the project, the jar is known not to be
