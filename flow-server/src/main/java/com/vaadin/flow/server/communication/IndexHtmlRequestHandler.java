@@ -172,7 +172,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             // that the policy it reports on is the one that will be enforced
             String nonce = createContentSecurityPolicyNonce();
             ContentSecurityPolicy policy = StrictContentSecurityPolicy
-                    .create(nonce);
+                    .create(nonce, !isContentSecurityPolicyEnforced(config));
             if (config.isUsageStatisticsEnabled()) {
                 // The browser sends the development mode usage statistics
                 // to tools.vaadin.com
@@ -285,10 +285,9 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             // source it does not allow yet never breaks development. A
             // report-only policy blocks nothing, so it is sent in development
             // mode too, where the developer sees its reports.
-            boolean enforced = config.isProductionMode() && config
-                    .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT;
             applyContentSecurityPolicy(indexHtmlResponse,
-                    config.getContentSecurityPolicyMode(), enforced);
+                    config.getContentSecurityPolicyMode(),
+                    isContentSecurityPolicyEnforced(config));
         } else if (indexHtmlResponse.getContentSecurityPolicyNonce() != null) {
             // A policy with the nonce is sent by its provider, whatever the
             // mode, so the scripts need the nonce to run
@@ -303,6 +302,12 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             return false;
         }
         return true;
+    }
+
+    private static boolean isContentSecurityPolicyEnforced(
+            DeploymentConfiguration config) {
+        return config.isProductionMode() && config
+                .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT;
     }
 
     private String createContentSecurityPolicyNonce() {
