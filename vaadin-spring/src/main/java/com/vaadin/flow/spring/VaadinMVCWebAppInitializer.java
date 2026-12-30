@@ -76,6 +76,7 @@ public abstract class VaadinMVCWebAppInitializer
         }
 
         boolean rootMapping = RootMappedCondition.isRootMapping(mapping);
+        boolean asyncSupported = isEnabled(env, "asyncSupported");
         Dynamic registration = servletContext.addServlet(
                 ClassUtils.getShortNameAsProperty(SpringServlet.class),
                 new SpringServlet(context, rootMapping));
@@ -84,6 +85,8 @@ public abstract class VaadinMVCWebAppInitializer
             Dynamic dispatcherRegistration = servletContext
                     .addServlet("dispatcher", new DispatcherServlet(context));
             dispatcherRegistration.addMapping("/*");
+            // The Vaadin servlet runs within the dispatch of this servlet
+            dispatcherRegistration.setAsyncSupported(asyncSupported);
             mapping = VaadinServletConfiguration.VAADIN_SERVLET_MAPPING;
         }
         registration.addMapping(mapping);
@@ -95,7 +98,7 @@ public abstract class VaadinMVCWebAppInitializer
 
         registration.setInitParameters(initParameters);
 
-        registration.setAsyncSupported(isEnabled(env, "asyncSupported"));
+        registration.setAsyncSupported(asyncSupported);
         // Spring Security checks need the initialized servlet, also before
         // the first request reaches it
         registration.setLoadOnStartup(isEnabled(env, "loadOnStartup") ? 1 : -1);
