@@ -18,6 +18,7 @@ package com.vaadin.flow.spring;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRegistration;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -104,9 +105,27 @@ public class SpringServlet extends VaadinServlet {
     @Override
     public void init(ServletConfig servletConfig) throws ServletException {
         super.init(servletConfig);
-        if (rootMapping) {
+        if (rootMapping && isMappedForSpringMvc()) {
             SpringServletController.register(this);
         }
+    }
+
+    /**
+     * Checks whether this servlet has the registration that root mapping sets
+     * up for Spring MVC. A servlet created with {@code rootMapping} but mapped
+     * by the application itself, for example to {@code /*} next to a
+     * {@code DispatcherServlet} for {@code /api/*}, must not receive the
+     * requests that Spring MVC handlers leave unhandled.
+     * <p>
+     * This is tracked apart from the servlet that {@code VaadinServlet} stores
+     * on init, which is the first Vaadin servlet initialized and need not be
+     * the root mapped one.
+     */
+    private boolean isMappedForSpringMvc() {
+        ServletRegistration registration = getServletContext()
+                .getServletRegistration(getServletName());
+        return registration != null && registration.getMappings()
+                .contains(VaadinServletConfiguration.VAADIN_SERVLET_MAPPING);
     }
 
     @Override

@@ -23,9 +23,12 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.util.List;
 import java.util.Properties;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.support.GenericApplicationContext;
 
 import com.vaadin.flow.server.VaadinServletService;
@@ -51,7 +54,8 @@ class SpringServletTest {
 
     @Test
     void rootMappedServlet_registersForSpringMvcOnInit() throws Exception {
-        SpringServlet servlet = initServlet(true);
+        SpringServlet servlet = initServlet(true,
+                VaadinServletConfiguration.VAADIN_SERVLET_MAPPING);
 
         verify(servlet.getServletContext()).setAttribute(
                 eq(SpringServletController.SERVLET_ATTRIBUTE), same(servlet));
@@ -59,7 +63,8 @@ class SpringServletTest {
 
     @Test
     void rootMappedServlet_unregistersOnDestroy() throws Exception {
-        SpringServlet servlet = initServlet(true);
+        SpringServlet servlet = initServlet(true,
+                VaadinServletConfiguration.VAADIN_SERVLET_MAPPING);
         ServletContext servletContext = servlet.getServletContext();
         when(servletContext
                 .getAttribute(SpringServletController.SERVLET_ATTRIBUTE))
@@ -71,10 +76,26 @@ class SpringServletTest {
                 .removeAttribute(SpringServletController.SERVLET_ATTRIBUTE);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "/*", "/second/*" })
+    void rootMappingServletMappedByApplication_doesNotRegisterOnInit(
+            String mapping) throws Exception {
+        assertNotRegistered(initServlet(true, mapping));
+    }
+
+    @Test
+    void rootMappingServletWithoutRegistration_doesNotRegisterOnInit()
+            throws Exception {
+        assertNotRegistered(initServlet(true, (String[]) null));
+    }
+
     @Test
     void notRootMappedServlet_doesNotRegisterOnInit() throws Exception {
-        SpringServlet servlet = initServlet(false);
+        assertNotRegistered(initServlet(false,
+                VaadinServletConfiguration.VAADIN_SERVLET_MAPPING));
+    }
 
+    private static void assertNotRegistered(SpringServlet servlet) {
         verify(servlet.getServletContext(), never()).setAttribute(
                 eq(SpringServletController.SERVLET_ATTRIBUTE), any());
     }
@@ -176,12 +197,13 @@ class SpringServletTest {
         return request;
     }
 
-    private static SpringServlet initServlet(boolean rootMapping)
-            throws Exception {
+    private static SpringServlet initServlet(boolean rootMapping,
+            String... mappings) throws Exception {
         GenericApplicationContext context = new GenericApplicationContext();
         context.refresh();
         VaadinServletService service = (VaadinServletService) SpringInstantiatorTest
-                .getService(context, new Properties(), rootMapping);
+                .getService(context, new Properties(), rootMapping,
+                        mappings == null ? null : List.of(mappings));
         return (SpringServlet) service.getServlet();
     }
 }
