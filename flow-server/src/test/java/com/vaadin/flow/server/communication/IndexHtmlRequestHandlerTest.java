@@ -323,8 +323,13 @@ public class IndexHtmlRequestHandlerTest {
                 .matcher(header);
         assertTrue(matcher.find(), header);
         String nonce = matcher.group(1);
+        // A report-only policy asks the browser for the beginning of
+        // blocked code in its reports
+        String reportSample = headerName.equals("Content-Security-Policy") ? ""
+                : " 'report-sample'";
         assertEquals("default-src 'self'; script-src 'nonce-" + nonce
-                + "' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; "
+                + "' 'strict-dynamic'" + reportSample
+                + "; style-src 'self' 'unsafe-inline'; "
                 + "img-src 'self' data:; font-src 'self' data:; "
                 + "connect-src 'self' data: "
                 + (productionMode || !usageStatisticsEnabled ? ""

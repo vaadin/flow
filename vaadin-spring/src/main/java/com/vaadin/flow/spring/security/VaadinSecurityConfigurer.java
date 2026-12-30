@@ -703,12 +703,14 @@ public final class VaadinSecurityConfigurer
      * Content Security Policy mode {@code strict}. In development mode and with
      * the Content Security Policy mode {@code warn}, it is sent as a
      * {@code Content-Security-Policy-Report-Only} header. Vaadin then runs
-     * JavaScript in ways the policy blocks, so the browser only reports them.
-     * With the Content Security Policy mode {@code off}, which is the default,
-     * the policy is report-only too, and a warning is logged when the filter
-     * chain is built. When the filter chain is built before Vaadin knows
-     * whether it runs in production mode, as in a war deployment, the policy of
-     * the strict mode is enforced.
+     * JavaScript in ways the policy blocks, so the browser only reports them. A
+     * report-only policy has {@code 'report-sample'} in {@code script-src}, so
+     * that a report shows how the blocked code begins. With the Content
+     * Security Policy mode {@code off}, which is the default, the policy is
+     * report-only too, and a warning is logged when the filter chain is built.
+     * When the filter chain is built before Vaadin knows whether it runs in
+     * production mode, as in a war deployment, the policy of the strict mode is
+     * enforced.
      *
      * @return this configurer, for chaining
      * @see #contentSecurityPolicy(Consumer)
@@ -769,7 +771,9 @@ public final class VaadinSecurityConfigurer
      * It runs after the policy directives are set, so directives it sets
      * replace the policy. It can make an enforced policy report-only with
      * {@code config.reportOnly()}, but it cannot enforce a policy that is sent
-     * as report-only.
+     * as report-only. A policy made report-only with
+     * {@code config.reportOnly()} does not get {@code 'report-sample'}. Add it
+     * with the policy customizer then.
      * <p>
      * These options can leave Vaadin pages without the protection of the strict
      * mode, and nothing reports it: a Vaadin page of a request that the request
@@ -871,10 +875,10 @@ public final class VaadinSecurityConfigurer
         }
         if (contentSecurityPolicyCustomizer != null
                 && !alreadyInitializedOnce) {
-            ContentSecurityPolicy policy = StrictContentSecurityPolicy
-                    .create("{nonce}");
-            contentSecurityPolicyCustomizer.accept(policy);
             boolean reportOnly = isContentSecurityPolicyReportOnly();
+            ContentSecurityPolicy policy = StrictContentSecurityPolicy
+                    .create("{nonce}", reportOnly);
+            contentSecurityPolicyCustomizer.accept(policy);
             // HttpSecurity.headers() adds the configurer again when the
             // application has disabled it, which would bring back the default
             // headers: only the policy is asked for here
