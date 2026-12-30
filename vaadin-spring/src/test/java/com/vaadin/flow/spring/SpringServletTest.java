@@ -34,6 +34,7 @@ import org.springframework.context.support.GenericApplicationContext;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.spring.instantiator.SpringInstantiatorTest;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
@@ -74,6 +75,14 @@ class SpringServletTest {
 
         verify(servletContext)
                 .removeAttribute(SpringServletController.SERVLET_ATTRIBUTE);
+    }
+
+    @Test
+    void rootMappedServletNotInitialized_destroyDoesNotThrow() {
+        SpringServlet servlet = new SpringServlet(
+                new GenericApplicationContext(), true);
+
+        assertDoesNotThrow(servlet::destroy);
     }
 
     @ParameterizedTest

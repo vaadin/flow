@@ -126,7 +126,8 @@ public class SpringServlet extends VaadinServlet {
 
     @Override
     public void destroy() {
-        if (rootMapping) {
+        // A servlet that was never initialized has no servlet context
+        if (rootMapping && getServletConfig() != null) {
             SpringServletController.unregister(this);
         }
         super.destroy();
