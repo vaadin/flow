@@ -34,6 +34,7 @@ import org.atmosphere.cpr.AtmosphereResource;
 import org.atmosphere.cpr.AtmosphereResource.TRANSPORT;
 import org.atmosphere.cpr.AtmosphereResourceEvent;
 import org.atmosphere.cpr.AtmosphereResourceImpl;
+import org.atmosphere.cpr.FrameworkConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
@@ -58,6 +59,7 @@ import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.server.communication.ServerRpcHandler.ClientResentPayloadException;
 import com.vaadin.flow.server.communication.ServerRpcHandler.InvalidUIDLSecurityKeyException;
 import com.vaadin.flow.server.communication.ServerRpcHandler.MessageIdSyncException;
+import com.vaadin.flow.server.communication.ServerRpcHandler.ResynchronizationRequiredException;
 import com.vaadin.flow.server.dau.DAUUtils;
 import com.vaadin.flow.server.dau.DauEnforcementException;
 import com.vaadin.flow.server.startup.ApplicationConfiguration;
@@ -221,6 +223,9 @@ public class PushHandler {
                     "Client re-sent an already handled message, re-sending the previous response",
                     e);
             connection.resendLastResponse();
+        } catch (ResynchronizationRequiredException e) { // NOSONAR
+            // Resync on the client side, as the XHR path does
+            connection.pushResync();
         } catch (RequestBodyTooLargeException e) {
             getLogger().warn(
                     "Rejected a push message with a body larger than the "
@@ -662,6 +667,16 @@ public class PushHandler {
                 getLogger().debug(
                         "sendNotificationAndDisconnect called for resource no longer in scope");
                 return;
+            }
+            if (resource.transport() == TRANSPORT.SSE
+                    && !resource.isSuspended()) {
+                // Atmosphere's SSE interceptor frames writes as events only on
+                // a suspended resource, or when this attribute is set, as it
+                // is for the handshake of a new connection. EventSource ignores
+                // anything that is not framed.
+                resource.getRequest().setAttribute(
+                        FrameworkConfig.CALLBACK_JAVASCRIPT_PROTOCOL,
+                        Boolean.TRUE);
             }
             resource.getResponse()
                     .setContentType(JsonConstants.JSON_CONTENT_TYPE);

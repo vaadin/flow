@@ -32,9 +32,11 @@ import com.vaadin.flow.signals.SignalCommand;
 import com.vaadin.flow.signals.SignalCommand.SetCommand;
 import com.vaadin.flow.signals.SignalTestBase;
 import com.vaadin.flow.signals.TestUtil;
+import com.vaadin.flow.signals.impl.Effect;
 import com.vaadin.flow.signals.impl.Transaction;
 import com.vaadin.flow.signals.impl.UsageTracker;
 import com.vaadin.flow.signals.impl.UsageTracker.Usage;
+import com.vaadin.flow.signals.local.ValueSignal;
 import com.vaadin.flow.signals.operations.CancelableOperation;
 import com.vaadin.flow.signals.operations.SignalOperation;
 import com.vaadin.flow.signals.operations.TransactionOperation;
@@ -232,6 +234,28 @@ public class SharedValueSignalTest extends SignalTestBase {
         assertThrows(InvalidSignalValueTypeException.class,
                 () -> raw.replace("expected", wrongType));
         assertEquals("expected", signal.peek());
+    }
+
+    @Test
+    void get_conversionFailsInEffect_effectRunAgainWhenValid() {
+        SharedNodeSignal node = new SharedNodeSignal();
+        node.asValue(String.class).set("abc");
+        SharedValueSignal<Integer> asInt = node.asValue(Integer.class);
+        ValueSignal<Integer> other = new ValueSignal<>(0);
+        List<Object> seen = new ArrayList<>();
+
+        new Effect(() -> {
+            other.get();
+            try {
+                seen.add(asInt.get());
+            } catch (RuntimeException e) {
+                seen.add("error");
+            }
+        }, Runnable::run);
+        assertEquals(List.of("error"), seen);
+
+        asInt.set(5);
+        assertEquals(List.of("error", 5), seen);
     }
 
     @Test

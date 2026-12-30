@@ -48,7 +48,9 @@ import java.lang.annotation.Target;
  * with {@link JsFunctionParameterNames}; other names send the string again.
  * These methods go into an interface that extends {@link JsSnippets}, and the
  * methods for {@code executeJs} into one that extends {@link JsInvokers}, since
- * one interface can not do both.
+ * one interface can not do both. An interface that extends
+ * {@link JsModuleInvokers} can not be marked, since a string has no module as
+ * <code>this</code>.
  * <li>{@code DomListenerRegistration.setFilter(String)} and
  * {@code DomListenerRegistration.addEventData(String)}: the strings listed in
  * {@link #filters()} and {@link #eventData()}.
@@ -96,8 +98,11 @@ import java.lang.annotation.Target;
  * for a string: a variadic method, a snippet method that does not return a
  * {@code JsFunction}, two methods that declare the same JavaScript with the
  * same parameter count, two methods of one interface with the same name and
- * parameter count, or a filter or event data value that is a property path,
- * which the browser reads without compiling it.
+ * parameter count, a method that sets {@link JsExpression#requiresBundle()},
+ * also an inherited one, or a filter or event data value that is a property
+ * path, which the browser reads without compiling it.
+ * 
+ * @since 25.4
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)

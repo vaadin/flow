@@ -28,6 +28,12 @@ public class SearchBar extends PolymerTemplate<SearchBar.Model> {
 		void setCheckboxText(String checkboxText);
 
 		void setButtonText(String actionText);
+
+		String getButtonText();
+
+		void setCount(int count);
+
+		int getCount();
 	}
 
 	@Id("field")

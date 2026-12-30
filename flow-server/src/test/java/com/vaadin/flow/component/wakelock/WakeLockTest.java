@@ -15,6 +15,8 @@
  */
 package com.vaadin.flow.component.wakelock;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -25,9 +27,11 @@ import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.dom.DomEvent;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
+import com.vaadin.flow.server.ErrorHandler;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.local.ValueSignal;
 import com.vaadin.tests.util.MockUI;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -35,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 class WakeLockTest {
 
@@ -162,6 +167,24 @@ class WakeLockTest {
                 .noneMatch(i -> i.getInvocation().getExpression()
                         .contains("window.Vaadin.Flow.wakeLock.request")),
                 "Fail-fast on UNSUPPORTED should not invoke the client");
+    }
+
+    @Test
+    void request_errorHandlerThrowsUndeclaredCheckedException_routedToSessionErrorHandler() {
+        MockUI ui = new MockUI();
+        List<Throwable> handled = new ArrayList<>();
+        ErrorHandler handler = event -> handled.add(event.getThrowable());
+        when(ui.getSession().getErrorHandler()).thenReturn(handler);
+        ui.getInternals()
+                .setWakeLockAvailability(WakeLockAvailability.UNSUPPORTED);
+        IOException failure = new IOException("boom");
+
+        // Application code can throw a checked exception it does not declare
+        WakeLock.request(error -> {
+            throw TestUtil.sneakyThrow(failure);
+        }, ui);
+
+        assertEquals(List.of(failure), handled);
     }
 
     @Test

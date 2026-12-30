@@ -7,9 +7,13 @@ on:
   workflow_dispatch:  # Allow manual trigger
 
 env:
-  # The same flags validation.yml sets, for the same reason: a 403 from Central
-  # is retried rather than failing the build outright. See the note there.
+  # The same Maven flags validation.yml sets, for the same reasons. See the
+  # note there. Artifacts read from Central directly, which the settings file
+  # allows only for Vaadin's own groups, are cached under its central-direct
+  # id. A build without that file treats them as unavailable and checks each
+  # one again online.
   MAVEN_ARGS: >-
+    -gs ${{ github.workspace }}/.github/maven/settings.xml
     -Daether.connector.http.retryHandler.count=3
     -Daether.connector.http.retryHandler.serviceUnavailable=429,500,502,503,504,403
     -Daether.connector.http.connectionMaxTtl=25
@@ -23,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        branch: [main, '25.3', '25.2', '25.1', '24.10', '24.9']
+        branch: [main, '25.4', '25.3', '25.2', '25.1', '25.0', '24.10', '24.9', '24.8', '24.7', '24.6', '24.5', '24.4', '23.6']
     permissions:
       contents: write
       pull-requests: write
@@ -41,10 +45,16 @@ jobs:
       - name: Set up the Flow frontend tools
         uses: ./.github/actions/setup-frontend-tools
 
+      # The script comes from the commit this workflow runs from, not from the
+      # checked-out branch. Every branch then follows the same update rules,
+      # and a branch that never got its own copy of the script is updated too.
+      # It is kept outside the checkout so it is not committed to the branch.
       - name: Run dependency update script
         run: |
-          chmod +x scripts/update-frontend-dependencies.sh
-          ./scripts/update-frontend-dependencies.sh
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          script="$RUNNER_TEMP/update-frontend-dependencies.sh"
+          git show FETCH_HEAD:scripts/update-frontend-dependencies.sh > "$script"
+          bash "$script" .
 
       - name: Set up JDK
         uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0

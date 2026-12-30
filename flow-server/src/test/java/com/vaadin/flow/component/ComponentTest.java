@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.component;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -830,10 +831,11 @@ public class ComponentTest {
                 @Override
                 protected void onDetach(DetachEvent detachEvent) {
                     getDetachEvents().incrementAndGet();
-                    UnsupportedOperationException exception = new UnsupportedOperationException(
-                            "ON-DETACH-2");
+                    // Application code can throw a checked exception it does
+                    // not declare
+                    IOException exception = new IOException("ON-DETACH-2");
                     expectedExceptions.add(exception);
-                    throw exception;
+                    throw TestUtil.sneakyThrow(exception);
                 }
             };
             child.track();
@@ -843,10 +845,9 @@ public class ComponentTest {
                 if (event.getSource() instanceof TracksAttachDetach track) {
                     track.getDetachEvents().incrementAndGet();
                 }
-                UnsupportedOperationException exception = new UnsupportedOperationException(
-                        "DETACH-LISTENER-1");
+                IOException exception = new IOException("DETACH-LISTENER-1");
                 expectedExceptions.add(exception);
-                throw exception;
+                throw TestUtil.sneakyThrow(exception);
             });
             parent.addDetachListener(event -> {
                 if (event.getSource() instanceof TracksAttachDetach track) {

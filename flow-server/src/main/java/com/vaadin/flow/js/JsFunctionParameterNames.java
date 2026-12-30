@@ -99,7 +99,9 @@ import com.vaadin.flow.dom.JsFunction;
  * </pre>
  *
  * All of the JavaScript is declared in the definitions and generated into the
- * bundle, so nothing is compiled from a string in the browser.
+ * bundle, so nothing is compiled from a string in the browser. When the bundle
+ * lacks a function, it may be sent as a string instead, as described for
+ * {@link JsDefinition}.
  * <p>
  * Inside the function, <code>this</code> is whatever the caller calls it with.
  * <p>
@@ -107,7 +109,7 @@ import com.vaadin.flow.dom.JsFunction;
  * is its body all the same:
  *
  * <pre>
- * &#64;JsExpression("return import('Frontend/report-editor.js');")
+ * &#64;JsExpression("return import('./report-editor.js');")
  * JsFunction loadEditor();
  * </pre>
  * <p>

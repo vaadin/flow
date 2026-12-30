@@ -94,6 +94,8 @@ public class Options implements Serializable {
 
     private boolean forceProductionBuild;
 
+    private boolean unbundledJsDefinitionsAllowed;
+
     private boolean useGlobalPnpm = false;
 
     private File frontendGeneratedFolder;
@@ -549,6 +551,26 @@ public class Options implements Serializable {
     }
 
     /**
+     * Sets whether the bundle check accepts a bundle that lacks JavaScript of
+     * {@code @JsDefinition} interfaces, event data and event filters that can
+     * be sent to the browser as a string. That is the case when the application
+     * runs with the Content Security Policy mode {@code off}: in development
+     * mode, the mode of the runtime, and in a production build, the mode of the
+     * build.
+     *
+     * @param unbundledJsDefinitionsAllowed
+     *            <code>true</code> to accept a bundle that lacks JavaScript
+     *            that can run without it
+     * @return the builder, for chaining
+     * @since 25.5
+     */
+    public Options withUnbundledJsDefinitionsAllowed(
+            boolean unbundledJsDefinitionsAllowed) {
+        this.unbundledJsDefinitionsAllowed = unbundledJsDefinitionsAllowed;
+        return this;
+    }
+
+    /**
      * Uses globally installed pnpm tool for frontend packages installation.
      *
      * @param useGlobalPnpm
@@ -942,6 +964,19 @@ public class Options implements Serializable {
         return forceProductionBuild;
     }
 
+    /**
+     * Gets whether the bundle check accepts a bundle that lacks JavaScript that
+     * can be sent as a string, see
+     * {@link #withUnbundledJsDefinitionsAllowed(boolean)}.
+     *
+     * @return <code>true</code> to accept a bundle that lacks JavaScript that
+     *         can run without it
+     * @since 25.5
+     */
+    public boolean isUnbundledJsDefinitionsAllowed() {
+        return unbundledJsDefinitionsAllowed;
+    }
+
     public boolean isUseGlobalPnpm() {
         return useGlobalPnpm;
     }
@@ -1154,6 +1189,7 @@ public class Options implements Serializable {
      * local path.
      *
      * @return {@code true} if exotic versions are allowed
+     * @since 25.4
      */
     public boolean isNpmAllowExoticVersions() {
         return npmAllowExoticVersions;
@@ -1169,6 +1205,7 @@ public class Options implements Serializable {
      * @param allow
      *            whether to allow exotic versions
      * @return this builder
+     * @since 25.4
      */
     public Options withNpmAllowExoticVersions(boolean allow) {
         this.npmAllowExoticVersions = allow;

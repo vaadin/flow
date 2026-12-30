@@ -20,8 +20,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.apache.commons.io.FileUtils;
 import org.junit.Assert;
@@ -41,13 +39,6 @@ public class DevBundleSourceMapsIT extends ChromeBrowserTest {
 
     private static final String LIT_VIEW_SOURCE = "src/main/frontend/views/lit-view.ts";
     private static final String USAGE_STATISTICS_SOURCE = "src/main/frontend/vaadin-usage-statistics-stub.js";
-
-    /**
-     * A dev mode comment in a built chunk, with the form of its opening marker
-     * and its contents as the groups.
-     */
-    private static final Pattern DEV_MODE_COMMENT = Pattern.compile(
-            "/\\*([*!])\\s+vaadin-dev-mode:start([\\s\\S]*?)vaadin-dev-mode:end\\s+\\*\\*/");
 
     @Before
     public void init() {
@@ -86,32 +77,21 @@ public class DevBundleSourceMapsIT extends ChromeBrowserTest {
     }
 
     /**
-     * Rewriting the dev mode comment of the usage statistics module so that it
-     * starts with {@code /*!}, which tells a minifier to keep it in the bundle,
-     * is the one thing the plugin does to the code.
+     * The usage statistics code has to run as a plain function. Left in its dev
+     * mode comment, it would be run with {@code new Function}, which a strict
+     * Content Security Policy blocks.
      */
     @Test
-    public void usageStatisticsCommentIsRewrittenInTheBundle()
-            throws IOException {
-        int rewritten = 0;
-        for (File chunk : getBundleFiles(".js")) {
-            Matcher matcher = DEV_MODE_COMMENT.matcher(read(chunk));
-            while (matcher.find()) {
-                if (!matcher.group(2)
-                        .contains("vaadin-usage-statistics-stub")) {
-                    // A dev mode comment of another module, left as it is
-                    continue;
-                }
-                Assert.assertEquals(chunk.getName()
-                        + " should have the usage statistics comment rewritten "
-                        + "into the form a minifier keeps", "!",
-                        matcher.group(1));
-                rewritten++;
-            }
-        }
-        Assert.assertNotEquals(
-                "No chunk of the dev bundle has the usage statistics comment",
-                0, rewritten);
+    public void usageStatisticsCodeRunsAsPlainFunction() {
+        Assert.assertEquals(
+                "The usage statistics code should have been taken out of each "
+                        + "of its dev mode comments",
+                Boolean.TRUE, executeScript(
+                        """
+                                window.vaadinUsageStatisticsStub();
+                                return window.vaadinUsageStatisticsStubRun === true
+                                    && window.vaadinUsageStatisticsStubSecondRun === true;
+                                """));
     }
 
     private void assertHasSource(List<String> sources, String source) {

@@ -16,14 +16,18 @@
 package com.vaadin.flow.spring.springnative;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -43,9 +47,13 @@ import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.beans.factory.support.GenericBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.io.DefaultResourceLoader;
+import org.springframework.core.io.ResourceLoader;
 import org.springframework.mock.env.MockEnvironment;
+import org.vaadin.example.addon.AddonGreetingJs;
 import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.copilot.example.CopilotGreetingJs;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentEvent;
 import com.vaadin.flow.component.EventData;
@@ -73,6 +81,8 @@ import com.vaadin.flow.router.RouteAlias;
 import com.vaadin.flow.router.RouterLayout;
 import com.vaadin.flow.server.PWA;
 import com.vaadin.flow.server.auth.MenuAccessControl;
+import com.vaadin.flow.spring.VaadinServletContextInitializer;
+import com.vaadin.flow.spring.io.FilterableResourceResolver;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -806,16 +816,147 @@ class VaadinBeanFactoryInitializationAotProcessorTest {
     }
 
     @Test
-    void getJsDefinitionTypes_findsAnnotatedInterfaces() {
+    void getJsDefinitionTypes_wholeClassPath_findsAddonDefinitions() {
         VaadinBeanFactoryInitializationAotProcessor processor = new VaadinBeanFactoryInitializationAotProcessor();
 
-        Collection<Class<?>> definitions = processor
-                .getJsDefinitionTypes(getClass().getPackageName());
+        Collection<Class<?>> definitions = processor.getJsDefinitionTypes("",
+                VaadinServletContextInitializer.createClassPathScanLoader(
+                        new DefaultResourceLoader(), new MockEnvironment()));
+
+        assertThat(definitions).as(
+                "Should find @JsDefinition annotated interfaces, also of add-ons outside the packages of the application")
+                .contains(TestJsDefinition.class, TestSnippetJs.class,
+                        AddonGreetingJs.class)
+                .as("Should not find interfaces without the annotation")
+                .doesNotContain(TestUnannotatedJs.class)
+                .as("Should skip Vaadin packages that development mode never scans")
+                .doesNotContain(CopilotGreetingJs.class);
+    }
+
+    @Test
+    void getJsDefinitionTypes_vaadinPackagesWithoutFilter_findsDefinitionsInNeverScannedPackages() {
+        VaadinBeanFactoryInitializationAotProcessor processor = new VaadinBeanFactoryInitializationAotProcessor();
+
+        Collection<Class<?>> definitions = processor.getJsDefinitionTypes(
+                "com.vaadin",
+                new FilterableResourceResolver(new DefaultResourceLoader()));
+
+        assertThat(definitions).as(
+                "Should find definitions in Vaadin packages that development mode never scans")
+                .contains(CopilotGreetingJs.class, TestJsDefinition.class);
+    }
+
+    @Test
+    void getJsDefinitionTypes_wholeClassPathWithBlockedPackage_leavesBlockedDefinitionsOut() {
+        VaadinBeanFactoryInitializationAotProcessor processor = new VaadinBeanFactoryInitializationAotProcessor();
+        MockEnvironment environment = new MockEnvironment().withProperty(
+                "vaadin.blocked-packages",
+                AddonGreetingJs.class.getPackageName());
+
+        Collection<Class<?>> definitions = processor.getJsDefinitionTypes("",
+                VaadinServletContextInitializer.createClassPathScanLoader(
+                        new DefaultResourceLoader(), environment));
 
         assertThat(definitions)
-                .as("Should find @JsDefinition annotated interfaces")
-                .containsExactlyInAnyOrder(TestJsDefinition.class,
-                        TestSnippetJs.class);
+                .as("Should leave out definitions in blocked packages")
+                .doesNotContain(AddonGreetingJs.class)
+                .as("Should still find definitions in other packages")
+                .contains(TestJsDefinition.class);
+    }
+
+    @Test
+    void getJsDefinitionTypes_wholeClassPathWithAddonJar_findsDefinitionsInJarUnlessBlocked(
+            @TempDir Path tempDir) throws IOException {
+        Path jar = tempDir.resolve("greeting-addon.jar");
+        try (OutputStream out = Files.newOutputStream(jar);
+                JarOutputStream jarOut = new JarOutputStream(out)) {
+            jarOut.putNextEntry(
+                    new JarEntry("org/example/jaraddon/JarGreetingJs.class"));
+            jarOut.write(createJsDefinitionInterface(
+                    "org/example/jaraddon/JarGreetingJs"));
+            jarOut.closeEntry();
+        }
+        VaadinBeanFactoryInitializationAotProcessor processor = new VaadinBeanFactoryInitializationAotProcessor();
+
+        try (URLClassLoader classLoader = new URLClassLoader(
+                new URL[] { jar.toUri().toURL() },
+                getClass().getClassLoader())) {
+            Collection<Class<?>> definitions = processor.getJsDefinitionTypes(
+                    "",
+                    VaadinServletContextInitializer.createClassPathScanLoader(
+                            new DefaultResourceLoader(classLoader),
+                            new MockEnvironment()));
+            Collection<Class<?>> withBlockedPackage = processor
+                    .getJsDefinitionTypes("", VaadinServletContextInitializer
+                            .createClassPathScanLoader(
+                                    new DefaultResourceLoader(classLoader),
+                                    new MockEnvironment().withProperty(
+                                            "vaadin.blocked-packages",
+                                            "org.example.jaraddon")));
+
+            assertThat(definitions).extracting(Class::getName).as(
+                    "Should find a definition of an add-on that is in a jar")
+                    .contains("org.example.jaraddon.JarGreetingJs");
+            assertThat(withBlockedPackage).extracting(Class::getName).as(
+                    "Should leave out a definition in a jar when its package is blocked")
+                    .doesNotContain("org.example.jaraddon.JarGreetingJs")
+                    .as("Should still find definitions in other packages")
+                    .contains(TestJsDefinition.class.getName());
+        }
+    }
+
+    @Test
+    void processAheadOfTime_noAllowedPackages_jsDefinitionsScannedInWholeClassPathAndVaadinPackages() {
+        List<String> scannedPackages = new ArrayList<>();
+        List<ResourceLoader> loaders = new ArrayList<>();
+        VaadinBeanFactoryInitializationAotProcessor processor = new StubProcessor() {
+            @Override
+            Collection<Class<?>> getJsDefinitionTypes(String basePackage,
+                    ResourceLoader resourceLoader) {
+                scannedPackages.add(basePackage);
+                loaders.add(resourceLoader);
+                return List.of(TestJsDefinition.class);
+            }
+        };
+
+        RuntimeHints hints = processAotForHints(processor);
+
+        // The package of the application, which is this one, is inside
+        // com.vaadin, so it is scanned as part of it
+        assertThat(scannedPackages).as(
+                "Should scan from the root of the class path, and the Vaadin packages without the development mode filter")
+                .containsExactly("", "com.vaadin");
+        assertThat(loaders.get(1)).as(
+                "Vaadin packages should not use the development mode filter")
+                .isInstanceOf(FilterableResourceResolver.class);
+        assertThat(RuntimeHintsPredicates.proxies()
+                .forInterfaces(TestJsDefinition.class))
+                .as("A definition found by both scans should be registered")
+                .accepts(hints);
+    }
+
+    @Test
+    void processAheadOfTime_allowedPackages_jsDefinitionsScannedOnlyInThem() {
+        String allowedPackage = "org.example.addon";
+        List<String> scannedPackages = new ArrayList<>();
+        VaadinBeanFactoryInitializationAotProcessor processor = new StubProcessor() {
+            @Override
+            Collection<Class<?>> getJsDefinitionTypes(String basePackage,
+                    ResourceLoader resourceLoader) {
+                scannedPackages.add(basePackage);
+                return List.of();
+            }
+        };
+        MockEnvironment environment = new MockEnvironment()
+                .withProperty("vaadin.allowed-packages", allowedPackage);
+
+        processAotForHints(processor, environment);
+
+        // The package of the application, which is this one, is inside
+        // com.vaadin, so it is scanned as part of it
+        assertThat(scannedPackages).as(
+                "Should scan the allowed packages besides the one of Vaadin, not the whole class path")
+                .containsExactlyInAnyOrder("com.vaadin", allowedPackage);
     }
 
     @Test
@@ -900,6 +1041,19 @@ class VaadinBeanFactoryInitializationAotProcessorTest {
         return writer.toByteArray();
     }
 
+    private static byte[] createJsDefinitionInterface(String internalName) {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V17,
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE
+                        | Opcodes.ACC_ABSTRACT,
+                internalName, null, "java/lang/Object",
+                new String[] { Type.getInternalName(JsInvokers.class) });
+        writer.visitAnnotation(Type.getDescriptor(JsDefinition.class), true)
+                .visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
     /**
      * Processor that finds nothing, so that a case decides what a scan answers
      * by overriding the one method it is about.
@@ -924,7 +1078,8 @@ class VaadinBeanFactoryInitializationAotProcessorTest {
         }
 
         @Override
-        Collection<Class<?>> getJsDefinitionTypes(String basePackage) {
+        Collection<Class<?>> getJsDefinitionTypes(String basePackage,
+                ResourceLoader resourceLoader) {
             return List.of();
         }
     }
@@ -965,7 +1120,8 @@ class VaadinBeanFactoryInitializationAotProcessorTest {
             Class<?>... definitionTypes) {
         return new StubProcessor() {
             @Override
-            Collection<Class<?>> getJsDefinitionTypes(String basePackage) {
+            Collection<Class<?>> getJsDefinitionTypes(String basePackage,
+                    ResourceLoader resourceLoader) {
                 return Arrays.asList(definitionTypes);
             }
         };

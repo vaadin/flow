@@ -18,7 +18,7 @@ package com.vaadin.flow.quarkus.test.servlet;
 import java.net.URI;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 import io.quarkus.test.common.http.TestHTTPResource;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.JavaArchive;
@@ -42,7 +42,7 @@ public class VaadinServletWithoutWebServletTest {
     private static final String WARNING = "extends VaadinServlet without @WebServlet, skipping";
 
     @RegisterExtension
-    static final QuarkusUnitTest unitTest = new QuarkusUnitTest()
+    static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
             .setArchiveProducer(
                     () -> ShrinkWrap.create(JavaArchive.class).addClasses(
                             UnannotatedServlet.class, VaadinHeartbeat.class))

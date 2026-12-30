@@ -26,6 +26,8 @@ import com.vaadin.flow.shared.ui.Transport;
  * Utility methods for server push.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
+ * 
+ * @since 25.4
  */
 public final class PushUtil {
 

@@ -23,7 +23,7 @@ import io.quarkus.bootstrap.prebuild.CodeGenException;
 import io.quarkus.bootstrap.workspace.WorkspaceModule;
 import io.quarkus.deployment.CodeGenContext;
 import io.quarkus.deployment.CodeGenProvider;
-import org.eclipse.microprofile.config.Config;
+import io.smallrye.config.Config;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -57,8 +57,47 @@ public class WorkspaceInfoCollector implements CodeGenProvider {
         module = model.getApplicationModule();
     }
 
-    @Override
+    // CodeGenProvider passes a SmallRye Config in Quarkus 4 and a MicroProfile
+    // Config in Quarkus 3. Each overload implements the method of one major,
+    // so neither has @Override and one class works with both. The interface
+    // method has a default, so WorkspaceInfoCollectorTest calls it through
+    // the interface to catch a signature that no longer matches, and looks up
+    // each overload by exact signature to catch a missing one.
+
+    /**
+     * Decides whether to collect the workspace information, as called by
+     * Quarkus 4.
+     *
+     * @param sourceDir
+     *            the source directory, not used
+     * @param config
+     *            the build configuration
+     * @return {@code true} to collect the workspace information
+     */
+    // sourceDir is part of the CodeGenProvider signature.
+    @SuppressWarnings("java:S1172")
     public boolean shouldRun(Path sourceDir, Config config) {
+        return shouldRun(config);
+    }
+
+    /**
+     * Decides whether to collect the workspace information, as called by
+     * Quarkus 3.
+     *
+     * @param sourceDir
+     *            the source directory, not used
+     * @param config
+     *            the build configuration
+     * @return {@code true} to collect the workspace information
+     */
+    // Overrides only in Quarkus 3, so @Override would not compile in Quarkus 4.
+    @SuppressWarnings({ "java:S1161", "java:S1172" })
+    public boolean shouldRun(Path sourceDir,
+            org.eclipse.microprofile.config.Config config) {
+        return shouldRun(config);
+    }
+
+    private boolean shouldRun(org.eclipse.microprofile.config.Config config) {
         if (module == null) {
             LOGGER.debug(
                     "Workspace information for Vaadin embedded plugin not collected because module details are not available");

@@ -23,7 +23,7 @@ import jakarta.inject.Singleton;
 import java.util.concurrent.Executor;
 
 import io.quarkus.arc.Unremovable;
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import com.vaadin.quarkus.annotation.VaadinServiceEnabled;
@@ -36,8 +36,8 @@ class QuarkusVaadinServletServiceAmbiguousExecutorTest
         extends AbstractVaadinServiceExecutorTestSupport {
 
     @RegisterExtension
-    static final QuarkusUnitTest config = quarkusUnitTest(TestConfig.class)
-            .assertException(error -> {
+    static final QuarkusExtensionTest config = quarkusExtensionTest(
+            TestConfig.class).assertException(error -> {
                 assertInstanceOf(DeploymentException.class, error);
                 error = error.getCause();
                 assertInstanceOf(IllegalStateException.class, error);

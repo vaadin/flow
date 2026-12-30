@@ -19,6 +19,7 @@ import java.io.Serializable;
 import java.util.Objects;
 
 import com.vaadin.flow.dom.Element;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 
 /**
  * Marks an interface whose methods declare {@link JsSnippet snippets}:
@@ -26,10 +27,13 @@ import com.vaadin.flow.dom.Element;
  * the client by what the returned value is passed to. An implementation is
  * obtained from {@link #of(Class)}.
  * <p>
- * Like an interface that extends {@link JsInvokers}, the interface is annotated
- * with {@link JsDefinition}, which is what makes it findable during the build.
- * An interface can not extend both marker interfaces. See {@link JsDefinition}
- * for how a definition that extends another interface is declared.
+ * Like with {@link JsInvokers}, an interface that is passed to
+ * {@link #of(Class)} must itself be annotated with {@link JsDefinition}, which
+ * is what makes it findable during the build. Annotations on interfaces are not
+ * inherited. An interface can extend only one of the marker interfaces
+ * {@link JsInvokers}, {@link JsModuleInvokers} and {@code JsSnippets}. See
+ * {@link JsDefinition} for how a definition that extends another interface is
+ * declared.
  * <p>
  * A snippet is not bound to an element, which is why the implementation comes
  * from here rather than from {@link Element#executeJs(Class)}. It holds no
@@ -81,9 +85,49 @@ import com.vaadin.flow.dom.Element;
  * the button with that logger as <code>$0</code>, so a click logs
  * <code>Button: clicked</code>. Nothing is compiled from a string, which is
  * what keeps this working under a content security policy that does not allow
- * <code>unsafe-eval</code>.
+ * <code>unsafe-eval</code>. When the bundle lacks a function, it may be sent as
+ * a string instead, as described for {@link JsDefinition}.
+ * <p>
+ * The JavaScript of a snippet can use what a module exports, named with
+ * {@link JsDefinitionImport}. The browser takes the module without waiting, so
+ * the module has to be loaded by then: it is loaded with the views that reach
+ * the definition. A snippet passed to a call takes it when the browser receives
+ * the snippet. A snippet used as {@link com.vaadin.flow.dom.DomEventData} or
+ * {@link com.vaadin.flow.dom.DomEventFilter} takes it on each event. When the
+ * module is not loaded, an event data value is <code>null</code> and a filter
+ * does not pass.
+ *
+ * <pre>
+ * &#64;JsDefinition
+ * &#64;JsDefinitionImport(from = "./format.js", exports = "formatPrice")
+ * public interface PriceJs extends JsSnippets {
+ *
+ *     &#64;JsExpression("return formatPrice(item.price, $0);")
+ *     &#64;JsFunctionParameterNames("item")
+ *     JsFunction createFormatter(String currency);
+ * }
+ * </pre>
+ * <p>
+ * In production mode with the Content Security Policy mode
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN WARN} or
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT STRICT}, a
+ * snippet whose function the production bundle lacks is refused with an
+ * {@link IllegalStateException} where it is used. It is used when it is passed
+ * to a JavaScript call,
+ * {@link com.vaadin.flow.dom.DomListenerRegistration#addEventData(com.vaadin.flow.dom.DomEventData)},
+ * {@link com.vaadin.flow.dom.DomListenerRegistration#setFilterExpression(com.vaadin.flow.dom.DomEventFilter)},
+ * {@link com.vaadin.flow.dom.Element#addJsInitializer(com.vaadin.flow.dom.JsFunction)},
+ * {@link com.vaadin.flow.component.page.Page#addDynamicImport(com.vaadin.flow.dom.JsFunction)}
+ * or
+ * {@link com.vaadin.flow.component.Shortcuts#setShortcutListenOnElementLocator(com.vaadin.flow.dom.JsFunction, com.vaadin.flow.component.Component)}.
+ * This also applies when it is among the arguments of another snippet, the
+ * captures of a function, or in a collection, a map or an array. Bean
+ * properties are not looked into. Creating the implementation with
+ * {@link #of(Class)} does not check it, so that a snippet kept in a
+ * <code>static final</code> field does not break the class that holds it.
  *
  * @see JsSnippet
+ * @see JsDefinitionImport
  * @see JsFunctionParameterNames
  * @since 25.4
  */
@@ -101,8 +145,8 @@ public interface JsSnippets extends Serializable {
      * @return an implementation of the interface, not <code>null</code>
      * @throws IllegalArgumentException
      *             if the type is not an interface, is not annotated with
-     *             {@link JsDefinition}, also extends {@link JsInvokers}, or has
-     *             a method that does not declare a snippet
+     *             {@link JsDefinition}, also extends another marker interface,
+     *             or has a method that does not declare a snippet
      */
     static <T extends JsSnippets> T of(Class<T> definitionType) {
         Objects.requireNonNull(definitionType,

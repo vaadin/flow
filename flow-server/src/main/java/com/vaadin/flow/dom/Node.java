@@ -237,6 +237,7 @@ public abstract class Node<N extends Node<N>> implements Serializable {
      * @param children
      *            the element(s) to remove
      * @return this element
+     * @since 2.2
      */
     /*
      * The use case for removing virtual children is when exported Flow web
@@ -264,6 +265,7 @@ public abstract class Node<N extends Node<N>> implements Serializable {
      * @param children
      *            the element(s) to remove
      * @return this element
+     * @since 23.2
      */
     /*
      * The use case for removing virtual children is when exported Flow web

@@ -125,9 +125,15 @@ reflectively, over a class loader of its own: the plugin must not carry the
 daemon into every build it runs in, and the version worth pre-downloading is the
 one the daemon that will actually run has pinned. So a project whose daemon
 predates this only gets a warning, and the goal and the `start` can never
-disagree about the version. The daemon still provisions on demand through the
-same code and into the same cache, so a project that never ran the goal is
-unaffected and one that did never downloads twice.
+disagree about the version. The goal hands `HotswapAgentJar` a resolver over
+the build's own repositories, and it is asked for the pinned coordinates before
+anything is downloaded: the jar is an ordinary Maven Central artifact, so the
+build's local repository, mirrors, proxies and retries apply to it like to any
+dependency, and the copy is checksum-verified like a download. Only when that
+fails does it fall back to the direct download, which retries a rate limit or
+a server error a few times before giving up. The daemon still provisions on
+demand through the same code and into the same cache, so a project that never
+ran the goal is unaffected and one that did never downloads twice.
 `-Dvaadin.devcli.skipHotswapAgent=true` installs the CLI without it; dropping
 the pinned jar into `~/.vaadin/devloop/` by hand works too, since what is
 there is checksum-verified either way.
@@ -275,10 +281,15 @@ process:
 
 ```
 JAVA_HOME=<the JDK Jvm chose>
+JDK_HOME=<the same JDK>
   mvnw -B -ntp -nsu [-f <root>/pom.xml -pl :<app> -am] -Dmaven.test.skip=true
        org.wildfly.plugins:wildfly-maven-plugin:<version>:run
        -Dwildfly.javaOpts="<agents, opens, -XX:...> <settings the app reads>"
 ```
+
+`JDK_HOME` is there because a plugin can read it before `JAVA_HOME`: Payara
+Server's does, so a `JDK_HOME` the daemon inherited would otherwise start the
+server on another JDK, which may refuse the loop's flags.
 
 Every one of them deploys the packaged WAR rather than the module's own
 output, so one has to exist. WildFly's goal declares `@Execute(phase = PACKAGE)`
@@ -463,7 +474,7 @@ which the loop's settings always do.
 `List<String>` — a bare comma split in Plexus's converter, with no escaping
 available. Combined with the rule above, a comma does not divide a flag, it
 deletes most of it:
-`-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty,JacksonPlugin`
+`-Dhotswapagent.disablePlugin=Vaadin,Spring,SpringBoot,Jetty`
 would arrive as `-Dhotswapagent.disablePlugin=Vaadin`. So
 `ServerPlugin.commaSplitFlags` marks that channel, and `MavenGoalRuntime` moves every comma-bearing flag into a JVM
 argument file under `target/devloop/payara-args.txt`, passing `@<file>` in its
@@ -647,6 +658,26 @@ candidate's version and vendor are read from its own `release` file
 directory name — which is how `jbr-9` used to outrank `jbr-21`. The JBR closest above
 the requirement wins; failing that, the closest JDK, and the log says what that cost.
 
+**A JVM built for another platform is skipped**, and the log says so. A home directory
+shared with a machine of another OS, architecture or C library — a container
+bind-mounting the host's `~/.vaadin` — holds JVMs that cannot run here, and the closest
+version is as likely to be one of those as not. The `release` file's `OS_NAME` /
+`OS_ARCH` / `LIBC` are compared with this machine's, normalized first, since the two
+spell the same platform differently (`Darwin` / `Mac OS X`, `x86_64` / `amd64`).
+Another OS or C library (musl vs glibc) always rules a JVM out. Another architecture
+does only where the hardware cannot emulate it: arm64 macOS (Rosetta 2) and Windows
+run x86_64 JVMs, 64-bit Windows runs x86 ones, and x86_64 hardware runs no arm64 JVM.
+The machine's architecture is the hardware's, not the daemon JVM's `os.arch`, which
+reports `x86_64` when the daemon itself is emulated. macOS reads the hardware's from
+`sysctl`; Windows from `PROCESSOR_ARCHITEW6432` / `PROCESSOR_IDENTIFIER`. The machine's
+C library comes from the daemon JVM's own `release` file, or else from the installed
+dynamic loader (`ld-musl-*` or `ld-linux*`). It is unknown when both loaders or neither
+are installed. Any
+part a `release` file does not name, or that cannot be told for this machine, keeps
+the JVM a candidate.
+`vaadin.dev.javaHome` is never second-guessed: a JVM it names for another platform is
+still used, with a warning that the application will not start.
+
 ## The frontend leg
 
 `Frontend` owns it: where the frontend folder is, and what a change under it
@@ -688,6 +719,12 @@ carry the new annotation, and the import is in no chunk the client can load.
 `REDEFINE` reports `frontendImports=<classes>`, compared before and after
 through `AnnotationReader`, and `blockedReason` escalates. No file under the
 frontend folder need have changed, which is why the tree alone cannot catch it.
+The JavaScript of a `@JsDefinition` and the `@EventData` values and `@DomEvent`
+filters are compared the same way, as the build generates them into the bundle.
+With the Content Security Policy mode `off`, the fingerprint leaves out
+JavaScript the server can send as a string. It uses the same rule as the bundle
+check at startup. Editing that JavaScript needs no restart. An interface that a
+definition only extends still escalates.
 `@StyleSheet` is excluded: those are already live through
 `StyleSheetHotswapper`.
 
@@ -862,21 +899,13 @@ inventory.
 
 ## HotswapAgent plugins
 
-`Vaadin`, `Spring`, `SpringBoot`, `Jetty` and `JacksonPlugin` are disabled
+`Vaadin`, `Spring`, `SpringBoot` and `Jetty` are disabled
 (`Launch.DISABLED_HOTSWAP_PLUGINS`), and nothing else: the Vaadin one fires a
 competing full page reload, the Spring ones were measured to lose the Spring
-Data repository bean under repeated redefinitions, Jetty's hooks name
+Data repository bean under repeated redefinitions, and Jetty's hooks name
 `org.eclipse.jetty.webapp` and `org.mortbay` classes, which match nothing under
-Jetty 12, and the Jackson one deadlocks a container's boot: it patches the
-container's own copy of Jackson while the JVM holds that container loader's
-lock, and on Payara Micro that lock-order inversion with Hazelcast's bootstrap
-left the odd start hanging until the start timeout. That one is a stopgap: the
-cause is HotswapAgent resolving a plugin's types through the thread context
-class loader (`ClassPool.appendSystemPath()`), fixed in
-[HotswapAgent#681](https://github.com/HotswapProjects/HotswapAgent/pull/681)
-and released in 2.0.4, the pinned version; the entry should go once the Payara
-Micro boot is measured again without it. The names are the `@Plugin` names, which is
-why Jackson's is `JacksonPlugin`; a wrong one is accepted silently.
+Jetty 12. The names are the `@Plugin` names, which are not always the short
+ones (Jackson's, which stays enabled, is `JacksonPlugin`); a wrong one is accepted silently.
 
 **Disabling has to reach every class loader**, because HotswapAgent builds a
 configuration per loader. The JVM flag is `-Dhotswapagent.disablePlugin`, read

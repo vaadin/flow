@@ -61,6 +61,8 @@
         <groupId>com.vaadin</groupId>
         <artifactId>flow-maven-plugin</artifactId>
         <configuration>
+          <!-- A symbolic link to src/main/frontend-custom, at a different
+               depth below the project folder than its target -->
           <frontendDirectory>${project.basedir}/frontend-custom</frontendDirectory>
         </configuration>
         <executions>

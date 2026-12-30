@@ -58,7 +58,6 @@ class ShortcutsTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void setShortcutListenOnElementLocatorJs_storesLocatorOnComponentData() {
         final RouterLink routerLink = new RouterLink();
         final String locator = "foobar";
@@ -75,7 +74,6 @@ class ShortcutsTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void setShortcutListenOnElementLocatorJs_registrationDoesNotRemoveModifiedData_nullClearsAlways() {
         final RouterLink routerLink = new RouterLink();
         final String locator = "foobar";

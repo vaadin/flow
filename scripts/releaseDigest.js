@@ -11,7 +11,7 @@
  * commit types alone give, and where the two disagree the digest says so rather
  * than hiding one behind the other, because a `fix:` the model reads as
  * test-only is exactly the call a human should confirm. Without
- * `ANTHROPIC_API_KEY`, or if the call fails, the digest still uses commit types
+ * `FLOW_ANTHROPIC_API_KEY`, or if the call fails, the digest still uses commit types
  * alone.
  *
  * The digest goes to stdout whether or not it is posted, so a run can be read
@@ -22,7 +22,7 @@
  *   ./scripts/releaseDigest.js [--in=release-check] [--no-post]
  *
  * Environment:
- *   ANTHROPIC_API_KEY   Enables the release-worthiness judgement (optional).
+ *   FLOW_ANTHROPIC_API_KEY  Enables the release-worthiness judgement (optional).
  *   SLACK_TRIGGER_URL   The Workflow Builder webhook trigger to post to.
  *   SLACK_TRIGGER_VARIABLE
  *                       The workflow's text variable name (default `digest`).
@@ -124,7 +124,8 @@ function buildPrompt(branches) {
 async function judge(branches) {
   const { Anthropic } = require('@anthropic-ai/sdk');
 
-  const response = await new Anthropic().messages.create({
+  const client = new Anthropic({ apiKey: process.env.FLOW_ANTHROPIC_API_KEY });
+  const response = await client.messages.create({
     model: MODEL,
     max_tokens: 16000,
     system: SYSTEM_PROMPT,
@@ -247,7 +248,7 @@ async function main() {
   const report = JSON.parse(fs.readFileSync(`${opts.inDir}/report.json`, 'utf8'));
 
   let adviceByBranch = new Map();
-  if (process.env.ANTHROPIC_API_KEY) {
+  if (process.env.FLOW_ANTHROPIC_API_KEY) {
     try {
       adviceByBranch = await judge(report.branches);
     } catch (e) {
@@ -255,7 +256,7 @@ async function main() {
       console.error(`Release-worthiness judgement unavailable (${e.message}); using commit types.`);
     }
   } else {
-    console.error('No ANTHROPIC_API_KEY; judging by commit types alone.');
+    console.error('No FLOW_ANTHROPIC_API_KEY; judging by commit types alone.');
   }
 
   const digest = buildDigest(report, adviceByBranch);

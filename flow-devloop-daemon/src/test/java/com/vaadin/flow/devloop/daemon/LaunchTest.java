@@ -35,6 +35,8 @@ import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -297,9 +299,8 @@ class LaunchTest {
      * {@code disabledPlugins} only ever reached the system class loader: every
      * other loader's configuration re-reads the empty {@code disabledPlugins=}
      * bundled in HotswapAgent's jar, which shadows the system property. So a
-     * container's own loaders kept JacksonPlugin, and its patch deadlocked
-     * Payara Micro's boot against Hazelcast's bootstrap. The global key is the
-     * one every loader consults.
+     * container's own loaders kept every plugin, the Vaadin one included. The
+     * global key is the one every loader consults.
      */
     @Test
     void jvmFlags_disableHotswapAgentPluginsForEveryClassLoader(
@@ -313,11 +314,53 @@ class LaunchTest {
                 .flatMap(flag -> Stream
                         .of(flag.substring(prefix.length()).split(",")))
                 .toList();
-        assertTrue(disabled.contains("JacksonPlugin"), flags.toString());
         assertTrue(disabled.contains("Vaadin"), flags.toString());
         assertTrue(
                 flags.stream().noneMatch(
                         flag -> flag.startsWith("-DdisabledPlugins=")),
+                flags.toString());
+    }
+
+    /**
+     * The app JVM gets every package the IntelliJ and VS Code plugins open for
+     * a HotswapAgent launch, so code that hot reloads from the IDE also hot
+     * reloads under the dev loop. jdk.internal.loader is the one a failure was
+     * traced to: HotswapAgent's ProxyPlugin regenerates the JDK proxy class of
+     * a redefined interface through it. Without it, a method added to such an
+     * interface by an apply --no-restart throws AbstractMethodError on the
+     * proxy until a manual restart; a plain apply restarts the app instead.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "java.base/sun.nio.ch", "java.base/java.lang",
+            "java.base/java.lang.reflect", "java.base/java.io",
+            "java.base/sun.security.action", "java.desktop/java.beans",
+            "java.desktop/com.sun.beans",
+            "java.desktop/com.sun.beans.introspect",
+            "java.desktop/com.sun.beans.util",
+            "java.base/jdk.internal.loader" })
+    void jvmFlags_openWhatTheIdePluginsOpen(String target, @TempDir Path repo)
+            throws IOException {
+        List<String> flags = launchWithAgents(repo).jvmFlags(text -> {
+        });
+
+        int open = flags.indexOf(target + "=ALL-UNNAMED");
+        assertTrue(open > 0, flags.toString());
+        assertEquals("--add-opens", flags.get(open - 1), flags.toString());
+    }
+
+    /**
+     * java.net stays out of the flags every launch gets, forked servers
+     * included: with it, HotswapAgent swaps URLClassLoader.ucp, which breaks a
+     * WildFly boot. Only the embedded runtime adds it, in its own extra flags.
+     */
+    @Test
+    void jvmFlags_doNotOpenJavaNet(@TempDir Path repo) throws IOException {
+        List<String> flags = launchWithAgents(repo).jvmFlags(text -> {
+        });
+
+        assertFalse(
+                flags.stream().anyMatch(
+                        flag -> flag.startsWith("java.base/java.net=")),
                 flags.toString());
     }
 

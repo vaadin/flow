@@ -114,6 +114,7 @@ public class ReflectTools implements Serializable {
      *            the name of the field
      * @return an optional containing the field, or an empty optional if no
      *         class in the hierarchy declares a field with that name
+     * @since 25.3
      */
     // S3011: reaching also private members is the point of the lookup, the
     // callers read and write internal state of Vaadin's own classes
@@ -152,6 +153,7 @@ public class ReflectTools implements Serializable {
      * @return an optional containing the method, or an empty optional if no
      *         class in the hierarchy declares a method with that name and those
      *         parameter types
+     * @since 25.3
      */
     // S3011: reaching also private members is the point of the lookup, the
     // callers invoke internal methods of Vaadin's own classes
@@ -187,6 +189,7 @@ public class ReflectTools implements Serializable {
      * @param type
      *            the type to get the public methods of, not <code>null</code>
      * @return the public methods of the type, not <code>null</code>
+     * @since 25.4
      */
     public static List<Method> getCurrentPublicMethods(Class<?> type) {
         List<Method> methods = new ArrayList<>();

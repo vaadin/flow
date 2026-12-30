@@ -23,7 +23,10 @@ package com.vaadin.flow.server;
  * strict policy without <code>unsafe-eval</code> blocks, so the call fails on
  * the server instead, where the stack trace points at the code that made it.
  * <p>
- * The stack trace starts at the API and leads to the code that called it.
+ * The stack trace starts at the API and leads to the code that called it. When
+ * the stack reaches no application code, such as for JavaScript that Flow sends
+ * while it writes the response, the trace does not reach the code that set the
+ * JavaScript, and the message says so.
  * 
  * @since 25.4
  */

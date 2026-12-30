@@ -90,7 +90,11 @@ abstract public class AbstractCdiTest extends ChromeBrowserTest {
 
     @Override
     public void setup() throws Exception {
-        setDesiredCapabilities(Browser.CHROME.getDesiredCapabilities());
+        // Arquillian runs the test instead of the TestBench parallel runner,
+        // which would otherwise pass in the capabilities with the test's
+        // Chrome options. Without them, a test on a hub gets a Chrome without
+        // the options from updateHeadlessChromeOptions.
+        setDesiredCapabilities(getBrowserCapabilities(Browser.CHROME).get(0));
         super.setup();
         waitForDeployment();
     }

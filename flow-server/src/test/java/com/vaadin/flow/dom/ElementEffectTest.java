@@ -48,6 +48,7 @@ import com.vaadin.flow.signals.local.ValueSignal;
 import com.vaadin.flow.signals.shared.SharedListSignal;
 import com.vaadin.flow.signals.shared.SharedValueSignal;
 import com.vaadin.tests.util.MockUI;
+import com.vaadin.tests.util.TestUtil;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -459,6 +460,41 @@ class ElementEffectTest {
     }
 
     @Test
+    void effect_triggeredWithOwnerUICurrentButSessionUnlocked_effectRunWithLock() {
+        // The UI stays current after the session lock is released, e.g.
+        // when custom code sets the current UI without locking
+        CurrentInstance.clearAll();
+        VaadinService.setCurrent(service);
+
+        var session = new MockVaadinSession(service);
+        session.lock();
+        VaadinSession.setCurrent(session);
+        var ui = new MockUI(session);
+
+        ValueSignal<String> signal = new ValueSignal<>("initial");
+        List<Boolean> lockedDuringRun = new ArrayList<>();
+        List<Boolean> backgroundChanges = new ArrayList<>();
+        Signal.effect(ui, ctx -> {
+            signal.get();
+            lockedDuringRun.add(session.hasLock());
+            backgroundChanges.add(ctx.isBackgroundChange());
+        });
+        session.unlock();
+        assertSame(ui, UI.getCurrent());
+
+        signal.set("changed");
+        assertEquals(List.of(true), lockedDuringRun,
+                "Effect must not run inline without the session lock");
+
+        service.flushExecutorAndAccessTasks(session);
+
+        assertEquals(List.of(true, true), lockedDuringRun,
+                "Effect should run once more with the session lock held");
+        assertEquals(List.of(false, true), backgroundChanges,
+                "Change made without the session lock is a background change");
+    }
+
+    @Test
     void effect_sharedSignalUpdatedOutsideSessionTransaction_reRunsWithFreshValue() {
         // Reproduces issue #24399: while a UIDL request holds the session
         // lock, the session's repeatable-read transaction has cached the
@@ -578,7 +614,7 @@ class ElementEffectTest {
         ValueSignal<Void> dependency = new ValueSignal<>(null);
         Signal.effect(ui, () -> {
             dependency.get();
-            throw sneakyThrow(expected);
+            throw TestUtil.sneakyThrow(expected);
         });
 
         assertEquals(1, events.size(), "Error handler should have been called");
@@ -606,7 +642,7 @@ class ElementEffectTest {
             ValueSignal<Void> dependency = new ValueSignal<>(null);
             Signal.effect(component, () -> {
                 dependency.get();
-                throw sneakyThrow(expected);
+                throw TestUtil.sneakyThrow(expected);
             });
         } finally {
             thread.setUncaughtExceptionHandler(originalHandler);
@@ -616,16 +652,6 @@ class ElementEffectTest {
                 "Uncaught exception handler should have been called");
         assertSame(expected, uncaught.get(0),
                 "The exception should be passed on as-is, without wrapping");
-    }
-
-    /**
-     * Throws the given exception without declaring it, mimicking what e.g.
-     * Kotlin or Lombok's {@code @SneakyThrows} does.
-     */
-    @SuppressWarnings("unchecked")
-    private static <T extends Throwable> RuntimeException sneakyThrow(
-            Exception exception) throws T {
-        throw (T) exception;
     }
 
     @Test

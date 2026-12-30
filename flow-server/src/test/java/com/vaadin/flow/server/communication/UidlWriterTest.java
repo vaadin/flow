@@ -30,7 +30,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -50,6 +53,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.ElementFactory;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.ConstantPool;
 import com.vaadin.flow.internal.JacksonCodec;
@@ -59,11 +63,14 @@ import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsInvokers;
+import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.router.ParentLayout;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouteConfiguration;
 import com.vaadin.flow.router.RoutePathProvider;
 import com.vaadin.flow.router.RouterLayout;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.MockServletServiceSessionSetup;
 import com.vaadin.flow.server.MockVaadinContext.RoutePathProviderImpl;
 import com.vaadin.flow.server.MockVaadinSession;
@@ -73,6 +80,7 @@ import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.VaadinServletRequest;
 import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.flow.shared.ApplicationConstants;
+import com.vaadin.flow.shared.JsonConstants;
 import com.vaadin.flow.shared.ui.Dependency;
 import com.vaadin.flow.shared.ui.LoadMode;
 import com.vaadin.tests.util.MockUI;
@@ -85,7 +93,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
@@ -202,6 +213,9 @@ class UidlWriterTest {
 
     }
 
+    private final DeploymentConfiguration developmentMode = mock(
+            DeploymentConfiguration.class);
+
     @AfterEach
     void tearDown() {
         if (mocks != null) {
@@ -225,7 +239,7 @@ class UidlWriterTest {
 
         ConstantPool constantPool = new ConstantPool();
         ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(
-                executeJavaScriptList, constantPool);
+                executeJavaScriptList, constantPool, developmentMode);
         ObjectNode constants = constantPool.dumpConstants();
 
         ArrayNode expectedJson = JacksonUtils.createArray(
@@ -294,12 +308,12 @@ class UidlWriterTest {
         ArrayNode first = UidlWriter.encodeExecuteJavaScriptList(
                 List.of(new PendingJavaScriptInvocation(element.getNode(),
                         new JavaScriptInvocation("$0.focus()", element))),
-                constantPool);
+                constantPool, developmentMode);
         constantPool.dumpConstants();
         ArrayNode second = UidlWriter.encodeExecuteJavaScriptList(
                 List.of(new PendingJavaScriptInvocation(element.getNode(),
                         new JavaScriptInvocation("$0.focus()", element))),
-                constantPool);
+                constantPool, developmentMode);
 
         assertEquals(nameOfWhatRuns(first), nameOfWhatRuns(second),
                 "the same script should be named the same way");
@@ -326,7 +340,7 @@ class UidlWriterTest {
         ConstantPool constantPool = new ConstantPool();
         ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(List.of(
                 new PendingJavaScriptInvocation(element.getNode(), invocation)),
-                constantPool);
+                constantPool, developmentMode);
         ObjectNode constants = constantPool.dumpConstants();
 
         ArrayNode expectedJson = JacksonUtils.createArray(
@@ -358,8 +372,8 @@ class UidlWriterTest {
         });
 
         ConstantPool constantPool = new ConstantPool();
-        ArrayNode json = UidlWriter
-                .encodeExecuteJavaScriptList(List.of(pending), constantPool);
+        ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(
+                List.of(pending), constantPool, developmentMode);
 
         ArrayNode encoded = (ArrayNode) json.get(0);
         assertEquals(5, encoded.size(),
@@ -370,6 +384,46 @@ class UidlWriterTest {
                         constantPool.dumpConstants()),
                 encoded.get(4).asString(),
                 "and the function should be the same one as for a call that is not subscribed to: "
+                        + encoded);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void encodeExecuteJavaScript_callWithContext_sendsTheContextBeforeTheElementAndFlagsIt(
+            boolean subscribed) {
+        Element element = ElementFactory.createDiv();
+        JsFunction context = JsFunctions.elementProperty("$connector");
+
+        JsCall call = new JsCall(TestJs.class, "method", List.of("foo"));
+        JavaScriptInvocation invocation = new JavaScriptInvocation(call,
+                context, call.getExpression(), "foo", element);
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                element.getNode(), invocation);
+        if (subscribed) {
+            pending.then(value -> {
+            });
+        }
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(
+                List.of(pending), constantPool, developmentMode);
+
+        ArrayNode encoded = (ArrayNode) json.get(0);
+        assertEquals(subscribed ? 6 : 4, encoded.size(),
+                "the argument, the context and the element should be followed by the channels, if any, and the function to run: "
+                        + encoded);
+        assertTrue(JacksonUtils.jsonEquals(
+                JacksonCodec.encodeWithTypeInfo(context), encoded.get(1)),
+                "the context should come right before the element, so that a call that is not subscribed to ends in the element rather than in a function, which the client would take for the error channel: "
+                        + encoded);
+        assertTrue(JacksonUtils.jsonEquals(
+                JacksonCodec.encodeWithTypeInfo(element), encoded.get(2)),
+                "the element should follow the context: " + encoded);
+        ObjectNode constant = functionConstant("this.method($0)", 1);
+        constant.put("c", true);
+        assertEquals(nameOfWhatRuns(constant, constantPool.dumpConstants()),
+                encoded.get(encoded.size() - 1).asString(),
+                "the function constant should tell the client that the call carries a context: "
                         + encoded);
     }
 
@@ -385,7 +439,7 @@ class UidlWriterTest {
         ConstantPool constantPool = new ConstantPool();
         ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(List.of(
                 new PendingJavaScriptInvocation(element.getNode(), invocation)),
-                constantPool);
+                constantPool, developmentMode);
         ObjectNode constants = constantPool.dumpConstants();
 
         ArrayNode encoded = (ArrayNode) json.get(0);
@@ -414,13 +468,175 @@ class UidlWriterTest {
         ConstantPool constantPool = new ConstantPool();
         ArrayNode json = UidlWriter.encodeExecuteJavaScriptList(List.of(
                 new PendingJavaScriptInvocation(element.getNode(), invocation)),
-                constantPool);
+                constantPool, developmentMode);
 
         ArrayNode encoded = (ArrayNode) json.get(0);
         assertTrue(JacksonUtils.jsonEquals(
                 JacksonCodec.encodeWithTypeInfo(callback), encoded.get(1)),
                 "a function among the trailing arguments should reach the browser as the function it is, which is what sending them one by one rather than as one array is for: "
                         + encoded);
+    }
+
+    static Stream<Arguments> unbundledCalls() {
+        return Stream.of(Arguments.of(TestJs.class, "reset", List.of(), """
+                "use strict";
+                return (async function () {
+                this.reset()
+                }).apply($0, [])"""),
+                Arguments.of(TestJs.class, "method", List.of("foo"), """
+                        "use strict";
+                        return (async function ($0) {
+                        this.method($0)
+                        }).apply($1, [$0])"""),
+                // The spread arguments are collected back into the array the
+                // declared JavaScript reads
+                Arguments.of(TestJs.class, "methodWithMany",
+                        List.of("foo", new Object[] { 1, 2 }), """
+                                "use strict";
+                                return (async function ($0, ...$1) {
+                                this.method($0, ...$1)
+                                }).apply($3, [$0, $1, $2])"""),
+                // Sees the element after the arguments of the method, as the
+                // string it stands in for does
+                Arguments.of(FallbackJs.class, "method", List.of("foo"), """
+                        "use strict";
+                        return (async function ($0) {
+                          return (async function ($1) {
+                        $1.method($0)
+                          }).call(this, this);
+                        }).apply($1, [$0])"""));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unbundledCalls")
+    void encodeExecuteJavaScript_unbundledCallWithoutPolicy_sendsTheDeclaredScript(
+            Class<?> definition, String methodName, List<Object> arguments,
+            String script) {
+        Element element = ElementFactory.createDiv();
+        JsCall call = new JsCall(definition, methodName, arguments);
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                element.getNode(), new JavaScriptInvocation(call,
+                        call.getExpression(), call.parametersFor(element)));
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode json = encodeUnbundled(pending, constantPool);
+        ObjectNode constants = constantPool.dumpConstants();
+
+        // The parameters stay those of the call, followed by the element,
+        // which is null since it is not attached
+        ArrayNode expectedJson = JacksonUtils.createArray(Stream
+                .concat(call.flattenArguments().stream()
+                        .map(JacksonCodec::encodeWithTypeInfo),
+                        Stream.of(JacksonUtils.nullNode(),
+                                JacksonUtils.createNode(nameOfWhatRuns(
+                                        JacksonUtils.createNode(script),
+                                        constants))))
+                .collect(JacksonUtils.asArray()));
+        assertTrue(JacksonUtils.jsonEquals(expectedJson, json),
+                "a call whose function the bundle lacks should run its JavaScript the way a string does: "
+                        + json + " " + constants);
+    }
+
+    @Test
+    void encodeExecuteJavaScript_subscribedUnbundledCall_channelsFollowTheElement() {
+        Element element = ElementFactory.createDiv();
+        JsCall call = new JsCall(TestJs.class, "methodWithMany",
+                List.of("foo", new Object[] { 1, 2 }));
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                element.getNode(), new JavaScriptInvocation(call,
+                        call.getExpression(), call.parametersFor(element)));
+        pending.then(value -> {
+        });
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode encoded = (ArrayNode) encodeUnbundled(pending, constantPool)
+                .get(0);
+
+        // Three arguments and the element, then the two channels, which the
+        // result wrapper reads as $4 and $5 around the declared script that
+        // applies itself to the element in $3
+        assertEquals(7, encoded.size(), encoded.toString());
+        String script = """
+                try{Promise.resolve((async function(){\
+                "use strict";
+                return (async function ($0, ...$1) {
+                this.method($0, ...$1)
+                }).apply($3, [$0, $1, $2])\
+                })()).then($4,function(error){$5(''+error)})\
+                }catch(error){$5(''+error)}""";
+        assertEquals(
+                nameOfWhatRuns(JacksonUtils.createNode(script),
+                        constantPool.dumpConstants()),
+                encoded.get(6).asString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void encodeExecuteJavaScript_unbundledCallWithContext_runsOnWhatTheContextResolves(
+            boolean subscribed) {
+        Element element = ElementFactory.createDiv();
+        JsFunction context = JsFunctions.elementProperty("$connector");
+        JsCall call = new JsCall(TestJs.class, "method", List.of("foo"));
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                element.getNode(), new JavaScriptInvocation(call, context,
+                        call.getExpression(), call.parametersFor(element)));
+        if (subscribed) {
+            pending.then(value -> {
+            });
+        }
+
+        ConstantPool constantPool = new ConstantPool();
+        ArrayNode encoded = (ArrayNode) encodeUnbundled(pending, constantPool)
+                .get(0);
+
+        // The argument, the context function and the element, which is null
+        // since it is not attached, as for a call of a bundled function, then
+        // the channels, if any
+        assertEquals(subscribed ? 6 : 4, encoded.size(), encoded.toString());
+        assertTrue(JacksonUtils.jsonEquals(
+                JacksonCodec.encodeWithTypeInfo(context), encoded.get(1)),
+                "the context should come right before the element: " + encoded);
+        assertTrue(encoded.get(2).isNull(), encoded.toString());
+        String script = """
+                "use strict";
+                const $context = $1($2);
+                if ($context === null || $context === undefined) {
+                throw new Error("The context function returned " + $context + ", so there is nothing to run it on");
+                }
+                return (async function ($0) {
+                this.method($0)
+                }).apply($context, [$0])""";
+        if (subscribed) {
+            // The channels follow the context and the element
+            script = "try{Promise.resolve((async function(){" + script
+                    + "})()).then($3,function(error){$4(''+error)})"
+                    + "}catch(error){$4(''+error)}";
+        }
+        assertEquals(
+                nameOfWhatRuns(JacksonUtils.createNode(script),
+                        constantPool.dumpConstants()),
+                encoded.get(encoded.size() - 1).asString(),
+                "the declared JavaScript should run on what the context function resolves from the element rather than on the element");
+    }
+
+    /**
+     * Encodes the given invocation in production mode without a Content
+     * Security Policy, with a bundle that lacks the function of its call.
+     */
+    private static ArrayNode encodeUnbundled(
+            PendingJavaScriptInvocation pending, ConstantPool constantPool) {
+        DeploymentConfiguration productionMode = mock(
+                DeploymentConfiguration.class);
+        when(productionMode.isProductionMode()).thenReturn(true);
+        when(productionMode.getContentSecurityPolicyMode())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            bundleUtils.when(() -> BundleUtils.lacksJsFunction(any(), any()))
+                    .thenReturn(true);
+            return UidlWriter.encodeExecuteJavaScriptList(List.of(pending),
+                    constantPool, productionMode);
+        }
     }
 
     @JsDefinition
@@ -430,6 +646,16 @@ class UidlWriterTest {
 
         @JsExpression("this.method($0, ...$1)")
         void methodWithMany(String value, Object... rest);
+
+        @JsExpression("this.reset()")
+        void reset();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface FallbackJs extends JsInvokers {
+        @JsExpression("$1.method($0)")
+        void method(String value);
     }
 
     @ParameterizedTest
@@ -744,6 +970,51 @@ class UidlWriterTest {
                 response.get(ApplicationConstants.RESYNCHRONIZE_ID)
                         .booleanValue(),
                 "Response resynchronize field is set to true");
+    }
+
+    @Test
+    void viewTransitionRequested_metaContainsViewTransition_andFlagReset()
+            throws Exception {
+        UI ui = initializeUIForDependenciesTest(new TestUI());
+        UidlWriter uidlWriter = new UidlWriter();
+
+        ui.getInternals().setViewTransitionRequested(true);
+
+        ObjectNode response = uidlWriter.createUidl(ui, false);
+        assertTrue(response.has("meta"), "Response should contain meta");
+        assertTrue(
+                response.get("meta").get(JsonConstants.META_VIEW_TRANSITION)
+                        .booleanValue(),
+                "Meta should request a view transition");
+
+        assertFalse(ui.getInternals().isViewTransitionRequested(),
+                "View transition flag should be reset after writing response");
+
+        // The flag only applies to a single response
+        ObjectNode nextResponse = uidlWriter.createUidl(ui, false);
+        assertFalse(
+                nextResponse.has("meta") && nextResponse.get("meta")
+                        .has(JsonConstants.META_VIEW_TRANSITION),
+                "View transition should not be requested in a subsequent response");
+    }
+
+    @Test
+    void viewTransitionRequestedInBeforeClientResponse_appliesToSameResponse()
+            throws Exception {
+        UI ui = initializeUIForDependenciesTest(new TestUI());
+        UidlWriter uidlWriter = new UidlWriter();
+
+        ui.beforeClientResponse(ui,
+                context -> ui.getInternals().setViewTransitionRequested(true));
+
+        ObjectNode response = uidlWriter.createUidl(ui, false);
+        assertTrue(response.has("meta"), "Response should contain meta");
+        assertTrue(
+                response.get("meta").get(JsonConstants.META_VIEW_TRANSITION)
+                        .booleanValue(),
+                "Meta should request a view transition");
+        assertFalse(ui.getInternals().isViewTransitionRequested(),
+                "View transition flag should be reset after writing response");
     }
 
     @Test

@@ -15,10 +15,18 @@
  */
 package com.vaadin.flow.dom;
 
+import java.util.ArrayList;
 import java.util.List;
 
+import org.apache.commons.lang3.SerializationUtils;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.Tag;
+import com.vaadin.flow.internal.JacksonCodec;
+import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsExpression;
@@ -28,7 +36,9 @@ import com.vaadin.flow.js.JsSnippets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JsFunctionTest {
 
@@ -86,7 +96,6 @@ class JsFunctionTest {
     }
 
     @Test
-    @SuppressWarnings("removal")
     void declaredFunction_hasNoBodyAndTakesNoFurtherArguments() {
         JsFunction fn = JsSnippets.of(LoggerJs.class).createLogger("Greeting:");
 
@@ -141,5 +150,75 @@ class JsFunctionTest {
         assertNotEquals(JsFunction.of("return a;"), JsFunction.of("return b;"));
         assertNotEquals(JsFunction.of("return a;"),
                 JsFunction.of("return a;").withArguments("a"));
+    }
+
+    @Test
+    void serialize_snippetInJsonCapture_sentAsFunctionAfterSerialization() {
+        // An initializer keeps its function for as long as it is registered,
+        // and runs it again on each attach, also after the session was
+        // serialized
+        ObjectNode options = JacksonUtils.createObjectNode();
+        options.putPOJO("formatter",
+                JsSnippets.of(LoggerJs.class).createPrefixLogger("Value:"));
+        JsFunction fn = JsFunction.of("this.options = $0;", options);
+
+        JsFunction copy = SerializationUtils.roundtrip(fn);
+
+        JsonNode sent = JacksonCodec.encodeWithTypeInfo(copy);
+        assertEquals(JacksonCodec.encodeWithTypeInfo(fn), sent);
+        assertTrue(sent.get("@v-fn").get("captures").get(0).get("formatter")
+                .has("@v-fn"));
+    }
+
+    @Test
+    void toString_treeWithFunctions_writesFunctionsAsSent() {
+        // A declared function has no body to read, so the JSON text of a tree
+        // that holds one, such as in a log message, can not be built from its
+        // properties
+        JsFunction declared = JsSnippets.of(LoggerJs.class)
+                .createPrefixLogger("Value:");
+        JsFunction withBody = JsFunction.of("return $0;", "a");
+        ObjectNode options = JacksonUtils.createObjectNode();
+        options.putPOJO("declared", declared);
+        options.putPOJO("withBody", withBody);
+
+        assertEquals(
+                "{\"declared\":" + JacksonCodec.encodeWithTypeInfo(declared)
+                        + ",\"withBody\":"
+                        + JacksonCodec.encodeWithTypeInfo(withBody) + "}",
+                options.toString());
+    }
+
+    @Test
+    void serialize_arrayCapture_staysTheArrayOfTheCaller() {
+        // A captured array is sent with its current contents, so it stays the
+        // array that the caller holds and may change later
+        Object[] values = { "a" };
+        JsFunction fn = JsFunction.of("return $0;", (Object) values);
+
+        ArrayList<Object> copies = SerializationUtils
+                .roundtrip(new ArrayList<>(List.of(values, fn)));
+
+        assertSame(copies.get(0),
+                ((JsFunction) copies.get(1)).getCaptures().get(0));
+    }
+
+    @Tag("div")
+    public static class FunctionHolder extends Component {
+        JsFunction function;
+    }
+
+    @Test
+    void serialize_captureReferringBackToFunction_restoresSameFunction() {
+        FunctionHolder holder = new FunctionHolder();
+        holder.function = JsFunction.of("return $0;", holder.getElement());
+
+        JsFunction copy = SerializationUtils.roundtrip(holder.function);
+
+        // The captured element leads back to the function through its component
+        Element element = (Element) copy.getCaptures().get(0);
+        FunctionHolder restored = (FunctionHolder) element.getComponent()
+                .orElseThrow();
+        assertSame(copy, restored.function);
     }
 }

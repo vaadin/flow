@@ -22,9 +22,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
+import com.vaadin.flow.component.internal.UIInternals.InvocationOrder;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.component.page.PendingJavaScriptResult;
 import com.vaadin.flow.function.SerializableConsumer;
+import com.vaadin.flow.internal.DiscardAwareExecution;
+import com.vaadin.flow.internal.ExecutionContext;
 import com.vaadin.flow.internal.StateNode;
 
 /**
@@ -46,6 +49,11 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
 
     private boolean sentToBrowser = false;
     private boolean canceled = false;
+
+    /**
+     * Where this invocation goes among the pending invocations of its owner.
+     */
+    private final InvocationOrder order;
 
     /**
      * The UI internals whose undelivered invocation count includes this
@@ -71,11 +79,71 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
      */
     public PendingJavaScriptInvocation(StateNode owner,
             JavaScriptInvocation invocation) {
+        this(owner, invocation, InvocationOrder.IN_ORDER);
+    }
+
+    /**
+     * Creates a new pending invocation for the given owner node and invocation,
+     * placed among the owner's pending invocations as the given order says.
+     *
+     * @param owner
+     *            the state node that this invocation is related to, not
+     *            <code>null</code>
+     * @param invocation
+     *            the JavaScript invocation to send, not <code>null</code>
+     * @param order
+     *            where the invocation goes among the owner's pending
+     *            invocations, not <code>null</code>
+     */
+    PendingJavaScriptInvocation(StateNode owner,
+            JavaScriptInvocation invocation, InvocationOrder order) {
         assert owner != null;
         assert invocation != null;
+        assert order != null;
 
         this.owner = owner;
         this.invocation = invocation;
+        this.order = order;
+    }
+
+    /**
+     * Gets where this invocation goes among the pending invocations of its
+     * owner.
+     *
+     * @return the order, not <code>null</code>
+     */
+    InvocationOrder getOrder() {
+        return order;
+    }
+
+    /**
+     * Schedules an invocation owned by the given node. The invocation is queued
+     * when the response is written while the owner is attached. If the owner is
+     * detached before that, the invocation waits until the owner is attached
+     * again. Once queued, the invocation is held while the owner is hidden, and
+     * discarded if the owner is detached.
+     *
+     * @param owner
+     *            the node that owns the invocation, not <code>null</code>
+     * @param invocation
+     *            the JavaScript invocation to send, not <code>null</code>
+     * @return the scheduled invocation, not <code>null</code>
+     * @since 25.4
+     */
+    public static PendingJavaScriptInvocation schedule(StateNode owner,
+            JavaScriptInvocation invocation) {
+        PendingJavaScriptInvocation pending = new PendingJavaScriptInvocation(
+                owner, invocation);
+
+        owner.runWhenAttached(ui -> {
+            // Counts the invocation if the node was not attached to any UI
+            // when it was scheduled, and there was no count to add it to
+            pending.countWhenAttached();
+            ui.getInternals().getStateTree().beforeClientResponse(owner,
+                    new QueueJavaScriptInvocation(pending));
+        });
+
+        return pending;
     }
 
     /**
@@ -391,4 +459,36 @@ public class PendingJavaScriptInvocation implements PendingJavaScriptResult {
                 .getLogger(PendingJavaScriptInvocation.class.getName());
     }
 
+    /**
+     * Queues a scheduled invocation for the client when a response is written
+     * for the tree of its owner, and keeps the invocation out of the count of
+     * undelivered invocations while no response is coming for it.
+     */
+    private static final class QueueJavaScriptInvocation
+            implements DiscardAwareExecution {
+        private final PendingJavaScriptInvocation invocation;
+
+        private QueueJavaScriptInvocation(
+                PendingJavaScriptInvocation invocation) {
+            this.invocation = invocation;
+        }
+
+        @Override
+        public void accept(ExecutionContext context) {
+            if (invocation.isCanceled()) {
+                return;
+            }
+            context.getUI().getInternals().addJavaScriptInvocation(invocation);
+        }
+
+        @Override
+        public void executionDiscarded() {
+            invocation.stopCounting();
+        }
+
+        @Override
+        public void executionRestored() {
+            invocation.countWhenAttached();
+        }
+    }
 }

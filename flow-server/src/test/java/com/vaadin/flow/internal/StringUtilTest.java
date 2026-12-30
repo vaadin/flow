@@ -15,7 +15,12 @@
  */
 package com.vaadin.flow.internal;
 
+import java.util.stream.Stream;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -114,5 +119,26 @@ class StringUtilTest {
         assertEquals("foo", StringUtil.stripSuffix("foobar", "bar"));
         assertEquals("foobar", StringUtil.stripSuffix("foobarbar", "bar"));
         assertEquals("", StringUtil.stripSuffix("", "bar"));
+    }
+
+    static Stream<Arguments> javaScript() {
+        return Stream.of(Arguments.of("a // b\nc", "a     \nc"),
+                Arguments.of("a /* b\n */ c", "a     \n    c"),
+                Arguments.of("a /* 'b", "a      "),
+                Arguments.of("a('b', \"c\")", "a(' ', \" \")"),
+                Arguments.of("'a // b' + c", "'      ' + c"),
+                Arguments.of("'a\\'b' + c", "'    ' + c"),
+                Arguments.of("`a\\`b` + c", "`    ` + c"),
+                // A line break ends a string that is not closed
+                Arguments.of("'a\nb", "' \nb"),
+                Arguments.of("`a\n${b('c')}d` + e", "` \n${b(' ')} ` + e"),
+                Arguments.of("`${`${a}`}` + b", "`${`${a}`}` + b"),
+                Arguments.of("`${ {a: 1}.a }` + b", "`${ {a: 1}.a }` + b"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("javaScript")
+    void blankCommentsAndStrings_keepsOnlyCode(String code, String expected) {
+        assertEquals(expected, StringUtil.blankCommentsAndStrings(code));
     }
 }
