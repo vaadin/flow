@@ -72,7 +72,7 @@ public class DefaultApplicationConfigurationFactory
             + "If the jar is a dependency, it packages the file by mistake. "
             + "If the jar is a module of the application's build, configure "
             + "the Vaadin plugin in the application module instead of that "
-            + "module. " + "Put the frontend files of the module in "
+            + "module. Put the frontend files of the module in "
             + "'src/main/resources/META-INF/frontend'";
 
     protected static class ApplicationConfigurationImpl extends
