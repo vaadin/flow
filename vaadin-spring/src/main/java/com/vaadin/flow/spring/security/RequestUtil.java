@@ -532,7 +532,8 @@ public class RequestUtil {
                 .getRequestPathInsideContext(request);
         return HandlerHelper
                 .getPathIfInsideServlet(vaadinMapping, requestedPath)
-                // Requested path includes a beginning "/" but route mapping is
+                // The path inside the servlet can start with "/", e.g. for
+                // servlet path "/foo/" and path info "/", but route mapping is
                 // done without one
                 .map(path -> path.startsWith("/") ? path.substring(1) : path)
                 .orElse(null);
