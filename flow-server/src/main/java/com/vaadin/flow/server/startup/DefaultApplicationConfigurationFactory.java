@@ -70,9 +70,8 @@ public class DefaultApplicationConfigurationFactory
     // How to fix the build that packaged a development mode token file
     private static final String DEVELOPMENT_BUILD_FILE_HINT = ". "
             + "If the jar is a dependency, it packages the file by mistake. "
-            + "If the jar is a module of the application's build, run "
-            + "prepare-frontend (Maven) or vaadinPrepareFrontend (Gradle) "
-            + "only for the application. "
+            + "If the jar is a module of the application's build, remove the "
+            + "Vaadin plugin from that module. "
             + "Put the frontend files of the module in "
             + "'src/main/resources/META-INF/frontend'";
 

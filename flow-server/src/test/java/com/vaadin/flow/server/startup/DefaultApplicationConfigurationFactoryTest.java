@@ -248,7 +248,7 @@ class DefaultApplicationConfigurationFactoryTest {
                 "The warning should name the missing project folder: "
                         + reason);
         assertTrue(
-                reason.contains("vaadinPrepareFrontend")
+                reason.contains("remove the Vaadin plugin from that module")
                         && reason.contains("META-INF/frontend"),
                 "The warning should tell how to fix a module of the build: "
                         + reason);
@@ -413,7 +413,7 @@ class DefaultApplicationConfigurationFactoryTest {
         assertTrue(reason.contains(addonFolder.getAbsolutePath()),
                 "The warning should name the add-on project: " + reason);
         assertTrue(
-                reason.contains("vaadinPrepareFrontend")
+                reason.contains("remove the Vaadin plugin from that module")
                         && reason.contains("META-INF/frontend"),
                 "The warning should tell how to fix a module of the build: "
                         + reason);
