@@ -28,7 +28,10 @@ import org.springframework.mock.web.MockServletContext;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -46,6 +49,32 @@ class SpringServletControllerTest {
         SpringServletController.register(servlet);
 
         assertNull(controller.handleRequest(request, response));
+
+        verify(servlet).service((ServletRequest) request,
+                (ServletResponse) response);
+    }
+
+    @Test
+    void optionsRequest_answeredWithAllowHeaderWithoutCallingServlet()
+            throws Exception {
+        SpringServlet servlet = servlet();
+        SpringServletController.register(servlet);
+        request.setMethod("OPTIONS");
+
+        assertNull(controller.handleRequest(request, response));
+
+        assertTrue(response.getHeader("Allow").contains("PUT"));
+        verify(servlet, never()).service(any(ServletRequest.class),
+                any(ServletResponse.class));
+    }
+
+    @Test
+    void putRequest_handledByServlet() throws Exception {
+        SpringServlet servlet = servlet();
+        SpringServletController.register(servlet);
+        request.setMethod("PUT");
+
+        controller.handleRequest(request, response);
 
         verify(servlet).service((ServletRequest) request,
                 (ServletResponse) response);

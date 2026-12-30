@@ -27,7 +27,7 @@ import java.io.IOException;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.servlet.ModelAndView;
-import org.springframework.web.servlet.mvc.Controller;
+import org.springframework.web.servlet.mvc.AbstractController;
 
 /**
  * Passes the requests that no other Spring MVC handler takes to the root mapped
@@ -43,8 +43,11 @@ import org.springframework.web.servlet.mvc.Controller;
  * initializes it. Until then, for a servlet that is not loaded on startup, the
  * request is forwarded to the servlet by name, which makes the container
  * initialize it.
+ * <p>
+ * As with any {@link AbstractController}, an {@code OPTIONS} request is
+ * answered with an {@code Allow} header and does not reach the servlet.
  */
-class SpringServletController implements Controller {
+class SpringServletController extends AbstractController {
 
     /** Name of the root mapped servlet registration. */
     static final String SERVLET_NAME = ClassUtils
@@ -93,8 +96,13 @@ class SpringServletController implements Controller {
                 || servletContext.getNamedDispatcher(SERVLET_NAME) != null;
     }
 
+    SpringServletController() {
+        // Supports all HTTP methods, as the Vaadin servlet decides itself
+        super(false);
+    }
+
     @Override
-    public ModelAndView handleRequest(HttpServletRequest request,
+    protected ModelAndView handleRequestInternal(HttpServletRequest request,
             HttpServletResponse response) throws Exception {
         Object servlet = request.getServletContext()
                 .getAttribute(SERVLET_ATTRIBUTE);
