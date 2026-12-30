@@ -74,9 +74,7 @@ public class DefaultApplicationConfigurationFactory
             + "prepare-frontend (Maven) or vaadinPrepareFrontend (Gradle) "
             + "only for the application. "
             + "Put the frontend files of the module in "
-            + "'src/main/resources/META-INF/frontend'. "
-            + "If the jar is the application, build it in production mode "
-            + "or start it from its project";
+            + "'src/main/resources/META-INF/frontend'";
 
     protected static class ApplicationConfigurationImpl extends
             AbstractPropertyConfiguration implements ApplicationConfiguration {
@@ -378,7 +376,8 @@ public class DefaultApplicationConfigurationFactory
         if (!new File(projectFolder).exists()) {
             return String.format(
                     "it is not from a production build and the project it was written for, '%s', is not on this machine"
-                            + DEVELOPMENT_BUILD_FILE_HINT,
+                            + DEVELOPMENT_BUILD_FILE_HINT
+                            + ". If the jar is the application, build it in production mode",
                     projectFolder);
         }
         File project = new File(projectFolder);
@@ -402,7 +401,8 @@ public class DefaultApplicationConfigurationFactory
             if (!insideWorkingDirectory && !isInsideFolder(jar, project)) {
                 return String.format(
                         "it is not from a production build, its jar '%s' is not inside the project it was written for, '%s', and the working directory is not a project that contains it"
-                                + DEVELOPMENT_BUILD_FILE_HINT,
+                                + DEVELOPMENT_BUILD_FILE_HINT
+                                + ". If the jar is the application, build it in production mode or start it from its project",
                         jar, projectFolder);
             }
         }

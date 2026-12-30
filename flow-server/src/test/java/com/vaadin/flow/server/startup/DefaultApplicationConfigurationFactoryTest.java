@@ -252,6 +252,10 @@ class DefaultApplicationConfigurationFactoryTest {
                         && reason.contains("META-INF/frontend"),
                 "The warning should tell how to fix a module of the build: "
                         + reason);
+        // The project is not here, so the jar cannot be started from it
+        assertTrue(reason.endsWith(
+                "If the jar is the application, build it in production mode"),
+                "Advice for the application's own jar: " + reason);
         assertNull(
                 configuration.getStringProperty(InitParameters.NODE_VERSION,
                         null),
@@ -392,9 +396,32 @@ class DefaultApplicationConfigurationFactoryTest {
         mockJarTokenFile(resourceProvider, addonJar,
                 developmentModeTokenFile(addonFolder, USABLE_NODE_VERSION));
 
-        ApplicationConfiguration configuration = factoryRunningFrom(
-                projectFolderKnown ? applicationFolder : null).create(context);
+        Logger logger = mock(Logger.class);
+        ApplicationConfiguration configuration;
+        try (MockedStatic<LoggerFactory> loggerFactory = mockStatic(
+                LoggerFactory.class, CALLS_REAL_METHODS)) {
+            loggerFactory
+                    .when(() -> LoggerFactory.getLogger(
+                            DefaultApplicationConfigurationFactory.class))
+                    .thenReturn(logger);
+            configuration = factoryRunningFrom(
+                    projectFolderKnown ? applicationFolder : null)
+                    .create(context);
+        }
 
+        String reason = captureIgnoredTokenFileReason(logger);
+        assertTrue(reason.contains(addonFolder.getAbsolutePath()),
+                "The warning should name the add-on project: " + reason);
+        assertTrue(
+                reason.contains("vaadinPrepareFrontend")
+                        && reason.contains("META-INF/frontend"),
+                "The warning should tell how to fix a module of the build: "
+                        + reason);
+        // When the class path tells the project, the jar is known not to be
+        // the application, so no advice for the application is given
+        assertEquals(!projectFolderKnown, reason.contains(
+                "If the jar is the application, build it in production mode or start it from its project"),
+                "Advice for the application's own jar: " + reason);
         assertNull(
                 configuration.getStringProperty(InitParameters.NODE_VERSION,
                         null),
