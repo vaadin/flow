@@ -38,6 +38,8 @@ public final class VaadinServletRegistrationUtil {
 
     private static final String ROOT_MAPPING = "/*";
 
+    private static final String VAADIN_RESOURCES_MAPPING = "/VAADIN/*";
+
     private VaadinServletRegistrationUtil() {
         // Utility class
     }
@@ -101,20 +103,8 @@ public final class VaadinServletRegistrationUtil {
         if (initializedServletRegistration.isPresent()) {
             return initializedServletRegistration;
         }
-        List<? extends ServletRegistration> registrations;
-        try {
-            registrations = servletContext.getServletRegistrations().values()
-                    .stream()
-                    .filter(registration -> isVaadinServlet(registration,
-                            servletContext))
-                    .toList();
-        } catch (UnsupportedOperationException e) {
-            // The context handed to a listener that was added
-            // programmatically, e.g. Spring's ContextLoaderListener, doesn't
-            // allow reading servlet registrations
-            getLogger().debug("Cannot read the servlet registrations", e);
-            return Optional.empty();
-        }
+        List<? extends ServletRegistration> registrations = getVaadinServletRegistrations(
+                servletContext);
         // Which of several servlets is used is only known once one of them
         // is initialized
         return registrations.size() == 1 ? Optional.of(registrations.get(0))
@@ -141,51 +131,69 @@ public final class VaadinServletRegistrationUtil {
         return findVaadinServletRegistration(servletContext)
                 .map(registration -> registration.getMappings()
                         .contains(DISPATCHER_FORWARD_MAPPING) ? ROOT_MAPPING
-                                : toWildcardMapping(BootstrapHandlerHelper
+                                : toUrlMapping(BootstrapHandlerHelper
                                         .findFirstUrlMapping(registration)));
     }
 
     /**
-     * Checks whether a Vaadin servlet registered in the given context has the
-     * given url mapping.
+     * Finds the url mapping of the Vaadin servlet in the given context,
+     * preferring the given mapping when a Vaadin servlet has it.
      * <p>
-     * Every registered Vaadin servlet is checked, whether it is initialized or
-     * not. A servlet mapped to {@literal "/vaadinServlet/*"} counts as mapped
-     * to {@literal "/*"}, and a mapping that ends with {@literal "/"} counts as
-     * the same mapping followed by {@literal "*"}. Nothing matches when the
-     * context doesn't allow reading its servlet registrations.
+     * The preferred mapping is returned when any registered Vaadin servlet has
+     * it, whether that servlet is initialized or not. This keeps the intended
+     * mapping when a servlet has several mappings, or when another Vaadin
+     * servlet is initialized first. Otherwise the result is the same as
+     * {@link #findVaadinServletUrlMapping(ServletContext)}.
+     * <p>
+     * Mappings are compared and returned in wildcard form: a mapping that ends
+     * with {@literal "/"} is followed by {@literal "*"}, and
+     * {@literal "/vaadinServlet/*"} counts as {@literal "/*"}.
      *
      * @param servletContext
      *            the servlet context to search
-     * @param urlMapping
-     *            the url mapping to look for, such as {@literal "/ui/*"}, may
-     *            be {@code null}
-     * @return {@code true} if a registered Vaadin servlet has the mapping,
-     *         {@code false} otherwise
+     * @param preferredUrlMapping
+     *            the url mapping to prefer, such as {@literal "/ui/*"}, or
+     *            {@code null} for none
+     * @return the url mapping of the Vaadin servlet, or an empty optional if
+     *         the servlet can't be determined
      */
-    public static boolean hasVaadinServletUrlMapping(
-            ServletContext servletContext, String urlMapping) {
-        if (urlMapping == null) {
-            return false;
+    public static Optional<String> findVaadinServletUrlMapping(
+            ServletContext servletContext, String preferredUrlMapping) {
+        if (preferredUrlMapping != null) {
+            String preferred = toUrlMapping(preferredUrlMapping);
+            if (getVaadinServletRegistrations(servletContext).stream()
+                    .flatMap(
+                            registration -> registration.getMappings().stream())
+                    .filter(mapping -> !VAADIN_RESOURCES_MAPPING
+                            .equals(mapping))
+                    .map(VaadinServletRegistrationUtil::toUrlMapping)
+                    .anyMatch(preferred::equals)) {
+                return Optional.of(preferred);
+            }
         }
-        String wanted = toWildcardMapping(urlMapping);
+        return findVaadinServletUrlMapping(servletContext);
+    }
+
+    private static List<? extends ServletRegistration> getVaadinServletRegistrations(
+            ServletContext servletContext) {
         try {
             return servletContext.getServletRegistrations().values().stream()
                     .filter(registration -> isVaadinServlet(registration,
                             servletContext))
-                    .flatMap(
-                            registration -> registration.getMappings().stream())
-                    .map(mapping -> DISPATCHER_FORWARD_MAPPING.equals(mapping)
-                            ? ROOT_MAPPING
-                            : toWildcardMapping(mapping))
-                    .anyMatch(wanted::equals);
+                    .toList();
         } catch (UnsupportedOperationException e) {
+            // The context handed to a listener that was added
+            // programmatically, e.g. Spring's ContextLoaderListener, doesn't
+            // allow reading servlet registrations
             getLogger().debug("Cannot read the servlet registrations", e);
-            return false;
+            return List.of();
         }
     }
 
-    private static String toWildcardMapping(String mapping) {
+    private static String toUrlMapping(String mapping) {
+        if (DISPATCHER_FORWARD_MAPPING.equals(mapping)) {
+            return ROOT_MAPPING;
+        }
         return mapping.endsWith("/") ? (mapping + "*") : mapping;
     }
 

@@ -552,8 +552,9 @@ public class RequestUtil {
      * initialized is used. If that servlet has several mappings, the first one
      * in alphabetical order is used.
      * <p>
-     * Once found in the registrations, the mapping doesn't change. The property
-     * is used until then: before the servlet is registered, or before one of
+     * Once found in the registrations, the mapping doesn't change. If the
+     * property matches no registered servlet, it is used until the servlet
+     * mapping is found: before the servlet is registered, or before one of
      * several Vaadin servlets is initialized.
      *
      * @return the url mapping
@@ -608,15 +609,9 @@ public class RequestUtil {
         if (context == null) {
             return null;
         }
-        // The property names the intended servlet mapping when a servlet has
-        // several mappings or another Vaadin servlet is initialized first
-        String propertyMapping = getPropertyUrlMapping();
-        if (VaadinServletRegistrationUtil.hasVaadinServletUrlMapping(context,
-                propertyMapping)) {
-            return propertyMapping;
-        }
         return VaadinServletRegistrationUtil
-                .findVaadinServletUrlMapping(context).orElse(null);
+                .findVaadinServletUrlMapping(context, getPropertyUrlMapping())
+                .orElse(null);
     }
 
     /**
