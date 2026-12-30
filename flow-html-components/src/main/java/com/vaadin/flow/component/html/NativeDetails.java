@@ -292,13 +292,21 @@ public class NativeDetails extends HtmlComponent
      * property, and property changes are pushed back through the
      * {@code writeCallback}.
      * <p>
+     * Calling {@link #setOpen(boolean)} while a signal is bound passes the
+     * value to the {@code writeCallback} instead of throwing
+     * {@link com.vaadin.flow.signals.BindingActiveException}. If the signal
+     * holds a different value after the callback has run, the open state is
+     * reverted to the signal value. A callback that does nothing thus keeps the
+     * open state controlled by the signal alone.
+     * <p>
      * Trying to bind a new Signal while one is already bound throws
      * {@link com.vaadin.flow.signals.BindingActiveException}.
      *
      * @param signal
      *            the signal to bind, not {@code null}
      * @param writeCallback
-     *            callback invoked when the open state changes, not {@code null}
+     *            callback invoked when the open state is changed by the user or
+     *            through {@link #setOpen(boolean)}, not {@code null}
      * @throws com.vaadin.flow.signals.BindingActiveException
      *             thrown when there is already an existing binding
      * @since 25.1
