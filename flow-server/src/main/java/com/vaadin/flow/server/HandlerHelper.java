@@ -424,15 +424,15 @@ public class HandlerHelper implements Serializable {
         String pathInfo = request.getPathInfo();
         String url = "";
         if (servletPath != null) {
-            if (servletPath.startsWith("/")) {
-                // This SHOULD always be true...
-                url += servletPath.substring(1);
-            } else {
-                url += servletPath;
-            }
+            url += servletPath;
         }
         if (pathInfo != null) {
+            // For a servlet mapped to /*, the servlet path is empty and the
+            // path info holds the leading slash
             url += pathInfo;
+        }
+        if (url.startsWith("/")) {
+            url = url.substring(1);
         }
         return url;
     }
