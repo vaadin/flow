@@ -88,6 +88,18 @@ Commit the regenerated files together with the source `.md` changes.
 - Agentic workflows documentation: https://github.github.com/gh-aw/
 - `gh-aw` CLI: https://github.com/github/gh-aw
 
+## Reduced validation
+
+For saving GH actions time, a fork can set the repository variable `REDUCED_VALIDATION` to `true` to run a smaller `validation.yml`.
+
+| Event | Runs with `REDUCED_VALIDATION` |
+|---|---|
+| Push of a commit that is already on the same branch in `vaadin/flow` | Nothing: build and tests are skipped. |
+| Any other push, and Dependabot pull requests | Build and unit tests. |
+| Other pull requests | Build, unit, integration, CDI and Quarkus tests. |
+
+Gradle and slow tests never run in that mode, and a newer push to a branch cancels the run of the previous one, since a fork publishes no snapshot that the cancellation could interrupt.
+
 ## Branch snapshots
 
 `validation.yml` publishes the snapshot of `main` and of each maintenance

@@ -30,7 +30,8 @@ concurrency:
   # Not for a push to a maintenance branch: cancelling that run could stop the
   # snapshot-deploy job in the middle of an upload and leave the version half
   # published. A newer push waits instead, and replaces any run already waiting.
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  # With REDUCED_VALIDATION nothing is published, so a newer push cancels.
+  cancel-in-progress: ${{ github.event_name != 'push' || vars.REDUCED_VALIDATION == 'true' }}
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   _HEAD_REF: ${{ github.head_ref }}
@@ -90,6 +91,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       docs-only: ${{ steps.decide.outputs.docs-only }}
+      already-upstream: ${{ steps.upstream.outputs.already-upstream }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
@@ -133,9 +135,24 @@ jobs:
             fi
           fi
           echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+      - name: Check whether the commit is already in vaadin/flow
+        # A fork that updates its branches from vaadin/flow would otherwise
+        # validate again commits that vaadin/flow has validated already.
+        id: upstream
+        if: ${{ vars.REDUCED_VALIDATION == 'true' && github.event_name == 'push' }}
+        run: |
+          set -euo pipefail
+          already=false
+          if git fetch --no-tags https://github.com/vaadin/flow.git "refs/heads/$_REF_NAME" \
+              && git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "$GITHUB_SHA is already on $_REF_NAME in vaadin/flow, skipping build and tests." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            already=true
+          fi
+          echo "already-upstream=$already" >> "$GITHUB_OUTPUT"
   build:
     needs: changes
-    if: ${{ needs.changes.outputs.docs-only != 'true' }}
+    if: ${{ needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.already-upstream != 'true' }}
     timeout-minutes: 30
     runs-on: ubuntu-26.04
     outputs:
@@ -365,7 +382,7 @@ jobs:
           path: tests-report-*.tgz
   it-tests:
     needs: build
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: ${{ !github.event.pull_request.head.repo.fork && (vars.REDUCED_VALIDATION != 'true' || (github.event_name != 'push' && github.actor != 'dependabot[bot]')) }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -486,7 +503,7 @@ jobs:
     # themselves change, since that is when a container specific regression
     # gets introduced. Needs the TestBench licence, so not for forks.
     needs: build
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: ${{ !github.event.pull_request.head.repo.fork && (vars.REDUCED_VALIDATION != 'true' || (github.event_name != 'push' && github.actor != 'dependabot[bot]')) }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -676,7 +693,7 @@ jobs:
     # GraalVM and takes about half an hour, so it runs nightly from
     # quarkus-native.yml. Needs the TestBench licence, so not for forks.
     needs: build
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: ${{ !github.event.pull_request.head.repo.fork && (vars.REDUCED_VALIDATION != 'true' || (github.event_name != 'push' && github.actor != 'dependabot[bot]')) }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -839,7 +856,7 @@ jobs:
       contents: read
       checks: write
     needs: build
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: ${{ !github.event.pull_request.head.repo.fork && vars.REDUCED_VALIDATION != 'true' }}
     timeout-minutes: 120
     runs-on: ubuntu-26.04
     steps:
@@ -1058,7 +1075,7 @@ jobs:
       contents: read
       checks: write
     needs: build
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: ${{ !github.event.pull_request.head.repo.fork && vars.REDUCED_VALIDATION != 'true' }}
     timeout-minutes: 60
     runs-on: ubuntu-26.04
     steps:
@@ -1258,7 +1275,7 @@ jobs:
     # protection — letting auto-merge proceed past a cancelled IT.
     # A docs-only change skips the tests, and with them this job; anything
     # else, including the changes job failing, still runs it.
-    if: ${{ always() && !github.event.pull_request.head.repo.fork && needs.changes.outputs.docs-only != 'true' }}
+    if: ${{ always() && !github.event.pull_request.head.repo.fork && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.already-upstream != 'true' }}
     needs: [changes, build, unit-tests, it-tests, cdi-tests, quarkus-tests]
     runs-on: ubuntu-26.04
     steps:
@@ -1292,17 +1309,28 @@ jobs:
         run: |
           ./scripts/computeMatrix.js test-results >> $GITHUB_STEP_SUMMARY
       - name: Set Failure Status
-        if: ${{ always() && needs.build.result == 'success' && (needs.unit-tests.result != 'success' || needs.it-tests.result != 'success' || needs.cdi-tests.result != 'success' || needs.quarkus-tests.result != 'success') }}
+        if: ${{ always() && needs.build.result == 'success' }}
+        env:
+          _RESULTS: ${{ needs.unit-tests.result }} ${{ needs.it-tests.result }} ${{ needs.cdi-tests.result }} ${{ needs.quarkus-tests.result }}
+          # REDUCED_VALIDATION skips some of these jobs on purpose.
+          _ACCEPTED: ${{ vars.REDUCED_VALIDATION == 'true' && 'success skipped' || 'success' }}
         run: |
-          echo "🚫 THERE ARE TEST MODULES WITH FAILURES or BEEN CANCELLED" | tee -a $GITHUB_STEP_SUMMARY
-          exit 1
+          for result in $_RESULTS; do
+            case " $_ACCEPTED " in
+              *" $result "*) ;;
+              *)
+                echo "🚫 THERE ARE TEST MODULES WITH FAILURES or BEEN CANCELLED" | tee -a $GITHUB_STEP_SUMMARY
+                exit 1
+                ;;
+            esac
+          done
   cleanup-artifacts:
     permissions:
       actions: write
     # The saved-workspace artifact can only be deleted once every job that
     # restores it has run: deleting it in test-results could race with the
     # Sonar analysis, which starts as soon as the unit tests finish.
-    if: ${{ always() && !github.event.pull_request.head.repo.fork && needs.changes.outputs.docs-only != 'true' }}
+    if: ${{ always() && !github.event.pull_request.head.repo.fork && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.already-upstream != 'true' }}
     needs: [changes, test-results, sonar-analysis, gradle-tests, slow-tests]
     runs-on: ubuntu-26.04
     steps:
