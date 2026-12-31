@@ -12,9 +12,11 @@ const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0
 
 interface AtmosphereConfigCapture {
   config: Record<string, (...args: unknown[]) => unknown> | null;
+  configs: Array<Record<string, (...args: unknown[]) => unknown>>;
+  sockets: Array<{ request: Record<string, unknown> }>;
 }
 
-function setupPush(serviceUrl = '/app/', contextRootUrl = '/') {
+function setupPush(serviceUrl = '/app/', contextRootUrl = '/', parameters = new Map<string, string>()) {
   const log = {
     pushOk: 0,
     pushError: 0,
@@ -26,7 +28,7 @@ function setupPush(serviceUrl = '/app/', contextRootUrl = '/') {
     pushed: [] as string[],
     disconnected: [] as string[]
   };
-  const capture: AtmosphereConfigCapture = { config: null };
+  const capture: AtmosphereConfigCapture = { config: null, configs: [], sockets: [] };
   const fakeSocket = {
     push: (message: string) => log.pushed.push(message),
     // The live atmosphere.js request, exposed by the socket.
@@ -36,16 +38,24 @@ function setupPush(serviceUrl = '/app/', contextRootUrl = '/') {
   (window as unknown as { vaadinPush?: unknown }).vaadinPush = {
     atmosphere: {
       subscribe: (config: Record<string, (...args: unknown[]) => unknown>) => {
-        capture.config = config;
-        return fakeSocket;
+        // The first subscription is the connection; later ones get sockets of their own.
+        const socket = capture.configs.length === 0 ? fakeSocket : { push: fakeSocket.push, request: {} };
+        capture.config ??= config;
+        capture.configs.push(config);
+        capture.sockets.push(socket as { request: Record<string, unknown> });
+        return socket;
       },
-      unsubscribeUrl: (url: string) => log.disconnected.push(url)
+      unsubscribeUrl: (url: string) => {
+        log.disconnected.push(url);
+        // atmosphere.js fires onClose while unsubscribing.
+        capture.configs.find((config) => (config.url as unknown) === url)?.onClose?.(response('closed'));
+      }
     }
   };
   const registry = testRegistry({
     UILifecycle: { addHandler: () => ({ remove: () => {} }) },
     PushConfiguration: {
-      getParameters: () => new Map<string, string>(),
+      getParameters: () => parameters,
       getPushServletMapping: () => null,
       isAlwaysXhrToServer: () => false
     },
@@ -270,6 +280,156 @@ describe('AtmospherePushConnection', () => {
       } finally {
         clock.restore();
       }
+    });
+
+    describe('switching back to the primary transport', () => {
+      let clock: sinon.SinonFakeTimers;
+      afterEach(() => clock?.restore());
+
+      async function onFallback(parameters?: Map<string, string>) {
+        const setup = setupPush('/app/', '/', parameters);
+        const connection = new AtmospherePushConnection(setup.registry);
+        await tick();
+        clock = sinon.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        // The websocket works at first and is then lost.
+        setup.capture.config!.onOpen(response('websocket'));
+        setup.capture.config!.onReconnect({}, response('websocket'));
+        setup.capture.config!.onTransportFailure('websocket failed', {});
+        setup.capture.config!.onOpen(response('long-polling'));
+        return { ...setup, connection };
+      }
+
+      it('opens a websocket next to the fallback after the retry interval', async () => {
+        const { capture, connection } = await onFallback();
+        expect(connection.getTransportType()).to.equal('long-polling');
+
+        clock.tick(29999);
+        expect(capture.configs).to.have.length(1);
+        clock.tick(1);
+        expect(capture.configs).to.have.length(2);
+        const probe = capture.configs[1] as Record<string, unknown>;
+        expect(probe.url).to.equal('/app/VAADIN/push?v-r=push&v-uiId=1&v-pushAttempt=1');
+        expect(probe.transport).to.equal('websocket');
+        expect(probe.fallbackTransport).to.equal('none');
+        // atmosphere.js would keep reconnect: false after the switch, so the
+        // connection could never reconnect.
+        expect(probe).to.not.have.property('reconnect');
+        // The fallback connection keeps working until the websocket is open.
+        expect(connection.getTransportType()).to.equal('long-polling');
+      });
+
+      it('switches to the websocket once it opens and closes the fallback quietly', async () => {
+        const { capture, connection, log, fakeSocket } = await onFallback();
+        clock.tick(30000);
+        const fallback = capture.configs[0];
+        const probe = capture.configs[1];
+
+        probe.onOpen(response('websocket'));
+
+        expect(connection.getTransportType()).to.equal('websocket');
+        expect(connection.isBidirectional()).to.be.true;
+        expect(log.pushOk).to.equal(2); // no new one: stayed connected throughout
+        expect(log.disconnected).to.deep.equal(['/app/VAADIN/push?v-r=push&v-uiId=1']);
+        // No close request: it would close the new connection on the server.
+        expect(fakeSocket.request).to.include({ disableDisconnect: true });
+        // The new connection reconnects and falls back like the first one.
+        expect(capture.sockets[1].request).to.include({
+          fallbackTransport: 'long-polling',
+          maxWebsocketErrorRetries: 12,
+          connectTimeout: -1,
+          disableDisconnect: false
+        });
+
+        // Late events of the replaced connection are ignored.
+        fallback.onClose(response('long-polling'));
+        expect(log.pushClosed).to.equal(0);
+        probe.onMessage(response('websocket', '{"syncId":1}'));
+        expect(log.handled).to.have.length(1);
+
+        // Nothing more to try, and disconnecting closes the new connection.
+        clock.tick(60000);
+        expect(capture.configs).to.have.length(2);
+        connection.disconnect(() => {});
+        expect(log.disconnected[1]).to.equal('/app/VAADIN/push?v-r=push&v-uiId=1&v-pushAttempt=1');
+      });
+
+      it('drops a failed attempt, keeps the fallback and tries again later', async () => {
+        const { capture, connection, log } = await onFallback();
+        clock.tick(30000);
+        capture.configs[1].onClose(response('websocket'));
+
+        expect(log.pushClosed).to.equal(0);
+        expect(log.disconnected).to.deep.equal(['/app/VAADIN/push?v-r=push&v-uiId=1&v-pushAttempt=1']);
+        expect(capture.sockets[1].request).to.include({ disableDisconnect: true });
+        expect(connection.getTransportType()).to.equal('long-polling');
+        expect(connection.isActive()).to.be.true;
+
+        // Each failed attempt doubles the wait.
+        clock.tick(59999);
+        expect(capture.configs).to.have.length(2);
+        clock.tick(1);
+        expect((capture.configs[2] as Record<string, unknown>).url).to.contain('v-pushAttempt=2');
+        capture.configs[2].onClose(response('websocket'));
+        clock.tick(119999);
+        expect(capture.configs).to.have.length(3);
+        clock.tick(1);
+        expect(capture.configs).to.have.length(4);
+      });
+
+      it('tries again soon when the fallback connection was lost', async () => {
+        const { capture } = await onFallback();
+        clock.tick(30000);
+        capture.configs[1].onClose(response('websocket'));
+
+        capture.configs[0].onReconnect({}, response('long-polling'));
+        capture.configs[0].onReopen(response('long-polling'));
+        clock.tick(30000);
+        expect(capture.configs).to.have.length(3);
+      });
+
+      it('does not try when the primary transport never worked', async () => {
+        const { registry, capture } = setupPush();
+        new AtmospherePushConnection(registry);
+        await tick();
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        capture.config!.onTransportFailure('websocket failed', {});
+        capture.config!.onOpen(response('long-polling'));
+        clock.tick(600000);
+        expect(capture.configs).to.have.length(1);
+      });
+
+      it('stops trying when the connection is disconnected', async () => {
+        const { capture, connection, log } = await onFallback();
+        clock.tick(30000);
+        connection.disconnect(() => {});
+        expect(log.disconnected).to.deep.equal([
+          '/app/VAADIN/push?v-r=push&v-uiId=1&v-pushAttempt=1',
+          '/app/VAADIN/push?v-r=push&v-uiId=1'
+        ]);
+        clock.tick(120000);
+        expect(capture.configs).to.have.length(2);
+      });
+
+      it('follows the configured interval and can be turned off', async () => {
+        let setup = await onFallback(new Map([['primaryTransportRetryInterval', '5000']]));
+        clock.tick(5000);
+        expect(setup.capture.configs).to.have.length(2);
+        clock.restore();
+
+        setup = await onFallback(new Map([['primaryTransportRetryInterval', '0']]));
+        clock.tick(600000);
+        expect(setup.capture.configs).to.have.length(1);
+      });
+
+      it('does not try while on the primary transport', async () => {
+        const { registry, capture } = setupPush();
+        new AtmospherePushConnection(registry);
+        await tick();
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        capture.config!.onOpen(response('websocket'));
+        clock.tick(600000);
+        expect(capture.configs).to.have.length(1);
+      });
     });
 
     it('unsubscribes from the same url it subscribed to', async () => {
