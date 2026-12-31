@@ -67,6 +67,7 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.di.LookupInitializer;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.internal.DevModeHandlerManager;
+import com.vaadin.flow.js.internal.JsFunctions;
 import com.vaadin.flow.router.HasErrorParameter;
 import com.vaadin.flow.router.Layout;
 import com.vaadin.flow.router.Route;
@@ -156,6 +157,7 @@ public class VaadinServletContextInitializer
                     // hold JavaScript definitions of the framework, which
                     // development mode generates from the scanned classes
                     Element.class.getPackage().getName(),
+                    JsFunctions.class.getPackage().getName(),
                     Route.class.getPackage().getName(),
                     IndexHtmlRequestHandler.class.getPackage().getName(),
                     // named as a string, as the dev server is not on the

@@ -268,9 +268,12 @@ string in `flow-client`, because a Content Security Policy without
 `unsafe-eval` blocks both. The forbiddenapis signatures in
 `forbidden-apis/string-javascript.txt` report the server APIs, and the ESLint
 rules `no-eval` and `@typescript-eslint/no-implied-eval` report `eval` and
-`new Function`. Only the code that keeps a string API working suppresses them,
-with `@SuppressForbidden` or an inline disable comment that names that API. A
-new API that takes JavaScript as a string gets a signature in the same file.
+`new Function`. Only two kinds of code suppress them, with
+`@SuppressForbidden` or an inline disable comment that names the reason: code
+that keeps a string API working, and code that sends or runs declared
+JavaScript that the bundle lacks while the Content Security Policy mode is
+`off`. A new API that takes JavaScript as a string gets a signature in the
+same file.
 
 Never build JSON by string concatenation. Use Jackson for construction.
 
@@ -283,10 +286,22 @@ string, and prefer TypeScript for new files. See
 `guidelines/browser-integration.md` for which of the three homes to use.
 
 Prefer declared JavaScript — an interface annotated with `@JsDefinition` —
-over an expression string for new framework code. It runs under a content
-security policy without `unsafe-eval`, sends no JavaScript code over the wire
-at runtime, since the code ships in the frontend bundle, and keeps Java names
-off the wire. See `guidelines/wire-protocol.md`.
+over an expression string for new framework code. The pre-compiled bundles
+carry the framework definitions. So they run under a content security policy
+without `unsafe-eval` and send no JavaScript code over the wire at runtime.
+They also keep Java names off the wire. With the Content Security Policy mode
+`off`, a definition the bundle lacks is sent as code. A development bundle
+that is not rebuilt can lack a new or changed framework definition. See
+`guidelines/wire-protocol.md`.
+
+Prefer a public `@JsDefinition` interface, also for one that only Flow uses.
+A browserless test can then implement it in any package to simulate the
+client-side behavior with `JsCall.invokeOn`. A package-private interface can
+only be simulated from its own package. This applies to invoker
+and snippet definitions alike: a `DomEventFilter` or `DomEventData` carries
+its call too.
+Mark an interface that is not application API "For internal use only. May be
+renamed or removed in a future release." in its Javadoc.
 
 Keep client-side global state and helper functions under `window.Vaadin.Flow`,
 unless only `@JsDefinitionImport` definitions use them: such a module exports
@@ -658,6 +673,22 @@ only part of what the case is about, assert that it contains the parts that
 matter, such as the class name and the offending value, not the exact wording.
 A test whose subject is the `toString()` itself, like the `toString` cases of
 the signal tests, asserts the exact output.
+
+Do not add a test whose only subject is the wording of an exception or log
+message, even when the change rewords it. Test the behavior around it, such as
+what is thrown and what is kept or skipped, and assert message parts only as
+the rule above says. When building the message is the feature, as in
+`PendingJavaScriptInvocationUtilTest`, check each part it must contain.
+
+Do not add a test that only pins the value of a constant. Test that a returned
+collection is unmodifiable only when the API makes it so on purpose, so that
+callers cannot change the state behind it.
+
+Add a test for a code convention, such as visibility or serializability, only
+when breaking the convention breaks something, such as serialization or the
+public API. `ClassesSerializableTest`, `NoSharedSignalsInApiTest`,
+`InitParametersTest` and `TableColumnTest.spanMethodsAreDeclaredByAPublicType`
+are such tests. Leave other conventions to review.
 
 Do not depend on JVM defaults such as locale, time zone or charset. Set them
 explicitly, or pick a value that differs from the default, so the case cannot

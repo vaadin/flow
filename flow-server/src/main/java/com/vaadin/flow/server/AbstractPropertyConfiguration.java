@@ -98,6 +98,11 @@ public abstract class AbstractPropertyConfiguration
     /**
      * Gets a configured property. The properties are typically read from e.g.
      * web.xml or from system properties of the JVM.
+     * <p>
+     * For a property whose value the build decides, such as
+     * {@code productionMode}, no system property is read here. The
+     * configuration factories check the runtime values of such a property
+     * against its build value when they create the configuration.
      *
      * @param propertyName
      *            The simple of the property, in some contexts, lookup might be
@@ -114,14 +119,17 @@ public abstract class AbstractPropertyConfiguration
      */
     public <T> T getApplicationOrSystemProperty(String propertyName,
             T defaultValue, Function<String, T> converter) {
-        // Try system properties
-        String val = getSystemProperty(propertyName);
-        if (val != null) {
-            return converter.apply(val);
+        // A system property would win over the build value, which the
+        // configuration factories already checked against it
+        if (!BuildTimeProperties.isDecidedByBuild(propertyName)) {
+            String val = getSystemProperty(propertyName);
+            if (val != null) {
+                return converter.apply(val);
+            }
         }
 
         // Try application properties
-        val = getApplicationProperty(propertyName);
+        String val = getApplicationProperty(propertyName);
         if (val != null) {
             return converter.apply(val);
         }

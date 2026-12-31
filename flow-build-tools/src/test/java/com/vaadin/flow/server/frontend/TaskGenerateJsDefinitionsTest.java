@@ -19,6 +19,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.HashMap;
@@ -68,6 +69,7 @@ import com.vaadin.flow.js.JsModuleInvokers;
 import com.vaadin.flow.js.JsSnippet;
 import com.vaadin.flow.js.JsSnippets;
 import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.communication.UidlRequestHandler.MprPushStateJs;
@@ -341,6 +343,15 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @JsDefinition
+    @JsDefinitionImport(from = "./project.js", namespace = "project", exports = "format")
+    @JsDefinitionImport(from = "./format.js", defaultExport = "formatter")
+    public interface ImportingSnippetsJs extends JsSnippets {
+        @JsExpression("return format(project, formatter, $0, value, this);")
+        @JsFunctionParameterNames("value")
+        JsFunction createFormatter(String prefix);
+    }
+
+    @JsDefinition
     @JsDefinitionImport(from = "./project.js", namespace = "project")
     public interface ImportingStopperJs extends JsInvokers {
         @JsExpression("project.stop($executionContext, $0);")
@@ -358,6 +369,13 @@ class TaskGenerateJsDefinitionsTest {
     @JsDefinitionImport(from = "./missing.js")
     public interface MissingThisModuleJs extends JsModuleInvokers {
         void initLazy();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./missing.js", namespace = "missing")
+    public interface MissingModuleSnippetsJs extends JsSnippets {
+        @JsExpression("return missing.format($0);")
+        JsFunction createFormatter(String pattern);
     }
 
     @JsDefinition
@@ -396,6 +414,15 @@ class TaskGenerateJsDefinitionsTest {
     public interface CommentedOrQuotedDynamicImportJs extends JsSnippets {
         @JsExpression("// import('./removed.js')\nreturn \"import('./removed.js')\";")
         JsFunction load();
+    }
+
+    @JsDefinition
+    public interface PartlyImportingJs extends JsInvokers {
+        @JsExpression("return import('lit');")
+        Object loadLit();
+
+        @JsExpression("return 1;")
+        Object one();
     }
 
     @JsDefinition
@@ -577,6 +604,40 @@ class TaskGenerateJsDefinitionsTest {
                         + content);
         assertFalse(content.contains("jsDefinitions[\""),
                 "a snippet is not run by a call: " + content);
+    }
+
+    @Test
+    void variadicSnippetMethod_registersTheFunctionTheServerSendsWhenNotBundled()
+            throws NoSuchMethodException {
+        String content = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(JoinerJs.class), false);
+        JsCall call = new JsCall(JoinerJs.class, "join",
+                List.of("-", new Object[] { "a" }));
+
+        assertTrue(
+                content.contains(String.join(System.lineSeparator(),
+                        "window.Vaadin.Flow.jsSnippets[\""
+                                + JsCall.functionId(JoinerJs.class.getMethod(
+                                        "join", String.class, String[].class))
+                                + "\"] = function ($0, ...$1) {",
+                        "  return function (value) {", JOIN_EXPRESSION, "  };",
+                        "};")),
+                "the last parameter should collect the variadic arguments: "
+                        + content);
+        assertTrue(
+                content.contains(JsDefinitionProxy.renderSnippetSource(call)
+                        .replace("\n", System.lineSeparator()) + ";"),
+                "the build should register the function that the server sends as a string when the bundle lacks it: "
+                        + content);
+    }
+
+    private static final String JOIN_EXPRESSION = "return [$0, ...$1, value].join('');";
+
+    @JsDefinition
+    interface JoinerJs extends JsSnippets {
+        @JsExpression(JOIN_EXPRESSION)
+        @JsFunctionParameterNames("value")
+        JsFunction join(String separator, String... parts);
     }
 
     @Test
@@ -1651,6 +1712,29 @@ class TaskGenerateJsDefinitionsTest {
     }
 
     @Test
+    void importingSnippet_takesItsModulesWhenEvaluatedAndStaysSynchronous()
+            throws NoSuchMethodException {
+        String content = TaskGenerateJsDefinitions
+                .renderFileContent(List.of(ImportingSnippetsJs.class), false);
+
+        // The modules are taken when the client evaluates the snippet with
+        // its captures, and the function it returns is the one the invoker
+        // calls, so its this and arguments are the invoker's
+        String function = String.join(System.lineSeparator(),
+                "window.Vaadin.Flow.jsSnippets[\""
+                        + JsCall.functionId(ImportingSnippetsJs.class
+                                .getMethod("createFormatter", String.class))
+                        + "\"] = function ($0) {",
+                "  const $modules = window.Vaadin.Flow.getJsDefinitionModules([\"./format.js\", \"./project.js\"]);",
+                "  return (function (formatter, format, project) {",
+                "    return function (value) {",
+                "return format(project, formatter, $0, value, this);", "    };",
+                "  })($modules[0][\"default\"], $modules[1][\"format\"], $modules[1]);",
+                "};");
+        assertTrue(content.contains(function), content);
+    }
+
+    @Test
     void importingExecutionContextMethod_seesTheContextAndTheArguments()
             throws NoSuchMethodException {
         String content = TaskGenerateJsDefinitions
@@ -1747,9 +1831,11 @@ class TaskGenerateJsDefinitionsTest {
     @Test
     void execute_listsTheModulesTheFunctionsImport()
             throws ExecutionFailedException, IOException {
+        Files.writeString(new File(frontendFolder, "format.js").toPath(), "");
         Options importingOptions = new Options(mock(Lookup.class),
-                new DefaultClassFinder(Set.of(ImportingJs.class)), null)
-                .withFrontendDirectory(frontendFolder)
+                new DefaultClassFinder(
+                        Set.of(ImportingJs.class, ImportingSnippetsJs.class)),
+                null).withFrontendDirectory(frontendFolder)
                 .withProductionMode(false);
 
         new TaskGenerateJsDefinitions(importingOptions).execute();
@@ -1758,10 +1844,12 @@ class TaskGenerateJsDefinitionsTest {
                 TaskGenerateJsDefinitions.FUNCTION_IDS_FILE_NAME);
         JsonNode written = JacksonUtils.getMapper()
                 .readTree(Files.readString(idsFile.toPath()));
-        // As the file imports them, which is what vite.generated.ts hashes
+        // As the file imports them, which is what vite.generated.ts hashes,
+        // those of snippets too
         assertEquals(
                 List.of("@vaadin/tooltip", "Frontend/addon.css",
-                        "Frontend/addon.js", "Frontend/project.js"),
+                        "Frontend/addon.js", "Frontend/format.js",
+                        "Frontend/project.js"),
                 JacksonUtils
                         .<JsonNode> stream((ArrayNode) written
                                 .get(TaskGenerateJsDefinitions.IMPORTS_KEY))
@@ -1934,6 +2022,192 @@ class TaskGenerateJsDefinitionsTest {
                 expression, imports, path -> "Frontend/" + path.substring(2)));
     }
 
+    static Stream<Arguments> importsOnlyTheBuildResolves() {
+        return Stream.of(Arguments.of("return import('./a.js');", true),
+                Arguments.of("return import('../a.js');", true),
+                // A package that only the build finds in node_modules
+                Arguments.of("return import('lit');", true),
+                Arguments.of("return import(\"@vaadin/a/b.js\");", true),
+                Arguments.of("return import('/VAADIN/a.js');", false),
+                Arguments.of("return import('https://example.com/a.js');",
+                        false),
+                Arguments.of("return import('http://example.com/a.js');",
+                        false),
+                Arguments.of(
+                        "return import('data:text/javascript,export default 1');",
+                        false),
+                Arguments.of("return import('blob:https://example.com/x');",
+                        false),
+                Arguments.of("return import('HTTPS://example.com/a.js');",
+                        false),
+                // A module of a Vite plugin
+                Arguments.of("return import('virtual:my-module');", true),
+                Arguments.of("return import(`lit`);", true),
+                Arguments.of("return import('file:///a.js');", true),
+                // Protocol-relative, the browser loads it from the page scheme
+                Arguments.of("return import('//cdn.example.com/x.js');", false),
+                Arguments.of(
+                        "return import(/* @vite-ignore */ '/VAADIN/a.js');",
+                        false),
+                // Computed, which the build resolves and the browser would
+                // resolve against the page
+                Arguments.of("return import(`./${$0}.js`);", true),
+                Arguments.of("return import($0);", true),
+                // The quote in the regular expression literal hides the import
+                // from the blanking of strings
+                Arguments.of(
+                        "const s = $0.replace(/'/g, ''); return (await import('lit')).html;",
+                        true),
+                // A string compiled as a function can not use import.meta
+                Arguments.of("return import.meta.url;", true),
+                Arguments.of("return import.meta.env.DEV;", true),
+                // Errs on the side of the bundle
+                Arguments.of("// import('lit')\nreturn null;", true),
+                Arguments.of("return $0.import(1) + myimport.meta;", false),
+                Arguments.of("return 1;", false));
+    }
+
+    @Test
+    void render_oneMethodImportsWhatOnlyTheBuildResolves_onlyThatMethodRequiresTheBundle()
+            throws NoSuchMethodException {
+        TaskGenerateJsDefinitions.Rendered rendered = TaskGenerateJsDefinitions
+                .render(List.of(PartlyImportingJs.class), List.of(), true);
+
+        assertEquals(
+                Set.of(JsCall.functionId(
+                        PartlyImportingJs.class.getMethod("loadLit"))),
+                rendered.requiringBundle());
+    }
+
+    @Test
+    void render_eventDataAndFilterUsingImportMeta_requireTheBundle() {
+        TaskGenerateJsDefinitions.Rendered rendered = TaskGenerateJsDefinitions
+                .render(List.of(), List.of(ImportMetaEvent.class), true);
+
+        assertEquals(
+                Set.of(BundledEventData.getFunctionId(
+                        "import.meta.env.DEV && event.isTrusted")),
+                rendered.requiringBundle());
+        assertTrue(
+                rendered.functionIds()
+                        .containsKey(BundledEventData
+                                .getFunctionId("event.detail.count + 1")),
+                "the value runs as a string, so it is rendered but not kept on the bundle");
+    }
+
+    @DomEvent(value = "import-meta", filter = "import.meta.env.DEV && event.isTrusted")
+    public static class ImportMetaEvent extends ComponentEvent<Component> {
+        public ImportMetaEvent(Component source, boolean fromClient,
+                @EventData("event.detail.count + 1") int count) {
+            super(source, fromClient);
+        }
+    }
+
+    @Test
+    void findRequiringBundle_decidesPerFunctionAgainstTheGeneratedFile()
+            throws IOException {
+        File generated = new File(
+                FrontendUtils.getFrontendGeneratedFolder(frontendFolder),
+                FrontendUtils.JS_DEFINITIONS_FILE_NAME);
+        List<Class<?>> definitions = List.of(PartlyImportingJs.class);
+
+        assertEquals(definitions,
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        definitions),
+                "no file carries the function that needs the bundle");
+
+        TaskGenerateJsDefinitions.updateJsDefinitions(options, definitions);
+        String carried = Files.readString(generated.toPath());
+        assertEquals(
+                List.of(), TaskGenerateJsDefinitions
+                        .findRequiringBundle(options, definitions),
+                "the file carries both functions");
+
+        Files.writeString(generated.toPath(),
+                carried.replace("return 1;", "return 2;"));
+        assertEquals(List.of(),
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        definitions),
+                "only the function that runs as a string differs");
+
+        Files.writeString(generated.toPath(),
+                carried.replace("import('lit')", "import('lit-html')"));
+        assertEquals(definitions,
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        definitions),
+                "the function that needs the bundle differs");
+
+        assertEquals(List.of(InvalidNameJs.class),
+                TaskGenerateJsDefinitions.findRequiringBundle(options,
+                        List.of(InvalidNameJs.class)),
+                "one that renders nothing is not taken for one that runs as a string");
+    }
+
+    @Test
+    void findFunctionsRunningWithoutBundle_leavesOutWhatNeedsTheBundle()
+            throws NoSuchMethodException {
+        assertEquals(
+                Set.of(JsCall
+                        .functionId(PartlyImportingJs.class.getMethod("one"))),
+                TaskGenerateJsDefinitions.findFunctionsRunningWithoutBundle(
+                        PartlyImportingJs.class));
+    }
+
+    @Test
+    void findFunctionsRequiringBundle_leavesOutWhatRunsWithoutIt()
+            throws NoSuchMethodException {
+        assertEquals(
+                Set.of(JsCall.functionId(
+                        PartlyImportingJs.class.getMethod("loadLit"))),
+                TaskGenerateJsDefinitions
+                        .findFunctionsRequiringBundle(PartlyImportingJs.class));
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    public interface ImportingFallbacks extends JsInvokers {
+        @JsExpression("return import('lit');")
+        Object loadLit();
+    }
+
+    @Test
+    void findFunctionsRequiringBundle_stringFallback_givesTheBuildIdentifier()
+            throws NoSuchMethodException {
+        // A fallback function has an identifier of its own, not the call's
+        Method loadLit = ImportingFallbacks.class.getMethod("loadLit");
+        Set<String> ids = TaskGenerateJsDefinitions
+                .findFunctionsRequiringBundle(ImportingFallbacks.class);
+        assertEquals(Set.of(JsStringFallbacks
+                .functionId(ImportingFallbacks.class, loadLit)), ids);
+        assertNotEquals(Set.of(JsCall.functionId(loadLit)), ids);
+    }
+
+    @Test
+    void findImportingMissingModule_onlyWhatImportsAModuleNotFound() {
+        assertEquals(List.of(MissingDynamicImportJs.class),
+                TaskGenerateJsDefinitions.findImportingMissingModule(options,
+                        List.of(PartlyImportingJs.class,
+                                MissingDynamicImportJs.class)));
+    }
+
+    @Test
+    void findFunctionsRunningWithoutBundle_eventType_leavesOutWhatNeedsTheBundle() {
+        // ImportMetaEvent has an import.meta filter and a plain value
+        assertEquals(
+                Set.of(BundledEventData
+                        .getFunctionId("event.detail.count + 1")),
+                TaskGenerateJsDefinitions.findFunctionsRunningWithoutBundle(
+                        ImportMetaEvent.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("importsOnlyTheBuildResolves")
+    void needsBundle_trueForEveryImportTheBrowserCannotLoadAndImportMeta(
+            String expression, boolean expected) {
+        assertEquals(expected,
+                TaskGenerateJsDefinitions.needsBundle(expression), expression);
+    }
+
     @Test
     void importOnATypeThatIsNotADefinition_failsTheBuild() {
         ClassFinder classFinder = mock(ClassFinder.class);
@@ -1971,8 +2245,9 @@ class TaskGenerateJsDefinitionsTest {
                 "Can not use @JsDefinitionImport on these classes"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
-                        + " definition that extends JsInvokers or"
-                        + " JsModuleInvokers, or an interface it extends.",
+                        + " definition that extends JsInvokers,"
+                        + " JsModuleInvokers or JsSnippets, or an interface it"
+                        + " extends.",
                 " - " + NotADefinition.class.getName(),
                 " - " + TwiceNotADefinition.class.getName()),
                 exception.getMessage());
@@ -2040,14 +2315,23 @@ class TaskGenerateJsDefinitionsTest {
                 JS_DEFINITIONS_FILE_NAME).exists());
     }
 
-    @Test
-    void moduleOfModuleDefinitionNotFound_failsTheBuild() {
+    static Stream<Arguments> definitionsImportingAMissingModule() {
+        return Stream.of(
+                // Runs this.initLazy(), with the module that is not found as
+                // this
+                Arguments.of(MissingThisModuleJs.class, "initLazy"),
+                Arguments.of(MissingModuleSnippetsJs.class, "createFormatter"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("definitionsImportingAMissingModule")
+    void moduleOfDefinitionNotFound_failsTheBuild(Class<?> definition,
+            String method) {
         Options importingOptions = new Options(mock(Lookup.class),
-                new DefaultClassFinder(Set.of(MissingThisModuleJs.class)), null)
+                new DefaultClassFinder(Set.of(definition)), null)
                 .withFrontendDirectory(frontendFolder)
                 .withProductionMode(false);
 
-        // Runs this.initLazy(), with the module that is not found as this
         ExecutionFailedException exception = assertThrows(
                 ExecutionFailedException.class,
                 new TaskGenerateJsDefinitions(importingOptions)::execute);
@@ -2057,9 +2341,8 @@ class TaskGenerateJsDefinitionsTest {
                         + " imports:"),
                 exception.getMessage());
         assertTrue(
-                exception.getMessage()
-                        .contains(MissingThisModuleJs.class.getName()
-                                + " (method initLazy)"),
+                exception.getMessage().contains(
+                        definition.getName() + " (method " + method + ")"),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("'./missing.js'"),
                 exception.getMessage());
@@ -2174,8 +2457,9 @@ class TaskGenerateJsDefinitionsTest {
                 "Can not use @JsDefinitionImport on this class"
                         + ", as the annotation works only on interfaces. Put it on the"
                         + " interface whose methods use the imported names: a"
-                        + " definition that extends JsInvokers or"
-                        + " JsModuleInvokers, or an interface it extends.",
+                        + " definition that extends JsInvokers,"
+                        + " JsModuleInvokers or JsSnippets, or an interface it"
+                        + " extends.",
                 " - d.ImportOnClass"), exception.getMessage());
         verify(logger).error(String.join(System.lineSeparator(),
                 "Leaving the JavaScript of this definition out of the bundle,"

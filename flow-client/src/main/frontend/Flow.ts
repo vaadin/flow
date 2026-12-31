@@ -1,6 +1,8 @@
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { ConnectionState, type ConnectionStateChangeListener, type ConnectionStateStore } from './ConnectionState';
 import { collectBrowserDetails } from './BrowserHelpers';
+import { contentSecurityPolicyViolationSender } from './ContentSecurityPolicyViolations';
+import { notifyActivityChanged } from './internal/client/ActivityNotifier';
 
 export interface FlowConfig {
   imports?: () => Promise<any>;
@@ -239,6 +241,9 @@ export class Flow {
 
   // flag used to inform Testbench whether a server route is in progress
   private isActive = false;
+  // Moves back to the entry of the active view after the server postponed a
+  // navigation; Flow counts as active until they have finished
+  private returnsInProgress = 0;
 
   // Settles the server round trip in progress when the UI stops, as no answer
   // will come for it.
@@ -312,7 +317,7 @@ export class Flow {
     $wnd.Vaadin.Flow = $wnd.Vaadin.Flow || {};
     $wnd.Vaadin.Flow.clients = {
       TypeScript: {
-        isActive: () => this.isActive
+        isActive: () => this.isActive || this.returnsInProgress > 0
       }
     };
 
@@ -365,6 +370,7 @@ export class Flow {
   loadingFinished() {
     // Make Testbench know that server request has finished
     this.isActive = false;
+    notifyActivityChanged();
     $wnd.Vaadin.connectionState.loadingFinished();
   }
 
@@ -417,9 +423,8 @@ export class Flow {
             );
             $wnd.Vaadin.connectionState.state = ConnectionState.CONNECTION_LOST;
             return this.offlineStubAction();
-          } else {
-            throw error;
           }
+          throw error;
         }
       } else {
         // insert an offline stub
@@ -494,6 +499,10 @@ export class Flow {
             // that the server makes in the same round trip wait until the
             // browser is there.
             holdHistoryCalls();
+            // serverPaused cleared isActive; set it again so that Flow stays
+            // active until the browser is on the target entry and the view
+            // is shown, so that readiness checks do not pass during the move
+            this.isActive = true;
             const moved = cancel ? returned : returned.then(() => this.traverseTo(traversal?.to));
             moved.then(() => {
               releaseHistoryCalls();
@@ -514,10 +523,13 @@ export class Flow {
           // navigation that this one replaced and answers for both
           const stepsBack = !returned && traversal ? this.stepsBack(traversal, targetUrl) : 0;
           if (stepsBack !== 0) {
+            this.returnsInProgress += 1;
             returned = this.traverse(stepsBack).then(() => {
+              this.returnsInProgress -= 1;
               if (!connected) {
                 releaseHistoryCalls();
               }
+              notifyActivityChanged();
             });
           }
           this.loadingFinished();
@@ -549,10 +561,9 @@ export class Flow {
         // Link and client cases are handled by addNavigationTriggerListener().
         this.navigation = 'history';
       });
-    } else {
-      // No server response => offline or erroneous connection
-      return Promise.resolve(this.container);
     }
+    // No server response => offline or erroneous connection
+    return Promise.resolve(this.container);
   }
 
   private completeNavigation(
@@ -721,6 +732,7 @@ export class Flow {
       // the dev server serve the ~90 modules of the client engine one by one.
       const clientMod = await import('vaadin-flow-client');
       await this.flowInitClient(clientMod);
+      contentSecurityPolicyViolationSender.startSending();
 
       // hide flow progress indicator
       this.loadingFinished();

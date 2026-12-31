@@ -72,6 +72,8 @@ import com.vaadin.flow.router.HasErrorParameter;
 import com.vaadin.flow.router.HasUrlParameter;
 import com.vaadin.flow.router.NotFoundException;
 import com.vaadin.flow.router.RouterLayout;
+import com.vaadin.flow.server.BuildTimeProperties;
+import com.vaadin.flow.server.InitParameters;
 import com.vaadin.quarkus.VaadinServletStartupRecorder;
 import com.vaadin.quarkus.graal.AtmosphereRecorder;
 
@@ -366,6 +368,30 @@ class VaadinQuarkusNativeProcessorTest {
                         InheritedException.class.getName(),
                         IllegalStateException.class.getName()),
                 Set.copyOf(exceptionTypes.getClassNames()));
+    }
+
+    @Test
+    void testVaadinNativeSupport_registersParameterNameFieldsForReflection() {
+        List<ReflectiveClassBuildItem> reflective = new ArrayList<>();
+
+        processor.vaadinNativeSupport(new CombinedIndexBuildItem(index, index),
+                item -> {
+                }, item -> {
+                }, reflective::add, item -> {
+                });
+
+        // RuntimeParameterNames reads the public constants of both classes
+        // with getFields()
+        for (Class<?> type : List.of(InitParameters.class,
+                BuildTimeProperties.class)) {
+            assertTrue(
+                    reflective.stream()
+                            .filter(ReflectiveClassBuildItem::isFields)
+                            .anyMatch(item -> item.getClassNames()
+                                    .contains(type.getName())),
+                    "The fields of " + type.getSimpleName()
+                            + " should be registered for reflection");
+        }
     }
 
     @Test

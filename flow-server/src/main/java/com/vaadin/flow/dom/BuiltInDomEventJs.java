@@ -36,6 +36,8 @@ import com.vaadin.flow.js.JsSnippets;
  * {@link JsCall#invokeOn(Object)}.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
+ * 
+ * @since 25.5
  */
 @NullMarked
 @JsDefinition

@@ -93,9 +93,8 @@ function isWordComplete(camelCaseString: string, i: number): boolean {
   } else if (i + 1 < camelCaseString.length && !isUpperCase(camelCaseString.charAt(i + 1))) {
     // Word ends if next char isn't upper case
     return true;
-  } else {
-    return false;
   }
+  return false;
 }
 
 /**

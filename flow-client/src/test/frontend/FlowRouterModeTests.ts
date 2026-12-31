@@ -23,7 +23,7 @@ describe('Flow history handling by router', () => {
   it('should leave the history API alone when the React Router integration turns it off', async () => {
     new Flow({ trackHistory: false });
 
-    expect(Object.prototype.hasOwnProperty.call(window.history, 'pushState')).to.be.false;
+    expect(Object.hasOwn(window.history, 'pushState')).to.be.false;
     window.history.pushState(null, '', '/react-first');
     window.history.pushState(null, '', '/react-second');
     expect(window.history.state).to.equal(null);
