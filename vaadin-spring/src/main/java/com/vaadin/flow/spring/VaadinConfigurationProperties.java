@@ -101,7 +101,9 @@ public class VaadinConfigurationProperties {
     private String urlMapping = "/*";
 
     /**
-     * Whether asynchronous operations are supported.
+     * Whether asynchronous operations are supported. When Vaadin is mapped to
+     * the context root, Spring MVC passes requests to Vaadin, so the setting of
+     * the Spring MVC dispatcher servlet applies to them.
      */
     private boolean asyncSupported = true;
 
