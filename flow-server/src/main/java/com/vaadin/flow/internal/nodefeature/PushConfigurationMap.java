@@ -15,7 +15,11 @@
  */
 package com.vaadin.flow.internal.nodefeature;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
+import java.util.stream.Collectors;
 
 import com.vaadin.flow.component.PushConfiguration;
 import com.vaadin.flow.internal.StateNode;
@@ -109,22 +113,45 @@ public class PushConfigurationMap extends NodeMap implements PushConfiguration {
 
     @Override
     public void setFallbackTransport(Transport fallbackTransport) {
-        if (fallbackTransport == Transport.WEBSOCKET_XHR) {
+        setFallbackTransport(fallbackTransport, new Transport[0]);
+    }
+
+    @Override
+    public void setFallbackTransport(Transport firstFallback,
+            Transport... additionalFallbacks) {
+        List<Transport> fallbackTransports = new ArrayList<>();
+        fallbackTransports.add(firstFallback);
+        fallbackTransports.addAll(Arrays.asList(additionalFallbacks));
+        if (fallbackTransports.contains(Transport.WEBSOCKET_XHR)) {
             throw new IllegalArgumentException(
                     "WEBSOCKET_XHR can only be used as primary transport");
         }
+        // Long polling retries without end, the client never gets past it
+        int longPolling = fallbackTransports.indexOf(Transport.LONG_POLLING);
+        if (longPolling >= 0 && longPolling < fallbackTransports.size() - 1) {
+            throw new IllegalArgumentException(
+                    "LONG_POLLING can only be used as the last fallback transport");
+        }
+        // The client reads the fallback transports as a comma separated list
         getParameters().put(FALLBACK_TRANSPORT_KEY,
-                fallbackTransport.getIdentifier());
+                fallbackTransports.stream().map(Transport::getIdentifier)
+                        .collect(Collectors.joining(",")));
     }
 
     @Override
     public Transport getFallbackTransport() {
-        if (!getParameters().contains(FALLBACK_TRANSPORT_KEY)) {
-            return null;
-        }
+        List<Transport> fallbackTransports = getFallbackTransports();
+        return fallbackTransports.isEmpty() ? null : fallbackTransports.get(0);
+    }
 
-        return Transport.getByIdentifier(
-                getParameters().get(FALLBACK_TRANSPORT_KEY).toString());
+    @Override
+    public List<Transport> getFallbackTransports() {
+        if (!getParameters().contains(FALLBACK_TRANSPORT_KEY)) {
+            return List.of();
+        }
+        return Arrays.stream(getParameters().get(FALLBACK_TRANSPORT_KEY)
+                .toString().split(",")).map(Transport::getByIdentifier)
+                .toList();
     }
 
     @Override
