@@ -15,11 +15,17 @@
  */
 package com.vaadin.flow.server;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.stream.Collectors;
+
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.Test;
 
 import com.vaadin.flow.server.BootstrapHandler.BootstrapPageBuilder;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,5 +43,18 @@ class BootstrapHandlerTest {
                 .createStylesheetElement("./a.css", null);
         assertFalse(unlayered.outerHtml().contains("layer("),
                 unlayered.outerHtml());
+    }
+
+    @Test
+    void readyJs_isSourceWithoutLeadingDocComment() throws IOException {
+        String source;
+        try (InputStream stream = BootstrapHandler.class
+                .getResourceAsStream("ready.js")) {
+            source = new String(stream.readAllBytes(), StandardCharsets.UTF_8)
+                    .lines().collect(Collectors.joining());
+        }
+        String expected = source.substring(source.indexOf("*/") + 2);
+        String inlined = BootstrapHandler.READY_JS;
+        assertEquals(expected, inlined);
     }
 }

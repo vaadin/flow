@@ -21,7 +21,8 @@ describe('window.Vaadin.Flow.ready', () => {
   before(async () => {
     // Served by web-test-runner.config.mjs from flow-server, where the script
     // is inlined into the bootstrap page. The server joins its lines without a
-    // separator when inlining it, so evaluate it in that form.
+    // separator when inlining it, so evaluate it in that form. The server also
+    // removes the documentation comment, which leaves the code unchanged.
     readyScript = (await (await fetch('/flow-server/ready.js')).text()).split(/\r?\n/).join('');
   });
 
