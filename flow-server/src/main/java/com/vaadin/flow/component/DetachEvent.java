@@ -40,16 +40,15 @@ public class DetachEvent extends AbstractAttachDetachEvent {
     }
 
     /**
-     * Gets the UI the component is attached to.
+     * Gets the UI the component is being detached from.
      * <p>
-     * In addition to the normal lookup, this also returns the UI when another
-     * detach listener has already removed the component from its parent during
-     * the same detach. Only {@link DetachEvent#getUI()} and
-     * {@link #getSession()} get this fallback, since the bug only happens while
-     * a detach is being dispatched; {@link Component#getUI()} still returns
-     * empty once the component has been removed.
+     * The UI is also returned when another detach listener has already removed
+     * the component from its parent. In that case {@link Component#getUI()}
+     * returns an empty optional.
      *
-     * @return the UI this component is attached to
+     * @return the UI the component is being detached from
+     * @throws IllegalStateException
+     *             if the component does not belong to any UI
      */
     @Override
     public UI getUI() {
@@ -62,7 +61,7 @@ public class DetachEvent extends AbstractAttachDetachEvent {
             if (owner instanceof StateTree tree) {
                 return tree.getUI();
             }
-            return getSource().getUIOrThrow();
+            return super.getUI();
         });
     }
 
