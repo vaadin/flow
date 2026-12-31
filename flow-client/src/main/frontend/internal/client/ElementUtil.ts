@@ -14,6 +14,8 @@
  * the License.
  */
 
+import { hasOwnJsProperty } from './WidgetUtil';
+
 /**
  * Utils class, intended to ease working with DOM elements on client side.
  *
@@ -43,7 +45,7 @@ export function hasTag(node: Node, tag: string): boolean {
  */
 export function getElementById(context: Node, id: string): Element | null {
   const bodyExports = (document.body as any).$;
-  if (bodyExports && bodyExports.hasOwnProperty && bodyExports.hasOwnProperty(id)) {
+  if (bodyExports && hasOwnJsProperty(bodyExports, id)) {
     // Exported web components add their id to body.$ and cannot be found using
     // a real id attribute.
     return bodyExports[id];

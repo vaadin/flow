@@ -16,13 +16,14 @@
 package com.vaadin.flow.spring;
 
 import jakarta.servlet.Servlet;
-import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRegistration;
 
 import java.util.Collection;
 import java.util.EventListener;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,15 +33,28 @@ import org.springframework.mock.web.MockServletContext;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 class VaadinMVCWebAppInitializerTest {
+
+    private final Map<String, ServletRegistration.Dynamic> registrations = new HashMap<>();
+
+    private final MockServletContext servletContext = new MockServletContext() {
+        @Override
+        public ServletRegistration.Dynamic addServlet(String servletName,
+                Servlet servlet) {
+            ServletRegistration.Dynamic registration = mock(
+                    ServletRegistration.Dynamic.class);
+            registrations.put(servletName, registration);
+            return registration;
+        }
+
+        @Override
+        public <T extends EventListener> void addListener(T listener) {
+            // The application context is refreshed by the initializer itself
+        }
+    };
 
     private String property;
 
@@ -58,26 +72,28 @@ class VaadinMVCWebAppInitializerTest {
             "vaadin.loadOnStartup, '', 1" }, nullValues = "NULL")
     void onStartup_loadOnStartupProperty_appliedToVaadinServlet(String property,
             String value, int expected) throws ServletException {
-        this.property = property;
-        if (property != null) {
-            System.setProperty(property, value);
-        }
-        verify(startUp()).setLoadOnStartup(expected);
+        setProperty(property, value);
+
+        startUp();
+
+        verify(registrations.get("springServlet")).setLoadOnStartup(expected);
     }
 
     @ParameterizedTest
     @CsvSource(value = { "NULL, NULL, true", "vaadin.asyncSupported, on, true",
             "vaadin.async-supported, '', true",
             "vaadin.async-supported, false, false" }, nullValues = "NULL")
-    void onStartup_asyncSupportedProperty_appliedToVaadinServlet(
+    void onStartup_asyncSupportedProperty_appliedToVaadinAndDispatcherServlets(
             String property, String value, boolean expected)
             throws ServletException {
-        this.property = property;
-        if (property != null) {
-            System.setProperty(property, value);
-        }
+        setProperty(property, value);
 
-        verify(startUp()).setAsyncSupported(expected);
+        startUp();
+
+        verify(registrations.get("springServlet")).setAsyncSupported(expected);
+        // With root mapping, the Vaadin servlet runs within the dispatch of
+        // the Spring MVC dispatcher servlet
+        verify(registrations.get("dispatcher")).setAsyncSupported(expected);
     }
 
     @ParameterizedTest
@@ -85,32 +101,28 @@ class VaadinMVCWebAppInitializerTest {
             "vaadin.asyncSupported" })
     void onStartup_invalidBooleanProperty_exceptionNamesPropertyAndValue(
             String property) {
-        this.property = property;
-        System.setProperty(property, "maybe");
+        setProperty(property, "maybe");
 
         IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
-                VaadinMVCWebAppInitializerTest::startUp);
+                IllegalArgumentException.class, this::startUp);
         assertEquals("Invalid value 'maybe' for the property '" + property
                 + "', expected a boolean value such as 'true' or 'false'",
                 exception.getMessage());
     }
 
-    private static ServletRegistration.Dynamic startUp()
-            throws ServletException {
-        ServletContext servletContext = spy(new MockServletContext());
-        ServletRegistration.Dynamic registration = mock(
-                ServletRegistration.Dynamic.class);
-        doReturn(registration).when(servletContext).addServlet(anyString(),
-                any(Servlet.class));
-        doNothing().when(servletContext).addListener(any(EventListener.class));
+    private void setProperty(String property, String value) {
+        this.property = property;
+        if (property != null) {
+            System.setProperty(property, value);
+        }
+    }
 
+    private void startUp() throws ServletException {
         new VaadinMVCWebAppInitializer() {
             @Override
             protected Collection<Class<?>> getConfigurationClasses() {
                 return List.of();
             }
         }.onStartup(servletContext);
-        return registration;
     }
 }

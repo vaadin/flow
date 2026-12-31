@@ -424,9 +424,8 @@ export class Flow {
             );
             $wnd.Vaadin.connectionState.state = ConnectionState.CONNECTION_LOST;
             return this.offlineStubAction();
-          } else {
-            throw error;
           }
+          throw error;
         }
       } else {
         // insert an offline stub
@@ -563,10 +562,9 @@ export class Flow {
         // Link and client cases are handled by addNavigationTriggerListener().
         this.navigation = 'history';
       });
-    } else {
-      // No server response => offline or erroneous connection
-      return Promise.resolve(this.container);
     }
+    // No server response => offline or erroneous connection
+    return Promise.resolve(this.container);
   }
 
   private completeNavigation(
