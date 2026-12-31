@@ -65,6 +65,24 @@ export default {
       }
     },
     {
+      name: 'flow-server-no-routes',
+      serve(context) {
+        if (context.path === '/flow-server/no-routes.html') {
+          const resources = '../flow-server/src/main/resources/com/vaadin/flow/';
+          const read = (file) => readFileSync(new URL(resources + file, import.meta.url), 'utf8');
+          const index = read('server/frontend/index.html');
+          const view = read('router/NoRoutesError_dev.html');
+          return {
+            body: index.replace(
+              '<div id="outlet"></div>',
+              `<div id="outlet"><flow-container-test><div>${view}</div></flow-container-test></div>`
+            ),
+            type: 'html'
+          };
+        }
+      }
+    },
+    {
       // window.Vaadin.Flow.ready() lives in flow-server, which inlines it into
       // the bootstrap page, so serve it from there for ReadyTests.
       name: 'flow-server-ready-script',
