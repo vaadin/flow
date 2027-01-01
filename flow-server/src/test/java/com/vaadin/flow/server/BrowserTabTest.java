@@ -74,7 +74,7 @@ class BrowserTabTest {
     void get_windowNameNotReported_throwsUntilReported() {
         UI ui = addUI(null);
         assertThrows(IllegalStateException.class, () -> BrowserTab.get(ui));
-        BrowserTab.createIfKnown(ui);
+        BrowserTab.connectIfWindowNameKnown(ui);
 
         BrowserTab tab = BrowserTab.get(addUI("tab-a"));
         setWindowName(ui, "tab-a");

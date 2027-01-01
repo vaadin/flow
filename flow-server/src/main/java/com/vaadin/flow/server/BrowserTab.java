@@ -185,14 +185,16 @@ public final class BrowserTab implements Serializable {
     }
 
     /**
-     * Creates the browser tab of the given UI, or finds the existing one, if
-     * the browser has reported which tab the UI is loaded in. Does nothing
-     * otherwise.
+     * Connects a new UI to its browser tab, if the browser has already reported
+     * the window name of the UI. Uses the existing browser tab with that window
+     * name, or creates one and notifies the {@link BrowserTabInitListener}s.
+     * Does nothing if the window name is not known yet.
      *
      * @param ui
      *            the UI that was just created, not {@code null}
+     * @see #get(UI)
      */
-    static void createIfKnown(UI ui) {
+    static void connectIfWindowNameKnown(UI ui) {
         if (getWindowName(ui) != null) {
             get(ui);
         }
