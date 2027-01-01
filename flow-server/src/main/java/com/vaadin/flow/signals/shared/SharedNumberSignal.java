@@ -96,6 +96,27 @@ public class SharedNumberSignal extends SharedValueSignal<Double> {
                         DOUBLE_TYPE));
     }
 
+    /*
+     * The get, peek and peekConfirmed overrides only delegate, but they keep
+     * the methods that return Double in the bytecode. Code compiled against
+     * them calls those methods and would fail with NoSuchMethodError without
+     * them.
+     */
+    @Override
+    public Double get() { // NOSONAR
+        return super.get();
+    }
+
+    @Override
+    public Double peek() { // NOSONAR
+        return super.peek();
+    }
+
+    @Override
+    public Double peekConfirmed() { // NOSONAR
+        return super.peekConfirmed();
+    }
+
     @Override
     protected Double extractValue(@Nullable Data data) {
         Double value = super.extractValue(data);
