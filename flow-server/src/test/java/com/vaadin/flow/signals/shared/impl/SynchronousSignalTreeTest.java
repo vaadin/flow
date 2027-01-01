@@ -28,6 +28,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.node.DoubleNode;
 import tools.jackson.databind.node.StringNode;
 
@@ -468,10 +470,11 @@ class SynchronousSignalTreeTest {
         assertTrue(maxDepth.get() < 100, "Stack depth " + maxDepth.get());
     }
 
-    @Test
-    void observe_commitAndObserverFail_commitFailureKeptAsPrimary() {
+    @ParameterizedTest
+    @MethodSource("com.vaadin.flow.signals.shared.impl.AsynchronousSignalTreeTest#applicationFailures")
+    void observe_commitAndObserverFail_commitFailureKeptAsPrimary(
+            Throwable commitFailure) {
         SynchronousSignalTree tree = new SynchronousSignalTree(false);
-        IllegalStateException commitFailure = new IllegalStateException();
         IllegalArgumentException observerFailure = new IllegalArgumentException();
 
         tree.observeNextChange(Id.ZERO, immediate -> {
@@ -479,13 +482,14 @@ class SynchronousSignalTreeTest {
         });
 
         SignalCommand command = TestUtil.writeRootValueCommand();
-        IllegalStateException thrown = assertThrows(IllegalStateException.class,
-                () -> tree.commitSingleCommand(command, result -> {
-                    throw commitFailure;
-                }));
+        Throwable thrown = assertThrows(Throwable.class,
+                () -> tree.commitSingleCommand(command,
+                        result -> AsynchronousSignalTreeTest
+                                .sneakyThrow(commitFailure)));
 
         assertSame(commitFailure, thrown);
         assertEquals(List.of(observerFailure), List.of(thrown.getSuppressed()));
+        assertFalse(tree.getLock().isHeldByCurrentThread());
     }
 
     @Test
@@ -592,14 +596,15 @@ class SynchronousSignalTreeTest {
     void observe_observersThrow_allInvokedFailuresCollectedAndRemoved() {
         SynchronousSignalTree tree = new SynchronousSignalTree(false);
         AtomicInteger count = new AtomicInteger();
-        IllegalStateException first = new IllegalStateException();
-        AssertionError second = new AssertionError();
         // Application code can throw a checked exception it doesn't declare
-        Exception third = new Exception("Undeclared checked exception");
+        Exception first = new Exception("Undeclared checked exception");
+        AssertionError second = new AssertionError();
+        IllegalStateException third = new IllegalStateException();
 
         tree.observeNextChange(Id.ZERO, immediate -> {
             count.incrementAndGet();
-            throw first;
+            AsynchronousSignalTreeTest.sneakyThrow(first);
+            return false;
         });
         tree.observeNextChange(Id.ZERO, immediate -> {
             count.incrementAndGet();
@@ -607,8 +612,7 @@ class SynchronousSignalTreeTest {
         });
         tree.observeNextChange(Id.ZERO, immediate -> {
             count.incrementAndGet();
-            AsynchronousSignalTreeTest.sneakyThrow(third);
-            return false;
+            throw third;
         });
         tree.observeNextChange(Id.ZERO, immediate -> {
             count.incrementAndGet();
@@ -616,7 +620,7 @@ class SynchronousSignalTreeTest {
         });
 
         SignalCommand command = TestUtil.writeRootValueCommand();
-        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+        Exception thrown = assertThrows(Exception.class,
                 () -> tree.commitSingleCommand(command));
         assertSame(first, thrown);
         assertEquals(List.of(second, third), List.of(thrown.getSuppressed()));

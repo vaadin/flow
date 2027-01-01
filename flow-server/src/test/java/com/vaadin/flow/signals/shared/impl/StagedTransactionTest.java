@@ -27,6 +27,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.StringNode;
 
@@ -531,25 +533,27 @@ class StagedTransactionTest extends SignalTestBase {
         TestUtil.assertSuccess(operation);
     }
 
-    @Test
-    void commit_commitAndObserverFail_commitFailureKeptAsPrimary() {
+    @ParameterizedTest
+    @MethodSource("com.vaadin.flow.signals.shared.impl.AsynchronousSignalTreeTest#applicationFailures")
+    void commit_commitAndObserverFail_commitFailureKeptAsPrimary(
+            Throwable commitFailure) {
         SynchronousSignalTree tree = new SynchronousSignalTree(false);
-        IllegalStateException commitFailure = new IllegalStateException();
         IllegalArgumentException observerFailure = new IllegalArgumentException();
 
         tree.observeNextChange(Id.ZERO, immediate -> {
             throw observerFailure;
         });
 
-        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+        Throwable thrown = assertThrows(Throwable.class,
                 () -> Transaction.runInTransaction(
                         () -> Transaction.getCurrent().include(tree,
-                                TestUtil.writeRootValueCommand(), result -> {
-                                    throw commitFailure;
-                                })));
+                                TestUtil.writeRootValueCommand(),
+                                result -> AsynchronousSignalTreeTest
+                                        .sneakyThrow(commitFailure))));
 
         assertSame(commitFailure, thrown);
         assertEquals(List.of(observerFailure), List.of(thrown.getSuppressed()));
+        assertFalse(tree.getLock().isHeldByCurrentThread());
     }
 
     @Test

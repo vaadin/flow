@@ -23,9 +23,11 @@ import java.io.Serializable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -151,7 +153,7 @@ public abstract class SignalTree implements Serializable {
      * that transaction might not include the change from the other thread.
      */
     private final class Observer implements Serializable {
-        private final List<Observer> list;
+        private final Set<Observer> nodeObservers;
         private final TransientListener listener;
         private final AtomicInteger pendingNotifications = new AtomicInteger();
         private final AtomicBoolean pendingFromOtherThread = new AtomicBoolean();
@@ -162,8 +164,9 @@ public abstract class SignalTree implements Serializable {
         private transient @Nullable Thread deliveringThread;
         private volatile boolean removed;
 
-        private Observer(List<Observer> list, TransientListener listener) {
-            this.list = list;
+        private Observer(Set<Observer> nodeObservers,
+                TransientListener listener) {
+            this.nodeObservers = nodeObservers;
             this.listener = listener;
         }
 
@@ -233,7 +236,7 @@ public abstract class SignalTree implements Serializable {
 
         private void remove() {
             removed = true;
-            runWithLock(() -> list.remove(this));
+            runWithLock(() -> nodeObservers.remove(this));
         }
 
         @Serial
@@ -413,7 +416,12 @@ public abstract class SignalTree implements Serializable {
         }
     }
 
-    private final Map<Id, List<Observer>> observers = new HashMap<>();
+    /*
+     * A set with constant-time removal in registration order, since each
+     * observer that returns false removes itself separately after it has been
+     * invoked
+     */
+    private final Map<Id, Set<Observer>> observers = new HashMap<>();
 
     private final Id id = Id.random();
 
@@ -630,11 +638,11 @@ public abstract class SignalTree implements Serializable {
         return Objects.requireNonNull(getWithLock(() -> {
             assert submitted().nodes().containsKey(nodeId);
 
-            List<Observer> list = observers.computeIfAbsent(nodeId,
-                    ignore -> new ArrayList<>());
+            Set<Observer> nodeObservers = observers.computeIfAbsent(nodeId,
+                    ignore -> new LinkedHashSet<>());
 
-            Observer entry = new Observer(list, observer);
-            list.add(entry);
+            Observer entry = new Observer(nodeObservers, observer);
+            nodeObservers.add(entry);
             if (notifyImmediately) {
                 entry.scheduleNotification(true);
             }
@@ -663,12 +671,13 @@ public abstract class SignalTree implements Serializable {
             return;
         }
 
-        runWithLock(() -> observers.forEach((nodeId, list) -> {
+        runWithLock(() -> observers.forEach((nodeId, nodeObservers) -> {
             Data oldNode = oldSnapshot.data(nodeId).orElse(Node.EMPTY);
             Data newNode = newSnapshot.data(nodeId).orElse(Node.EMPTY);
 
             if (oldNode != newNode) {
-                list.forEach(observer -> observer.scheduleNotification(false));
+                nodeObservers.forEach(
+                        observer -> observer.scheduleNotification(false));
             }
         }));
     }
