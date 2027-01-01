@@ -86,7 +86,7 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static <E extends Throwable> void sneakyThrow(Throwable throwable)
+    static <E extends Throwable> void sneakyThrow(Throwable throwable)
             throws E {
         throw (E) throwable;
     }
@@ -297,7 +297,15 @@ public class AsynchronousSignalTreeTest extends SignalsUnitTest {
         });
         tree.commitSingleCommand(first);
 
-        assertEquals(List.of(List.of(first, second)), tree.submitted);
+        /*
+         * Observers run only after the tree lock is released, so the change
+         * from the observer is applied after the first batch was submitted
+         */
+        assertEquals(List.of(List.of(first)), tree.submitted);
+
+        tree.confirmSubmitted();
+
+        assertEquals(List.of(List.of(second)), tree.submitted);
 
         tree.confirmSubmitted();
 
