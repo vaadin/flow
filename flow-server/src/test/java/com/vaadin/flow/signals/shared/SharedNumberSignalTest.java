@@ -163,6 +163,14 @@ class SharedNumberSignalTest extends SignalTestBase {
 
     @Test
     @SuppressWarnings("NullAway")
+    void get_returnsZeroAfterSetNull() {
+        SharedNumberSignal signal = new SharedNumberSignal();
+        signal.set(null);
+        assertEquals(0.0, Signal.untracked(signal::get));
+    }
+
+    @Test
+    @SuppressWarnings("NullAway")
     void peekConfirmed_returnsZeroAfterSetNull() {
         SharedNumberSignal signal = new SharedNumberSignal();
         signal.set(null);
