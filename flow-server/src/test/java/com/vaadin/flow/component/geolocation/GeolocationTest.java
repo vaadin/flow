@@ -38,6 +38,7 @@ import com.vaadin.flow.shared.Registration;
 import com.vaadin.tests.util.MockUI;
 import com.vaadin.tests.util.TestUtil;
 
+import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -183,7 +184,8 @@ class GeolocationTest {
     void getPosition_callbackException_routesToErrorHandler() {
         List<Throwable> caught = new ArrayList<>();
         ErrorHandler handler = event -> caught.add(event.getThrowable());
-        when(ui.getSession().getErrorHandler()).thenReturn(handler);
+        when(requireNonNull(ui.getSession()).getErrorHandler())
+                .thenReturn(handler);
 
         // Application code can throw a checked exception it does not declare
         Geolocation.getPosition(pos -> {
@@ -432,7 +434,8 @@ class GeolocationTest {
         ui.add(component);
         List<Throwable> caught = new ArrayList<>();
         ErrorHandler handler = event -> caught.add(event.getThrowable());
-        when(ui.getSession().getErrorHandler()).thenReturn(handler);
+        when(requireNonNull(ui.getSession()).getErrorHandler())
+                .thenReturn(handler);
 
         GeolocationWatcher watcher = Geolocation.watchPosition(component);
         List<GeolocationPosition> later = new ArrayList<>();
