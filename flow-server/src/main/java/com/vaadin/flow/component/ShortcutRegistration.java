@@ -50,6 +50,15 @@ import com.vaadin.flow.shared.Registration;
 /**
  * A registration object for both configuring and removing the registered
  * keyboard shortcut.
+ * <p>
+ * Before a shortcut is sent to the server, a bubbling and composed
+ * {@code vaadin-sync} DOM event is fired on the focused element, looked up
+ * through open shadow roots. A field that sends its value only on change or
+ * blur still has focus when the shortcut fires; it can synchronize its value on
+ * this event so that the shortcut listener sees what the user typed, e.g. with
+ * {@code getElement().addEventListener("vaadin-sync", e -> {}).synchronizeProperty("value")}.
+ * The event is fired once more on that element when it loses focus. Without it,
+ * a field whose value was reverted would send no change event.
  *
  * @author Vaadin Ltd.
  * @since 1.3
@@ -532,10 +541,10 @@ public class ShortcutRegistration implements Registration, Serializable {
     /**
      * Set if shortcut resets focus on active element before triggering shortcut
      * event handler. Reset means to first <code>blur()</code> and then
-     * <code>focus()</code> the element. If element is an input field with a
-     * ValueChangeMode.ON_CHANGE, then resetting focus ensures that value change
-     * event is triggered before shortcut event is handled. Active element is
-     * <code>document.activeElement</code> or
+     * <code>focus()</code> the element. If element is a field that does not
+     * synchronize its value on the {@code vaadin-sync} event, then resetting
+     * focus ensures that value change event is triggered before shortcut event
+     * is handled. Active element is <code>document.activeElement</code> or
      * <code>shadowRoot.activeElement</code> if active element is the
      * <code>shadowRoot</code>.
      *

@@ -16,17 +16,18 @@
 package com.vaadin.flow.uitest.ui;
 
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.junit.Assert;
 import org.junit.Test;
 import org.openqa.selenium.Keys;
+import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.interactions.Actions;
 
 import com.vaadin.flow.component.html.testbench.InputTextElement;
-import com.vaadin.flow.component.html.testbench.NativeButtonElement;
 import com.vaadin.flow.component.html.testbench.ParagraphElement;
 import com.vaadin.flow.data.value.ValueChangeMode;
 import com.vaadin.flow.testutil.ChromeBrowserTest;
@@ -41,77 +42,103 @@ public class ShortcutsWithValueChangeModeIT extends ChromeBrowserTest {
 
     @Test
     public void lazyValueChange_shortcutExecution_valueSentToServer() {
-        assertValueCommittedOnShortcutExecution(ValueChangeMode.LAZY, true);
+        assertValueCommittedOnShortcutExecution(ValueChangeMode.LAZY);
     }
 
     @Test
     public void timeoutValueChange_shortcutExecution_valueSentToServer() {
-        assertValueCommittedOnShortcutExecution(ValueChangeMode.TIMEOUT, true);
+        assertValueCommittedOnShortcutExecution(ValueChangeMode.TIMEOUT);
     }
 
     @Test
     public void eagerValueChange_shortcutExecution_valueSentToServer() {
-        assertValueCommittedOnShortcutExecution(ValueChangeMode.EAGER, true);
+        assertValueCommittedOnShortcutExecution(ValueChangeMode.EAGER);
     }
 
     @Test
-    public void onChangeValueChange_shortcutExecution_valueNotSentToServer() {
-        assertValueCommittedOnShortcutExecution(ValueChangeMode.ON_CHANGE,
-                false);
-        // trigger change event and check value
-        InputTextElement input = $(InputTextElement.class).id("input");
-        input.sendKeys(Keys.ENTER);
-        triggerShortcut(true);
+    public void onChangeValueChange_shortcutExecution_valueSentToServer() {
+        assertValueCommittedOnShortcutExecution(ValueChangeMode.ON_CHANGE);
     }
 
     @Test
     public void onChangeValueChange_shortcutExecution_resetFocusOnActiveElement_valueSentToServer() {
         open(ValueChangeMode.ON_CHANGE.name());
 
-        InputTextElement input = $(InputTextElement.class).id("input");
+        // An input that does not send its value on vaadin-sync
+        InputTextElement input = $(InputTextElement.class).id("change-input");
         input.focus();
         input.sendKeys(text);
 
-        doTriggerShortcut(true, Keys.CONTROL, Keys.ENTER);
+        doTriggerShortcut(Keys.CONTROL, Keys.ENTER);
     }
 
     @Test
-    public void onBlurValueChange_shortcutExecution_valueNotSentToServer() {
-        assertValueCommittedOnShortcutExecution(ValueChangeMode.ON_BLUR, false);
-        // trigger blur event and check value
-        NativeButtonElement button = $(NativeButtonElement.class).id("button");
-        button.focus();
-        triggerShortcut(true);
+    public void onBlurValueChange_shortcutExecution_valueSentToServer() {
+        assertValueCommittedOnShortcutExecution(ValueChangeMode.ON_BLUR);
     }
 
-    private void assertValueCommittedOnShortcutExecution(ValueChangeMode mode,
-            boolean expectValue) {
+    @Test
+    public void onChangeValueChange_printableKeyShortcut_typedTextKeptAndSentToServer() {
+        open(ValueChangeMode.ON_CHANGE.name());
+
+        InputTextElement input = $(InputTextElement.class).id("input");
+        input.focus();
+        // q also clicks the button, and is typed into the input as well
+        input.sendKeys("aqbqc");
+
+        // the second q is pressed when the input holds "aqb"
+        assertServerValue("aqb");
+        // the response to the shortcut has not overwritten what was typed
+        Assert.assertEquals("aqbqc", input.getValue());
+    }
+
+    @Test
+    public void onChangeValueChange_valueRevertedAfterShortcut_revertedValueSentOnBlur() {
+        assertValueCommittedOnShortcutExecution(ValueChangeMode.ON_CHANGE);
+
+        InputTextElement input = $(InputTextElement.class).id("input");
+        // Back to the value the input had when it got the focus, so the
+        // browser fires no change event on blur
+        input.sendKeys(Keys.BACK_SPACE.toString().repeat(text.length()));
+        input.sendKeys(Keys.TAB);
+        Assert.assertFalse("The input should have lost the focus",
+                (Boolean) executeScript(
+                        "return document.activeElement === arguments[0]",
+                        input));
+
+        sendKeys(driver, Keys.CONTROL, Keys.ALT, "s");
+        assertServerValue("");
+    }
+
+    private void assertValueCommittedOnShortcutExecution(ValueChangeMode mode) {
         open(mode.name());
 
         InputTextElement input = $(InputTextElement.class).id("input");
         input.focus();
         input.sendKeys(text);
 
-        triggerShortcut(expectValue);
+        triggerShortcut();
     }
 
-    private void triggerShortcut(boolean expectValue) {
-        doTriggerShortcut(expectValue, Keys.CONTROL, Keys.ALT, "s");
+    private void triggerShortcut() {
+        doTriggerShortcut(Keys.CONTROL, Keys.ALT, "s");
     }
 
-    private void doTriggerShortcut(boolean expectValue, CharSequence... keys) {
+    private void doTriggerShortcut(CharSequence... keys) {
         sendKeys(driver, keys);
 
-        String paragraphText = $(ParagraphElement.class).id("value").getText();
+        assertServerValue(text);
+    }
 
-        if (expectValue) {
+    private void assertServerValue(String expected) {
+        Supplier<String> paragraphText = () -> $(ParagraphElement.class)
+                .id("value").getText();
+        try {
+            waitUntil(driver -> expected.equals(paragraphText.get()));
+        } catch (TimeoutException e) {
             Assert.assertEquals(
                     "Expecting input value to be in sync with server value",
-                    text, paragraphText);
-        } else {
-            Assert.assertEquals(
-                    "Expecting input value not to be synced with server", "",
-                    paragraphText);
+                    expected, paragraphText.get());
         }
     }
 
