@@ -15,6 +15,7 @@
     "ConnectionIndicatorTests.ts",
     "ShortcutTests.ts",
     "FlowRouterModeTests.ts",
+    "BrowserTabIdentifierTests.ts",
     "ReadyTests.ts"
   ]
 }
