@@ -31,6 +31,7 @@ public final class BrowserTabCleanup {
      *            the session to clean up
      */
     public static void destroyTabsWithoutUI(VaadinSession session) {
-        BrowserTab.destroyInactiveTabs(session, 0);
+        BrowserTab.destroyInactiveTabs(session, 0, 0,
+                System.currentTimeMillis());
     }
 }

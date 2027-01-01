@@ -1881,8 +1881,18 @@ public abstract class VaadinService implements Serializable {
     void cleanupSession(VaadinSession session) {
         if (isSessionActive(session)) {
             closeInactiveUIs(session);
-            BrowserTab.destroyInactiveTabs(session,
-                    1000L * getHeartbeatTimeout());
+            int heartbeatInterval = getDeploymentConfiguration()
+                    .getHeartbeatInterval();
+            // Without heartbeats, browser tabs are kept until the session is
+            // destroyed
+            long timeoutMillis = -1;
+            long closedGraceMillis = -1;
+            if (heartbeatInterval > 0) {
+                timeoutMillis = 1000L * getHeartbeatTimeout();
+                closedGraceMillis = 1000L * heartbeatInterval;
+            }
+            BrowserTab.destroyInactiveTabs(session, timeoutMillis,
+                    closedGraceMillis, System.currentTimeMillis());
             removeClosedUIs(session);
         } else {
             if (session.getState() == VaadinSessionState.OPEN) {

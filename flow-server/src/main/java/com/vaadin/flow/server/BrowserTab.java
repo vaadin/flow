@@ -91,13 +91,18 @@ import com.vaadin.flow.shared.Registration;
  * The browser does not tell the server when a tab is closed. A closed tab can
  * not be told apart from a tab that navigated to another page and returns
  * later, or from a tab that is being reloaded. A browser tab is therefore
- * destroyed only when no UI of the tab has sent a heartbeat for the same time
- * that it takes to close an inactive UI (three missed heartbeats, see
- * {@link com.vaadin.flow.function.DeploymentConfiguration#getHeartbeatInterval()}),
- * or when the session is destroyed. The check runs at the end of a request to
- * the session, so a browser tab can stay around for longer. Use
- * {@link #addDestroyListener(SerializableConsumer)} to release resources held
- * by the tab.
+ * destroyed when its last UI has been closed and no new UI has been loaded in
+ * the tab within one heartbeat interval (see
+ * {@link com.vaadin.flow.function.DeploymentConfiguration#getHeartbeatInterval()}).
+ * A UI is closed when the browser reports that its page is unloaded, unless it
+ * shows a {@code @PreserveOnRefresh} route, or when it has missed three
+ * heartbeats. A browser tab is also destroyed when no UI of the tab has sent a
+ * heartbeat for that long, and when the session is destroyed. These checks run
+ * at the end of a request to the session, so a browser tab can stay around for
+ * longer, until the session expires if no other tab of the session sends
+ * requests. When heartbeats are disabled, browser tabs are only destroyed with
+ * the session. Use {@link #addDestroyListener(SerializableConsumer)} to release
+ * resources held by the tab.
  * <p>
  * The browser tab is stored in the {@link VaadinSession}. As for the session
  * itself, the session must be locked when using it, which is the case during a
@@ -117,6 +122,10 @@ public final class BrowserTab implements Serializable {
     // The last heartbeat of any UI of the tab. It is needed after the last UI
     // of the tab is gone, for example while a new URL is loaded in the tab.
     private long lastActiveTimestamp;
+
+    // When the cleanup first found the last UI of the tab closed, or -1 while
+    // the tab has an open UI
+    private long closedTimestamp = -1;
 
     private BrowserTab(VaadinSession session, String id,
             long lastActiveTimestamp) {
@@ -299,7 +308,8 @@ public final class BrowserTab implements Serializable {
     }
 
     /**
-     * Adds a listener that is run when this browser tab is destroyed: when none
+     * Adds a listener that is run when this browser tab is destroyed: when its
+     * last UI was closed and no new UI was loaded in the tab in time, when none
      * of its UIs has been active for the heartbeat timeout, or when the session
      * is destroyed. The listener receives the destroyed browser tab, whose
      * attributes can still be read while the listeners run. They are removed
@@ -324,11 +334,13 @@ public final class BrowserTab implements Serializable {
 
     /**
      * Destroys the browser tabs of the given session that have no UI in the
-     * session and have not been active for the given time, and records the last
-     * heartbeat of the UIs in the session for their browser tabs. Call this
-     * before closed UIs are removed from the session. Their last heartbeat then
-     * counts for their browser tab, and a browser tab whose last UI is closed
-     * is destroyed only in a later call, after the UI was detached.
+     * session, and either have not been active for the given time or whose last
+     * UI was closed longer ago than the given grace period. Also records the
+     * last heartbeat of the UIs in the session for their browser tabs, and when
+     * the last UI of a browser tab was first found closed. Call this before
+     * closed UIs are removed from the session. Their last heartbeat then counts
+     * for their browser tab, and a browser tab whose last UI is closed is
+     * destroyed only in a later call, after the UI was detached.
      *
      * @param session
      *            the session to clean up, locked
@@ -336,25 +348,42 @@ public final class BrowserTab implements Serializable {
      *            the time without activity after which a browser tab is
      *            destroyed, or a negative number to keep browser tabs until the
      *            session is destroyed
+     * @param closedGraceMillis
+     *            the time after the last UI of a browser tab was closed, during
+     *            which a new UI can still continue the browser tab
+     * @param now
+     *            the current time in milliseconds
      */
-    static void destroyInactiveTabs(VaadinSession session, long timeoutMillis) {
+    static void destroyInactiveTabs(VaadinSession session, long timeoutMillis,
+            long closedGraceMillis, long now) {
         Registry registry = session.getAttribute(Registry.class);
         if (registry == null || timeoutMillis < 0) {
             return;
         }
+        // Tabs with a UI in the session, and those of them with an open UI
+        Set<BrowserTab> tabsWithUI = new HashSet<>();
         Set<BrowserTab> openTabs = new HashSet<>();
         for (UI ui : session.getUIs()) {
             BrowserTab tab = ComponentUtil.getData(ui, BrowserTab.class);
             if (tab != null) {
                 tab.lastActiveTimestamp = Math.max(tab.lastActiveTimestamp,
                         ui.getInternals().getLastHeartbeatTimestamp());
-                openTabs.add(tab);
+                tabsWithUI.add(tab);
+                if (!ui.isClosing()) {
+                    openTabs.add(tab);
+                }
             }
         }
-        long now = System.currentTimeMillis();
         for (BrowserTab tab : new ArrayList<>(registry.tabs.values())) {
-            if (!openTabs.contains(tab)
-                    && now - tab.lastActiveTimestamp >= timeoutMillis) {
+            if (openTabs.contains(tab)) {
+                tab.closedTimestamp = -1;
+            } else if (tab.closedTimestamp < 0 && tabsWithUI.contains(tab)) {
+                tab.closedTimestamp = now;
+            }
+            boolean inactive = now - tab.lastActiveTimestamp >= timeoutMillis;
+            boolean closed = tab.closedTimestamp >= 0
+                    && now - tab.closedTimestamp >= closedGraceMillis;
+            if (!tabsWithUI.contains(tab) && (inactive || closed)) {
                 registry.tabs.remove(tab.id);
                 tab.destroy();
             }

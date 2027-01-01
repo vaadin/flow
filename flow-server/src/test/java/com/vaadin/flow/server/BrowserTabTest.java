@@ -110,7 +110,7 @@ class BrowserTabTest {
 
         // A closed UI keeps its tab until the UI is removed
         ui.close();
-        BrowserTab.destroyInactiveTabs(session, 0);
+        cleanup(0, 0);
 
         assertEquals(0, destroyed.get());
         assertSame(tab, BrowserTab.get(addUI("tab-a")));
@@ -130,16 +130,49 @@ class BrowserTabTest {
         // The last heartbeat of a UI, recorded while it is in the session,
         // keeps the tab after the UI is removed until the timeout
         ui.getInternals().setLastHeartbeatTimestamp(System.currentTimeMillis());
-        BrowserTab.destroyInactiveTabs(session, 60_000);
+        cleanup(60_000, 60_000);
         removeUI(ui);
-        BrowserTab.destroyInactiveTabs(session, 60_000);
-        BrowserTab.destroyInactiveTabs(session, -1);
+        cleanup(60_000, 60_000);
+        cleanup(-1, -1);
         assertEquals(List.of(), valuesAtDestroy);
 
-        BrowserTab.destroyInactiveTabs(session, 0);
+        cleanup(0, 0);
         assertEquals(List.of("value"), valuesAtDestroy);
         assertNull(tab.getAttribute("key"));
         assertNotSame(tab, BrowserTab.get(addUI("tab-a")));
+    }
+
+    @Test
+    void destroyInactiveTabs_lastUIClosed_tabIsDestroyedAfterGracePeriod() {
+        UI ui = addUI("tab-a");
+        BrowserTab tab = BrowserTab.get(ui);
+        AtomicInteger destroyed = new AtomicInteger();
+        tab.addDestroyListener(destroyedTab -> destroyed.incrementAndGet());
+
+        // The grace period starts when the cleanup first sees the last UI
+        // closed, and the closed UI is removed after that cleanup. The
+        // timeout is long enough to never apply here.
+        long closedAt = System.currentTimeMillis();
+        ui.close();
+        cleanup(600_000, 60_000, closedAt);
+        removeUI(ui);
+        cleanup(600_000, 60_000, closedAt + 10_000);
+        assertEquals(0, destroyed.get());
+
+        // A UI loaded in the tab within the grace period, as after a reload,
+        // ends the grace period, so that closing that UI starts a new one
+        long reloadedAt = closedAt + 20_000;
+        UI reloadedUI = addUI("tab-a");
+        assertSame(tab, BrowserTab.get(reloadedUI));
+        cleanup(600_000, 60_000, reloadedAt);
+        reloadedUI.close();
+        cleanup(600_000, 60_000, reloadedAt);
+        removeUI(reloadedUI);
+        cleanup(600_000, 60_000, closedAt + 70_000);
+        assertEquals(0, destroyed.get());
+
+        cleanup(600_000, 60_000, reloadedAt + 60_000);
+        assertEquals(1, destroyed.get());
     }
 
     @Test
@@ -175,6 +208,15 @@ class BrowserTabTest {
         ui.getInternals().setExtendedClientDetails(details);
         session.addUI(ui);
         return ui;
+    }
+
+    private void cleanup(long timeoutMillis, long closedGraceMillis) {
+        cleanup(timeoutMillis, closedGraceMillis, System.currentTimeMillis());
+    }
+
+    private void cleanup(long timeoutMillis, long closedGraceMillis, long now) {
+        BrowserTab.destroyInactiveTabs(session, timeoutMillis,
+                closedGraceMillis, now);
     }
 
     private static void setWindowName(UI ui, String windowName) {
