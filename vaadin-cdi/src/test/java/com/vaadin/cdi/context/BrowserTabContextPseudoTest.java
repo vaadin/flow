@@ -82,9 +82,10 @@ public class BrowserTabContextPseudoTest extends
     void get_uiWithoutWindowName_contextNotActive() {
         BrowserTabUnderTestContext tab = (BrowserTabUnderTestContext) createContext();
         tab.openWithoutWindowName().activate();
+        Class<BrowserTabScopedTestBean> beanType = getBeanType();
 
-        assertThrows(ContextNotActiveException.class, () -> BeanProvider
-                .getContextualReference(getBeanType()).getState());
+        assertThrows(ContextNotActiveException.class,
+                () -> BeanProvider.getContextualReference(beanType));
     }
 
     @Test
@@ -103,7 +104,7 @@ public class BrowserTabContextPseudoTest extends
         // The cleanup runs in a request of the other tab, whose UI is current
         otherTab.destroyTabsWithoutUI();
 
-        assertEquals(List.of("closed"), DESTROYED_STATES);
+        assertEquals(List.of("closed"), List.copyOf(DESTROYED_STATES));
         assertSame(otherBean,
                 BeanProvider.getContextualReference(getBeanType()));
         assertEquals(1, TestBean.getBeanCount());
