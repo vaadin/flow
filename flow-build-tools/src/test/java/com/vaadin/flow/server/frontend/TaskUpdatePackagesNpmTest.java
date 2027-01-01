@@ -1401,6 +1401,36 @@ class TaskUpdatePackagesNpmTest {
     }
 
     @Test
+    void pnpmOverridesInPackageJson_workspaceFileNotEditable_overridesKept()
+            throws IOException {
+        runTestWithoutPreexistingPackageJson();
+        // Several documents cannot be edited, so the overrides moved out of
+        // package.json would have nowhere to go.
+        FileUtils.writeStringToFile(
+                new File(npmFolder, PnpmWorkspaceFile.WORKSPACE_FILE), """
+                        packages:
+                          - "packages/*"
+                        ---
+                        shamefully-hoist: true
+                        """, StandardCharsets.UTF_8);
+        ObjectNode packageJsonContent = getOrCreatePackageJson();
+        ObjectNode pnpm = JacksonUtils.createObjectNode();
+        pnpm.set(OVERRIDES, JacksonUtils.createObjectNode()
+                .put("@custom/component", "1.2.1"));
+        packageJsonContent.set("pnpm", pnpm);
+        FileUtils.write(packageJson, packageJsonContent.toPrettyString(),
+                StandardCharsets.UTF_8);
+
+        createTask(createApplicationDependencies(), true).execute();
+
+        assertEquals("1.2.1",
+                getOrCreatePackageJson().get("pnpm").get(OVERRIDES)
+                        .get("@custom/component").asString(),
+                "Overrides must stay in package.json when they cannot be "
+                        + "written to pnpm-workspace.yaml");
+    }
+
+    @Test
     void reactEnabled_scannerDependencies_coreDependenciesNotAdded()
             throws IOException {
         createVaadinVersionsJson(PINNED_DIALOG_VERSION,
