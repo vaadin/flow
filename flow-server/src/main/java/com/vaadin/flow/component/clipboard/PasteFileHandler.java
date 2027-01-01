@@ -269,27 +269,27 @@ public final class PasteFileHandler implements Serializable {
                 });
             };
         }
-    }
 
-    @SuppressWarnings("unchecked")
-    private static Map<Long, BatchState> componentBatches(
-            @Nullable Component owner, String key) {
-        if (owner == null) {
-            // Unreachable through Clipboard.onFilePaste, which always registers
-            // against a component; guard so misuse fails loudly instead of
-            // silently leaking state in a handler-owned map.
-            throw new IllegalStateException(
-                    "PasteFileHandler requires an owning component; "
-                            + "use Clipboard.onFilePaste to register it");
+        @SuppressWarnings("unchecked")
+        private static Map<Long, BatchState> componentBatches(
+                @Nullable Component owner, String key) {
+            if (owner == null) {
+                // Unreachable through Clipboard.onFilePaste, which always
+                // registers against a component; guard so misuse fails loudly
+                // instead of silently leaking state in a handler-owned map.
+                throw new IllegalStateException(
+                        "PasteFileHandler requires an owning component; "
+                                + "use Clipboard.onFilePaste to register it");
+            }
+            Map<Long, BatchState> batches = (Map<Long, BatchState>) ComponentUtil
+                    .getData(owner, key);
+            if (batches == null) {
+                // Insertion-ordered so the cap can evict the oldest open batch.
+                batches = new LinkedHashMap<>();
+                ComponentUtil.setData(owner, key, batches);
+            }
+            return batches;
         }
-        Map<Long, BatchState> batches = (Map<Long, BatchState>) ComponentUtil
-                .getData(owner, key);
-        if (batches == null) {
-            // Insertion-ordered so the cap can evict the oldest open batch.
-            batches = new LinkedHashMap<>();
-            ComponentUtil.setData(owner, key, batches);
-        }
-        return batches;
     }
 
     private static final class BatchState implements Serializable {
