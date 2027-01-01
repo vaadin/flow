@@ -44,6 +44,8 @@ import com.vaadin.flow.shared.Registration;
  */
 abstract class AbstractEventBus implements Serializable {
 
+    private static final String EVENT_TYPE_NULL_MESSAGE = "Event type cannot be null";
+
     private final Map<Class<? extends EventObject>, CopyOnWriteArrayList<SerializableConsumer<?>>> listeners = new ConcurrentHashMap<>();
 
     /**
@@ -63,7 +65,7 @@ abstract class AbstractEventBus implements Serializable {
      */
     public <E extends EventObject> Registration addListener(Class<E> eventType,
             SerializableConsumer<E> listener) {
-        Objects.requireNonNull(eventType, "Event type cannot be null");
+        Objects.requireNonNull(eventType, EVENT_TYPE_NULL_MESSAGE);
         Objects.requireNonNull(listener, "Listener cannot be null");
 
         // An event type keeps its list once it has one, so that a concurrent
@@ -92,7 +94,7 @@ abstract class AbstractEventBus implements Serializable {
      *         type, {@code false} otherwise
      */
     public boolean hasListener(Class<? extends EventObject> eventType) {
-        Objects.requireNonNull(eventType, "Event type cannot be null");
+        Objects.requireNonNull(eventType, EVENT_TYPE_NULL_MESSAGE);
         List<SerializableConsumer<?>> registered = listeners.get(eventType);
         return registered != null && !registered.isEmpty();
     }
@@ -111,7 +113,7 @@ abstract class AbstractEventBus implements Serializable {
     @SuppressWarnings("unchecked")
     public <E extends EventObject> Collection<SerializableConsumer<E>> getListeners(
             Class<E> eventType) {
-        Objects.requireNonNull(eventType, "Event type cannot be null");
+        Objects.requireNonNull(eventType, EVENT_TYPE_NULL_MESSAGE);
         List<SerializableConsumer<?>> registered = listeners.get(eventType);
         if (registered == null) {
             return Collections.emptyList();
@@ -201,14 +203,14 @@ abstract class AbstractEventBus implements Serializable {
             SerializableBiConsumer<? super E, Exception> errorHandler) {
         Objects.requireNonNull(event, "Event cannot be null");
         Objects.requireNonNull(errorHandler, "Error handler cannot be null");
-        List<SerializableConsumer<E>> listeners = listenersFor(event);
-        if (listeners.isEmpty()) {
+        List<SerializableConsumer<E>> eventListeners = listenersFor(event);
+        if (eventListeners.isEmpty()) {
             return;
         }
         // Taken as one snapshot, since reading the size and then iterating
         // down from it would be two reads of a list that another thread can be
         // removing listeners from
-        Object[] registered = listeners.toArray();
+        Object[] registered = eventListeners.toArray();
         for (int i = registered.length - 1; i >= 0; i--) {
             notifyListener((SerializableConsumer<E>) registered[i], event,
                     errorHandler);
