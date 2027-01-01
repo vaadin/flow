@@ -21,7 +21,6 @@
   <properties>
     <jpms.module.name>com.vaadin.flow.component.polymertemplate</jpms.module.name>
     <cvdlName>flow-polymer-template</cvdlName>
-    <currentYear>2022</currentYear>
   </properties>
 
   <dependencies>
@@ -88,34 +87,6 @@
     </dependency>
   </dependencies>
   <build>
-    <pluginManagement>
-      <plugins>
-        <plugin>
-          <groupId>com.mycila</groupId>
-          <artifactId>license-maven-plugin</artifactId>
-          <version>5.1.2</version>
-          <configuration>
-            <header>src/license/vclst/header.txt</header>
-            <quiet>false</quiet>
-            <failIfMissing>true</failIfMissing>
-            <aggregate>false</aggregate>
-            <useDefaultExcludes>true</useDefaultExcludes>
-            <useDefaultMapping>true</useDefaultMapping>
-            <encoding>UTF-8</encoding>
-            <properties>
-              <year>${currentYear}</year>
-            </properties>
-            <excludes>
-              <exclude>target/**</exclude>
-              <exclude>**/*.xml</exclude>
-              <exclude>**/*.properties</exclude>
-              <exclude>src/license/**/*</exclude>
-              <exclude>**/*.txt</exclude>
-            </excludes>
-          </configuration>
-        </plugin>
-      </plugins>
-    </pluginManagement>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
