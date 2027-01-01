@@ -17,10 +17,12 @@ package com.vaadin.flow.signals.shared;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JavaType;
 
 import com.vaadin.flow.function.SerializableIntFunction;
 import com.vaadin.flow.signals.Id;
+import com.vaadin.flow.signals.Node.Data;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.SignalCommand;
 import com.vaadin.flow.signals.function.CommandValidator;
@@ -95,26 +97,8 @@ public class SharedNumberSignal extends SharedValueSignal<Double> {
     }
 
     @Override
-    public Double get() {
-        Double value = super.get();
-        if (value == null) {
-            return Double.valueOf(0);
-        }
-        return value;
-    }
-
-    @Override
-    public Double peek() {
-        Double value = super.peek();
-        if (value == null) {
-            return Double.valueOf(0);
-        }
-        return value;
-    }
-
-    @Override
-    public Double peekConfirmed() {
-        Double value = super.peekConfirmed();
+    protected Double extractValue(@Nullable Data data) {
+        Double value = super.extractValue(data);
         if (value == null) {
             return Double.valueOf(0);
         }

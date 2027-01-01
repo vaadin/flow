@@ -15,6 +15,8 @@
  */
 package com.vaadin.flow.component.trigger.internal;
 
+import java.util.Objects;
+
 import org.jspecify.annotations.Nullable;
 
 import com.vaadin.flow.dom.JsFunction;
@@ -125,9 +127,7 @@ public class ShareAction extends PromiseAction<Void> {
 
     private static SerializableConsumer<@Nullable Void> runnableAsConsumer(
             SerializableRunnable onShared) {
-        if (onShared == null) {
-            throw new NullPointerException("onShared must not be null");
-        }
+        Objects.requireNonNull(onShared, "onShared must not be null");
         return ignored -> onShared.run();
     }
 
