@@ -128,24 +128,38 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
 
     /**
      * Creates a signal effect that is owned by a given component. The effect is
-     * enabled every time the component is attached and automatically disabled
-     * when it is detached.
+     * active while the component is attached and inactive while it is detached.
      * <p>
      * Example of usage:
      *
      * <pre>
      * Signal.effect(myComponent, () -> {
-     *     Notification.show("Component is attached and signal value is "
-     *             + someSignal.get());
+     *     Notification.show("Signal value is " + someSignal.get());
      * });
      * </pre>
-     * 
      * <p>
-     * It is recommended to create an effect once in a component constructor and
-     * rely on the automatic enabling and disabling of the effect as the owner
-     * component is attached and detached. Alternatively, the effect can be
-     * created in an attach handler while using the returned registration to
-     * close the effect in a corresponding detach handler.
+     * The effect runs once right away, also when the component is not attached
+     * yet. While the component is attached, the effect runs again whenever a
+     * signal it read has changed. While the component is detached, the effect
+     * doesn't run. Each time the component is attached, including the first
+     * time, the effect runs if a signal it read has changed since its last run.
+     * <p>
+     * An effect created in a constructor therefore first runs before the
+     * component is attached: {@link Component#getUI()} is empty, and an
+     * exception thrown by that run goes to the uncaught exception handler of
+     * the current thread instead of the session error handler. This method
+     * still throws {@link MissingSignalUsageException} if the first run reads
+     * no signal, even if it failed before reading one. To use the UI in the
+     * effect, create the effect on attach and close it on detach:
+     *
+     * <pre>
+     * whenAttached(ui -&gt; Signal.effect(this,
+     *         () -&gt; label.setText(ui.localeSignal().get().toString())));
+     * </pre>
+     * <p>
+     * Otherwise, create the effect once in the component constructor. It then
+     * becomes active and inactive as the owner component is attached and
+     * detached.
      *
      * @param owner
      *            the owner component for which the effect is applied, must not
@@ -162,11 +176,11 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
     }
 
     /**
-     * Creates a context-aware component-scoped signal effect. The effect is
-     * enabled every time the component is attached and automatically disabled
-     * when it is detached. The action receives an {@link EffectContext}
-     * providing information about why the effect is running (initial render,
-     * effect owner's request, or background change).
+     * Creates a signal effect that is owned by a given component. The effect is
+     * active while the component is attached and inactive while it is detached.
+     * The action receives an {@link EffectContext} providing information about
+     * why the effect is running (initial render, effect owner's request, or
+     * background change).
      * <p>
      * Example of usage:
      *
@@ -178,13 +192,31 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
      *     }
      * });
      * </pre>
-     * 
      * <p>
-     * It is recommended to create an effect once in a component constructor and
-     * rely on the automatic enabling and disabling of the effect as the owner
-     * component is attached and detached. Alternatively, the effect can be
-     * created in an attach handler while using the returned registration to
-     * close the effect in a corresponding detach handler.
+     * The effect runs once right away, also when the component is not attached
+     * yet. While the component is attached, the effect runs again whenever a
+     * signal it read has changed. While the component is detached, the effect
+     * doesn't run. Each time the component is attached, including the first
+     * time, the effect runs if a signal it read has changed since its last run.
+     * Like the first run, a run on attach has
+     * {@link EffectContext#isInitialRun()} returning {@code true}.
+     * <p>
+     * An effect created in a constructor therefore first runs before the
+     * component is attached: {@link Component#getUI()} is empty, and an
+     * exception thrown by that run goes to the uncaught exception handler of
+     * the current thread instead of the session error handler. This method
+     * still throws {@link MissingSignalUsageException} if the first run reads
+     * no signal, even if it failed before reading one. To use the UI in the
+     * effect, create the effect on attach and close it on detach:
+     *
+     * <pre>
+     * whenAttached(ui -&gt; Signal.effect(this,
+     *         () -&gt; label.setText(ui.localeSignal().get().toString())));
+     * </pre>
+     * <p>
+     * Otherwise, create the effect once in the component constructor. It then
+     * becomes active and inactive as the owner component is attached and
+     * detached.
      *
      * @param owner
      *            the owner component for which the effect is applied, must not
