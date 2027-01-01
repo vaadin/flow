@@ -414,11 +414,7 @@ public class SharedMapSignal<T extends @Nullable Object> extends
 
     @Override
     public String toString() {
-        var value = peek();
-        if (value == null) {
-            return "SharedMapSignal[null]";
-        }
-        return value.entrySet().stream()
+        return peek().entrySet().stream()
                 .map(entry -> entry.getKey() + "=" + entry.getValue().peek())
                 .collect(Collectors.joining(", ", "SharedMapSignal[", "]"));
     }

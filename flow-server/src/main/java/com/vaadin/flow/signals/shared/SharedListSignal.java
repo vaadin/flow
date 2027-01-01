@@ -612,11 +612,7 @@ public class SharedListSignal<T extends @Nullable Object>
 
     @Override
     public String toString() {
-        var value = peek();
-        if (value == null) {
-            return "SharedListSignal[null]";
-        }
-        return value.stream().map(SharedValueSignal::peek)
+        return peek().stream().map(SharedValueSignal::peek)
                 .map(Objects::toString)
                 .collect(Collectors.joining(", ", "SharedListSignal[", "]"));
     }

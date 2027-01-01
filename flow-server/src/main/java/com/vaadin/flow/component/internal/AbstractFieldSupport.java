@@ -272,7 +272,7 @@ public class AbstractFieldSupport<C extends Component & HasValue<ComponentValueC
              * Regardless of what sonar believes, this will be true in cases
              * when setPresentationValue calls setModelValue.
              */
-            if (pendingInternalUpdated) {
+            if (pendingInternalUpdated) { // NOSONAR
                 if (valueEquals.test(pendingValueFromPresentation, oldValue)) {
                     bufferedValue = oldValue;
                     return;

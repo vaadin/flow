@@ -367,9 +367,6 @@ public final class Geolocation implements Serializable {
         }
         GeolocationAvailability seed = ui.getInternals()
                 .getGeolocationAvailabilitySignal().peek();
-        if (seed == null) {
-            seed = GeolocationAvailability.UNKNOWN;
-        }
         return new BrowserGeolocationClient(ui, seed);
     }
 

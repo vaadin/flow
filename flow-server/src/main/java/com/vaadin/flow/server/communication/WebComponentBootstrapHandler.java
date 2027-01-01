@@ -517,16 +517,12 @@ public class WebComponentBootstrapHandler extends BootstrapHandler {
         for (Attribute attribute : element.attributes()) {
             writer.append(elementRef).append(".setAttribute('")
                     .append(attribute.getKey()).append("',");
-            if (attribute.getValue() == null) {
-                writer.append("''");
-            } else {
-                String name = attribute.getKey();
-                String path = attribute.getValue();
-                if (name.matches("^(src|href)$")) {
-                    path = modifyPath(basePath, path);
-                }
-                writer.append("\"").append(path).append("\"");
+            String name = attribute.getKey();
+            String path = attribute.getValue();
+            if (name.matches("^(src|href)$")) {
+                path = modifyPath(basePath, path);
             }
+            writer.append("\"").append(path).append("\"");
             writer.append(");");
         }
     }

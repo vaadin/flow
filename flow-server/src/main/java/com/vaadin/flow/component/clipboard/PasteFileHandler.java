@@ -23,6 +23,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
+
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.function.SerializableConsumer;
@@ -148,7 +150,8 @@ public final class PasteFileHandler implements Serializable {
          *            reset to a no-op
          * @return this builder
          */
-        public BatchBuilder onStart(SerializableConsumer<PasteStart> handler) {
+        public BatchBuilder onStart(
+                @Nullable SerializableConsumer<PasteStart> handler) {
             this.onStart = handler != null ? handler : start -> {
             };
             return this;
@@ -163,7 +166,8 @@ public final class PasteFileHandler implements Serializable {
          *            reset to a no-op
          * @return this builder
          */
-        public BatchBuilder onFile(SerializableConsumer<PasteFile> handler) {
+        public BatchBuilder onFile(
+                @Nullable SerializableConsumer<PasteFile> handler) {
             this.onFile = handler != null ? handler : file -> {
             };
             return this;
@@ -180,7 +184,7 @@ public final class PasteFileHandler implements Serializable {
          * @return this builder
          */
         public BatchBuilder onComplete(
-                SerializableConsumer<PasteComplete> handler) {
+                @Nullable SerializableConsumer<PasteComplete> handler) {
             this.onComplete = handler != null ? handler : end -> {
             };
             return this;
@@ -265,27 +269,27 @@ public final class PasteFileHandler implements Serializable {
                 });
             };
         }
-    }
 
-    @SuppressWarnings("unchecked")
-    private static Map<Long, BatchState> componentBatches(Component owner,
-            String key) {
-        if (owner == null) {
-            // Unreachable through Clipboard.onFilePaste, which always registers
-            // against a component; guard so misuse fails loudly instead of
-            // silently leaking state in a handler-owned map.
-            throw new IllegalStateException(
-                    "PasteFileHandler requires an owning component; "
-                            + "use Clipboard.onFilePaste to register it");
+        @SuppressWarnings("unchecked")
+        private static Map<Long, BatchState> componentBatches(
+                @Nullable Component owner, String key) {
+            if (owner == null) {
+                // Unreachable through Clipboard.onFilePaste, which always
+                // registers against a component; guard so misuse fails loudly
+                // instead of silently leaking state in a handler-owned map.
+                throw new IllegalStateException(
+                        "PasteFileHandler requires an owning component; "
+                                + "use Clipboard.onFilePaste to register it");
+            }
+            Map<Long, BatchState> batches = (Map<Long, BatchState>) ComponentUtil
+                    .getData(owner, key);
+            if (batches == null) {
+                // Insertion-ordered so the cap can evict the oldest open batch.
+                batches = new LinkedHashMap<>();
+                ComponentUtil.setData(owner, key, batches);
+            }
+            return batches;
         }
-        Map<Long, BatchState> batches = (Map<Long, BatchState>) ComponentUtil
-                .getData(owner, key);
-        if (batches == null) {
-            // Insertion-ordered so the cap can evict the oldest open batch.
-            batches = new LinkedHashMap<>();
-            ComponentUtil.setData(owner, key, batches);
-        }
-        return batches;
     }
 
     private static final class BatchState implements Serializable {

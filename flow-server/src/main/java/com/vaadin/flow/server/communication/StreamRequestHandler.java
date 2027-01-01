@@ -188,14 +188,6 @@ public class StreamRequestHandler implements RequestHandler {
                         .ifPresent(value -> ComponentUtil.setData(value, "uiid",
                                 parts.UIid));
 
-                if (node == null) {
-                    session.getErrorHandler()
-                            .error(new ErrorEvent(new UploadException(
-                                    "File upload ignored because the node for the upload owner component was not found")));
-                    response.sendError(HttpStatusCode.FORBIDDEN.getCode(),
-                            "Resource not available");
-                    return;
-                }
                 if (!node.isAttached()) {
                     session.getErrorHandler()
                             .error(new ErrorEvent(new UploadException(

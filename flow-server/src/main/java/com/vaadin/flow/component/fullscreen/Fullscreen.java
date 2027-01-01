@@ -18,6 +18,8 @@ package com.vaadin.flow.component.fullscreen;
 import java.io.Serializable;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.UI;
@@ -153,7 +155,7 @@ public final class Fullscreen implements Serializable {
      * @param value
      *            the raw value, or {@code null}
      */
-    public static void setStateFromClient(UI ui, String value) {
+    public static void setStateFromClient(UI ui, @Nullable String value) {
         Objects.requireNonNull(ui, "ui must not be null");
         support(ui).setStateFromClient(value);
     }

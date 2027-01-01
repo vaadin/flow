@@ -17,10 +17,12 @@ package com.vaadin.flow.signals.shared;
 
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JavaType;
 
 import com.vaadin.flow.function.SerializableIntFunction;
 import com.vaadin.flow.signals.Id;
+import com.vaadin.flow.signals.Node.Data;
 import com.vaadin.flow.signals.Signal;
 import com.vaadin.flow.signals.SignalCommand;
 import com.vaadin.flow.signals.function.CommandValidator;
@@ -94,27 +96,30 @@ public class SharedNumberSignal extends SharedValueSignal<Double> {
                         DOUBLE_TYPE));
     }
 
+    /*
+     * The get, peek and peekConfirmed overrides only delegate, but they keep
+     * the methods that return Double in the bytecode. Code compiled against
+     * them calls those methods and would fail with NoSuchMethodError without
+     * them.
+     */
     @Override
-    public Double get() {
-        Double value = super.get();
-        if (value == null) {
-            return Double.valueOf(0);
-        }
-        return value;
+    public Double get() { // NOSONAR
+        return super.get();
     }
 
     @Override
-    public Double peek() {
-        Double value = super.peek();
-        if (value == null) {
-            return Double.valueOf(0);
-        }
-        return value;
+    public Double peek() { // NOSONAR
+        return super.peek();
     }
 
     @Override
-    public Double peekConfirmed() {
-        Double value = super.peekConfirmed();
+    public Double peekConfirmed() { // NOSONAR
+        return super.peekConfirmed();
+    }
+
+    @Override
+    protected Double extractValue(@Nullable Data data) {
+        Double value = super.extractValue(data);
         if (value == null) {
             return Double.valueOf(0);
         }

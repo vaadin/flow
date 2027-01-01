@@ -17,6 +17,7 @@ package com.vaadin.flow.component.fullscreen;
 
 import java.io.Serializable;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -59,7 +60,7 @@ final class FullscreenSupport implements Serializable {
         ui.getPage().executeJs(FullscreenJs.class).exitFullscreen();
     }
 
-    void setStateFromClient(String value) {
+    void setStateFromClient(@Nullable String value) {
         if (value == null) {
             return;
         }

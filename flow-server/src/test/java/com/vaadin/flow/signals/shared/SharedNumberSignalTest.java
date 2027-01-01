@@ -162,6 +162,24 @@ class SharedNumberSignalTest extends SignalTestBase {
     }
 
     @Test
+    void getPeekPeekConfirmed_declaredWithDoubleReturnType()
+            throws NoSuchMethodException {
+        // Code compiled against these methods links to the Double variants
+        for (String name : List.of("get", "peek", "peekConfirmed")) {
+            assertEquals(Double.class, SharedNumberSignal.class
+                    .getDeclaredMethod(name).getReturnType(), name);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("NullAway")
+    void get_returnsZeroAfterSetNull() {
+        SharedNumberSignal signal = new SharedNumberSignal();
+        signal.set(null);
+        assertEquals(0.0, Signal.untracked(signal::get));
+    }
+
+    @Test
     @SuppressWarnings("NullAway")
     void peekConfirmed_returnsZeroAfterSetNull() {
         SharedNumberSignal signal = new SharedNumberSignal();
