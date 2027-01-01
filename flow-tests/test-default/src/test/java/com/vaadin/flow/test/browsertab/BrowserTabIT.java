@@ -13,53 +13,53 @@
  * License for the specific language governing permissions and limitations under
  * the License.
  */
-package com.vaadin.flow.uitest.ui;
+package com.vaadin.flow.test.browsertab;
 
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Assertions;
 import org.openqa.selenium.By;
-import org.openqa.selenium.JavascriptExecutor;
 
-import com.vaadin.flow.testutil.ChromeBrowserTest;
+import com.vaadin.flow.test.AbstractDefaultIT;
+import com.vaadin.flow.test.TestFor;
+import com.vaadin.testbench.BrowserTest;
 
-import static com.vaadin.flow.uitest.ui.BrowserTabView.OTHER_VIEW_ID;
-import static com.vaadin.flow.uitest.ui.BrowserTabView.TOKEN_ID;
+import static com.vaadin.flow.test.browsertab.BrowserTabOtherView.OTHER_VIEW_ID;
+import static com.vaadin.flow.test.browsertab.BrowserTabView.TOKEN_ID;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
-public class BrowserTabIT extends ChromeBrowserTest {
+@TestFor(BrowserTabView.class)
+public class BrowserTabIT extends AbstractDefaultIT {
 
-    @Test
+    @BrowserTest
     public void reloadAndFullPageNavigation_sameTab_attributeIsKept() {
         open();
         String token = getToken();
 
         open();
-        Assert.assertEquals("Reload should keep the tab attribute", token,
-                getToken());
+        Assertions.assertEquals(token, getToken(),
+                "Reload should keep the tab attribute");
 
-        getDriver().get(getRootURL()
-                + "/view/com.vaadin.flow.uitest.ui.BrowserTabView.OtherView");
+        getDriver().get(getRootURL() + "/browser-tab-other");
         waitForElementPresent(By.id(OTHER_VIEW_ID));
         open();
-        Assert.assertEquals(
-                "Navigating away and back should keep the tab attribute", token,
-                getToken());
+        Assertions.assertEquals(token, getToken(),
+                "Navigating away and back should keep the tab attribute");
     }
 
-    @Test
+    @BrowserTest
     public void otherTab_attributeIsNotShared() {
         open();
         String firstWindow = getDriver().getWindowHandle();
         String token = getToken();
 
-        ((JavascriptExecutor) getDriver()).executeScript(
-                "window.open(arguments[0], '_blank');", getTestURL());
+        executeScript("window.open(arguments[0], '_blank');", getTestURL());
+        waitUntil(driver -> driver.getWindowHandles().size() == 2);
         String secondWindow = getDriver().getWindowHandles().stream()
                 .filter(handle -> !handle.equals(firstWindow)).findFirst()
                 .orElseThrow();
         getDriver().switchTo().window(secondWindow);
 
-        Assert.assertNotEquals("Another tab should get its own attributes",
-                token, getToken());
+        assertNotEquals(token, getToken(),
+                "Another tab should get its own attributes");
     }
 
     private String getToken() {

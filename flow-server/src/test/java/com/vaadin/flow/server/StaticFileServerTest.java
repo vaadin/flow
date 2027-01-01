@@ -79,9 +79,6 @@ import com.vaadin.tests.util.TestUtil;
 import static com.vaadin.flow.internal.FrontendUtils.DEFAULT_FRONTEND_DIR;
 import static com.vaadin.flow.internal.FrontendUtils.PARAM_FRONTEND_DIR;
 import static com.vaadin.flow.server.Constants.POLYFILLS_DEFAULT_VALUE;
-import static com.vaadin.flow.server.Constants.STATISTICS_JSON_DEFAULT;
-import static com.vaadin.flow.server.Constants.VAADIN_SERVLET_RESOURCES;
-import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_STATISTICS_JSON;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -1157,9 +1154,6 @@ class StaticFileServerTest implements Serializable {
     }
 
     public void mockStatsBundles(ClassLoader mockLoader) {
-        when(configuration.getStringProperty(SERVLET_PARAMETER_STATISTICS_JSON,
-                VAADIN_SERVLET_RESOURCES + STATISTICS_JSON_DEFAULT))
-                .thenReturn("META-INF/VAADIN/config/stats.json");
         when(mockLoader
                 .getResourceAsStream("META-INF/VAADIN/config/stats.json"))
                 .thenReturn(new ByteArrayInputStream(getStatsData()));

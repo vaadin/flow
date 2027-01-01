@@ -983,7 +983,7 @@ class VaadinServiceTest {
     }
 
     @Test
-    void createRequestHandlers_pwaHandlerIsInList_webComponentHandlersAreInList()
+    void createRequestHandlers_webComponentHandlersAreInList_pwaHandlerIsSessionless()
             throws ServiceException {
         TestVaadinService service = mock(TestVaadinService.class);
         I18NProvider i18NProvider = mock(DefaultI18NProvider.class);
@@ -996,12 +996,14 @@ class VaadinServiceTest {
         List<RequestHandler> handlers = service.createRequestHandlers();
         Set<?> set = handlers.stream().map(Object::getClass)
                 .collect(Collectors.toSet());
-        assertTrue(set.contains(PwaHandler.class));
         assertTrue(set.contains(WebComponentBootstrapHandler.class));
+        assertFalse(set.contains(PwaHandler.class));
         Set<?> sessionless = service.createSessionlessRequestHandlers().stream()
                 .map(Object::getClass).collect(Collectors.toSet());
-        assertEquals(Set.of(WebComponentProvider.class,
-                TranslationFileRequestHandler.class), sessionless);
+        assertEquals(
+                Set.of(WebComponentProvider.class,
+                        TranslationFileRequestHandler.class, PwaHandler.class),
+                sessionless);
     }
 
     @Test
@@ -1040,7 +1042,7 @@ class VaadinServiceTest {
     }
 
     @Test
-    void cleanupSession_browserTabIsDestroyedWithInactiveUI() {
+    void cleanupSession_browserTabIsDestroyedAfterInactiveUI() {
         MockDeploymentConfiguration configuration = new MockDeploymentConfiguration();
         configuration.setHeartbeatInterval(10);
         MockVaadinServletService service = new MockVaadinServletService(
@@ -1067,8 +1069,8 @@ class VaadinServiceTest {
                     tab -> reloadedTabDestroyed.incrementAndGet());
             reloadedUI.getInternals().setLastHeartbeatTimestamp(now - 25_000);
             reloadedUI.close();
-            // A UI closed as inactive in this pass takes its tab along, after
-            // the UI is detached so that its detach listeners still find it
+            // A UI closed as inactive keeps its tab while it is detached, and
+            // the next cleanup destroys the tab
             UI inactiveUI = addUI(session, 2);
             inactiveUI.getInternals().setLastHeartbeatTimestamp(now - 35_000);
             BrowserTab inactiveTab = BrowserTab.get(inactiveUI);
@@ -1079,16 +1081,14 @@ class VaadinServiceTest {
                 assertEquals(0, inactiveTabDestroyed.get());
                 tabsAtDetach.add(BrowserTab.get(inactiveUI));
             });
-            AtomicInteger tabsCreated = new AtomicInteger();
-            service.addBrowserTabInitListener(
-                    event -> tabsCreated.incrementAndGet());
 
             service.cleanupSession(session);
+            assertEquals(List.of(inactiveTab), tabsAtDetach);
+            assertEquals(0, inactiveTabDestroyed.get());
 
+            service.cleanupSession(session);
             assertEquals(0, reloadedTabDestroyed.get());
             assertEquals(1, inactiveTabDestroyed.get());
-            assertEquals(List.of(inactiveTab), tabsAtDetach);
-            assertEquals(0, tabsCreated.get());
         } finally {
             session.unlock();
         }
@@ -1108,24 +1108,17 @@ class VaadinServiceTest {
             }
         };
         AtomicInteger destroyed = new AtomicInteger();
-        AtomicInteger temporaryDestroyed = new AtomicInteger();
         session.lock();
         try {
             UI closedUI = addUI(session, 1);
             BrowserTab.get(closedUI)
                     .addDestroyListener(tab -> destroyed.incrementAndGet());
             closedUI.close();
-            // A UI that never reported its window name, like an embedded web
-            // component, leaves a tab that no other UI can use
-            UI embeddedUI = addUI(session, 2, null);
-            BrowserTab.get(embeddedUI).addDestroyListener(
-                    tab -> temporaryDestroyed.incrementAndGet());
-            embeddedUI.close();
 
+            service.cleanupSession(session);
             service.cleanupSession(session);
 
             assertEquals(0, destroyed.get());
-            assertEquals(1, temporaryDestroyed.get());
         } finally {
             session.unlock();
         }
@@ -1424,21 +1417,16 @@ class VaadinServiceTest {
     }
 
     private static UI addUI(VaadinSession session, int uiId) {
-        return addUI(session, uiId, "tab-" + uiId);
-    }
-
-    private static UI addUI(VaadinSession session, int uiId,
-            String windowName) {
         UI ui = new UI() {
             @Override
             public int getUIId() {
                 return uiId;
             }
         };
-        ExtendedClientDetails details = mock(ExtendedClientDetails.class);
-        when(details.getWindowName()).thenReturn(windowName);
-        ui.getInternals().setExtendedClientDetails(details);
         ui.getInternals().setSession(session);
+        ExtendedClientDetails details = mock(ExtendedClientDetails.class);
+        when(details.getWindowName()).thenReturn("tab-" + uiId);
+        ui.getInternals().setExtendedClientDetails(details);
         session.addUI(ui);
         return ui;
     }

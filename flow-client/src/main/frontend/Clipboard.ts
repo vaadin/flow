@@ -191,7 +191,7 @@ function uploadPastedFiles(event: ClipboardEvent, element: Element, urlAttribute
     // The per-file UploadHandler callback runs as each POST is processed;
     // log network/connectivity failures the server will never see otherwise.
     uploads.push(
-      fetch(url, { method: 'POST', headers: headers, body: file }).catch((err) => {
+      fetch(url, { method: 'POST', headers, body: file }).catch((err) => {
         console.error('Vaadin clipboard file upload failed', err);
       })
     );
@@ -212,7 +212,7 @@ $wnd.Vaadin.Flow ??= {};
 $wnd.Vaadin.Flow.clipboard = {
   readPayload: readClipboardPayload,
   writePayload: writeClipboardPayload,
-  uploadPastedFiles: uploadPastedFiles
+  uploadPastedFiles
 };
 
 // Empty export to ensure TypeScript emits this as an ES module,

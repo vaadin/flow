@@ -15,15 +15,25 @@
  */
 package com.vaadin.cdi.context;
 
+import jakarta.annotation.PreDestroy;
+import jakarta.enterprise.context.ContextNotActiveException;
+
+import java.util.ArrayList;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 import com.vaadin.cdi.annotation.BrowserTabScoped;
 import com.vaadin.cdi.util.BeanProvider;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class BrowserTabContextPseudoTest extends
         AbstractContextTest<BrowserTabContextPseudoTest.BrowserTabScopedTestBean> {
+
+    private static final List<String> DESTROYED_STATES = new ArrayList<>();
 
     @Override
     protected Class<BrowserTabScopedTestBean> getBeanType() {
@@ -68,8 +78,45 @@ public class BrowserTabContextPseudoTest extends
         assertEquals(2, TestBean.getBeanCount());
     }
 
+    @Test
+    void get_uiWithoutWindowName_contextNotActive() {
+        BrowserTabUnderTestContext tab = (BrowserTabUnderTestContext) createContext();
+        tab.openWithoutWindowName().activate();
+        Class<BrowserTabScopedTestBean> beanType = getBeanType();
+
+        assertThrows(ContextNotActiveException.class,
+                () -> BeanProvider.getContextualReference(beanType));
+    }
+
+    @Test
+    void destroyTab_otherBrowserTabCurrent_destroysOnlyOwnBean() {
+        BrowserTabUnderTestContext tab = (BrowserTabUnderTestContext) createContext();
+        tab.activate();
+        BeanProvider.getContextualReference(getBeanType()).setState("closed");
+        BrowserTabUnderTestContext otherTab = tab.openTab();
+        otherTab.activate();
+        otherTab.addToSession();
+        BrowserTabScopedTestBean otherBean = BeanProvider
+                .getContextualReference(getBeanType());
+        otherBean.setState("open");
+        DESTROYED_STATES.clear();
+
+        // The cleanup runs in a request of the other tab, whose UI is current
+        otherTab.destroyTabsWithoutUI();
+
+        assertEquals(List.of("closed"), List.copyOf(DESTROYED_STATES));
+        assertSame(otherBean,
+                BeanProvider.getContextualReference(getBeanType()));
+        assertEquals(1, TestBean.getBeanCount());
+    }
+
     @BrowserTabScoped
     public static class BrowserTabScopedTestBean extends TestBean {
+
+        @PreDestroy
+        private void recordDestroyedState() {
+            DESTROYED_STATES.add(getState());
+        }
     }
 
 }

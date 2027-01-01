@@ -24,8 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
-import java.util.function.Supplier;
 
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -33,7 +31,6 @@ import org.jspecify.annotations.Nullable;
 import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.function.SerializableConsumer;
-import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.shared.Registration;
 
 /**
@@ -49,7 +46,7 @@ import com.vaadin.flow.shared.Registration;
  * loaded in the same tab, until the tab is destroyed:
  *
  * <pre>
- * BrowserTab tab = BrowserTab.getCurrent();
+ * BrowserTab tab = BrowserTab.getCurrentOrThrow();
  * Booking booking = tab.getAttribute(Booking.class);
  * if (booking == null) {
  *     booking = new Booking();
@@ -57,46 +54,38 @@ import com.vaadin.flow.shared.Registration;
  * }
  * </pre>
  *
- * The browser tab of a UI is available already in a {@code UIInitListener},
- * before any route target or layout of the UI is created. To initialize every
- * browser tab of the application in one place, register a
- * {@link BrowserTabInitListener} with
+ * The browser tab of a UI is usually available already in a
+ * {@code UIInitListener}, before any route target or layout of the UI is
+ * created. The exceptions are listed below. To initialize every browser tab of
+ * the application in one place, register a {@link BrowserTabInitListener} with
  * {@link VaadinService#addBrowserTabInitListener(BrowserTabInitListener)}. It
- * is notified once for each new browser tab, before the UIInitListeners of the
- * UI that is loaded first in the tab. It is also notified for each temporary
- * browser tab, see below.
+ * is notified once for each new browser tab, as soon as the tab is known.
  * <p>
- * The tab is identified by the {@code window.name} of the browser window, which
- * the Vaadin client sets to a random value when the application is loaded in a
- * window that does not have a name yet. The identification is therefore best
- * effort, with these caveats:
+ * Which UIs share a browser tab is best effort, because the browser does not
+ * identify its tabs to the server:
  * <ul>
+ * <li>A reload, in-application navigation and a full page load of another URL
+ * of the application in the same tab keep the browser tab.</li>
  * <li>Whether a duplicated tab, a reopened closed tab or a tab restored after
- * the browser was quit or crashed keeps its window name is up to the browser.
- * In tests with current Chromium, Firefox and Safari versions, all of them got
- * a new window name and therefore a new browser tab, but do not rely on either
- * outcome.</li>
- * <li>Browsers clear the window name when the tab navigates to another site, so
- * returning to the application from another site, for example after a redirect
- * from a payment provider or a login service, starts a new browser tab.</li>
+ * the browser was quit or crashed keeps the browser tab is up to the browser.
+ * Do not rely on either outcome.</li>
+ * <li>Returning to the application from another site, for example after a
+ * redirect from a payment provider or a login service, can start a new browser
+ * tab.</li>
  * <li>Application code that assigns {@code window.name}, or opens the
- * application with a named target, changes the identity of the tab.</li>
- * <li>When the server creates a UI before the browser has reported its window
- * name, the UI starts with a temporary browser tab of its own. This happens
- * when
+ * application with a named target, changes the browser tab.</li>
+ * </ul>
+ * <p>
+ * A UI has a browser tab only once the browser has reported which tab it is
+ * loaded in. This is the case from the start of the UI, except for these UIs:
+ * <ul>
+ * <li>With
  * {@link com.vaadin.flow.function.DeploymentConfiguration#isEagerServerLoad()
- * eager server load} renders the first view in the response to the page
- * request. Everything that runs while that view is built, such as the
- * {@link BrowserTabInitListener}s, the UIInitListeners, the view itself and the
- * tab-scoped beans it uses, gets the empty temporary browser tab, even when the
- * page is reloaded in a tab that has stored state. The browser reports the
- * window name right after the page has loaded. If the window already has a
- * browser tab, the UI then moves to it and the temporary browser tab is
- * destroyed, together with its attributes and tab-scoped beans. Otherwise the
- * temporary browser tab becomes the browser tab of the window.</li>
- * <li>When the window name of a UI is never reported, which is the case for
- * applications that are only embedded as web components, the browser tab lives
- * only as long as that one UI.</li>
+ * eager server load}, the first view is built in the response to the page
+ * request, before the browser has reported anything. The browser tab is
+ * available from the next request of the UI on.</li>
+ * <li>Applications that are only embedded as web components never report it, so
+ * their UIs have no browser tab.</li>
  * </ul>
  * <p>
  * The browser does not tell the server when a tab is closed. A closed tab can
@@ -112,44 +101,31 @@ import com.vaadin.flow.shared.Registration;
  * at the end of a request to the session, so a browser tab can stay around for
  * longer, until the session expires if no other tab of the session sends
  * requests. When heartbeats are disabled, browser tabs are only destroyed with
- * the session, except for a temporary browser tab whose UI is gone, which no
- * other UI can use. Use {@link #addDestroyListener(SerializableConsumer)} to
- * release resources held by the tab.
+ * the session. Use {@link #addDestroyListener(SerializableConsumer)} to release
+ * resources held by the tab.
  * <p>
- * The browser tab is stored in the {@link VaadinSession}. Its methods run with
- * {@link VaadinSession#accessSynchronously(Command)}, so they can also be used
- * from a background thread. As with that method, the thread must not hold the
- * lock of another session, and a call that takes the lock runs the pending
- * access tasks of the session and pushes changes to the UIs that use automatic
- * push when it releases the lock. Keep the session locked yourself when several
- * calls have to see a consistent state, for example when checking for an
- * attribute and then setting it.
+ * The browser tab is stored in the {@link VaadinSession}. As for the session
+ * itself, the session must be locked when using it, which is the case during a
+ * request and in {@link UI#access(Command)}.
  */
 @NullMarked
 public final class BrowserTab implements Serializable {
 
     private final VaadinSession session;
 
-    private String id;
-
-    // Created for a UI whose window name was not known yet
-    private boolean temporary;
+    private final String id;
 
     private final Map<String, Object> attributes = new HashMap<>();
 
     private final List<SerializableConsumer<BrowserTab>> destroyListeners = new ArrayList<>();
 
+    // The last heartbeat of any UI of the tab. It is needed after the last UI
+    // of the tab is gone, for example while a new URL is loaded in the tab.
     private long lastActiveTimestamp;
 
     // When the cleanup first found the last UI of the tab closed, or -1 while
     // the tab has an open UI
     private long closedTimestamp = -1;
-
-    // Set when the destroy listeners start running, so that the browser tab
-    // is no longer handed out or changed while they read its attributes
-    private boolean destroying;
-
-    private boolean destroyed;
 
     private BrowserTab(VaadinSession session, String id,
             long lastActiveTimestamp) {
@@ -161,32 +137,28 @@ public final class BrowserTab implements Serializable {
     /**
      * Gets the browser tab of the current UI.
      *
-     * @return the browser tab of the current UI, or {@code null} if there is no
-     *         current UI
-     * @see UI#getCurrent()
-     * @see #get(UI)
+     * @return the browser tab of the current UI, not {@code null}
+     * @throws IllegalStateException
+     *             if there is no current UI, or if the current UI has no
+     *             browser tab, see {@link #get(UI)}
+     * @see UI#getCurrentOrThrow()
      */
-    public static @Nullable BrowserTab getCurrent() {
-        UI ui = UI.getCurrent();
-        return ui == null ? null : get(ui);
+    public static BrowserTab getCurrentOrThrow() {
+        return get(UI.getCurrentOrThrow());
     }
 
     /**
      * Gets the browser tab that the given UI is loaded in. Creates the browser
-     * tab if none of the UIs in the tab has used it yet, and notifies the
+     * tab if it does not exist yet, and notifies the
      * {@link BrowserTabInitListener}s of the service about it.
-     * <p>
-     * If the window name of the UI is not known yet, the UI gets a temporary
-     * browser tab of its own. Once the window name is known, this method
-     * returns the browser tab of that window instead. The temporary browser tab
-     * becomes that browser tab if the window has none yet, and is otherwise
-     * destroyed.
      *
      * @param ui
      *            the UI to get the browser tab for, not {@code null}
      * @return the browser tab of the UI, not {@code null}
      * @throws IllegalStateException
-     *             if the UI does not belong to a session
+     *             if the UI does not belong to a session, or if the browser has
+     *             not reported which tab the UI is loaded in, see
+     *             {@link BrowserTab}
      */
     public static BrowserTab get(UI ui) {
         Objects.requireNonNull(ui, "UI can not be null");
@@ -195,52 +167,52 @@ public final class BrowserTab implements Serializable {
             throw new IllegalStateException(
                     "The UI does not belong to a session");
         }
-        return locked(session, () -> getLocked(session, ui));
-    }
-
-    private static BrowserTab getLocked(VaadinSession session, UI ui) {
-        BrowserTab tab = findTab(session, ui);
+        session.checkHasLock();
+        BrowserTab tab = ComponentUtil.getData(ui, BrowserTab.class);
+        if (tab != null) {
+            return tab;
+        }
         String windowName = getWindowName(ui);
-        if (tab != null && tab.temporary && windowName != null) {
-            tab = moveToWindow(session, tab, windowName);
+        if (windowName == null) {
+            throw new IllegalStateException(
+                    "The browser has not reported which tab the UI is loaded in");
         }
-        if (tab == null) {
-            tab = new BrowserTab(session,
-                    windowName == null ? UUID.randomUUID().toString()
-                            : windowName,
-                    ui.getInternals().getLastHeartbeatTimestamp());
-            tab.temporary = windowName == null;
-            getOrCreateRegistry(session).tabs.put(tab.id, tab);
+        Map<String, BrowserTab> tabs = getOrCreateRegistry(session).tabs;
+        tab = tabs.get(windowName);
+        if (tab != null) {
             ComponentUtil.setData(ui, BrowserTab.class, tab);
-            VaadinService service = session.getService();
-            service.getEventBus()
-                    .fireEvent(new BrowserTabInitEvent(tab, ui, service));
-        } else {
-            ComponentUtil.setData(ui, BrowserTab.class, tab);
+            return tab;
         }
+        tab = new BrowserTab(session, windowName,
+                ui.getInternals().getLastHeartbeatTimestamp());
+        tabs.put(windowName, tab);
+        ComponentUtil.setData(ui, BrowserTab.class, tab);
+        VaadinService service = session.getService();
+        service.getEventBus()
+                .fireEvent(new BrowserTabInitEvent(tab, ui, service));
         return tab;
     }
 
-    private static BrowserTab moveToWindow(VaadinSession session,
-            BrowserTab temporaryTab, String windowName) {
-        Registry registry = getOrCreateRegistry(session);
-        registry.tabs.remove(temporaryTab.id);
-        BrowserTab windowTab = registry.tabs.get(windowName);
-        if (windowTab == null) {
-            temporaryTab.id = windowName;
-            temporaryTab.temporary = false;
-            registry.tabs.put(windowName, temporaryTab);
-            return temporaryTab;
+    /**
+     * Connects a new UI to its browser tab, if the browser has already reported
+     * the window name of the UI. Uses the existing browser tab with that window
+     * name, or creates one and notifies the {@link BrowserTabInitListener}s.
+     * Does nothing if the window name is not known yet.
+     *
+     * @param ui
+     *            the UI that was just created, not {@code null}
+     * @see #get(UI)
+     */
+    static void connectIfWindowNameKnown(UI ui) {
+        if (getWindowName(ui) != null) {
+            get(ui);
         }
-        temporaryTab.destroy();
-        return windowTab;
     }
 
     /**
-     * Gets the id of this browser tab. The id is the {@code window.name} of the
-     * browser window. A temporary browser tab, created while the window name of
-     * its UI was not known, has a random id until it becomes the browser tab of
-     * the window, see {@link #get(UI)}.
+     * Gets the id of this browser tab. The id is unique among the browser tabs
+     * of the session and stays the same for the lifetime of the browser tab.
+     * Treat it as an opaque value.
      *
      * @return the id of this browser tab, not {@code null}
      */
@@ -269,20 +241,15 @@ public final class BrowserTab implements Serializable {
      *            the name of the attribute, not {@code null}
      * @param value
      *            the value to store, or {@code null} to remove the attribute
-     * @throws IllegalStateException
-     *             if this browser tab is being destroyed or has been destroyed
      */
     public void setAttribute(String name, @Nullable Object value) {
         Objects.requireNonNull(name, "Attribute name can not be null");
-        locked(session, () -> {
-            checkNotDestroying();
-            if (value == null) {
-                attributes.remove(name);
-            } else {
-                attributes.put(name, value);
-            }
-            return null;
-        });
+        session.checkHasLock();
+        if (value == null) {
+            attributes.remove(name);
+        } else {
+            attributes.put(name, value);
+        }
     }
 
     /**
@@ -299,8 +266,6 @@ public final class BrowserTab implements Serializable {
      *            the type that names the attribute, not {@code null}
      * @param value
      *            the value to store, or {@code null} to remove the attribute
-     * @throws IllegalStateException
-     *             if this browser tab is being destroyed or has been destroyed
      */
     public <T> void setAttribute(Class<T> type, @Nullable T value) {
         Objects.requireNonNull(type, "Attribute type can not be null");
@@ -317,15 +282,11 @@ public final class BrowserTab implements Serializable {
      * @param name
      *            the name of the attribute, not {@code null}
      * @return the stored value, or {@code null} if there is none
-     * @throws IllegalStateException
-     *             if this browser tab has been destroyed
      */
     public @Nullable Object getAttribute(String name) {
         Objects.requireNonNull(name, "Attribute name can not be null");
-        return locked(session, () -> {
-            checkNotDestroyed();
-            return attributes.get(name);
-        });
+        session.checkHasLock();
+        return attributes.get(name);
     }
 
     /**
@@ -340,8 +301,6 @@ public final class BrowserTab implements Serializable {
      * @param type
      *            the type that names the attribute, not {@code null}
      * @return the stored value, or {@code null} if there is none
-     * @throws IllegalStateException
-     *             if this browser tab has been destroyed
      */
     public <T> @Nullable T getAttribute(Class<T> type) {
         Objects.requireNonNull(type, "Attribute type can not be null");
@@ -351,112 +310,80 @@ public final class BrowserTab implements Serializable {
     /**
      * Adds a listener that is run when this browser tab is destroyed: when its
      * last UI was closed and no new UI was loaded in the tab in time, when none
-     * of its UIs has been active for the heartbeat timeout, when the session is
-     * destroyed, or when a temporary browser tab is replaced by the browser tab
-     * of its window, see {@link #get(UI)}. The listener receives the destroyed
-     * browser tab, whose attributes can still be read, but not changed, while
-     * the listeners run. Use the given browser tab rather than
-     * {@link #getCurrent()}, which returns the browser tab of the UI of the
-     * request that happens to run the cleanup, or {@code null} when the session
-     * is being destroyed.
+     * of its UIs has been active for the heartbeat timeout, or when the session
+     * is destroyed. The listener receives the destroyed browser tab, whose
+     * attributes can still be read while the listeners run. They are removed
+     * after that. Use the given browser tab rather than the browser tab of the
+     * current UI. The listener runs during a request of another browser tab, or
+     * while the session is destroyed, so the current UI, if any, belongs to
+     * another browser tab.
      * <p>
      * The listener runs with the session lock held.
      *
      * @param listener
      *            the listener to add, not {@code null}
      * @return a handle for removing the listener
-     * @throws IllegalStateException
-     *             if this browser tab is being destroyed or has been destroyed
      */
     public Registration addDestroyListener(
             SerializableConsumer<BrowserTab> listener) {
         Objects.requireNonNull(listener, "Listener can not be null");
-        return locked(session, () -> {
-            checkNotDestroying();
-            destroyListeners.add(listener);
-            return () -> locked(session,
-                    () -> destroyListeners.remove(listener));
-        });
-    }
-
-    /**
-     * Records the last heartbeat of the UIs of the given session in their
-     * browser tabs, and when the last UI of a browser tab was first found
-     * closed. Call this before closed UIs are removed from the session, so that
-     * they still count.
-     *
-     * @param session
-     *            the session to clean up, locked
-     * @param now
-     *            the current time in milliseconds
-     */
-    static void updateTabActivity(VaadinSession session, long now) {
-        Registry registry = session.getAttribute(Registry.class);
-        if (registry == null) {
-            return;
-        }
-        Set<BrowserTab> openTabs = new HashSet<>();
-        Set<BrowserTab> closedTabs = new HashSet<>();
-        for (UI ui : session.getUIs()) {
-            BrowserTab tab = findTab(session, ui);
-            if (tab != null) {
-                tab.lastActiveTimestamp = Math.max(tab.lastActiveTimestamp,
-                        ui.getInternals().getLastHeartbeatTimestamp());
-                if (ui.isClosing()) {
-                    closedTabs.add(tab);
-                } else {
-                    openTabs.add(tab);
-                }
-            }
-        }
-        for (BrowserTab tab : registry.tabs.values()) {
-            if (openTabs.contains(tab)) {
-                tab.closedTimestamp = -1;
-            } else if (tab.closedTimestamp < 0 && closedTabs.contains(tab)) {
-                tab.closedTimestamp = now;
-            }
-        }
+        session.checkHasLock();
+        destroyListeners.add(listener);
+        return () -> destroyListeners.remove(listener);
     }
 
     /**
      * Destroys the browser tabs of the given session that have no UI in the
-     * session, and either whose UIs have not been active for the given time,
-     * whose last UI was closed longer ago than the given grace period, or that
-     * are temporary, since no other UI can find a temporary browser tab. Call
-     * this after closed UIs are removed from the session, so that their detach
-     * listeners still find their browser tab.
+     * session, and either have not been active for the given time or whose last
+     * UI was closed longer ago than the given grace period. Also records the
+     * last heartbeat of the UIs in the session for their browser tabs, and when
+     * the last UI of a browser tab was first found closed. Call this before
+     * closed UIs are removed from the session. Their last heartbeat then counts
+     * for their browser tab, and a browser tab whose last UI is closed is
+     * destroyed only in a later call, after the UI was detached.
      *
      * @param session
      *            the session to clean up, locked
      * @param timeoutMillis
      *            the time without activity after which a browser tab is
-     *            destroyed
+     *            destroyed, or a negative number to keep browser tabs until the
+     *            session is destroyed
      * @param closedGraceMillis
      *            the time after the last UI of a browser tab was closed, during
      *            which a new UI can still continue the browser tab
      * @param now
      *            the current time in milliseconds
-     * @see #updateTabActivity(VaadinSession, long)
      */
     static void destroyInactiveTabs(VaadinSession session, long timeoutMillis,
             long closedGraceMillis, long now) {
         Registry registry = session.getAttribute(Registry.class);
-        if (registry == null) {
+        if (registry == null || timeoutMillis < 0) {
             return;
         }
+        // Tabs with a UI in the session, and those of them with an open UI
+        Set<BrowserTab> tabsWithUI = new HashSet<>();
         Set<BrowserTab> openTabs = new HashSet<>();
         for (UI ui : session.getUIs()) {
-            BrowserTab tab = findTab(session, ui);
+            BrowserTab tab = ComponentUtil.getData(ui, BrowserTab.class);
             if (tab != null) {
-                openTabs.add(tab);
+                tab.lastActiveTimestamp = Math.max(tab.lastActiveTimestamp,
+                        ui.getInternals().getLastHeartbeatTimestamp());
+                tabsWithUI.add(tab);
+                if (!ui.isClosing()) {
+                    openTabs.add(tab);
+                }
             }
         }
         for (BrowserTab tab : new ArrayList<>(registry.tabs.values())) {
+            if (openTabs.contains(tab)) {
+                tab.closedTimestamp = -1;
+            } else if (tab.closedTimestamp < 0 && tabsWithUI.contains(tab)) {
+                tab.closedTimestamp = now;
+            }
             boolean inactive = now - tab.lastActiveTimestamp >= timeoutMillis;
             boolean closed = tab.closedTimestamp >= 0
                     && now - tab.closedTimestamp >= closedGraceMillis;
-            if (!openTabs.contains(tab)
-                    && (inactive || closed || tab.temporary)) {
+            if (!tabsWithUI.contains(tab) && (inactive || closed)) {
                 registry.tabs.remove(tab.id);
                 tab.destroy();
             }
@@ -479,7 +406,6 @@ public final class BrowserTab implements Serializable {
     }
 
     private void destroy() {
-        destroying = true;
         for (SerializableConsumer<BrowserTab> listener : new ArrayList<>(
                 destroyListeners)) {
             try {
@@ -488,53 +414,8 @@ public final class BrowserTab implements Serializable {
                 session.getErrorHandler().error(new ErrorEvent(e));
             }
         }
-        destroyed = true;
         destroyListeners.clear();
         attributes.clear();
-    }
-
-    private void checkNotDestroyed() {
-        if (destroyed) {
-            throw new IllegalStateException(
-                    "The browser tab has been destroyed");
-        }
-    }
-
-    private void checkNotDestroying() {
-        checkNotDestroyed();
-        if (destroying) {
-            throw new IllegalStateException(
-                    "The browser tab is being destroyed");
-        }
-    }
-
-    // Locks like VaadinSession.accessSynchronously, but returns the result
-    private static <T> T locked(VaadinSession session, Supplier<T> action) {
-        VaadinService.verifyNoOtherSessionLocked(session);
-        Map<Class<?>, CurrentInstance> oldInstances = null;
-        session.lock();
-        try {
-            oldInstances = CurrentInstance.setCurrent(session);
-            return action.get();
-        } finally {
-            session.unlock();
-            if (oldInstances != null) {
-                CurrentInstance.restoreInstances(oldInstances);
-            }
-        }
-    }
-
-    private static @Nullable BrowserTab findTab(VaadinSession session, UI ui) {
-        BrowserTab tab = ComponentUtil.getData(ui, BrowserTab.class);
-        if (tab != null && !tab.destroying) {
-            return tab;
-        }
-        Registry registry = session.getAttribute(Registry.class);
-        String windowName = getWindowName(ui);
-        if (registry == null || windowName == null) {
-            return null;
-        }
-        return registry.tabs.get(windowName);
     }
 
     private static @Nullable String getWindowName(UI ui) {
@@ -551,8 +432,7 @@ public final class BrowserTab implements Serializable {
     }
 
     private static class Registry implements Serializable {
-        // Browser tabs by id, which is the window name for all browser tabs
-        // that can be looked up by a new UI
+        // Browser tabs by id, which is the window name
         private final Map<String, BrowserTab> tabs = new LinkedHashMap<>();
     }
 }

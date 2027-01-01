@@ -326,13 +326,14 @@ function statsExtracterPlugin(): PluginOption {
           const fileKey = line.substring(line.indexOf('jar-resources/') + 14);
           frontendFiles[fileKey] = hash;
         });
-      // collects and hash rest of the Frontend resources excluding files in /generated/ and /themes/
-      // and files already in frontendFiles.
+      // collects and hash rest of the Frontend resources excluding files in /generated/
+      // and files already in frontendFiles. Bundle validation needs a hash for every
+      // imported file, also for one that the bundle leaves out, such as an unused CSS
+      // file imported with ?inline.
       let frontendFolderAlias = "Frontend";
       hashedImports
         .filter((line: string) => line.startsWith(frontendFolderAlias + '/'))
         .filter((line: string) => !line.startsWith(frontendFolderAlias + '/generated/'))
-        .filter((line: string) => !line.startsWith(frontendFolderAlias + '/themes/'))
         .map((line) => line.substring(frontendFolderAlias.length + 1))
         .filter((line: string) => !frontendFiles[line])
         .forEach((line: string) => {

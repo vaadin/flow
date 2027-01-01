@@ -13,7 +13,12 @@ import {
   resolveWhatRuns
 } from '../../../../../main/frontend/internal/client/communication/MessageHandler';
 import { ConstantPool } from '../../../../../main/frontend/internal/client/flow/ConstantPool';
-import { ResynchronizationState } from '../../../../../main/frontend/internal/client/communication/MessageSender';
+import {
+  MessageSender,
+  ResynchronizationState
+} from '../../../../../main/frontend/internal/client/communication/MessageSender';
+import { RequestResponseTracker } from '../../../../../main/frontend/internal/client/communication/RequestResponseTracker';
+import { ServerRpcQueue } from '../../../../../main/frontend/internal/client/communication/ServerRpcQueue';
 import { getScheduler } from '../../../../../main/frontend/internal/client/TrackingScheduler';
 import { DependencyLoader } from '../../../../../main/frontend/internal/client/DependencyLoader';
 import { ResourceLoader } from '../../../../../main/frontend/internal/client/ResourceLoader';
@@ -220,6 +225,43 @@ function makeWiredRegistry() {
 
   const messageHandler = new TestMessageHandler(registry);
   return { order, scriptUrls, tree, messageHandler };
+}
+
+// Recovering from a lost message is an interplay of the handler, the sender and
+// the request tracker, so the cases for it need the real ones, connected to a
+// bidirectional push connection that records what reaches the wire.
+function makeBidirectionalPushClient(maxMessageSuspendTimeout: number) {
+  const sent: Array<Record<string, unknown>> = [];
+  const uiLifecycle = new UILifecycle();
+  uiLifecycle.setState(UIState.RUNNING);
+  const registry = testRegistry({
+    UILifecycle: uiLifecycle,
+    ClientEvents: new ClientEvents(),
+    StateTree: { prepareForResync: () => {} },
+    DependencyLoader: { loadDependencies: () => {} },
+    LoadingIndicatorStateHandler: { startLoading: () => {}, stopLoading: () => {} },
+    XhrConnection: { clearWebkitMaybeIgnoringRequests: () => {} },
+    ApplicationConfiguration: { getMaxMessageSuspendTimeout: () => maxMessageSuspendTimeout }
+  });
+  const sender = new MessageSender(registry, () => ({
+    isActive: () => true,
+    isBidirectional: () => true,
+    push: (payload) => {
+      const { clientId, rpc, resynchronize = false } = payload;
+      sent.push({ clientId, rpc, resynchronize });
+    },
+    disconnect: () => {},
+    getTransportType: () => 'websocket'
+  }));
+  const tracker = new RequestResponseTracker(registry);
+  const handler = new MessageHandler(registry);
+  registry
+    .register('MessageSender', sender)
+    .register('RequestResponseTracker', tracker)
+    .register('MessageHandler', handler)
+    .register('ServerRpcQueue', new ServerRpcQueue(registry));
+  sender.setPushEnabled(true);
+  return { sent, sender, tracker, handler };
 }
 
 // The handler defers dependency loading, change processing and the after-update
@@ -589,6 +631,60 @@ describe('MessageHandler', () => {
         setTimeout(resolve, 300);
       });
       expect(registry.log.resynchronized).to.be.true;
+    });
+
+    describe('message lost while a message sent over bidirectional push is pending', () => {
+      const SUSPEND_TIMEOUT = 5000;
+      const async = { async: true };
+      const click = { clientId: 0, rpc: ['click'], resynchronize: false };
+      const resync = { clientId: 1, rpc: [], resynchronize: true };
+
+      let clock: sinon.SinonFakeTimers;
+      let client: ReturnType<typeof makeBidirectionalPushClient>;
+
+      beforeEach(() => {
+        clock = sinon.useFakeTimers();
+        client = makeBidirectionalPushClient(SUSPEND_TIMEOUT);
+        client.handler.handleMessage({ syncId: 0, clientId: 0, meta: async });
+        // The message with sync id 1 is the one that never arrives.
+      });
+
+      afterEach(() => {
+        clock.restore();
+      });
+
+      it('resynchronizes instead of re-sending a message the server has processed', () => {
+        client.sender.send({ rpc: ['click'] });
+        client.handler.handleMessage({ syncId: 2, clientId: 1 });
+        clock.tick(SUSPEND_TIMEOUT);
+        expect(client.sent).to.deep.equal([click, resync]);
+
+        client.handler.handleMessage({ syncId: 3, clientId: 2, resynchronize: true });
+        clock.tick(SUSPEND_TIMEOUT);
+        expect(client.handler.getLastSeenServerSyncId()).to.equal(3);
+        expect(client.tracker.hasActiveRequest()).to.be.false;
+        expect(client.sent).to.deep.equal([click, resync]);
+      });
+
+      it('re-sends a message the server has not received before resynchronizing', () => {
+        client.sender.send({ rpc: ['click'] });
+        client.handler.handleMessage({ syncId: 2, clientId: 0, meta: async });
+        clock.tick(SUSPEND_TIMEOUT);
+        expect(client.sent).to.deep.equal([click, click]);
+
+        client.handler.handleMessage({ syncId: 3, clientId: 1 });
+        clock.tick(SUSPEND_TIMEOUT);
+        expect(client.sent).to.deep.equal([click, click, resync]);
+      });
+
+      it('resynchronizes when the response is lost too and only a later push confirms the message', () => {
+        client.handler.handleMessage({ syncId: 2, clientId: 0, meta: async });
+        client.sender.send({ rpc: ['click'] });
+        // The response, with sync id 3, never arrives either.
+        client.handler.handleMessage({ syncId: 4, clientId: 1, meta: async });
+        clock.tick(SUSPEND_TIMEOUT);
+        expect(client.sent).to.deep.equal([click, resync]);
+      });
     });
 
     it('shows no session-expired message when the UI is already terminated', async () => {

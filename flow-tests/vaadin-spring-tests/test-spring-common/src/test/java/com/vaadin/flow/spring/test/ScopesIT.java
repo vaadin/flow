@@ -94,6 +94,7 @@ public class ScopesIT extends AbstractSpringTest {
 
         // A new UI in the same tab, as after a reload or a typed URL
         getDriver().get(getTestURL() + "browser-tab-scope");
+        waitForElementPresent(By.id("tab-bean"));
         Assert.assertEquals(tabBean, findElement(By.id("tab-bean")).getText());
         // self check: it should be another UI
         Assert.assertNotEquals(uiBean, findElement(By.id("ui-bean")).getText());
@@ -102,10 +103,12 @@ public class ScopesIT extends AbstractSpringTest {
         String firstTab = getDriver().getWindowHandle();
         ((JavascriptExecutor) getDriver()).executeScript("window.open('"
                 + getTestURL() + "browser-tab-scope', '_blank');");
+        waitUntil(driver -> driver.getWindowHandles().size() == 2);
         String secondTab = getDriver().getWindowHandles().stream()
                 .filter(handle -> !handle.equals(firstTab)).findFirst()
                 .orElseThrow();
         getDriver().switchTo().window(secondTab);
+        waitForElementPresent(By.id("tab-bean"));
         Assert.assertNotEquals(tabBean,
                 findElement(By.id("tab-bean")).getText());
     }

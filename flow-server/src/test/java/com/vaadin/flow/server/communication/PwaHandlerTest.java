@@ -30,7 +30,6 @@ import com.vaadin.flow.server.PwaIcon;
 import com.vaadin.flow.server.PwaRegistry;
 import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.VaadinResponse;
-import com.vaadin.flow.server.VaadinSession;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,8 +43,6 @@ import static org.mockito.Mockito.when;
 
 class PwaHandlerTest {
 
-    private final VaadinSession session = mock(VaadinSession.class);
-
     private final VaadinRequest request = mock(VaadinRequest.class);
 
     private final VaadinResponse response = mock(VaadinResponse.class);
@@ -53,7 +50,7 @@ class PwaHandlerTest {
     @Test
     void handleRequest_noPwaRegistry_returnsFalse() throws IOException {
         PwaHandler handler = new PwaHandler(() -> null);
-        assertFalse(handler.handleRequest(session, request, response));
+        assertFalse(handler.handleRequest(request, response));
     }
 
     @Test
@@ -64,7 +61,7 @@ class PwaHandlerTest {
         when(registry.getPwaConfiguration()).thenReturn(configuration);
         when(configuration.isEnabled()).thenReturn(false);
         PwaHandler handler = new PwaHandler(() -> registry);
-        assertFalse(handler.handleRequest(session, request, response));
+        assertFalse(handler.handleRequest(request, response));
     }
 
     @Test
@@ -82,7 +79,7 @@ class PwaHandlerTest {
 
         when(request.getPathInfo())
                 .thenReturn("/sw-runtime-resources-precache.js");
-        assertTrue(handler.handleRequest(session, request, response));
+        assertTrue(handler.handleRequest(request, response));
     }
 
     @Test
@@ -101,8 +98,8 @@ class PwaHandlerTest {
         when(request.getPathInfo())
                 .thenReturn("/sw-runtime-resources-precache.js");
 
-        assertTrue(handler.handleRequest(session, request, response));
-        assertTrue(handler.handleRequest(session, request, response));
+        assertTrue(handler.handleRequest(request, response));
+        assertTrue(handler.handleRequest(request, response));
 
         verify(registry, times(1)).getIcons();
     }
@@ -128,7 +125,7 @@ class PwaHandlerTest {
         }).when(icon).write(any());
         when(request.getPathInfo()).thenReturn("/icons/icon-100x100.png");
 
-        assertTrue(handler.handleRequest(session, request, response));
+        assertTrue(handler.handleRequest(request, response));
     }
 
     private PwaIcon createIcon(PwaRegistry registry, int size)

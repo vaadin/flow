@@ -33,11 +33,10 @@ import com.vaadin.flow.server.VaadinSession;
  * happens some time after the tab was closed or when the session is destroyed.
  * Destruction callbacks, such as {@code @PreDestroy} methods, therefore run
  * during the request of another UI, or with no request at all, and must not
- * rely on {@link UI#getCurrent()}. With eager server load, beans used while the
- * first view of a page is built belong to a temporary browser tab, which is
- * destroyed after the page has loaded if the tab already had one. See
- * {@link BrowserTab} for how browser tabs are identified and when they are
- * destroyed.
+ * rely on {@link UI#getCurrent()}. With eager server load, the beans can not be
+ * used while the first view of a page is built, because the UI has no browser
+ * tab yet. See {@link BrowserTab} for how browser tabs are identified and when
+ * they are destroyed.
  *
  * @see com.vaadin.flow.spring.annotation.BrowserTabScope
  *

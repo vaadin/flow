@@ -631,7 +631,6 @@ public abstract class VaadinService implements Serializable {
         handlers.add(new UidlRequestHandler());
         handlers.add(new UnsupportedBrowserHandler());
         handlers.add(new StreamRequestHandler());
-        handlers.add(new PwaHandler(() -> getPwaRegistry()));
         handlers.add(new WebComponentBootstrapHandler());
 
         return handlers;
@@ -656,6 +655,7 @@ public abstract class VaadinService implements Serializable {
         handlers.add(new TranslationFileRequestHandler(
                 getInstantiator().getI18NProvider(), getClassLoader()));
         handlers.add(new WebComponentProvider());
+        handlers.add(new PwaHandler(() -> getPwaRegistry()));
         return handlers;
     }
 
@@ -1004,9 +1004,10 @@ public abstract class VaadinService implements Serializable {
     }
 
     /**
-     * Adds a listener that gets notified once for each new browser tab, before
-     * any route target or layout of the first UI in the tab is created. The
-     * listener runs with the session lock held.
+     * Adds a listener that gets notified once for each new browser tab, usually
+     * before any route target or layout of the first UI in the tab is created.
+     * See {@link BrowserTabInitListener} for the exception. The listener runs
+     * with the session lock held.
      *
      * @param listener
      *            the browser tab initialization listener
@@ -1882,19 +1883,17 @@ public abstract class VaadinService implements Serializable {
             closeInactiveUIs(session);
             int heartbeatInterval = getDeploymentConfiguration()
                     .getHeartbeatInterval();
-            long now = System.currentTimeMillis();
-            BrowserTab.updateTabActivity(session, now);
-            removeClosedUIs(session);
             // Without heartbeats, browser tabs are kept until the session is
-            // destroyed, except temporary ones that no UI can use any more
-            long timeoutMillis = Long.MAX_VALUE;
-            long closedGraceMillis = Long.MAX_VALUE;
+            // destroyed
+            long timeoutMillis = -1;
+            long closedGraceMillis = -1;
             if (heartbeatInterval > 0) {
                 timeoutMillis = 1000L * getHeartbeatTimeout();
                 closedGraceMillis = 1000L * heartbeatInterval;
             }
             BrowserTab.destroyInactiveTabs(session, timeoutMillis,
-                    closedGraceMillis, now);
+                    closedGraceMillis, System.currentTimeMillis());
+            removeClosedUIs(session);
         } else {
             if (session.getState() == VaadinSessionState.OPEN) {
                 closeSession(session);

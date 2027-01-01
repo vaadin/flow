@@ -128,7 +128,7 @@ export function getJsProperty(object: Record<string, unknown>, name: string): un
  * @returns `true` if the object itself has the named property; `false` if it doesn't have the property of if the property is inherited
  */
 export function hasOwnJsProperty(object: object, name: string): boolean {
-  return Object.prototype.hasOwnProperty.call(object, name);
+  return Object.hasOwn(object, name);
 }
 
 /**
@@ -249,6 +249,6 @@ export function equals(obj1: unknown, obj2: unknown): boolean {
  * @returns `true` if the arguments are equal via JS `==` to each other and `false` otherwise
  */
 export function equalsInJS(obj1: unknown, obj2: unknown): boolean {
-  // Loose equality is intentional here; that is the contract of this helper.
+  // eslint-disable-next-line eqeqeq -- loose equality is the contract of this helper
   return obj1 == obj2;
 }

@@ -13,7 +13,7 @@
  * License for the specific language governing permissions and limitations under
  * the License.
  */
-package com.vaadin.flow.uitest.ui;
+package com.vaadin.flow.test.browsertab;
 
 import java.util.UUID;
 
@@ -21,14 +21,13 @@ import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.server.BrowserTab;
 
-@Route("com.vaadin.flow.uitest.ui.BrowserTabView")
+@Route("browser-tab")
 public class BrowserTabView extends Div {
 
     static final String TOKEN_ID = "token";
-    static final String OTHER_VIEW_ID = "other-view";
 
     public BrowserTabView() {
-        BrowserTab tab = BrowserTab.getCurrent();
+        BrowserTab tab = BrowserTab.getCurrentOrThrow();
         String token = (String) tab.getAttribute(TOKEN_ID);
         if (token == null) {
             token = UUID.randomUUID().toString();
@@ -37,12 +36,5 @@ public class BrowserTabView extends Div {
         Div tokenDiv = new Div(token);
         tokenDiv.setId(TOKEN_ID);
         add(tokenDiv);
-    }
-
-    @Route("com.vaadin.flow.uitest.ui.BrowserTabView.OtherView")
-    public static class OtherView extends Div {
-        public OtherView() {
-            setId(OTHER_VIEW_ID);
-        }
     }
 }

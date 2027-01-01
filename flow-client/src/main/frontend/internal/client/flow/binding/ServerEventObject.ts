@@ -73,7 +73,7 @@ const expressionCache = new Map<string, ServerEventDataExpression>();
 function initPromiseHandler(serverObject: ServerObject): void {
   const promiseCallbackName = PROMISE_CALLBACK_NAME;
   Object.defineProperty(serverObject, promiseCallbackName, {
-    value: function (promiseId: number, success: boolean, value: unknown): void {
+    value(promiseId: number, success: boolean, value: unknown): void {
       const promise = serverObject[promiseCallbackName].promises[promiseId];
 
       // undefined if the client-side node was recreated after execution was scheduled

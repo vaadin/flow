@@ -67,9 +67,11 @@ import com.vaadin.flow.internal.AnnotationReader;
 import com.vaadin.flow.internal.BootstrapHandlerHelper;
 import com.vaadin.flow.internal.CssBundler;
 import com.vaadin.flow.internal.DevBundleUtils;
+import com.vaadin.flow.internal.DevModeHandlerManager;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.ReflectTools;
+import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.internal.ThemeUtils;
 import com.vaadin.flow.internal.UsageStatisticsExporter;
 import com.vaadin.flow.router.InvalidLocationException;
@@ -125,6 +127,17 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
 
     private static final String BOOTSTRAP_JS = readResource(
             "BootstrapHandler.js");
+    /**
+     * Inlined into the bootstrap {@code <script>}, with its comments removed so
+     * that they are not sent with every page. Must not contain {@code //}
+     * comments — they would swallow the rest of the line, as the lines of the
+     * resource are joined into one. Must not contain {@code <} either, as the
+     * inline script must not contain it unescaped.
+     * 
+     * @since 25.5
+     */
+    public static final String READY_JS = StringUtil
+            .removeComments(readResource("ready.js"), true);
     private static final String CSS_TYPE_ATTRIBUTE_VALUE = "text/css";
 
     private static final String CAPTION = "caption";
@@ -1152,6 +1165,7 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
                 result = result.replace("{{GWT_STAT_EVENTS}}", "");
             }
 
+            result = result.replace("{{READY}}", READY_JS);
             result = result.replace("{{APP_ID}}", context.getAppId());
             result = result.replace("{{CONFIG_JSON}}", appConfigString);
             // {{INITIAL_UIDL}} should be the last replaced so that it may have
@@ -1327,9 +1341,9 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
 
         // After init and adding UI to session fire init listeners.
         VaadinService service = session.getService();
-        // The browser tab exists before the UI init listeners run, and the
-        // init listeners of a new tab run before anything of the UI is built
-        BrowserTab.get(ui);
+        // When the window name is known, the browser tab exists before the UI
+        // init listeners run
+        BrowserTab.connectIfWindowNameKnown(ui);
         service.getEventBus().fireEvent(new UIInitEvent(ui, service));
 
         initializeUIWithRouter(context, ui);
@@ -1592,23 +1606,8 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
         String statsJson = DevBundleUtils.findBundleStatsJson(
                 config.getProjectFolder(), config.getBuildFolder());
         Objects.requireNonNull(statsJson,
-                """
-                        Frontend development bundle is expected to be in the project or on the classpath, but not found.
-                        Add 'com.vaadin:vaadin-dev' dependency to let Vaadin re-use the pre-compiled development bundle
-                        or 'com.vaadin:vaadin-dev-server' for minimal working configuration.
-
-                        Maven:
-                            <dependency>
-                                <groupId>com.vaadin</groupId>
-                                <artifactId>vaadin-dev</artifactId>
-                            </dependency>
-
-                        Gradle:
-                            dependencies {
-                                implementation('com.vaadin:vaadin-dev')
-                            }
-
-                        """);
+                "Frontend development bundle is expected to be in the project or on the classpath, but not found.\n"
+                        + DevModeHandlerManager.DEV_MODE_NOT_AVAILABLE_MESSAGE);
         return JacksonUtils.readTree(statsJson);
     }
 
