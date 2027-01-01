@@ -708,8 +708,7 @@ public class VaadinServlet extends HttpServlet {
         VaadinServletContext vaadinServletContext = new VaadinServletContext(
                 servletContext);
         // ensure the web application classloader is available via context
-        ApplicationClassLoaderAccess access = () -> servletContext
-                .getClassLoader();
+        ApplicationClassLoaderAccess access = servletContext::getClassLoader;
         vaadinServletContext.getAttribute(ApplicationClassLoaderAccess.class,
                 () -> access);
 

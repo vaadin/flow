@@ -181,7 +181,7 @@ public class JacksonUtilsTest {
 
         ArrayNode array = DoubleStream.of(values)
                 .mapToObj(obj -> mapper.valueToTree(obj))
-                .map(obj -> (DoubleNode) obj).collect(JacksonUtils.asArray());
+                .map(DoubleNode.class::cast).collect(JacksonUtils.asArray());
 
         DoubleStream numberStream = JacksonUtils.numberStream(array);
 

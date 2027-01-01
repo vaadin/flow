@@ -143,9 +143,7 @@ class ValueSignalTest extends SignalTestBase {
     void usageTracker_setNewValue_changeDetected() {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         assertFalse(usage.hasChanges());
 
@@ -166,9 +164,7 @@ class ValueSignalTest extends SignalTestBase {
     void usageTracker_updateSameValue_noChangeDetected() {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -187,9 +183,7 @@ class ValueSignalTest extends SignalTestBase {
     void update_sameValueEqualObjects_noChangeDetected() {
         ValueSignal<String> signal = new ValueSignal<>(new String("identical"));
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -209,9 +203,7 @@ class ValueSignalTest extends SignalTestBase {
     void update_nullToNull_noChangeDetected() {
         ValueSignal<@Nullable String> signal = new ValueSignal<>(null);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -230,9 +222,7 @@ class ValueSignalTest extends SignalTestBase {
     void update_differentValue_changeDetected() {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -252,9 +242,7 @@ class ValueSignalTest extends SignalTestBase {
     void update_nullToDifferent_changeDetected() {
         ValueSignal<@Nullable String> signal = new ValueSignal<>(null);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -274,9 +262,7 @@ class ValueSignalTest extends SignalTestBase {
     void update_differentToNull_changeDetected() {
         ValueSignal<@Nullable String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -296,9 +282,7 @@ class ValueSignalTest extends SignalTestBase {
     void usageTracker_setSameValue_noChangeDetected() {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -317,9 +301,7 @@ class ValueSignalTest extends SignalTestBase {
     void set_nullToNull_noChangeDetected() {
         ValueSignal<@Nullable String> signal = new ValueSignal<>(null);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -338,9 +320,7 @@ class ValueSignalTest extends SignalTestBase {
     void set_equalObjects_noChangeDetected() {
         ValueSignal<String> signal = new ValueSignal<>(new String("identical"));
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -359,9 +339,7 @@ class ValueSignalTest extends SignalTestBase {
     void usageTracker_listenToChangedUsage_initialFlagSet() {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.set("update");
 
@@ -379,9 +357,7 @@ class ValueSignalTest extends SignalTestBase {
     void usageTracker_keepListening_listenerKept() {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.set("update1");
 
@@ -404,9 +380,7 @@ class ValueSignalTest extends SignalTestBase {
     void usageTracker_stopAfterInitial_stopped() {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.set("update1");
 
@@ -426,9 +400,7 @@ class ValueSignalTest extends SignalTestBase {
     void usageTracker_stopAfterSubsequent_stopped() {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicInteger count = new AtomicInteger();
         usage.onNextChange(ignore -> {
@@ -447,9 +419,7 @@ class ValueSignalTest extends SignalTestBase {
     void usageTracker_anyModify_detectedAsAChange() {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.modify(value -> {
         });
@@ -460,9 +430,7 @@ class ValueSignalTest extends SignalTestBase {
     void usageTracker_peek_noUsageDetected() {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.peek();
-        });
+        Usage usage = UsageTracker.track(signal::peek);
 
         assertSame(UsageTracker.NO_USAGE, usage);
     }
@@ -557,10 +525,8 @@ class ValueSignalTest extends SignalTestBase {
         // Wait until other thread is inside the modify method
         modifyStarted.acquireUninterruptibly();
 
-        assertThrows(ConcurrentModificationException.class,
-                () -> signal.peek());
-        assertThrows(ConcurrentModificationException.class,
-                () -> signal.peek());
+        assertThrows(ConcurrentModificationException.class, signal::peek);
+        assertThrows(ConcurrentModificationException.class, signal::peek);
         assertThrows(ConcurrentModificationException.class,
                 () -> signal.set("update"));
         assertThrows(ConcurrentModificationException.class,
@@ -579,9 +545,7 @@ class ValueSignalTest extends SignalTestBase {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
         assertThrows(IllegalStateException.class, () -> {
-            Signal.runInTransaction(() -> {
-                signal.peek();
-            });
+            Signal.runInTransaction(signal::peek);
         });
     }
 
@@ -601,9 +565,7 @@ class ValueSignalTest extends SignalTestBase {
         ValueSignal<String> signal = new ValueSignal<>("initial");
 
         assertThrows(IllegalStateException.class, () -> {
-            Signal.runInTransaction(() -> {
-                signal.peek();
-            });
+            Signal.runInTransaction(signal::peek);
         });
     }
 
@@ -661,9 +623,7 @@ class ValueSignalTest extends SignalTestBase {
 
         ValueSignal<String> signal = new ValueSignal<>("apple", checker);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -694,9 +654,7 @@ class ValueSignalTest extends SignalTestBase {
 
         ValueSignal<String> signal = new ValueSignal<>("Hello", checker);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -722,9 +680,7 @@ class ValueSignalTest extends SignalTestBase {
 
         ValueSignal<String> signal = new ValueSignal<>("initial", checker);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -755,9 +711,7 @@ class ValueSignalTest extends SignalTestBase {
 
         ValueSignal<String> signal = new ValueSignal<>("Hello", checker);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         AtomicBoolean invoked = new AtomicBoolean(false);
         usage.onNextChange(initial -> {
@@ -815,7 +769,7 @@ class ValueSignalTest extends SignalTestBase {
         });
 
         Thread other = Thread.startVirtualThread(() -> {
-            assertThrows(IllegalStateException.class, () -> signal.peek());
+            assertThrows(IllegalStateException.class, signal::peek);
         });
         other.join();
     }
@@ -827,7 +781,7 @@ class ValueSignalTest extends SignalTestBase {
 
         signal.modify(value -> value[0] = "modified");
 
-        assertThrows(IllegalStateException.class, () -> signal.peek());
+        assertThrows(IllegalStateException.class, signal::peek);
     }
 
     private static void assertEventually(BooleanSupplier test) {

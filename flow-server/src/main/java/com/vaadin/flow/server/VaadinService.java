@@ -655,7 +655,7 @@ public abstract class VaadinService implements Serializable {
         handlers.add(new TranslationFileRequestHandler(
                 getInstantiator().getI18NProvider(), getClassLoader()));
         handlers.add(new WebComponentProvider());
-        handlers.add(new PwaHandler(() -> getPwaRegistry()));
+        handlers.add(new PwaHandler(this::getPwaRegistry));
         return handlers;
     }
 

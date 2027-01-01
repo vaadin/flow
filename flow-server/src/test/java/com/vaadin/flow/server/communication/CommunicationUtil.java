@@ -58,8 +58,8 @@ class CommunicationUtil {
         verify(outputStream, VerificationModeFactory.atLeastOnce())
                 .write(contentArg.capture());
 
-        return contentArg.getAllValues().stream()
-                .map(bytes -> new String(bytes)).collect(Collectors.joining());
+        return contentArg.getAllValues().stream().map(String::new)
+                .collect(Collectors.joining());
     }
 
     static String getStringWhenWriteString(PrintWriter printWriter) {

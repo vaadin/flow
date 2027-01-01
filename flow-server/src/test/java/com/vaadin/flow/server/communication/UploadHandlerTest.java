@@ -313,8 +313,7 @@ class UploadHandlerTest {
         mockRequest(res, testString);
 
         handler.handleRequest(session, request, response);
-        session.getPendingAccessQueue()
-                .forEach(futureAccess -> futureAccess.run());
+        session.getPendingAccessQueue().forEach(Runnable::run);
 
         assertArrayEquals(testBytes, output, "Output differed from expected");
     }

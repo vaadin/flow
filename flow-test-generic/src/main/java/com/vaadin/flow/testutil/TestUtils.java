@@ -104,8 +104,7 @@ public final class TestUtils {
                         + directory;
 
         try (Stream<Path> paths = Files.walk(directory.toPath())) {
-            return paths.filter(file -> Files.isRegularFile(file))
-                    .map(Path::toString)
+            return paths.filter(Files::isRegularFile).map(Path::toString)
                     .map(path -> path.replace(directory.getAbsolutePath(), ""))
                     .map(path -> path.startsWith(File.separator)
                             ? path.substring(1)

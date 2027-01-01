@@ -230,9 +230,7 @@ class AbstractDownloadHandlerTest {
                             .forEach(listener -> listener.onError(context, e));
                 }
             }
-        }.whenComplete(success -> {
-            successAtomic.set(success);
-        });
+        }.whenComplete(successAtomic::set);
 
         customHandler.handleDownloadRequest(downloadEvent);
 

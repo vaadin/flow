@@ -411,7 +411,7 @@ class ClipboardTest {
      */
     private static ReturnChannelRegistration returnChannel(UI ui) {
         List<ReturnChannelRegistration> channels = actionFn(ui).getCaptures()
-                .stream().filter(o -> o instanceof ReturnChannelRegistration)
+                .stream().filter(ReturnChannelRegistration.class::isInstance)
                 .map(o -> (ReturnChannelRegistration) o).toList();
         assertEquals(1, channels.size(),
                 "Expected exactly one captured return channel");

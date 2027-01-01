@@ -118,7 +118,7 @@ public class NativeTableRow extends HtmlContainer
      * @return A list of all header cells in this row.
      */
     public List<NativeTableHeaderCell> getHeaderCells() {
-        return getChildren().filter(c -> c instanceof NativeTableHeaderCell)
+        return getChildren().filter(NativeTableHeaderCell.class::isInstance)
                 .map(c -> (NativeTableHeaderCell) c)
                 .collect(Collectors.toList());
     }
@@ -129,7 +129,7 @@ public class NativeTableRow extends HtmlContainer
      * @return A list of all data cells in this row.
      */
     public List<NativeTableCell> getDataCells() {
-        return getChildren().filter(c -> c instanceof NativeTableCell)
+        return getChildren().filter(NativeTableCell.class::isInstance)
                 .map(c -> (NativeTableCell) c).collect(Collectors.toList());
     }
 
@@ -156,7 +156,7 @@ public class NativeTableRow extends HtmlContainer
      *         cells).
      */
     public Optional<NativeTableHeaderCell> getHeaderCell(int index) {
-        return getChildren().filter(c -> c instanceof NativeTableHeaderCell)
+        return getChildren().filter(NativeTableHeaderCell.class::isInstance)
                 .map(c -> (NativeTableHeaderCell) c).skip(index).findFirst();
     }
 
@@ -169,7 +169,7 @@ public class NativeTableRow extends HtmlContainer
      *         cells).
      */
     public Optional<NativeTableCell> getDataCell(int index) {
-        return getChildren().filter(c -> c instanceof NativeTableCell)
+        return getChildren().filter(NativeTableCell.class::isInstance)
                 .map(c -> (NativeTableCell) c).skip(index).findFirst();
     }
 

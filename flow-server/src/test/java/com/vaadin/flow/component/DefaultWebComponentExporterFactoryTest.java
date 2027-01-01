@@ -65,7 +65,7 @@ class DefaultWebComponentExporterFactoryTest {
                 InnerClass.class);
 
         RuntimeException ex = assertThrows(RuntimeException.class,
-                () -> factory.create());
+                factory::create);
         assertTrue(ex.getCause() instanceof IllegalArgumentException);
         assertTrue(ex.getMessage().contains(InnerClass.class.getName()));
         assertTrue(ex.getMessage().contains("inner"));
@@ -76,7 +76,7 @@ class DefaultWebComponentExporterFactoryTest {
         DefaultWebComponentExporterFactory<Component> factory = new DefaultWebComponentExporterFactory<>(
                 NoSpecifiedTagClass.class);
         IllegalArgumentException ex = assertThrows(
-                IllegalArgumentException.class, () -> factory.create());
+                IllegalArgumentException.class, factory::create);
         assertTrue(ex.getMessage()
                 .contains(NoSpecifiedTagClass.class.getCanonicalName()));
         assertTrue(

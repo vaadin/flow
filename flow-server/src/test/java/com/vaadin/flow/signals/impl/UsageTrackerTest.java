@@ -48,9 +48,7 @@ class UsageTrackerTest extends SignalTestBase {
     void hasChanges_runInTransaction_readsFromTransaction() {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         Signal.runInTransaction(() -> {
             signal.set("changed");
@@ -75,9 +73,7 @@ class UsageTrackerTest extends SignalTestBase {
     void track_readValueInCallback_tracked() {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.set("update");
         assertTrue(usage.hasChanges());
@@ -87,9 +83,7 @@ class UsageTrackerTest extends SignalTestBase {
     void track_peekInCallback_notTracked() {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.peek();
-        });
+        Usage usage = UsageTracker.track(signal::peek);
 
         signal.set("update");
         assertFalse(usage.hasChanges());
@@ -99,9 +93,7 @@ class UsageTrackerTest extends SignalTestBase {
     void track_peekConfirmedInCallback_notTracked() {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.peekConfirmed();
-        });
+        Usage usage = UsageTracker.track(signal::peekConfirmed);
 
         signal.set("update");
         assertFalse(usage.hasChanges());
@@ -315,14 +307,14 @@ class UsageTrackerTest extends SignalTestBase {
     @Test
     void get_insideUntracked_succeeds() {
         ValueSignal<String> signal = new ValueSignal<>("value");
-        assertEquals("value", Signal.untracked(() -> signal.get()));
+        assertEquals("value", Signal.untracked(signal::get));
     }
 
     @Test
     void get_insideUntrackedInsideTrack_succeeds() {
         ValueSignal<String> signal = new ValueSignal<>("value");
         UsageTracker.track(() -> {
-            assertEquals("value", Signal.untracked(() -> signal.get()));
+            assertEquals("value", Signal.untracked(signal::get));
         });
     }
 
@@ -336,12 +328,12 @@ class UsageTrackerTest extends SignalTestBase {
     void peek_onLambdaSignal_outsideTrackingContext_succeeds() {
         ValueSignal<String> signal = new ValueSignal<>("hello");
 
-        Signal<String> mapped = signal.map(v -> v.toUpperCase());
-        assertDoesNotThrow(() -> mapped.peek());
+        Signal<String> mapped = signal.map(String::toUpperCase);
+        assertDoesNotThrow(mapped::peek);
         assertEquals("HELLO", mapped.peek());
 
         Signal<String> readonly = signal.map(v -> v);
-        assertDoesNotThrow(() -> readonly.peek());
+        assertDoesNotThrow(readonly::peek);
         assertEquals("hello", readonly.peek());
     }
 

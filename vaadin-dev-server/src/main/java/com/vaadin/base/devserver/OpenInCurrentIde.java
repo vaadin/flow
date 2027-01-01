@@ -280,7 +280,7 @@ public final class OpenInCurrentIde {
                         "bin");
                 Optional<File> bin = Stream.of("idea", "idea.sh", "idea.bat")
                         .map(binName -> new File(binFolder, binName))
-                        .filter(binaryFile -> binaryFile.exists()).findFirst();
+                        .filter(File::exists).findFirst();
                 if (bin.isPresent()) {
                     return bin.get().getAbsolutePath();
                 }

@@ -325,7 +325,7 @@ class MenuRegistryTest {
                 .thenReturn(clientFiles.toURI().toURL());
         try (MockedStatic<MenuRegistry> menuRegistry = mockStatic(
                 MenuRegistry.class, CALLS_REAL_METHODS)) {
-            menuRegistry.when(() -> MenuRegistry.getClassLoader())
+            menuRegistry.when(MenuRegistry::getClassLoader)
                     .thenReturn(mockClassLoader);
 
             Map<String, AvailableViewInfo> menuItems = MenuRegistry

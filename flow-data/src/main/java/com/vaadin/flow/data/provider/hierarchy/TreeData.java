@@ -333,7 +333,7 @@ public class TreeData<T> implements HierarchicalData<T> {
             throw new IllegalArgumentException(
                     "Item '" + item + "' not in the hierarchy");
         }
-        new ArrayList<>(getChildren(item)).forEach(child -> removeItem(child));
+        new ArrayList<>(getChildren(item)).forEach(this::removeItem);
         itemToWrapperMap.get(itemToWrapperMap.get(item).getParent())
                 .removeChild(item);
         if (item != null) {

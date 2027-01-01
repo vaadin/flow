@@ -254,7 +254,7 @@ public class SpringLookupInitializer extends LookupInitializer {
     private <T> T instantiate(WebApplicationContext context,
             Class<T> serviceClass, Class<?> impl) {
         Collection<T> beans = context.getBeansOfType(serviceClass).values();
-        if (beans.stream().anyMatch(bean -> impl.isInstance(bean))) {
+        if (beans.stream().anyMatch(impl::isInstance)) {
             // implementation classes found in classpath are ignored if there
             // are beans which are subclasses of these impl classes
             return null;

@@ -100,7 +100,7 @@ public interface Signal<T extends @Nullable Object> extends Serializable {
          * Subclasses are encouraged to use an approach with less overhead than
          * what this very generic implementation can do.
          */
-        return untracked(() -> get());
+        return untracked(this::get);
     }
 
     /**

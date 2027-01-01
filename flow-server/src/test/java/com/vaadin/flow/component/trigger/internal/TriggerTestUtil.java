@@ -107,7 +107,7 @@ public final class TriggerTestUtil {
     static ReturnChannelRegistration singleReturnChannel(UI ui) {
         JsFunction action = actionOf(singleInstallFn(ui));
         List<ReturnChannelRegistration> channels = action.getCaptures().stream()
-                .filter(o -> o instanceof ReturnChannelRegistration)
+                .filter(ReturnChannelRegistration.class::isInstance)
                 .map(o -> (ReturnChannelRegistration) o).toList();
         assertEquals(1, channels.size(),
                 "Expected exactly one captured return channel");

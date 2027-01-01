@@ -70,7 +70,7 @@ class PolymerCompositeTest {
     @Test
     void getContent_compositeIsKeyNotifier() {
         KeyNotifierComposite composite = new KeyNotifierComposite();
-        assertThrows(IllegalStateException.class, () -> composite.getContent());
+        assertThrows(IllegalStateException.class, composite::getContent);
     }
 
     /*

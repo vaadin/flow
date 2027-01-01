@@ -398,8 +398,8 @@ public class VaadinServletContextInitializer
                             .validateLayoutAnnotations(layoutClasses);
 
                     // Collect all layouts to use with Hilla as a main layout
-                    layoutClasses.stream().filter(
-                            clazz -> RouterLayout.class.isAssignableFrom(clazz))
+                    layoutClasses.stream()
+                            .filter(RouterLayout.class::isAssignableFrom)
                             .forEach(clazz -> registry.setLayout(
                                     (Class<? extends RouterLayout>) clazz));
 
