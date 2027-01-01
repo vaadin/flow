@@ -16,6 +16,8 @@
 package com.vaadin.flow.component;
 
 import com.vaadin.flow.component.internal.AbstractAttachDetachEvent;
+import com.vaadin.flow.internal.NodeOwner;
+import com.vaadin.flow.internal.StateTree;
 
 /**
  * Event fired before a {@link Component} is detached from the UI.
@@ -35,6 +37,32 @@ public class DetachEvent extends AbstractAttachDetachEvent {
      */
     public DetachEvent(Component source) {
         super(source);
+    }
+
+    /**
+     * Gets the UI the component is being detached from.
+     * <p>
+     * The UI is also returned when another detach listener has already removed
+     * the component from its parent. In that case {@link Component#getUI()}
+     * returns an empty optional.
+     *
+     * @return the UI the component is being detached from
+     * @throws IllegalStateException
+     *             if the component does not belong to any UI
+     */
+    @Override
+    public UI getUI() {
+        return getSource().getUI().orElseGet(() -> {
+            // The component may already have been removed from its parent by
+            // another detach listener while the original subtree detach event
+            // is still being dispatched. The state node still belongs to the
+            // same state tree, so use that to resolve the UI.
+            NodeOwner owner = getSource().getElement().getNode().getOwner();
+            if (owner instanceof StateTree tree) {
+                return tree.getUI();
+            }
+            return super.getUI();
+        });
     }
 
 }
