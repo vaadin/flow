@@ -67,6 +67,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsConnectorModule;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
@@ -933,6 +934,49 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
+    @JsConnectorModule("./connector.js")
+    interface ConnectorSnippetsJs extends JsSnippets {
+        @JsExpression("return 1;")
+        JsFunction one();
+    }
+
+    @JsDefinition
+    @JsConnectorModule(" ")
+    interface ConnectorWithoutModuleJs extends JsInvokers {
+        void doSomething();
+    }
+
+    @JsDefinition
+    @JsConnectorModule(value = "./connector.js", name = "")
+    interface ConnectorWithoutNameJs extends JsInvokers {
+        void doSomething();
+    }
+
+    static Stream<Arguments> connectorModulesThatCanNotWork() {
+        return Stream.of(
+                Arguments.of(ConnectorSnippetsJs.class,
+                        "only to an interface that extends JsInvokers"),
+                Arguments.of(ConnectorWithoutModuleJs.class,
+                        "without a module"),
+                Arguments.of(ConnectorWithoutNameJs.class,
+                        "with an empty name"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("connectorModulesThatCanNotWork")
+    void checkDefinition_connectorModuleThatCanNotWork_throws(Class<?> type,
+            String reason) {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> JsDefinitionProxy.checkDefinition(type));
+
+        assertTrue(exception.getMessage().contains(type.getName()),
+                exception.getMessage());
+        assertTrue(exception.getMessage().contains(reason),
+                exception.getMessage());
+    }
+
+    @JsDefinition
     @JsStringFallback
     interface BundledFallbacksJs extends JsInvokers {
         @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
@@ -1385,6 +1429,44 @@ class JsDefinitionProxyTest {
     }
 
     @JsDefinition
+    @JsConnectorModule("./connector.js")
+    public interface StatusConnectorJs extends JsInvokers {
+        void setStatus(String status);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = JsDefinitionProxy.Role.class, mode = EnumSource.Mode.EXCLUDE, names = {
+            "CONNECTOR", "TEST" })
+    void create_connectorOutsideTheConnectorRole_throws(
+            JsDefinitionProxy.Role role) {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> JsDefinitionProxy
+                        .create(StatusConnectorJs.class, role, call -> null));
+
+        assertTrue(
+                exception.getMessage().contains(
+                        "Use it through Element.initializeConnector(Class)"),
+                exception.getMessage());
+    }
+
+    @Test
+    void create_connector_checksTheInitializerIsBundled() {
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            JsDefinitionProxy.create(StatusConnectorJs.class,
+                    JsDefinitionProxy.Role.CONNECTOR, call -> null);
+
+            assertEquals(
+                    Set.of(JsCall.functionId("return this.setStatus($0);", 1,
+                            false),
+                            JsConnectors.getInitializerFunctionId(
+                                    StatusConnectorJs.class.getAnnotation(
+                                            JsConnectorModule.class))),
+                    captureCheckedIds(bundleUtils, StatusConnectorJs.class));
+        }
+    }
+
+    @JsDefinition
     @JsStringFallback
     public interface FocusFallbacks extends JsInvokers {
         @JsExpression("this.focus()")
@@ -1474,6 +1556,8 @@ class JsDefinitionProxyTest {
                         ContentSecurityPolicyMode.OFF, false, false),
                 Arguments.of(ImportingSnippetsJs.class, "refresh",
                         ContentSecurityPolicyMode.OFF, false, false),
+                Arguments.of(InheritingImportSnippetsJs.class, "refresh",
+                        ContentSecurityPolicyMode.OFF, false, false),
                 Arguments.of(ContextJs.class, "log",
                         ContentSecurityPolicyMode.OFF, false, false),
                 // Calls what only the bundle imports
@@ -1486,6 +1570,9 @@ class JsDefinitionProxyTest {
                 Arguments.of(BuildConstantJs.class, "show",
                         ContentSecurityPolicyMode.OFF, false, false),
                 Arguments.of(ExtendingBuildConstantJs.class, "focus",
+                        ContentSecurityPolicyMode.OFF, false, false),
+                // Only the bundle creates the connector the call runs on
+                Arguments.of(StatusConnectorJs.class, "setStatus",
                         ContentSecurityPolicyMode.OFF, false, false));
     }
 
@@ -1567,6 +1654,30 @@ class JsDefinitionProxyTest {
             bundleUtils.verify(
                     () -> BundleUtils.requireJsFunctionsBundled(any(), any()),
                     never());
+        } finally {
+            CurrentInstance.clearAll();
+        }
+    }
+
+    @Test
+    void create_connectorWithoutPolicy_reportsWhatTheBundleLacks() {
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(configuration.isProductionMode()).thenReturn(true);
+        when(configuration.getContentSecurityPolicyMode())
+                .thenReturn(ContentSecurityPolicyMode.OFF);
+        VaadinService service = mock(VaadinService.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            VaadinService.setCurrent(service);
+            JsDefinitionProxy.create(StatusConnectorJs.class,
+                    JsDefinitionProxy.Role.CONNECTOR, call -> null);
+
+            // Only the bundle creates the connector, so a missing function is
+            // reported even though the calls could otherwise run as strings
+            bundleUtils.verify(() -> BundleUtils.checkJsFunctionsBundled(
+                    eq(StatusConnectorJs.class), any()));
         } finally {
             CurrentInstance.clearAll();
         }

@@ -82,14 +82,15 @@ import com.vaadin.flow.dom.JsFunction;
  * {@link JsFunction#of(String, Object...)} sends one. This applies to an
  * interface that extends {@link JsInvokers} or {@link JsSnippets}. None of the
  * interfaces that declare its methods, inherited ones included, may have a
- * {@link JsDefinitionImport}, and none of its methods may set
- * {@link JsExpression#requiresBundle()}. Otherwise every call of the interface
- * needs the bundle, and so does every call of an interface that extends
- * {@link JsModuleInvokers}. In development mode with the mode
- * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, the bundle
- * check at startup does not rebuild the development bundle for JavaScript that
- * can be sent as a string. With another mode, it rebuilds the bundle for it.
- * The bundle check reads the mode from
+ * {@link JsDefinitionImport}, none of its methods may set
+ * {@link JsExpression#requiresBundle()}, and it may not be annotated with
+ * {@link JsConnectorModule}, whose connector only the bundle creates. Otherwise
+ * every call of the interface needs the bundle, and so does every call of an
+ * interface that extends {@link JsModuleInvokers}. In development mode with the
+ * mode {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF OFF}, the
+ * bundle check at startup does not rebuild the development bundle for
+ * JavaScript that can be sent as a string. With another mode, it rebuilds the
+ * bundle for it. The bundle check reads the mode from
  * {@link com.vaadin.flow.server.InitParameters#CONTENT_SECURITY_POLICY_OVERRIDE},
  * also from a servlet init parameter. The production build uses the mode of its
  * {@code contentSecurityPolicy} setting in the same way: with
@@ -145,7 +146,10 @@ import com.vaadin.flow.dom.JsFunction;
  * obtained from {@link Page#executeJs(Class)} runs on nothing in particular.
  * With {@link Element#executeJs(Class, com.vaadin.flow.dom.JsFunction)} or
  * {@link Page#executeJs(Class, com.vaadin.flow.dom.JsFunction)},
- * <code>this</code> is the object that the given function resolves.
+ * <code>this</code> is the object that the given function resolves. An
+ * interface annotated with {@link JsConnectorModule} is obtained from
+ * {@link Element#initializeConnector(Class)} instead, and <code>this</code> is
+ * the connector that it creates on the element.
  * <p>
  * A method of a {@link JsInvokers} interface that is not annotated with
  * {@link JsExpression} calls the method of the same name on <code>this</code>,
@@ -225,6 +229,7 @@ import com.vaadin.flow.dom.JsFunction;
  * @see JsSnippets
  * @see JsExpression
  * @see JsDefinitionImport
+ * @see JsConnectorModule
  * @see Element#executeJs(Class)
  * @see Page#executeJs(Class)
  * @see Page#executeModuleJs(Class)

@@ -309,6 +309,17 @@ wire shape:
   does. A chunk registers them in `window.Vaadin.Flow.jsDefinitionModules`
   when it loads, and a function takes them from there. A call whose module
   no loaded chunk registered fails through its error channel.
+- **Connectors** — `Element.initializeConnector(Class)` with a `JsInvokers`
+  interface annotated with `@JsConnectorModule`. The module is registered
+  like a `@JsDefinitionImport` module of the interface. The build also
+  generates one snippet per connector module into
+  `window.Vaadin.Flow.jsSnippets`, as `JsConnectors` describes it. The
+  snippet imports the default export and constructs it with the element.
+  It stores the instance in the property named by its one capture. The server adds that
+  snippet with `addJsInitializer` and sends the calls with the context
+  `JsFunctions.elementProperty(name)`, as described below. The snippet is
+  sent as `{"@v-fn": {"id": …, "captures": [name]}}`, like a declared
+  snippet, though no `JsSnippets` method declares it.
 
 ### Server side
 
@@ -397,7 +408,9 @@ parameters. The constant is one of two things:
 A call of declared JavaScript can also arrive as **a string**. With the
 Content Security Policy mode `OFF`, in production mode and with a development
 bundle, `UidlWriter` sends the declared JavaScript of a call whose function the
-bundle lacks, when `JsDefinitionProxy.isSentAsExpression` allows it. The string
+bundle lacks, when `JsDefinitionProxy.isSentAsExpression` allows it. A
+connector call never arrives as a string, since only the bundle creates the
+connector. The string
 wraps the JavaScript the way the build generates the function, so the
 parameters are the same as for the object form. For a call with a context
 function, the script in the string calls the context function with the

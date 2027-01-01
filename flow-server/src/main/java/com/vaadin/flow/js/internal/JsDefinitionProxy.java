@@ -68,6 +68,7 @@ import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ReflectionCache;
 import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsConnectorModule;
 import com.vaadin.flow.js.JsDefinition;
 import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
@@ -155,6 +156,15 @@ public final class JsDefinitionProxy {
          * same name on that object.
          */
         PAGE_WITH_CONTEXT,
+        /**
+         * Calls run on the connector that
+         * {@link Element#initializeConnector(Class)} stores on the element,
+         * which owns every call. The checks of {@link #ELEMENT} apply, and the
+         * definition must be annotated with {@link JsConnectorModule}. No other
+         * role, except {@link #TEST}, accepts a definition with that
+         * annotation, so its calls never run on anything but its connector.
+         */
+        CONNECTOR,
         /**
          * Calls are not run in the browser but recorded by a test, for example
          * to name the method of a definition that a test asks about. The
@@ -279,10 +289,22 @@ public final class JsDefinitionProxy {
             throw new IllegalArgumentException(definitionType.getName()
                     + " does not extend " + marker.getSimpleName());
         }
+        if (role != Role.CONNECTOR && role != Role.TEST
+                && JsConnectors.findConnectorModule(definitionType) != null) {
+            throw new IllegalArgumentException(definitionType.getName()
+                    + " is annotated with @JsConnectorModule, so its calls"
+                    + " run on the connector it declares. Use it through"
+                    + " Element.initializeConnector(Class), or remove the"
+                    + " annotation");
+        }
         switch (role) {
         case ELEMENT -> checkElementCalls(definitionType);
         case PAGE -> checkPageCalls(definitionType, kind, true);
         case PAGE_WITH_CONTEXT -> checkPageCalls(definitionType, kind, false);
+        case CONNECTOR -> {
+            JsConnectors.requireConnectorModule(definitionType);
+            checkElementCalls(definitionType);
+        }
         case TEST -> {
             // A test may ask about a definition used in either role
         }
@@ -358,7 +380,9 @@ public final class JsDefinitionProxy {
      *             <code>this</code>, or extends {@link JsModuleInvokers} and is
      *             annotated with {@link JsStringFallback}, or is annotated with
      *             {@link JsStringFallback} and has a method that sets
-     *             {@link JsExpression#requiresBundle()}
+     *             {@link JsExpression#requiresBundle()}, or is annotated with a
+     *             {@link JsConnectorModule} that does not extend
+     *             {@link JsInvokers} or that names no module or property
      */
     public static Kind checkDefinition(Class<?> definitionType) {
         if (!definitionType.isInterface()) {
@@ -415,10 +439,16 @@ public final class JsDefinitionProxy {
                     + " JsInvokers");
         }
         checkMethods(definitionType, snippets, module);
+        Kind kind;
         if (snippets) {
-            return Kind.SNIPPETS;
+            kind = Kind.SNIPPETS;
+        } else if (module) {
+            kind = Kind.MODULE_CALLS;
+        } else {
+            kind = Kind.CALLS;
         }
-        return module ? Kind.MODULE_CALLS : Kind.CALLS;
+        JsConnectors.checkConnectorModule(definitionType, kind);
+        return kind;
     }
 
     /**
@@ -435,8 +465,10 @@ public final class JsDefinitionProxy {
      * without the bundle: it extends {@link JsInvokers} or {@link JsSnippets},
      * and no method that declares JavaScript gets imports, which only the build
      * resolves, or an execution context, which only a generated function gets,
-     * or sets {@link JsExpression#requiresBundle()}. Otherwise the call is sent
-     * as usual, and a missing function fails in the browser.
+     * or sets {@link JsExpression#requiresBundle()}, and the definition is not
+     * annotated with {@link JsConnectorModule}, whose connector only the bundle
+     * creates. Otherwise the call is sent as usual, and a missing function
+     * fails in the browser.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
      *
@@ -515,7 +547,9 @@ public final class JsDefinitionProxy {
      * imports, which only the build resolves, or an execution context, which
      * only a generated function gets, or sets
      * {@link JsExpression#requiresBundle()}. A definition that extends
-     * {@link JsModuleInvokers} runs with a module that only the build imports.
+     * {@link JsModuleInvokers} runs with a module that only the build imports,
+     * and the connector of a definition annotated with
+     * {@link JsConnectorModule} is only created by the bundle.
      * <p>
      * This does not look at the JavaScript itself. The build also requires the
      * bundle for JavaScript with a dynamic import of a path that only the build
@@ -716,7 +750,8 @@ public final class JsDefinitionProxy {
      */
     public static boolean collectRunsWithoutBundle(Class<?> definitionType,
             Kind kind) {
-        if (kind == Kind.MODULE_CALLS) {
+        if (kind == Kind.MODULE_CALLS
+                || JsConnectors.findConnectorModule(definitionType) != null) {
             return false;
         }
         for (Method method : ReflectTools
@@ -737,11 +772,18 @@ public final class JsDefinitionProxy {
 
     // The identifiers a call through the definition sends, which for a method
     // that stands in for a string call differ from those of its JavaScript
+    // and the initializer of its connector
     private static List<String> collectFunctionIds(Class<?> definitionType) {
-        return Stream.of(definitionType.getMethods())
+        Stream<String> methods = Stream.of(definitionType.getMethods())
                 .filter(method -> JsCall.declaredExpression(method) != null)
                 .map(method -> JsStringFallbacks.functionId(definitionType,
-                        method))
+                        method));
+        JsConnectorModule connectorModule = JsConnectors
+                .findConnectorModule(definitionType);
+        return (connectorModule == null ? methods
+                : Stream.concat(methods,
+                        Stream.of(JsConnectors
+                                .getInitializerFunctionId(connectorModule))))
                 .toList();
     }
 
