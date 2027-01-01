@@ -18,7 +18,9 @@ package com.vaadin.flow.spring.instantiator;
 import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRegistration;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -238,6 +240,16 @@ public class SpringInstantiatorTest {
     public static VaadinService getService(ApplicationContext context,
             Properties configProperties, boolean rootMapping)
             throws ServletException {
+        return getService(context, configProperties, rootMapping, null);
+    }
+
+    /**
+     * Creates an initialized servlet whose registration has the given mappings,
+     * or no registration if {@code mappings} is {@code null}.
+     */
+    public static VaadinService getService(ApplicationContext context,
+            Properties configProperties, boolean rootMapping,
+            Collection<String> mappings) throws ServletException {
         SpringServlet servlet = new SpringServlet(context, rootMapping) {
             @Override
             protected DeploymentConfiguration createDeploymentConfiguration(
@@ -279,6 +291,13 @@ public class SpringInstantiatorTest {
 
         when(servletContext.getAttribute(Lookup.class.getName()))
                 .thenReturn(lookup);
+
+        if (mappings != null) {
+            ServletRegistration registration = mock(ServletRegistration.class);
+            when(registration.getMappings()).thenReturn(mappings);
+            when(servletContext.getServletRegistration(servletName))
+                    .thenReturn(registration);
+        }
 
         when(config.getServletContext()).thenReturn(servletContext);
         when(config.getServletName()).thenReturn(servletName);

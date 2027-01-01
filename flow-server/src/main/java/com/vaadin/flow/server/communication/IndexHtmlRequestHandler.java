@@ -172,7 +172,7 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             // that the policy it reports on is the one that will be enforced
             String nonce = createContentSecurityPolicyNonce();
             ContentSecurityPolicy policy = StrictContentSecurityPolicy
-                    .create(nonce);
+                    .create(nonce, !isContentSecurityPolicyEnforced(config));
             if (config.isUsageStatisticsEnabled()) {
                 // The browser sends the development mode usage statistics
                 // to tools.vaadin.com
@@ -285,10 +285,9 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             // source it does not allow yet never breaks development. A
             // report-only policy blocks nothing, so it is sent in development
             // mode too, where the developer sees its reports.
-            boolean enforced = config.isProductionMode() && config
-                    .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT;
             applyContentSecurityPolicy(indexHtmlResponse,
-                    config.getContentSecurityPolicyMode(), enforced);
+                    config.getContentSecurityPolicyMode(),
+                    isContentSecurityPolicyEnforced(config));
         } else if (indexHtmlResponse.getContentSecurityPolicyNonce() != null) {
             // A policy with the nonce is sent by its provider, whatever the
             // mode, so the scripts need the nonce to run
@@ -303,6 +302,12 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             return false;
         }
         return true;
+    }
+
+    private static boolean isContentSecurityPolicyEnforced(
+            DeploymentConfiguration config) {
+        return config.isProductionMode() && config
+                .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.STRICT;
     }
 
     private String createContentSecurityPolicyNonce() {
@@ -324,20 +329,18 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                 // refuses the page, which would otherwise surface only there
                 String keptIn = (mode == ContentSecurityPolicyMode.STRICT)
                         ? "in development mode"
-                        : ("with the '" + InitParameters.CONTENT_SECURITY_POLICY
-                                + "=" + mode.name().toLowerCase(Locale.ROOT)
-                                + "' setting");
+                        : ("in the Content Security Policy mode '"
+                                + mode.name().toLowerCase(Locale.ROOT) + "'");
                 getLogger().warn(
                         "The response already has a {} header. Vaadin keeps it "
-                                + "{}, but the '{}=strict' setting in "
-                                + "production mode "
+                                + "{}, but the Content Security Policy mode "
+                                + "'strict' in production mode "
                                 + "refuses to serve the page because of it. "
                                 + "Remove the code that sets the header, and "
                                 + "adjust the policy through "
                                 + "IndexHtmlResponse.getContentSecurityPolicy() "
                                 + "in an IndexHtmlRequestListener instead.",
-                        CONTENT_SECURITY_POLICY_HEADER, keptIn,
-                        InitParameters.CONTENT_SECURITY_POLICY);
+                        CONTENT_SECURITY_POLICY_HEADER, keptIn);
             }
             if (response.containsHeader(
                     CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER)) {
@@ -349,14 +352,14 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
                     getLogger().warn(
                             "The response already has a {} header, so Vaadin does "
                                     + "not send its report-only policy for the "
-                                    + "'{}={}' setting. Remove the code that sets the "
+                                    + "Content Security Policy mode '{}'. "
+                                    + "Remove the code that sets the "
                                     + "header to test the policy Vaadin enforces "
                                     + "in the strict mode in production, and "
                                     + "adjust it through "
                                     + "IndexHtmlResponse.getContentSecurityPolicy() "
                                     + "in an IndexHtmlRequestListener instead.",
                             CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER,
-                            InitParameters.CONTENT_SECURITY_POLICY,
                             mode.name().toLowerCase(Locale.ROOT));
                 }
                 return;
@@ -365,14 +368,14 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
             // Sending the page without Vaadin's policy would silently drop
             // the protection the strict mode promises
             throw new IllegalStateException(String.format(
-                    "The response already has a %s header, but the '%s=strict' "
-                            + "setting requires Vaadin to send its own policy. "
+                    "The response already has a %s header, but the Content "
+                            + "Security Policy mode 'strict' requires Vaadin "
+                            + "to send its own policy. "
                             + "Remove the code that sets the header, and adjust "
                             + "the policy through "
                             + "IndexHtmlResponse.getContentSecurityPolicy() "
                             + "in an IndexHtmlRequestListener instead.",
-                    CONTENT_SECURITY_POLICY_HEADER,
-                    InitParameters.CONTENT_SECURITY_POLICY));
+                    CONTENT_SECURITY_POLICY_HEADER));
         }
         addNonceToScripts(indexHtmlResponse);
         // The caller checks that there is one
@@ -809,8 +812,10 @@ public class IndexHtmlRequestHandler extends JavaScriptBootstrapHandler {
         String json = initialJson.toString().replace("<", "\\x3C");
         Element elm = new Element(SCRIPT);
         elm.attr(SCRIPT_INITIAL, "");
-        elm.appendChild(new DataNode("window.Vaadin = window.Vaadin || {};" + //
-                "window.Vaadin.TypeScript= " + json + ";"));
+        elm.appendChild(new DataNode("window.Vaadin = window.Vaadin || {};"
+                + "window.Vaadin.Flow = window.Vaadin.Flow || {};"
+                + BootstrapHandler.READY_JS + "window.Vaadin.TypeScript= "
+                + json + ";"));
         indexDocument.head().insertChildren(0, elm);
     }
 

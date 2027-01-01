@@ -175,7 +175,6 @@ public abstract class ClassesSerializableTest extends ClassFinder {
                 "com\\.vaadin\\.flow\\.server\\.startup\\.VaadinServletContextStartupInitializer",
                 "com\\.vaadin\\.flow\\.server\\.startup\\.VaadinContextStartupInitializer",
                 "com\\.vaadin\\.flow\\.server\\.startup\\.ServletDeployer",
-                "com\\.vaadin\\.flow\\.server\\.startup\\.ServletDeployer\\$StubServletConfig",
                 "com\\.vaadin\\.flow\\.server\\.startup\\.ServletContextListeners",
                 "com\\.vaadin\\.flow\\.server\\.startup\\.DeferredServletContextInitializers(\\$.*)?",
                 "com\\.vaadin\\.flow\\.server\\.startup\\.DevModeInitializer(\\$.*)?",
@@ -284,6 +283,7 @@ public abstract class ClassesSerializableTest extends ClassFinder {
                 // Static Utilities
                 "com\\.vaadin\\.flow\\.component\\.wakelock\\.WakeLock",
                 "com\\.vaadin\\.flow\\.js\\.internal\\.JsDefinitionProxy",
+                "com\\.vaadin\\.flow\\.js\\.internal\\.JsFunctions",
 
                 // Flow client classes
                 "com\\.vaadin\\.client\\..*",

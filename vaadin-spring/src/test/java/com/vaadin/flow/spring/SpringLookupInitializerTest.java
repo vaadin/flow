@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Stack;
 import java.util.Vector;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -40,12 +41,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.support.GenericWebApplicationContext;
 
 import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.function.VaadinApplicationInitializationBootstrap;
 import com.vaadin.flow.server.VaadinServletContext;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
@@ -141,10 +144,10 @@ class SpringLookupInitializerTest {
 
     @Test
     void createLookup_severalBeansAndDefaultServiceImpl_lookupThrows() {
-        Map<String, TestSpi> map = new HashMap<>();
-        map.put("foo", new TestSpi());
-        map.put("bar", new TestSpi());
-        when(webAppContext.getBeansOfType(TestSpi.class)).thenReturn(map);
+        useApplicationContext(appContext -> {
+            appContext.registerBean("foo", TestSpi.class);
+            appContext.registerBean("bar", TestSpi.class);
+        });
         Lookup lookup = initializer.createLookup(context,
                 Collections.singletonMap(TestSpi.class,
                         Collections.singletonList(ServiceImpl.class)));
@@ -152,6 +155,63 @@ class SpringLookupInitializerTest {
         assertThrows(IllegalStateException.class, () -> {
             lookup.lookup(TestSpi.class);
         });
+    }
+
+    @Test
+    void createLookup_beanAndFallbackBean_lookupReturnsNonFallbackBean() {
+        TestSpi bean = new TestSpi();
+        useApplicationContext(appContext -> {
+            appContext.registerBean("fallback", TestSpi.class,
+                    definition -> definition.setFallback(true));
+            appContext.registerBean("bean", TestSpi.class, () -> bean);
+        });
+        Lookup lookup = initializer.createLookup(context,
+                Collections.singletonMap(TestSpi.class,
+                        Collections.singletonList(ServiceImpl.class)));
+
+        assertSame(bean, lookup.lookup(TestSpi.class));
+    }
+
+    @Test
+    void createLookup_beanAndFallbackBeanAndServiceImpl_lookupThrows() {
+        useApplicationContext(appContext -> {
+            appContext.registerBean("fallback", LinkedList.class,
+                    definition -> definition.setFallback(true));
+            appContext.registerBean("bean", LinkedList.class);
+        });
+        Lookup lookup = initializer.createLookup(context,
+                Collections.singletonMap(List.class,
+                        Collections.singletonList(ArrayList.class)));
+
+        assertThrows(IllegalStateException.class,
+                () -> lookup.lookup(List.class));
+    }
+
+    @Test
+    void createLookup_ambiguousBeansAndBeanInParentContext_lookupThrows() {
+        GenericWebApplicationContext parent = new GenericWebApplicationContext();
+        parent.registerBean("parentBean", TestSpi.class);
+        parent.refresh();
+        useApplicationContext(appContext -> {
+            appContext.setParent(parent);
+            appContext.registerBean("foo", TestSpi.class);
+            appContext.registerBean("bar", TestSpi.class);
+        });
+        Lookup lookup = initializer.createLookup(context,
+                Collections.emptyMap());
+
+        assertThrows(IllegalStateException.class,
+                () -> lookup.lookup(TestSpi.class));
+    }
+
+    private void useApplicationContext(
+            Consumer<GenericWebApplicationContext> beans) {
+        GenericWebApplicationContext appContext = new GenericWebApplicationContext();
+        beans.accept(appContext);
+        appContext.refresh();
+        when(servletContext.getAttribute(
+                WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE))
+                .thenReturn(appContext);
     }
 
     @Test

@@ -98,6 +98,8 @@ abstract class AbstractUpdateImports implements Runnable {
             .compile("import \\$cssFromFile_(\\d+) from '(.+?)'");
     private static final Pattern INJECT_CSS_PATTERN = Pattern
             .compile("^\\s*injectGlobalCss\\(([^,]+),.*$");
+    private static final String INLINE_QUERY = "?inline";
+
     private static final String INJECT_WC_CSS = "injectGlobalWebcomponentCss(%s);";
 
     private static final String THEMABLE_MIXIN_IMPORT = "import { css, unsafeCSS, registerStyles } from '@vaadin/vaadin-themable-mixin';";
@@ -814,7 +816,7 @@ abstract class AbstractUpdateImports implements Runnable {
     }
 
     private Set<ChunkInfo> merge(Set<ChunkInfo> set1, Set<ChunkInfo> set2) {
-        Set<ChunkInfo> set = new HashSet<>(set1);
+        Set<ChunkInfo> set = new LinkedHashSet<>(set1);
         set.addAll(set2);
         return set;
     }
@@ -1038,7 +1040,7 @@ abstract class AbstractUpdateImports implements Runnable {
         boolean found = importedFileExists(cssFile);
         String cssImport = toValidBrowserImport(cssFile);
         // Without this, Vite adds the CSS also to the document
-        cssImport += "?inline";
+        cssImport += INLINE_QUERY;
 
         Map<String, String> optionalsMap = new LinkedHashMap<>();
         if (cssData.getInclude() != null) {
@@ -1115,11 +1117,17 @@ abstract class AbstractUpdateImports implements Runnable {
             ImportExtractor extractor = new ImportExtractor(content);
             resolvedImportPathsCache.put(filePath,
                     extractor.getImportedPaths().stream().map(importedPath -> {
+                        // A CSS file imported with ?inline only provides its
+                        // content as a string. Keep the query, or Vite also
+                        // injects the CSS into the document.
+                        String query = importedPath.endsWith(INLINE_QUERY)
+                                ? INLINE_QUERY
+                                : "";
                         // try to resolve path relatively to original filePath
                         // (inside user
                         // frontend folder)
                         importedPath = StringUtil.stripSuffix(importedPath,
-                                "?inline");
+                                INLINE_QUERY);
                         String resolvedPath = resolve(importedPath, filePath,
                                 path);
                         File file = getImportedFrontendFile(resolvedPath);
@@ -1139,23 +1147,29 @@ abstract class AbstractUpdateImports implements Runnable {
                             return null;
                         }
                         return normalizePath(
-                                resolvedPath.replaceAll("\\\\", "/"));
+                                resolvedPath.replaceAll("\\\\", "/")) + query;
                     }).filter(Objects::nonNull).toList());
         }
         List<String> resolvedPaths = resolvedImportPathsCache.get(filePath);
 
-        for (String resolvedPath : resolvedPaths) {
+        for (String resolvedPathWithQuery : resolvedPaths) {
+            String resolvedPath = StringUtil.stripSuffix(resolvedPathWithQuery,
+                    INLINE_QUERY);
+            String query = resolvedPathWithQuery
+                    .substring(resolvedPath.length());
             if (theme != null && (resolvedPath.startsWith(theme.getBaseUrl())
                     || resolvedPath.startsWith("./" + theme.getBaseUrl()))) {
                 String translatedPath = theme.translateUrl(resolvedPath);
-                if (!visitedImports.contains(translatedPath)
+                // With the query, as an import with ?inline does not apply
+                // the CSS that an import without it does
+                if (!visitedImports.contains(translatedPath + query)
                         && importedFileExists(translatedPath)) {
-                    visitedImports.add(translatedPath);
-                    imports.add(normalizeImportPath(translatedPath));
+                    visitedImports.add(translatedPath + query);
+                    imports.add(normalizeImportPath(translatedPath) + query);
                 }
             } else {
                 visitedImports.add(resolvedPath);
-                imports.add(normalizeImportPath(resolvedPath));
+                imports.add(normalizeImportPath(resolvedPath) + query);
             }
             handleImports(resolvedPath, theme, imports, visitedImports);
         }

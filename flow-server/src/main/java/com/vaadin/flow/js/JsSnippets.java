@@ -85,9 +85,49 @@ import com.vaadin.flow.js.internal.JsDefinitionProxy;
  * the button with that logger as <code>$0</code>, so a click logs
  * <code>Button: clicked</code>. Nothing is compiled from a string, which is
  * what keeps this working under a content security policy that does not allow
- * <code>unsafe-eval</code>.
+ * <code>unsafe-eval</code>. When the bundle lacks a function, it may be sent as
+ * a string instead, as described for {@link JsDefinition}.
+ * <p>
+ * The JavaScript of a snippet can use what a module exports, named with
+ * {@link JsDefinitionImport}. The browser takes the module without waiting, so
+ * the module has to be loaded by then: it is loaded with the views that reach
+ * the definition. A snippet passed to a call takes it when the browser receives
+ * the snippet. A snippet used as {@link com.vaadin.flow.dom.DomEventData} or
+ * {@link com.vaadin.flow.dom.DomEventFilter} takes it on each event. When the
+ * module is not loaded, an event data value is <code>null</code> and a filter
+ * does not pass.
+ *
+ * <pre>
+ * &#64;JsDefinition
+ * &#64;JsDefinitionImport(from = "./format.js", exports = "formatPrice")
+ * public interface PriceJs extends JsSnippets {
+ *
+ *     &#64;JsExpression("return formatPrice(item.price, $0);")
+ *     &#64;JsFunctionParameterNames("item")
+ *     JsFunction createFormatter(String currency);
+ * }
+ * </pre>
+ * <p>
+ * In production mode with the Content Security Policy mode
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN WARN} or
+ * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT STRICT}, a
+ * snippet whose function the production bundle lacks is refused with an
+ * {@link IllegalStateException} where it is used. It is used when it is passed
+ * to a JavaScript call,
+ * {@link com.vaadin.flow.dom.DomListenerRegistration#addEventData(com.vaadin.flow.dom.DomEventData)},
+ * {@link com.vaadin.flow.dom.DomListenerRegistration#setFilterExpression(com.vaadin.flow.dom.DomEventFilter)},
+ * {@link com.vaadin.flow.dom.Element#addJsInitializer(com.vaadin.flow.dom.JsFunction)},
+ * {@link com.vaadin.flow.component.page.Page#addDynamicImport(com.vaadin.flow.dom.JsFunction)}
+ * or
+ * {@link com.vaadin.flow.component.Shortcuts#setShortcutListenOnElementLocator(com.vaadin.flow.dom.JsFunction, com.vaadin.flow.component.Component)}.
+ * This also applies when it is among the arguments of another snippet, the
+ * captures of a function, or in a collection, a map or an array. Bean
+ * properties are not looked into. Creating the implementation with
+ * {@link #of(Class)} does not check it, so that a snippet kept in a
+ * <code>static final</code> field does not break the class that holds it.
  *
  * @see JsSnippet
+ * @see JsDefinitionImport
  * @see JsFunctionParameterNames
  * @since 25.4
  */

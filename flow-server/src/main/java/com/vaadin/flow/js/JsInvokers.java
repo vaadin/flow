@@ -23,17 +23,20 @@ import com.vaadin.flow.dom.Element;
 /**
  * Marks an interface whose methods declare, with {@link JsExpression}, the
  * JavaScript they run when they are called. A method without the annotation
- * calls the method of the same name on the element. An implementation is
- * obtained from {@link Element#executeJs(Class)} or
- * {@link Page#executeJs(Class)}, and calling a method of it schedules the
- * declared JavaScript to run on the client.
+ * calls the method of the same name on <code>this</code>: the element, or the
+ * object that the function given to
+ * {@link Element#executeJs(Class, com.vaadin.flow.dom.JsFunction)} or
+ * {@link Page#executeJs(Class, com.vaadin.flow.dom.JsFunction)} resolves. An
+ * implementation is obtained from one of these methods,
+ * {@link Element#executeJs(Class)} or {@link Page#executeJs(Class)}, and
+ * calling a method of it schedules the declared JavaScript to run on the
+ * client.
  * <p>
  * A call through {@link Page#executeJs(Class)} runs on no element, so it can
  * not call a method on one. An interface that has a method without
- * {@link JsExpression} that calls the method of the same name on the element,
- * declared in the interface itself or inherited from another interface that
- * extends {@link JsInvokers}, can only be used with
- * {@link Element#executeJs(Class)}: {@link Page#executeJs(Class)} throws an
+ * {@link JsExpression}, declared in the interface itself or inherited from
+ * another interface that extends {@link JsInvokers}, can not be used with
+ * {@link Page#executeJs(Class)}, which throws an
  * {@link IllegalArgumentException} for it. See
  * {@link JsCall#declaredExpression(java.lang.reflect.Method)} for which methods
  * call the element method.
@@ -57,9 +60,9 @@ import com.vaadin.flow.dom.Element;
  * {@link Page#executeJs(Class)} must itself be annotated with
  * {@link JsDefinition}, since annotations on interfaces are not inherited. The
  * annotation is what makes the interface findable during the build: its
- * JavaScript is collected into the generated bundle, so the client never has to
- * build a function from a string. That is what keeps a server-initiated call
- * compatible with a content security policy that does not allow
+ * JavaScript is collected into the generated bundle, so the client does not
+ * have to build a function from a string. That is what keeps a server-initiated
+ * call compatible with a content security policy that does not allow
  * <code>unsafe-eval</code>. See {@link JsDefinition} for how a definition that
  * extends another interface is declared.
  * <p>

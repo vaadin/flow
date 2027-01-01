@@ -24,9 +24,10 @@
  * port's scope, so there is no ported symbol for them to link to.
  */
 
+import { Console } from '../../Console';
 import type { StateNode } from '../StateNode';
 import type { StateTree } from '../StateTree';
-import { describeMissingFunction, findDeclaredSnippet } from './DeclaredJavaScript';
+import { compileSnippetSource, describeMissingFunction, findDeclaredSnippet } from './DeclaredJavaScript';
 
 type JsFunction = (...args: unknown[]) => unknown;
 
@@ -166,6 +167,11 @@ function decodeArrayWithTypeInfo(tree: StateTree, jsonArray: unknown[]): unknown
  * else the invocation is sent with. The error goes wherever the call is made:
  * to the error channel of an invocation that calls the value, or only to the
  * console when, for instance, an event listener calls it.
+ *
+ * A snippet that imports modules takes them when it is evaluated, so a module
+ * that no loaded chunk registered is reported to the console right away. The
+ * value is then a function that throws the same error when it is called, so
+ * the rest of the invocation is still decoded.
  */
 export function evaluateDeclaredSnippet(functionId: string, captures: unknown[]): unknown {
   const snippet = findDeclaredSnippet(functionId);
@@ -175,7 +181,14 @@ export function evaluateDeclaredSnippet(functionId: string, captures: unknown[])
       throw new Error(message);
     };
   }
-  return snippet(...captures);
+  try {
+    return snippet(...captures);
+  } catch (error) {
+    Console.error(`${error}`);
+    return () => {
+      throw error;
+    };
+  }
 }
 
 function decodeJsFunction(tree: StateTree, fnObject: Record<string, unknown>, originalJson: string): unknown {
@@ -193,6 +206,16 @@ function decodeJsFunction(tree: StateTree, fnObject: Record<string, unknown>, or
       throw new Error(`@v-fn 'id' must be a string in ${originalJson}`);
     }
     return evaluateDeclaredSnippet(id, captures);
+  }
+
+  // A declared function that the bundle lacks is sent as the source of the
+  // function the bundle would register for it
+  const source = fnObject.src;
+  if (source !== undefined) {
+    if (typeof source !== 'string') {
+      throw new Error(`@v-fn 'src' must be a string in ${originalJson}`);
+    }
+    return compileSnippetSource(source)(...captures);
   }
 
   const body = fnObject.body;
