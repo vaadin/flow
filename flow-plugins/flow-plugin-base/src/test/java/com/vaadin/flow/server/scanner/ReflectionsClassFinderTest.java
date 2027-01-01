@@ -18,6 +18,7 @@ package com.vaadin.flow.server.scanner;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -29,14 +30,18 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.vaadin.flow.component.Component;
@@ -163,16 +168,106 @@ class ReflectionsClassFinderTest {
     }
 
     @Test
-    void notExistingDirectory_noExceptionThrown() throws Exception {
+    void unreadableEntries_skippedAndOtherEntriesScanned() throws Exception {
         Path notExistingDir = externalModules
                 .resolve(Path.of("not-existing", "target", "classes"));
-        // ClassGraph should handle non-existing directories gracefully
         ReflectionsClassFinder finder = new ReflectionsClassFinder(
-                notExistingDir.toUri().toURL());
-        // Verify scan completed successfully (returns empty set, not null)
-        Set<Class<?>> result = finder.getAnnotatedClasses(NpmPackage.class);
-        assertNotNull(result,
-                "Scan should complete even with non-existing directory");
+                notExistingDir.toUri().toURL(),
+                new URL("http://localhost/not-a-local-file.jar"), urls[0]);
+        assertEquals(List.of("com.vaadin.flow.test.last.ComponentN"),
+                toList(finder.getAnnotatedClasses(NpmPackage.class)));
+    }
+
+    @Test
+    void getSubTypesOf_supertypeInRejectedPackage_subclassFound()
+            throws Exception {
+        Path sources = externalModules.resolve("rejected-super/src");
+        File buildDir = Files
+                .createDirectories(
+                        externalModules.resolve("rejected-super/target"))
+                .toFile();
+        writeSource(sources, "org.springframework.feature.ui", "SpringBase",
+                "public class SpringBase extends com.vaadin.flow.component.Component {}");
+        Path appSource = writeSource(sources, "com.vaadin.flow.test.app",
+                "AppComponent",
+                "public class AppComponent extends org.springframework.feature.ui.SpringBase {}");
+        // Shares a prefix with the rejected org.yaml package only
+        Path siblingSource = writeSource(sources, "org.yamlx", "YamlxComponent",
+                "public class YamlxComponent extends com.vaadin.flow.component.Component {}");
+        compile(appSource.toFile(), sources.toFile(), buildDir);
+        compile(siblingSource.toFile(), sources.toFile(), buildDir);
+
+        ReflectionsClassFinder finder = new ReflectionsClassFinder(
+                buildDir.toURI().toURL());
+
+        assertEquals(
+                List.of("com.vaadin.flow.test.app.AppComponent",
+                        "org.yamlx.YamlxComponent"),
+                toList(finder.getSubTypesOf(Component.class)));
+    }
+
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void classExtendingItself_scanCompletes() throws Exception {
+        Path sources = externalModules.resolve("cycle/src");
+        File buildDir = Files
+                .createDirectories(externalModules.resolve("cycle/target"))
+                .toFile();
+        String pkg = "com.vaadin.flow.test.cycle";
+        writeSource(sources, pkg, "CycB",
+                "@com.vaadin.flow.component.dependency.NpmPackage(value = \"@vaadin/something\", version = \"1.0.0\")"
+                        + " public class CycB {}");
+        Path cycA = writeSource(sources, pkg, "CycA",
+                "public class CycA extends CycB {}");
+        compile(cycA.toFile(), sources.toFile(), buildDir);
+        // Broken bytecode: CycA names itself as its superclass
+        Path classFile = buildDir.toPath()
+                .resolve(pkg.replace('.', '/') + "/CycA.class");
+        String bytes = new String(Files.readAllBytes(classFile),
+                StandardCharsets.ISO_8859_1);
+        Files.write(classFile, bytes.replace("CycB", "CycA")
+                .getBytes(StandardCharsets.ISO_8859_1));
+
+        ReflectionsClassFinder finder = new ReflectionsClassFinder(
+                buildDir.toURI().toURL());
+
+        // CycA itself cannot be loaded, but the rest of the scan is there
+        assertEquals(List.of(pkg + ".CycB"),
+                toList(finder.getAnnotatedClasses(NpmPackage.class)));
+    }
+
+    @Test
+    void getAnnotatedClasses_metaAnnotation_found() throws Exception {
+        Path sources = externalModules.resolve("meta/src");
+        File buildDir = Files
+                .createDirectories(externalModules.resolve("meta/target"))
+                .toFile();
+        String pkg = "com.vaadin.flow.test.meta";
+        writeSource(sources, pkg, "Stereotype",
+                """
+                        @com.vaadin.flow.component.dependency.NpmPackage(value = "@vaadin/something", version = "1.0.0")
+                        @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                        public @interface Stereotype {}
+                        """);
+        Path annotated = writeSource(sources, pkg, "Annotated",
+                "@Stereotype public class Annotated {}");
+        compile(annotated.toFile(), sources.toFile(), buildDir);
+
+        ReflectionsClassFinder finder = new ReflectionsClassFinder(
+                buildDir.toURI().toURL());
+
+        assertEquals(List.of(pkg + ".Annotated", pkg + ".Stereotype"),
+                toList(finder.getAnnotatedClasses(NpmPackage.class)));
+    }
+
+    private Path writeSource(Path sources, String pkg, String className,
+            String body) throws IOException {
+        Path dir = Files
+                .createDirectories(sources.resolve(pkg.replace('.', '/')));
+        Path file = dir.resolve(className + ".java");
+        Files.writeString(file, "package " + pkg + ";\n\n" + body,
+                StandardCharsets.UTF_8);
+        return file;
     }
 
     @Test
@@ -246,14 +341,70 @@ class ReflectionsClassFinderTest {
         // Component is only known as a supertype outside the scanned URLs
         assertFalse(finder.shouldInspectClass(Component.class.getName()));
 
-        // @Inherited is only known when the annotation type is scanned too
-        ReflectionsClassFinder finderWithFlowServer = new ReflectionsClassFinder(
-                classLoader, moduleUrl, NpmPackage.class.getProtectionDomain()
-                        .getCodeSource().getLocation());
+        // @Inherited is read from NpmPackage outside the scanned URLs
         assertEquals(expected,
-                toList(finderWithFlowServer
-                        .getAnnotatedClasses(NpmPackage.class)).stream()
-                        .filter(name -> name.startsWith(pkg)).toList());
+                toList(finder.getAnnotatedClasses(NpmPackage.class)));
+    }
+
+    @Test
+    void jarFile_classesFound_unreadableClassSkipped() throws Exception {
+        String pkg = "com.vaadin.flow.test.jar";
+        File componentJar = externalModules.resolve("component.jar").toFile();
+        createTestJar(componentJar, "jar-scan", pkg, "JarComponent", "1.0.0");
+        File jarFile = externalModules.resolve("scanned-component.jar")
+                .toFile();
+        addCorruptClass(componentJar, jarFile,
+                pkg.replace('.', '/') + "/Broken.class");
+
+        try (ReflectionsClassFinder finder = new ReflectionsClassFinder(
+                jarFile.toURI().toURL())) {
+            List<String> expected = List.of(pkg + ".JarComponent");
+            assertEquals(expected,
+                    toList(finder.getSubTypesOf(Component.class)));
+            assertEquals(expected,
+                    toList(finder.getAnnotatedClasses(NpmPackage.class)));
+        }
+    }
+
+    /**
+     * Copies a jar and adds a class entry whose compressed data is broken, so
+     * that reading the entry fails.
+     */
+    private void addCorruptClass(File source, File target, String entryName)
+            throws IOException {
+        // Random bytes do not compress, so they are written as a stored
+        // deflate block, which starts with its length and the length's
+        // complement
+        byte[] content = new byte[256];
+        new Random(42).nextBytes(content);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (JarFile jar = new JarFile(source);
+                JarOutputStream jos = new JarOutputStream(bytes)) {
+            for (JarEntry entry : Collections.list(jar.entries())) {
+                jos.putNextEntry(new JarEntry(entry.getName()));
+                try (InputStream in = jar.getInputStream(entry)) {
+                    in.transferTo(jos);
+                }
+                jos.closeEntry();
+            }
+            jos.putNextEntry(new JarEntry(entryName));
+            jos.write(content);
+            jos.closeEntry();
+        }
+        byte[] jarBytes = bytes.toByteArray();
+        int offset = indexOf(jarBytes, content);
+        assertTrue(offset >= 0, "The class bytes should be stored as is");
+        jarBytes[offset - 4] ^= 0xFF;
+        Files.write(target.toPath(), jarBytes);
+    }
+
+    private static int indexOf(byte[] data, byte[] part) {
+        for (int i = 0; i <= data.length - part.length; i++) {
+            if (Arrays.equals(data, i, i + part.length, part, 0, part.length)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private URL createRepeatableAnnotationTestModule() throws IOException {

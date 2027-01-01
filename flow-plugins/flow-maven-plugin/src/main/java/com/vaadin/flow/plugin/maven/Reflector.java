@@ -69,12 +69,6 @@ public final class Reflector implements Closeable {
     private static final Set<String> DEPENDENCIES_GROUP_EXCLUSIONS = Set.of(
             "org.apache.maven", "org.codehaus.plexus", "org.slf4j",
             "org.eclipse.sisu");
-    // Dependency required by the plugin but not provided by Flow at runtime
-    private static final Set<String> REQUIRED_PLUGIN_DEPENDENCIES = Set.of(
-            "io.github.classgraph:classgraph:jar",
-            "io.github.classgraph:classgraph-classpath:jar",
-            "io.github.classgraph:classgraph-vfs:jar",
-            "io.github.classgraph:classgraph-base:jar");
     private static final ScopeArtifactFilter PRODUCTION_SCOPE_FILTER = new ScopeArtifactFilter(
             Artifact.SCOPE_COMPILE_PLUS_RUNTIME);
     private static final Cleaner CLEANER = Cleaner.create();
@@ -362,13 +356,6 @@ public final class Reflector implements Closeable {
                     .filter(artifact -> !DEPENDENCIES_GROUP_EXCLUSIONS
                             .contains(artifact.getGroupId()))
                     .toList();
-
-            // Exclude project artifact that are also defined as mandatory
-            // plugin dependencies. The version provided by the plugin will be
-            // used to prevent failures during maven build.
-            pluginDependencies.stream().map(keyMapper)
-                    .filter(REQUIRED_PLUGIN_DEPENDENCIES::contains)
-                    .forEach(projectDependencies::remove);
 
             // Preserve required plugin dependency that are not provided by Flow
             // -1: dependency defined on both plugin and project, with different

@@ -26,32 +26,26 @@ import java.net.URLConnection;
 import java.net.URLStreamHandler;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import io.github.classgraph.AnnotationInfo;
-import io.github.classgraph.ClassGraph;
-import io.github.classgraph.ClassInfo;
-import io.github.classgraph.ClassInfoList;
-import io.github.classgraph.ScanResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.vaadin.flow.server.frontend.scanner.ClassFinder;
+import com.vaadin.flow.server.frontend.scanner.ClassIndex;
 
 /**
- * A class finder using io.github.classgraph.
+ * A class finder that scans the classes of a set of classpath entries.
  * <p>
- * This implementation uses the ClassGraph library for fast classpath scanning.
- * ClassGraph parses bytecode directly without loading classes, making it
- * significantly faster than reflection-based approaches.
+ * The scan reads the bytecode of the classes directly, without loading them,
+ * which makes it significantly faster than reflection-based approaches.
  * <p>
- * Note: Despite the class name, this implementation uses ClassGraph library,
- * not the org.reflections library. The class name is maintained for backward
+ * Note: Despite the class name, this implementation does not use the
+ * org.reflections library. The class name is maintained for backward
  * compatibility.
  *
  * @since 2.0
@@ -59,8 +53,8 @@ import com.vaadin.flow.server.frontend.scanner.ClassFinder;
 public class ReflectionsClassFinder implements ClassFinder, AutoCloseable {
     /**
      * System property name to be used to disable default package filtering
-     * during class scan. See {@link #applyScannerPackageFilters(ClassGraph)}
-     * and {@link #DEFAULT_REJECTED_PACKAGES}
+     * during class scan. See {@link #isInRejectedPackage(String)} and
+     * {@link #DEFAULT_REJECTED_PACKAGES}
      */
     public static final String DISABLE_DEFAULT_PACKAGE_FILTER = "vaadin.classfinder.disableDefaultPackageFilter";
 
@@ -76,15 +70,15 @@ public class ReflectionsClassFinder implements ClassFinder, AutoCloseable {
             "org.slf4j", "org.atmosphere", "org.springframework",
             "org.webjars.bowergithub", "org.yaml",
 
-            "java.*", "javax.*", "javafx.*", "com.sun.*", "oracle.deploy",
+            "java", "javax", "javafx", "com.sun", "oracle.deploy",
             "oracle.javafx", "oracle.jrockit", "oracle.jvm", "oracle.net",
             "oracle.nio", "oracle.tools", "oracle.util", "oracle.webservices",
             "oracle.xmlns",
 
-            "com.intellij.*", "org.jetbrains",
+            "com.intellij", "org.jetbrains",
 
-            "com.vaadin.external.gwt", "javassist.*", "io.methvin",
-            "com.github.javaparser", "oshi.*", "io.micrometer", "jakarta.*",
+            "com.vaadin.external.gwt", "javassist", "io.methvin",
+            "com.github.javaparser", "oshi", "io.micrometer", "jakarta",
             "com.nimbusds", "elemental.util", "org.reflections",
             "org.aopalliance", "org.objectweb" };
 
@@ -137,35 +131,19 @@ public class ReflectionsClassFinder implements ClassFinder, AutoCloseable {
             return;
         }
 
-        // Configure ClassGraph scanner with provided URLs. Supertypes and
-        // annotations outside these URLs, such as Component from flow-server,
-        // are external classes and must be reported too.
-        ClassGraph classGraph = new ClassGraph()
-                .enableClasspathEntries((Object[]) urls).enableClassInfo()
-                .enableAnnotationInfo().enableExternalClasses()
-                .ignoreClassVisibility().filterClasspathElements(
-                        path -> !path.endsWith("module-info.class"));
-        applyScannerPackageFilters(classGraph);
-
-        // Scan and extract all data, then close immediately
-        int classCount;
-        try (ScanResult scanResult = classGraph.scan()) {
-            List<ClassInfo> allClasses = scanResult.getAllClasses().stream()
-                    .filter(classInfo -> !classInfo.isExternalClass()).toList();
-            classCount = allClasses.size();
-
-            // Extract scanned packages
-            this.scannedPackages = allClasses.stream()
-                    .map(classInfo -> extractPackageName(classInfo.getName()))
-                    .filter(pkg -> !pkg.isEmpty()).collect(Collectors.toSet());
-
-            // Pre-cache all annotated classes
-            this.annotatedClassCache = buildAnnotatedClassCache(allClasses);
-
-            // Pre-cache all subtype relationships
-            this.subtypeCache = buildSubtypeCache(allClasses);
-
-        } // scanResult automatically closed here
+        // Supertypes and annotations outside these URLs, such as Component
+        // from flow-server, are read from the class loader and reported too.
+        ClassIndex index = ClassIndex.scan(classLoader,
+                Boolean.getBoolean(DISABLE_DEFAULT_PACKAGE_FILTER)
+                        ? className -> true
+                        : className -> !isInRejectedPackage(className),
+                urls);
+        int classCount = index.classNames().size();
+        this.scannedPackages = index.classNames().stream()
+                .map(ReflectionsClassFinder::extractPackageName)
+                .filter(pkg -> !pkg.isEmpty()).collect(Collectors.toSet());
+        this.annotatedClassCache = index.annotatedClasses();
+        this.subtypeCache = index.subtypes();
 
         long duration = System.currentTimeMillis() - startTime;
         LOGGER.info(
@@ -323,60 +301,14 @@ public class ReflectionsClassFinder implements ClassFinder, AutoCloseable {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
-    /**
-     * Builds cache of all classes grouped by their annotations. Maps annotation
-     * class name -> Set of annotated class names
-     */
-    private Map<String, Set<String>> buildAnnotatedClassCache(
-            List<ClassInfo> allClasses) {
-        Map<String, Set<String>> cache = new HashMap<>();
-
-        // Get all classes with any annotation
-        for (ClassInfo classInfo : allClasses) {
-            for (AnnotationInfo annotationInfo : classInfo
-                    .getAllAnnotationInfo()) {
-                String annotationName = annotationInfo.getName();
-                cache.computeIfAbsent(annotationName,
-                        k -> new LinkedHashSet<>()).add(classInfo.getName());
+    private static boolean isInRejectedPackage(String className) {
+        String packageName = extractPackageName(className);
+        for (String rejected : DEFAULT_REJECTED_PACKAGES) {
+            if (packageName.equals(rejected)
+                    || packageName.startsWith(rejected + ".")) {
+                return true;
             }
         }
-
-        return cache;
-    }
-
-    /**
-     * Builds cache of all subtype relationships. Maps parent class/interface
-     * name -> Set of subclass/implementor names
-     */
-    private Map<String, Set<String>> buildSubtypeCache(
-            List<ClassInfo> allClasses) {
-        Map<String, Set<String>> cache = new HashMap<>();
-
-        // For each scanned class, register it under all its supertypes
-        for (ClassInfo classInfo : allClasses) {
-            String className = classInfo.getName();
-
-            // Register under all superclasses
-            ClassInfoList superclasses = classInfo.getAllSuperclasses();
-            for (ClassInfo superclass : superclasses) {
-                cache.computeIfAbsent(superclass.getName(),
-                        k -> new LinkedHashSet<>()).add(className);
-            }
-
-            // Register under all implemented interfaces
-            ClassInfoList interfaces = classInfo.getAllSuperinterfaces();
-            for (ClassInfo iface : interfaces) {
-                cache.computeIfAbsent(iface.getName(),
-                        k -> new LinkedHashSet<>()).add(className);
-            }
-        }
-
-        return cache;
-    }
-
-    private void applyScannerPackageFilters(ClassGraph classGraph) {
-        if (!Boolean.getBoolean(DISABLE_DEFAULT_PACKAGE_FILTER)) {
-            classGraph.rejectPackages(DEFAULT_REJECTED_PACKAGES);
-        }
+        return false;
     }
 }
