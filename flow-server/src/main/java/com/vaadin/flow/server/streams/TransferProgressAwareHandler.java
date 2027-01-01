@@ -402,7 +402,7 @@ public abstract class TransferProgressAwareHandler<T, R extends TransferProgress
         this.ui = ui;
         if (listeners != null) {
             listeners.stream()
-                    .filter(l -> l instanceof TransferProgressListenerWrapper)
+                    .filter(TransferProgressListenerWrapper.class::isInstance)
                     .map(TransferProgressListenerWrapper.class::cast)
                     .forEach(listener -> listener.setTransferUI(ui));
         }

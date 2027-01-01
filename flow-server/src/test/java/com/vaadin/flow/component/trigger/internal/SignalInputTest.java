@@ -161,7 +161,7 @@ class SignalInputTest {
         return ui.getInternals().dumpPendingJavaScriptInvocations().stream()
                 .map(PendingJavaScriptInvocation::getInvocation)
                 .filter(inv -> inv.getParameters().stream()
-                        .noneMatch(p -> p instanceof JsFunction))
+                        .noneMatch(JsFunction.class::isInstance))
                 .toList();
     }
 

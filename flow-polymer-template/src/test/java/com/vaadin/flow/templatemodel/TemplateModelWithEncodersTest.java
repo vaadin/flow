@@ -640,25 +640,25 @@ class TemplateModelWithEncodersTest extends HasCurrentService {
     @Test
     void incompatible_Encoder_throws() {
         assertThrows(InvalidTemplateModelException.class,
-                () -> new TemplateWithIncompatibleEncoder());
+                TemplateWithIncompatibleEncoder::new);
     }
 
     @Test
     void parameterized_type_encoding_throws() {
         assertThrows(UnsupportedOperationException.class,
-                () -> new TemplateWithEncoderOnParameterizedType());
+                TemplateWithEncoderOnParameterizedType::new);
     }
 
     @Test
     void multiple_encoders_for_same_path_throws() {
         assertThrows(RuntimeException.class,
-                () -> new TemplateWithSamePathInEncoders());
+                TemplateWithSamePathInEncoders::new);
     }
 
     @Test
     void unsupported_model_type_in_encoder() {
         assertThrows(InvalidTemplateModelException.class,
-                () -> new TemplateWithUnsupportedEncoderModel());
+                TemplateWithUnsupportedEncoderModel::new);
     }
 
     @Test
@@ -695,7 +695,7 @@ class TemplateModelWithEncodersTest extends HasCurrentService {
     @Test
     void sameEncodersOnAllMethods_notAllowed() {
         assertThrows(InvalidTemplateModelException.class,
-                () -> new SameEncodersOnAllMethods());
+                SameEncodersOnAllMethods::new);
     }
 
     @Test

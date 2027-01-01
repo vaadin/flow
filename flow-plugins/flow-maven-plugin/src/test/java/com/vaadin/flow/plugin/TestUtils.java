@@ -96,8 +96,7 @@ public final class TestUtils {
                         + directory;
 
         try {
-            return Files.walk(directory.toPath())
-                    .filter(file -> Files.isRegularFile(file))
+            return Files.walk(directory.toPath()).filter(Files::isRegularFile)
                     .map(Path::toString)
                     .map(path -> path.replace(directory.getAbsolutePath(), ""))
                     .map(path -> path.startsWith(File.separator)

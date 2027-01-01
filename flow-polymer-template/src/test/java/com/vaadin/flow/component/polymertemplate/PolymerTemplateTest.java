@@ -565,12 +565,12 @@ class PolymerTemplateTest extends HasCurrentService {
     @Test
     void noAnnotationTemplate() {
         assertThrows(IllegalStateException.class,
-                () -> new TemplateWithoutTagAnnotation());
+                TemplateWithoutTagAnnotation::new);
     }
 
     @Test
     void noModelTemplate() {
-        assertThrows(IllegalStateException.class, () -> new NoModelTemplate());
+        assertThrows(IllegalStateException.class, NoModelTemplate::new);
     }
 
     @Test
@@ -660,14 +660,12 @@ class PolymerTemplateTest extends HasCurrentService {
 
     @Test
     void parseTemplate_hasWrongIdChild_exceptionIsThrown() {
-        assertThrows(IllegalStateException.class,
-                () -> new IdWrongChildTemplate());
+        assertThrows(IllegalStateException.class, IdWrongChildTemplate::new);
     }
 
     @Test
     void parseTemplate_hasWrongIdChildElement_exceptionIsThrown() {
-        assertThrows(IllegalStateException.class,
-                () -> new IdWrongElementTemplate());
+        assertThrows(IllegalStateException.class, IdWrongElementTemplate::new);
     }
 
     @Test
@@ -744,7 +742,7 @@ class PolymerTemplateTest extends HasCurrentService {
     @Test
     void parseTemplate_hasChildTemplateInsideDomRepeat_cantParse() {
         assertThrows(IllegalStateException.class,
-                () -> new TemplateWithChildInDomRepeat());
+                TemplateWithChildInDomRepeat::new);
     }
 
     @Test
@@ -774,14 +772,12 @@ class PolymerTemplateTest extends HasCurrentService {
 
     @Test
     void injectIdComponent_wrongTag_throw() {
-        assertThrows(IllegalStateException.class,
-                () -> new IdWrongTagChildTemplate());
+        assertThrows(IllegalStateException.class, IdWrongTagChildTemplate::new);
     }
 
     @Test
     void injectIdElement_wrongTag_throw() {
-        assertThrows(IllegalStateException.class,
-                () -> new IdWrongElementTemplate());
+        assertThrows(IllegalStateException.class, IdWrongElementTemplate::new);
     }
 
     @Test

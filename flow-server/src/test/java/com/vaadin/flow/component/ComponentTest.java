@@ -567,16 +567,13 @@ public class ComponentTest {
 
     @Test
     public void createComponentWithEmptyTag() {
-        assertThrows(IllegalStateException.class, () -> {
-            new TestComponentWithEmptyTag();
-        });
+        assertThrows(IllegalStateException.class,
+                TestComponentWithEmptyTag::new);
     }
 
     @Test
     public void createComponentWithoutTag() {
-        assertThrows(IllegalStateException.class, () -> {
-            new TestComponentWithoutTag();
-        });
+        assertThrows(IllegalStateException.class, TestComponentWithoutTag::new);
     }
 
     @Test
@@ -1080,8 +1077,7 @@ public class ComponentTest {
 
         div.as(TestDiv.class);
         TestButton wrappedButton = button.as(TestButton.class);
-        assertThrows(IllegalStateException.class,
-                () -> wrappedButton.getParent());
+        assertThrows(IllegalStateException.class, wrappedButton::getParent);
     }
 
     @Test
@@ -1092,8 +1088,7 @@ public class ComponentTest {
 
         button.as(TestButton.class);
         TestDiv wrappedDiv = div.as(TestDiv.class);
-        assertThrows(IllegalStateException.class,
-                () -> wrappedDiv.getChildren());
+        assertThrows(IllegalStateException.class, wrappedDiv::getChildren);
     }
 
     @Test
@@ -1355,9 +1350,8 @@ public class ComponentTest {
 
     @Test
     public void synchronizeOnNonGetter() {
-        assertThrows(IllegalStateException.class, () -> {
-            new SynchronizeOnNonGetterComponent();
-        });
+        assertThrows(IllegalStateException.class,
+                SynchronizeOnNonGetterComponent::new);
     }
 
     @Tag("div")

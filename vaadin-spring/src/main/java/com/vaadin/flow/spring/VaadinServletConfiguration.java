@@ -102,7 +102,7 @@ public class VaadinServletConfiguration {
             if (value == null || value.isEmpty()) {
                 return Collections.emptyList();
             } else {
-                return Arrays.stream(value.split(",")).map(url -> url.trim())
+                return Arrays.stream(value.split(",")).map(String::trim)
                         .toList();
             }
         }

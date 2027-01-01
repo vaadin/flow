@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.zip.ZipEntry;
 
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.DefaultArtifact;
@@ -269,7 +270,7 @@ class ReflectorTest {
                     .openConnection();
             connection.setUseCaches(false);
             try (var jar = connection.getJarFile()) {
-                jar.stream().map(entry -> entry.getName())
+                jar.stream().map(ZipEntry::getName)
                         .filter(name -> name.startsWith(prefix)
                                 && name.endsWith("/pom.properties"))
                         .map(name -> name.substring(prefix.length(),

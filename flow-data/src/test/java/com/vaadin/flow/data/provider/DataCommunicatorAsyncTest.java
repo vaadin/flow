@@ -146,7 +146,7 @@ class DataCommunicatorAsyncTest {
         dataCommunicator.enablePushUpdates(executor);
         dataCommunicator.setViewportRange(0, 50);
         assertThrows(IllegalStateException.class,
-                () -> fakeClientCommunication());
+                this::fakeClientCommunication);
     }
 
     @ParameterizedTest

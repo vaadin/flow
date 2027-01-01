@@ -132,7 +132,7 @@ public final class JacksonSerializer {
         }
 
         beans.stream().map(JacksonSerializer::toJson)
-                .forEachOrdered(json -> array.add(json));
+                .forEachOrdered(array::add);
         return array;
     }
 

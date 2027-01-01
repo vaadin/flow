@@ -35,7 +35,7 @@ class StreamResourceTest {
     @Test
     void getDefaultContentTypeResolver() {
         StreamResource resource = new StreamResource("foo",
-                () -> makeEmptyStream());
+                this::makeEmptyStream);
         ContentTypeResolver resolver = resource.getContentTypeResolver();
 
         assertNotNull(resolver);
@@ -46,7 +46,7 @@ class StreamResourceTest {
     @Test
     void setContentTypeResolver() {
         StreamResource resource = new StreamResource("foo",
-                () -> makeEmptyStream());
+                this::makeEmptyStream);
         resource.setContentTypeResolver((res, context) -> "bar");
 
         assertNotNull(resource.getContentTypeResolver());
@@ -57,7 +57,7 @@ class StreamResourceTest {
     @Test
     void setContentType() {
         StreamResource resource = new StreamResource("foo",
-                () -> makeEmptyStream());
+                this::makeEmptyStream);
         resource.setContentType("bar");
 
         assertNotNull(resource.getContentTypeResolver());
@@ -68,7 +68,7 @@ class StreamResourceTest {
     @Test
     void setHeader_headerIsInHeadersListAndGetterReturnsTheValue() {
         StreamResource resource = new StreamResource("foo",
-                () -> makeEmptyStream());
+                this::makeEmptyStream);
 
         resource.setHeader("foo", "bar");
 

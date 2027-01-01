@@ -822,7 +822,7 @@ class ComputedSignalTest extends SignalTestBase {
     void effect_closedEffect_cachedGarbageCollected() {
         SharedValueSignal<String> source = new SharedValueSignal<>("value");
 
-        Signal<String> signal = Signal.cached(() -> source.get());
+        Signal<String> signal = Signal.cached(source::get);
 
         ArrayList<String> invocations = new ArrayList<>();
 
@@ -1009,9 +1009,8 @@ class ComputedSignalTest extends SignalTestBase {
         AbstractSharedSignal<Object> signal = (AbstractSharedSignal<Object>) Signal
                 .cached(() -> null);
 
-        assertThrows(UnsupportedOperationException.class, () -> {
-            signal.peekConfirmed();
-        });
+        assertThrows(UnsupportedOperationException.class,
+                signal::peekConfirmed);
     }
 
     @Test

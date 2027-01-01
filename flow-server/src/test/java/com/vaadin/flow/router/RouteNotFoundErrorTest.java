@@ -87,8 +87,7 @@ class RouteNotFoundErrorTest {
             when(configuration.getFrontendFolder())
                     .thenReturn(new File("front"));
 
-            service.when(() -> VaadinService.getCurrent())
-                    .thenReturn(vaadinService);
+            service.when(VaadinService::getCurrent).thenReturn(vaadinService);
             page.setErrorParameter(event, param);
         }
 
@@ -123,8 +122,7 @@ class RouteNotFoundErrorTest {
             util.when(() -> FrontendUtils.getProjectFrontendDir(any()))
                     .thenReturn(null);
             util.when(() -> FrontendUtils.isHillaUsed(any())).thenReturn(false);
-            service.when(() -> VaadinService.getCurrent())
-                    .thenReturn(vaadinService);
+            service.when(VaadinService::getCurrent).thenReturn(vaadinService);
 
             page.setErrorParameter(event, param);
         }

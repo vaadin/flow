@@ -52,7 +52,7 @@ interface NativeTableRowContainer extends HasOrderedComponents {
      * @return all the rows in the container.
      */
     default List<NativeTableRow> getRows() {
-        return getChildren().filter(c -> c instanceof NativeTableRow)
+        return getChildren().filter(NativeTableRow.class::isInstance)
                 .map(c -> (NativeTableRow) c).collect(Collectors.toList());
     }
 
@@ -65,7 +65,7 @@ interface NativeTableRowContainer extends HasOrderedComponents {
      * @return the row at position {@code index}.
      */
     default Optional<NativeTableRow> getRow(int index) {
-        return getChildren().filter(c -> c instanceof NativeTableRow)
+        return getChildren().filter(NativeTableRow.class::isInstance)
                 .map(c -> (NativeTableRow) c).skip(index).findFirst();
     }
 
@@ -152,7 +152,7 @@ interface NativeTableRowContainer extends HasOrderedComponents {
      * @return the row count.
      */
     default long getRowCount() {
-        return getChildren().filter(c -> c instanceof NativeTableRow).count();
+        return getChildren().filter(NativeTableRow.class::isInstance).count();
     }
 
 }

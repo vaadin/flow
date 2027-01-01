@@ -1620,8 +1620,8 @@ public class Binder<BEAN> implements Serializable {
 
             equalityPredicate = builder.equalityPredicate;
 
-            onValueChange = getField().addValueChangeListener(
-                    event -> handleFieldValueChange(event));
+            onValueChange = getField()
+                    .addValueChangeListener(this::handleFieldValueChange);
 
             if (getBinder().isFieldsValidationStatusChangeListenerEnabled()
                     && getField() instanceof HasValidator) {
@@ -3267,7 +3267,7 @@ public class Binder<BEAN> implements Serializable {
     protected Map<Binding<BEAN, ?>, Object> getBeanState(BEAN bean,
             Collection<Binding<BEAN, ?>> bindings) {
         Map<Binding<BEAN, ?>, Object> oldValues = new HashMap<>();
-        bindings.stream().map(binding -> (BindingImpl) binding)
+        bindings.stream().map(BindingImpl.class::cast)
                 .filter(binding -> binding.setter != null)
                 .forEach(binding -> oldValues.put(binding,
                         binding.getter.apply(bean)));

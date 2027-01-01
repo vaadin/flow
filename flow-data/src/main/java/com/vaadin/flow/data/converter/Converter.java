@@ -73,7 +73,7 @@ public interface Converter<PRESENTATION, MODEL> extends Serializable {
      * @return an identity converter
      */
     static <T> Converter<T, T> identity() {
-        return from(t -> Result.ok(t), t -> t);
+        return from(Result::ok, t -> t);
     }
 
     /**

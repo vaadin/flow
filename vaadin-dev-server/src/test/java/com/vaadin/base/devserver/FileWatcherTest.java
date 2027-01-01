@@ -50,9 +50,7 @@ class FileWatcherTest {
         File dir = new File(temporaryFolder, "watched");
 
         dir.mkdirs();
-        FileWatcher watcher = new FileWatcher(file -> {
-            changed.set(file);
-        }, dir);
+        FileWatcher watcher = new FileWatcher(changed::set, dir);
 
         watcher.start();
 

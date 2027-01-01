@@ -435,7 +435,7 @@ public final class Daemon {
         modulesLine().ifPresent(lines::add);
         launch.resolutionError()
                 .ifPresent(reason -> lines.add("classpath: " + reason));
-        app.failureReason().ifPresent(reason -> lines.add(reason));
+        app.failureReason().ifPresent(lines::add);
         frontendStatus().ifPresent(f -> lines.add("frontend " + f));
         // Errors the app has logged since the last apply. This is where a
         // failure

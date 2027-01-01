@@ -421,11 +421,10 @@ public class HierarchicalDataCommunicator<T> extends DataCommunicator<T> {
      * @return the expanded items
      */
     public Collection<T> expand(Collection<T> items) {
-        var expandedItems = items.stream().filter(item -> {
-            return hasChildren(item);
-        }).filter(item -> {
-            return expandedItemIds.add(getDataProvider().getId(item));
-        }).toList();
+        var expandedItems = items.stream().filter(this::hasChildren)
+                .filter(item -> {
+                    return expandedItemIds.add(getDataProvider().getId(item));
+                }).toList();
 
         if (getHierarchyFormat().equals(HierarchyFormat.FLATTENED)) {
             reset();

@@ -336,7 +336,7 @@ class HasComponentsTest {
 
         container.bindChildren(items, item -> new TestComponent(item.peek()));
 
-        assertThrows(BindingActiveException.class, () -> container.removeAll(),
+        assertThrows(BindingActiveException.class, container::removeAll,
                 "removeAll should throw while binding is active");
     }
 

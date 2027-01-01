@@ -311,9 +311,7 @@ class ListSignalTest extends SignalTestBase {
         ListSignal<String> signal = new ListSignal<>();
         signal.insertLast("value");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.peek();
-        });
+        Usage usage = UsageTracker.track(signal::peek);
 
         assertSame(UsageTracker.NO_USAGE, usage);
     }
@@ -369,9 +367,7 @@ class ListSignalTest extends SignalTestBase {
     void usageTracker_insertValue_changeDetected() {
         ListSignal<String> signal = new ListSignal<>();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         assertFalse(usage.hasChanges());
 
@@ -393,9 +389,7 @@ class ListSignalTest extends SignalTestBase {
         ListSignal<String> signal = new ListSignal<>();
         ValueSignal<String> entry = signal.insertLast("value");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         assertFalse(usage.hasChanges());
 
@@ -409,9 +403,7 @@ class ListSignalTest extends SignalTestBase {
         ListSignal<String> signal = new ListSignal<>();
         signal.insertLast("value");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         assertFalse(usage.hasChanges());
 
@@ -425,9 +417,7 @@ class ListSignalTest extends SignalTestBase {
         ListSignal<String> signal = new ListSignal<>();
         ValueSignal<String> entry = signal.insertLast("value");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         entry.set("updated");
 
@@ -439,9 +429,7 @@ class ListSignalTest extends SignalTestBase {
         ListSignal<String> signal = new ListSignal<>();
         signal.insertLast("value");
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.peek();
-        });
+        Usage usage = UsageTracker.track(signal::peek);
 
         assertSame(UsageTracker.NO_USAGE, usage);
     }
@@ -450,9 +438,7 @@ class ListSignalTest extends SignalTestBase {
     void usageTracker_listener_keepListening() {
         ListSignal<String> signal = new ListSignal<>();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.insertLast("update1");
 
@@ -475,9 +461,7 @@ class ListSignalTest extends SignalTestBase {
     void usageTracker_listener_stopAfterFirst() {
         ListSignal<String> signal = new ListSignal<>();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.insertLast("update1");
 
@@ -508,9 +492,7 @@ class ListSignalTest extends SignalTestBase {
         signal.insertLast("value");
 
         assertThrows(IllegalStateException.class, () -> {
-            Transaction.runInTransaction(() -> {
-                signal.get();
-            });
+            Transaction.runInTransaction(signal::get);
         });
     }
 
@@ -520,9 +502,7 @@ class ListSignalTest extends SignalTestBase {
         signal.insertLast("value");
 
         assertThrows(IllegalStateException.class, () -> {
-            Transaction.runInTransaction(() -> {
-                signal.peek();
-            });
+            Transaction.runInTransaction(signal::peek);
         });
     }
 
@@ -577,9 +557,7 @@ class ListSignalTest extends SignalTestBase {
         signal.insertLast("value");
 
         assertThrows(IllegalStateException.class, () -> {
-            Transaction.runInTransaction(() -> {
-                signal.clear();
-            });
+            Transaction.runInTransaction(signal::clear);
         });
     }
 
@@ -689,7 +667,7 @@ class ListSignalTest extends SignalTestBase {
     void getValues_getWithoutTracking_throws() {
         ListSignal<String> signal = new ListSignal<>();
 
-        assertThrows(IllegalStateException.class, () -> signal.getValues());
+        assertThrows(IllegalStateException.class, signal::getValues);
     }
 
     @Test
@@ -697,9 +675,9 @@ class ListSignalTest extends SignalTestBase {
         ListSignal<String> signal = new ListSignal<>();
         signal.insertLast("one");
 
-        Stream<String> stream = Signal.untracked(() -> signal.getValues());
+        Stream<String> stream = Signal.untracked(signal::getValues);
 
-        assertThrows(IllegalStateException.class, () -> stream.toList());
+        assertThrows(IllegalStateException.class, stream::toList);
     }
 
     @Test

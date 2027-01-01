@@ -877,11 +877,11 @@ public class StateNodeTest {
         node.collectChanges(changes::add);
 
         assertEquals(1, changes.stream()
-                .filter(c -> c instanceof NodeAttachChange).count());
-        assertEquals(2, changes.stream().filter(c -> c instanceof MapPutChange)
+                .filter(NodeAttachChange.class::isInstance).count());
+        assertEquals(2, changes.stream().filter(MapPutChange.class::isInstance)
                 .count());
         List<String> changedMapKeys = changes.stream()
-                .filter(c -> c instanceof MapPutChange)
+                .filter(MapPutChange.class::isInstance)
                 .map(c -> ((MapPutChange) c).getKey()).toList();
         assertTrue(changedMapKeys.contains("visible"));
         assertTrue(changedMapKeys.contains("tag"));
@@ -891,9 +891,9 @@ public class StateNodeTest {
         changes.clear();
         node.getFeature(ElementData.class).setVisible(true);
         node.collectChanges(changes::add);
-        assertEquals(2, changes.stream().filter(c -> c instanceof MapPutChange)
+        assertEquals(2, changes.stream().filter(MapPutChange.class::isInstance)
                 .count());
-        changedMapKeys = changes.stream().filter(c -> c instanceof MapPutChange)
+        changedMapKeys = changes.stream().filter(MapPutChange.class::isInstance)
                 .map(c -> ((MapPutChange) c).getKey()).toList();
         assertTrue(changedMapKeys.contains("visible"));
         assertTrue(changedMapKeys.contains("foo"));
@@ -922,11 +922,11 @@ public class StateNodeTest {
         childNode.collectChanges(changes::add);
 
         assertEquals(1, changes.stream()
-                .filter(c -> c instanceof NodeAttachChange).count());
-        assertEquals(1, changes.stream().filter(c -> c instanceof MapPutChange)
+                .filter(NodeAttachChange.class::isInstance).count());
+        assertEquals(1, changes.stream().filter(MapPutChange.class::isInstance)
                 .count());
         List<String> changedMapKeys = changes.stream()
-                .filter(c -> c instanceof MapPutChange)
+                .filter(MapPutChange.class::isInstance)
                 .map(c -> ((MapPutChange) c).getKey()).toList();
         assertTrue(changedMapKeys.contains("tag"));
 
@@ -935,9 +935,9 @@ public class StateNodeTest {
         changes.clear();
         parentNode.getFeature(ElementData.class).setVisible(true);
         childNode.collectChanges(changes::add);
-        assertEquals(1, changes.stream().filter(c -> c instanceof MapPutChange)
+        assertEquals(1, changes.stream().filter(MapPutChange.class::isInstance)
                 .count());
-        changedMapKeys = changes.stream().filter(c -> c instanceof MapPutChange)
+        changedMapKeys = changes.stream().filter(MapPutChange.class::isInstance)
                 .map(c -> ((MapPutChange) c).getKey()).toList();
         assertTrue(changedMapKeys.contains("foo"));
     }
@@ -1096,7 +1096,7 @@ public class StateNodeTest {
 
         AtomicInteger detachEvents = new AtomicInteger();
         childB.addDetachListener(() -> removeFromParent(childA));
-        childA.addDetachListener(() -> detachEvents.incrementAndGet());
+        childA.addDetachListener(detachEvents::incrementAndGet);
 
         removeFromParent(parent);
 
@@ -1119,7 +1119,7 @@ public class StateNodeTest {
 
         AtomicInteger detachEvents = new AtomicInteger();
         childA.addDetachListener(() -> removeFromParent(childA));
-        childB.addDetachListener(() -> detachEvents.incrementAndGet());
+        childB.addDetachListener(detachEvents::incrementAndGet);
 
         removeFromParent(parent);
 
@@ -1476,7 +1476,7 @@ public class StateNodeTest {
         addChild(tree.getRootNode(), grandParent);
 
         // given parent's detach listener removes the node from the tree
-        parent.addDetachListener(() -> parent.removeFromTree());
+        parent.addDetachListener(parent::removeFromTree);
 
         // when parent is removed from the tree
         parent.setParent(null);
@@ -1654,7 +1654,7 @@ public class StateNodeTest {
         return Stream
                 .of(createParentNode("a"), createParentNode("b"),
                         createParentNode("c"))
-                .collect(Collectors.toMap(node -> node.toString(),
+                .collect(Collectors.toMap(Object::toString,
                         Function.identity()));
     }
 

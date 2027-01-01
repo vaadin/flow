@@ -286,9 +286,7 @@ class SharedMapSignalTest extends SignalTestBase {
             value.put("key", new SharedValueSignal<>("update"));
         });
 
-        assertThrows(UnsupportedOperationException.class, () -> {
-            value.clear();
-        });
+        assertThrows(UnsupportedOperationException.class, value::clear);
 
         assertChildren(signal, "key", "value");
     }
@@ -338,9 +336,7 @@ class SharedMapSignalTest extends SignalTestBase {
         SharedValueSignal<String> readonlyChild = readonly.peek().get("key");
         assertNotNull(readonlyChild);
 
-        assertThrows(UnsupportedOperationException.class, () -> {
-            readonly.clear();
-        });
+        assertThrows(UnsupportedOperationException.class, readonly::clear);
         assertChildren(signal, "key", "value");
 
         assertThrows(UnsupportedOperationException.class, () -> {
@@ -353,9 +349,7 @@ class SharedMapSignalTest extends SignalTestBase {
     void usageTracking_changeDifferentValues_onlyMapChangeDetected() {
         SharedMapSignal<String> signal = new SharedMapSignal<>(String.class);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.asNode().asValue(String.class).set("value");
         assertFalse(usage.hasChanges());

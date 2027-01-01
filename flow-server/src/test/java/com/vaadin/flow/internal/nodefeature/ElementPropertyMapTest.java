@@ -146,7 +146,7 @@ class ElementPropertyMapTest {
 
         Set<String> clientFilterQueries = new HashSet<>();
         // Allow updating the same property only once
-        map.setUpdateFromClientFilter(name -> clientFilterQueries.add(name));
+        map.setUpdateFromClientFilter(clientFilterQueries::add);
 
         assertTrue(map.mayUpdateFromClient("foo", "bar"));
         assertFalse(map.mayUpdateFromClient("foo", "bar"));

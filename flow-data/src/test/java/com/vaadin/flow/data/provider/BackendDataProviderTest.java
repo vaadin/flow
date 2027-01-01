@@ -55,7 +55,7 @@ public class BackendDataProviderTest extends
                 if (!query.getSortOrders().isEmpty()) {
                     Comparator<StrBean> sorting = query.getSortOrders().stream()
                             .map(BackendDataProviderTest::getComparator)
-                            .reduce((c1, c2) -> c1.thenComparing(c2)).get();
+                            .reduce(Comparator::thenComparing).get();
                     stream = stream.sorted(sorting);
                 }
                 List<StrBean> list = stream.skip(query.getOffset())

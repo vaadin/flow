@@ -743,9 +743,7 @@ class ComponentEventBusTest {
     @Test
     void eventUnregisterListener_insideListener() {
         TestComponent c = new TestComponent();
-        c.addListener(ServerEvent.class, e -> {
-            e.unregisterListener();
-        });
+        c.addListener(ServerEvent.class, ComponentEvent::unregisterListener);
         assertTrue(c.hasListener(ServerEvent.class));
         c.fireEvent(new ServerEvent(c, new BigDecimal(0)));
         assertFalse(c.hasListener(ServerEvent.class));
@@ -792,9 +790,7 @@ class ComponentEventBusTest {
     void eventUnregisterListener_outsideListenerTwiceThrows() {
         TestComponent c = new TestComponent();
         AtomicReference<ServerEvent> storedEvent = new AtomicReference<>();
-        c.addListener(ServerEvent.class, e -> {
-            storedEvent.set(e);
-        });
+        c.addListener(ServerEvent.class, storedEvent::set);
         c.fireEvent(new ServerEvent(c, new BigDecimal(0)));
         assertThrows(IllegalStateException.class,
                 () -> storedEvent.get().unregisterListener());
