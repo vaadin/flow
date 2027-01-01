@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -112,7 +111,7 @@ public final class BrowserTab implements Serializable {
 
     private final Map<String, Object> attributes = new HashMap<>();
 
-    private final List<SerializableConsumer<BrowserTab>> destroyListeners = new ArrayList<>();
+    private final BrowserTabEventBus eventBus = new BrowserTabEventBus();
 
     // The last heartbeat of any UI of the tab. It is needed after the last UI
     // of the tab is gone, for example while a new URL is loaded in the tab.
@@ -318,8 +317,8 @@ public final class BrowserTab implements Serializable {
             SerializableConsumer<BrowserTab> listener) {
         Objects.requireNonNull(listener, "Listener can not be null");
         session.checkHasLock();
-        destroyListeners.add(listener);
-        return () -> destroyListeners.remove(listener);
+        return eventBus.addListener(BrowserTabDestroyEvent.class,
+                event -> listener.accept(event.getSource()));
     }
 
     /**
@@ -377,15 +376,8 @@ public final class BrowserTab implements Serializable {
     }
 
     private void destroy() {
-        for (SerializableConsumer<BrowserTab> listener : new ArrayList<>(
-                destroyListeners)) {
-            try {
-                listener.accept(this);
-            } catch (Exception e) {
-                session.getErrorHandler().error(new ErrorEvent(e));
-            }
-        }
-        destroyListeners.clear();
+        eventBus.fireEvent(new BrowserTabDestroyEvent(this), (event,
+                e) -> session.getErrorHandler().error(new ErrorEvent(e)));
         attributes.clear();
     }
 
