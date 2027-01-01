@@ -38,7 +38,9 @@ import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.internal.ApplicationClassLoaderAccess;
 import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.internal.VaadinContextInitializer;
+import com.vaadin.pro.licensechecker.BuildType;
 import com.vaadin.pro.licensechecker.LicenseChecker;
+import com.vaadin.pro.licensechecker.LicenseException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -128,7 +130,7 @@ class VaadinServletTest {
 
     @Test
     void init_passDifferentConfigInstance_throws() throws ServletException {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
 
         ServletConfig config = mockConfig();
         servlet.init(config);
@@ -262,7 +264,7 @@ class VaadinServletTest {
 
     @Test
     void init_appClassLoaderIsSet() throws ServletException {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
 
         ServletConfig config = mockConfig();
         ServletContext servletContext = config.getServletContext();
@@ -282,7 +284,7 @@ class VaadinServletTest {
 
     @Test
     void init_contextInitializationIsExecuted() throws ServletException {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
 
         ServletConfig config = mockConfig();
         ServletContext servletContext = config.getServletContext();
@@ -305,7 +307,7 @@ class VaadinServletTest {
     @Test
     void init_initIsCalledAfterDestroy_passDifferentConfigInstance_servletIsInitialized()
             throws ServletException {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
 
         ServletConfig config = mockConfig();
 
@@ -323,7 +325,7 @@ class VaadinServletTest {
     @Test
     void destroy_servletIsInitializedBeforeDestroy_servletConfigIsNullAfterDestroy()
             throws ServletException {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
 
         ServletConfig config = mockConfig();
 
@@ -336,7 +338,7 @@ class VaadinServletTest {
 
     @Test
     void createStaticFileHandler_delegateToStaticFileHandlerFactory() {
-        VaadinServlet servlet = new VaadinServlet();
+        VaadinServlet servlet = new VaadinServletWithConfiguration();
         VaadinService service = Mockito.mock(VaadinService.class);
         VaadinContext context = Mockito.mock(VaadinContext.class);
         Mockito.when(service.getContext()).thenReturn(context);
@@ -362,6 +364,8 @@ class VaadinServletTest {
     void destroy_servletConfigAvailableInServbiceDestroy()
             throws ServletException {
         VaadinServletService service = Mockito.mock(VaadinServletService.class);
+        Mockito.when(service.getDeploymentConfiguration())
+                .thenReturn(configuration);
         VaadinServlet servlet = new VaadinServlet() {
             @Override
             public VaadinServletService getService() {
@@ -384,11 +388,77 @@ class VaadinServletTest {
         assertSame(config, configDuringDestroy.get());
     }
 
+    @Test
+    void checkLicense_devMode_licenseIsChecked() throws ServletException {
+        Mockito.when(configuration.isProductionMode()).thenReturn(false);
+        triggerLicenseChecking();
+        licenseChecker.verify(() -> LicenseChecker.checkLicense("flow",
+                Version.getFullVersion(), BuildType.DEVELOPMENT));
+    }
+
+    @Test
+    void checkLicense_devMode_invalidLicense_initFails() {
+        Mockito.when(configuration.isProductionMode()).thenReturn(false);
+        LicenseException licenseException = new LicenseException(
+                "Invalid license");
+        licenseChecker
+                .when(() -> LicenseChecker.checkLicense("flow",
+                        Version.getFullVersion(), BuildType.DEVELOPMENT))
+                .thenThrow(licenseException);
+
+        LicenseException exception = assertThrows(LicenseException.class,
+                this::triggerLicenseChecking);
+        assertSame(licenseException, exception);
+    }
+
+    @Test
+    void checkLicense_productionMode_licenseNotChecked()
+            throws ServletException {
+        Mockito.when(configuration.isProductionMode()).thenReturn(true);
+        triggerLicenseChecking();
+        licenseChecker.verifyNoInteractions();
+    }
+
     private ServletConfig mockConfig() {
         ServletConfig config = Mockito.mock(ServletConfig.class);
         ServletContext context = Mockito.mock(ServletContext.class);
         Mockito.when(config.getServletContext()).thenReturn(context);
         return config;
+    }
+
+    private void triggerLicenseChecking() throws ServletException {
+        VaadinServlet vaadinServlet = new VaadinServletWithConfiguration() {
+            @Override
+            protected VaadinServletService createServletService() {
+                VaadinServletService service = Mockito
+                        .mock(VaadinServletService.class);
+                Mockito.when(service.getDeploymentConfiguration())
+                        .thenReturn(configuration);
+                return service;
+            }
+
+            @Override
+            protected StaticFileHandler createStaticFileHandler(
+                    VaadinService vaadinService) {
+                return Mockito.mock(StaticFileHandler.class);
+            }
+        };
+
+        ServletConfig config = mockConfig();
+
+        ServletContext servletContext = config.getServletContext();
+        Lookup lookup = Mockito.mock(Lookup.class);
+        Mockito.when(servletContext.getAttribute(Lookup.class.getName()))
+                .thenReturn(lookup);
+
+        vaadinServlet.init(config);
+    }
+
+    private class VaadinServletWithConfiguration extends VaadinServlet {
+        @Override
+        protected DeploymentConfiguration createDeploymentConfiguration() {
+            return configuration;
+        }
     }
 
     private HttpServletRequest createRequest(

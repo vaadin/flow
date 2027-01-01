@@ -56,8 +56,7 @@ final class DeprecatedPropertyResolver {
     // migration. Their non-prefixed counterparts are ignored.
     private static final Set<String> NOT_MIGRATED = Set.of("vaadin.skip",
             "vaadin.skip.dev.bundle", "vaadin.ignoreVersionChecks",
-            "vaadin.commercialWithBanner", "vaadin.ci.build",
-            "vaadin.force.production.build",
+            "vaadin.ci.build", "vaadin.force.production.build",
             "vaadin.clean.build.frontend.files", "vaadin.path",
             "vaadin.useLit1", "vaadin.disableOptionalChaining",
             "vaadin.npm.minimumFrontendPackageAgeDays");

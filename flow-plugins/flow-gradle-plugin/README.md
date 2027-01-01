@@ -75,6 +75,9 @@ All tasks provided by the plugin:
   then later picked up by `jar` and `war` tasks which then package the folder contents properly
   onto the classpath. Note that this task is not automatically hooked into `war`/`jar`/`assemble`/`build` and
   need to be invoked explicitly. Note: this task is only triggered automatically if `productionMode` is set to true.
+* `vaadinValidateLicense` checks the Vaadin license in production mode. `vaadinBuildFrontend` depends on it,
+  so the license is checked on every production build, also when the frontend bundle is up-to-date
+  or taken from the build cache. The build fails without a valid license key.
 
 ## Automatic Download of node.js and npm/pnpm
 
@@ -218,7 +221,7 @@ Alternatively, you can build and publish the Flow Gradle plugin into the local M
 
 ## License
 
-This plugin is distributed under the Apache License 2.0 license. For more information about the license see the LICENSE file
+This plugin is available under the Vaadin Commercial License and Service Terms. For more information about the license see the LICENSE file
 in the root directory of the repository. A signed CLA is required when contributing to the project.
 
 See [CONTRIBUTING](CONTRIBUTING.md) for instructions for getting the plugin sources, and for compiling and using the plugin locally.
