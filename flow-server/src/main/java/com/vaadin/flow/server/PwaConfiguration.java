@@ -95,7 +95,7 @@ public class PwaConfiguration implements Serializable {
      * @param themeColor
      *            the theme color
      * @param iconPath
-     *            the icon file path
+     *            the icon file path, a leading slash is ignored
      * @param manifestPath
      *            the `manifest.webmanifest` file path
      * @param offlinePath
@@ -121,7 +121,11 @@ public class PwaConfiguration implements Serializable {
         this.description = description;
         this.backgroundColor = backgroundColor;
         this.themeColor = themeColor;
-        this.iconPath = iconPath;
+        // Icon hrefs, classpath lookups and the generated icon files all
+        // append this path to a prefix, which a leading slash would break
+        this.iconPath = iconPath != null && iconPath.startsWith("/")
+                ? iconPath.substring(1)
+                : iconPath;
         this.manifestPath = manifestPath;
         this.offlinePath = offlinePath;
         this.display = display;
@@ -189,7 +193,7 @@ public class PwaConfiguration implements Serializable {
      * <p>
      * Example: {@literal img/my-icon.png}
      *
-     * @return path to the application icon file
+     * @return path to the application icon file, without a leading slash
      */
     public String getIconPath() {
         return iconPath;

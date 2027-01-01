@@ -88,6 +88,15 @@ public @interface PWA {
      * Defaults to (relative) {@literal icons/icon.png} with default
      * configuration that is {@literal webapp/manifest.webmanifest}
      * <p>
+     * The icon is read from the classpath, either at this path or under
+     * {@literal META-INF/resources/} (e.g.
+     * {@literal src/main/resources/META-INF/resources/icons/icon.png}). An icon
+     * that is only in the servlet context, such as
+     * {@literal src/main/webapp/icons/icon.png}, is not used.
+     * <p>
+     * A leading slash is ignored, so {@literal /icons/icon.png} is the same as
+     * {@literal icons/icon.png}.
+     * <p>
      * If the specified icon file is not found, the default one will be used.
      * The file is also used to create different sizes of icon.
      *
