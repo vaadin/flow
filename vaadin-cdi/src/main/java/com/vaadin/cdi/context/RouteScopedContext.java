@@ -412,7 +412,7 @@ public class RouteScopedContext extends AbstractContext {
     @SuppressWarnings("unchecked")
     private Class<?> getOwner(UI ui, Bean<?> bean) {
         return bean.getQualifiers().stream()
-                .filter(annotation -> annotation instanceof RouteScopeOwner)
+                .filter(RouteScopeOwner.class::isInstance)
                 .map(annotation -> (Class<?>) (((RouteScopeOwner) annotation)
                         .value()))
                 .findFirst()

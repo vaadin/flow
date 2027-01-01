@@ -643,7 +643,7 @@ class TemplateModelTest extends HasCurrentService {
         template.getElement().getNode().getFeature(ElementPropertyMap.class)
                 .setProperty("boolean", "True");
 
-        assertThrows(IllegalArgumentException.class, () -> model.getBoolean());
+        assertThrows(IllegalArgumentException.class, model::getBoolean);
     }
 
     @Test
@@ -657,7 +657,7 @@ class TemplateModelTest extends HasCurrentService {
                 .setProperty("booleanPrimitive", "TRUE");
 
         assertThrows(IllegalArgumentException.class,
-                () -> model.getBooleanPrimitive());
+                model::getBooleanPrimitive);
     }
 
     @Test
@@ -777,7 +777,7 @@ class TemplateModelTest extends HasCurrentService {
     void testGetterVoid() {
         InvalidMethodSignatureModelTemplate template = new InvalidMethodSignatureModelTemplate();
         InvalidMethodSignatureModel model = template.getModel();
-        assertThrows(InvalidTemplateModelException.class, () -> model.getFoo());
+        assertThrows(InvalidTemplateModelException.class, model::getFoo);
     }
 
     @Test
@@ -800,7 +800,7 @@ class TemplateModelTest extends HasCurrentService {
     void testSetterNoParam() {
         InvalidMethodSignatureModelTemplate template = new InvalidMethodSignatureModelTemplate();
         InvalidMethodSignatureModel model = template.getModel();
-        assertThrows(InvalidTemplateModelException.class, () -> model.setFoo());
+        assertThrows(InvalidTemplateModelException.class, model::setFoo);
     }
 
     @Test
@@ -823,7 +823,7 @@ class TemplateModelTest extends HasCurrentService {
     void testInvalidGetterMethodName() {
         InvalidMethodSignatureModelTemplate template = new InvalidMethodSignatureModelTemplate();
         InvalidMethodSignatureModel model = template.getModel();
-        assertThrows(InvalidTemplateModelException.class, () -> model.isbar());
+        assertThrows(InvalidTemplateModelException.class, model::isbar);
     }
 
     @Test
@@ -832,8 +832,8 @@ class TemplateModelTest extends HasCurrentService {
         SubBeansModel model = template.getModel();
         SubBeanIface proxy = model.getProxy("bean", SubBeanIface.class);
 
-        setModelPropertyAndVerifyGetter(template, () -> proxy.getValue(),
-                "bean", "value", "foo");
+        setModelPropertyAndVerifyGetter(template, proxy::getValue, "bean",
+                "value", "foo");
     }
 
     @Test
@@ -843,8 +843,8 @@ class TemplateModelTest extends HasCurrentService {
         SubSubBeanIface proxy = model.getProxy("bean.bean",
                 SubSubBeanIface.class);
 
-        setModelPropertyAndVerifyGetter(template, () -> proxy.getValue(),
-                "bean.bean", "value", 2);
+        setModelPropertyAndVerifyGetter(template, proxy::getValue, "bean.bean",
+                "value", 2);
     }
 
     @Test
@@ -853,7 +853,7 @@ class TemplateModelTest extends HasCurrentService {
         SubBeansModel model = template.getModel();
         SubBean proxy = model.getProxy("bean.beanClass", SubBean.class);
 
-        setModelPropertyAndVerifyGetter(template, () -> proxy.isVisible(),
+        setModelPropertyAndVerifyGetter(template, proxy::isVisible,
                 "bean.beanClass", "visible", true);
     }
 
@@ -876,7 +876,7 @@ class TemplateModelTest extends HasCurrentService {
         SubSubBeanIface proxy = model.getProxy("beanClass.bean",
                 SubSubBeanIface.class);
 
-        setModelPropertyAndVerifyGetter(template, () -> proxy.getValue(),
+        setModelPropertyAndVerifyGetter(template, proxy::getValue,
                 "beanClass.bean", "value", 5);
     }
 
@@ -896,8 +896,8 @@ class TemplateModelTest extends HasCurrentService {
         SubBeansModel model = template.getModel();
         SubBean proxy = model.getProxy("beanClass", SubBean.class);
 
-        setModelPropertyAndVerifyGetter(template, () -> proxy.isVisible(),
-                "beanClass", "visible", true);
+        setModelPropertyAndVerifyGetter(template, proxy::isVisible, "beanClass",
+                "visible", true);
     }
 
     @Test
@@ -1102,8 +1102,7 @@ class TemplateModelTest extends HasCurrentService {
         }
 
         ReflectTools.getSetterMethods(Bean.class)
-                .map(method -> ReflectTools.getPropertyName(method))
-                .forEach(propertyName -> {
+                .map(ReflectTools::getPropertyName).forEach(propertyName -> {
                     if (!excluded.contains(propertyName)) {
                         assertTrue(mapKeys.remove(propertyName),
                                 "Model should contain the property '"

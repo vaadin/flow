@@ -95,7 +95,7 @@ class DefaultInstantiatorPageTitleGeneratorTest {
         };
 
         String errorMessage = assertThrows(IllegalStateException.class,
-                () -> defaultInstantiator.getPageTitleGenerator()).getMessage();
+                defaultInstantiator::getPageTitleGenerator).getMessage();
         assertEquals("Page title generator class property '"
                 + InitParameters.PAGE_TITLE_GENERATOR
                 + "' is set to 'com.vaadin.flow.di.InvalidPageTitleGenerator' but it's not a "

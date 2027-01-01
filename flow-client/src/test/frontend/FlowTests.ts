@@ -2,6 +2,7 @@ import { expect } from '@open-wc/testing';
 
 // API to test
 import { ConnectionState, ConnectionStateStore } from '../../main/frontend/ConnectionState';
+import { contentSecurityPolicyViolationSender } from '../../main/frontend/ContentSecurityPolicyViolations';
 import { Flow, type NavigationParameters } from '../../main/frontend/Flow';
 // Intern does not serve webpack chunks, adding deps here in order to
 // produce one chunk, because dynamic imports in Flow.ts  will not work.
@@ -138,7 +139,7 @@ describe('Flow', () => {
       .forEach((e) => e.remove());
 
     $wnd.addEventListener = (type, listener) => {
-      listeners.push({ target: $wnd, type: type, listener: listener });
+      listeners.push({ target: $wnd, type, listener });
       $wnd.originalAddEventListener(type, listener);
     };
     document.addEventListener = (type: string, listener: any, options?: any) => {
@@ -209,6 +210,21 @@ describe('Flow', () => {
       .catch((error) => {
         expect(error.toString()).to.match(/500/);
       });
+  });
+
+  it('should start sending CSP violations once the client has connected', async () => {
+    stubServerRemoteFunction('foobar-1111111');
+    mockInitResponse('foobar-1111111');
+    // Whether the UI could receive the violations when sending started
+    const connectedAtStart: boolean[] = [];
+    sinon.stub(contentSecurityPolicyViolationSender, 'startSending').callsFake(() => {
+      const client = $wnd.Vaadin.Flow.clients.foobar;
+      connectedAtStart.push(client !== undefined && !client.isActive());
+    });
+
+    await new Flow().serverSideRoutes[0].action({ pathname: 'Foo/Bar.baz', search: '' });
+
+    expect(connectedAtStart).to.deep.equal([true]);
   });
 
   it('should connect client and server on route action', async () => {
@@ -287,7 +303,7 @@ describe('Flow', () => {
   });
 
   it('should remove context-path in request', () => {
-    stubServerRemoteFunction('foobar-1111111', false, new RegExp('^Foo/Bar.baz$'));
+    stubServerRemoteFunction('foobar-1111111', false, /^Foo\/Bar.baz$/);
     mockInitResponse('foobar-1111111');
 
     const flow = new Flow();
@@ -744,11 +760,11 @@ describe('Flow', () => {
     sinon.assert.notCalled(consoleError);
 
     // @ts-ignore
-    let onBeforeEnterReturns = view.onBeforeEnter(params, {});
+    const onBeforeEnterReturns = view.onBeforeEnter(params, {});
     expect(onBeforeEnterReturns).to.equal(undefined);
 
     // @ts-ignore
-    let onBeforeLeaveReturns = view.onBeforeLeave(params, {});
+    const onBeforeLeaveReturns = view.onBeforeLeave(params, {});
     expect(onBeforeLeaveReturns).to.equal(undefined);
   });
 
@@ -792,11 +808,11 @@ describe('Flow', () => {
       expect(reportedError.message).to.contain(body);
 
       // @ts-ignore
-      let onBeforeEnterReturns = view.onBeforeEnter(params, {});
+      const onBeforeEnterReturns = view.onBeforeEnter(params, {});
       expect(onBeforeEnterReturns).to.equal(undefined);
 
       // @ts-ignore
-      let onBeforeLeaveReturns = view.onBeforeLeave(params, {});
+      const onBeforeLeaveReturns = view.onBeforeLeave(params, {});
       expect(onBeforeLeaveReturns).to.deep.equal(undefined);
     });
   });

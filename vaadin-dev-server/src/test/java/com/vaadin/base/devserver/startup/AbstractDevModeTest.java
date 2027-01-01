@@ -119,7 +119,7 @@ public abstract class AbstractDevModeTest {
         when(lookup.lookup(ApplicationConfiguration.class))
                 .thenReturn(appConfig);
         when(lookup.lookup(StaticFileHandlerFactory.class))
-                .thenReturn(service -> new StaticFileServer(service));
+                .thenReturn(StaticFileServer::new);
 
         vaadinService = mock(VaadinService.class);
 

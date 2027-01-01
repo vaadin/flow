@@ -1,6 +1,7 @@
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { ConnectionState, type ConnectionStateChangeListener, type ConnectionStateStore } from './ConnectionState';
 import { collectBrowserDetails } from './BrowserHelpers';
+import { contentSecurityPolicyViolationSender } from './ContentSecurityPolicyViolations';
 import { notifyActivityChanged } from './internal/client/ActivityNotifier';
 
 export interface FlowConfig {
@@ -422,9 +423,8 @@ export class Flow {
             );
             $wnd.Vaadin.connectionState.state = ConnectionState.CONNECTION_LOST;
             return this.offlineStubAction();
-          } else {
-            throw error;
           }
+          throw error;
         }
       } else {
         // insert an offline stub
@@ -561,10 +561,9 @@ export class Flow {
         // Link and client cases are handled by addNavigationTriggerListener().
         this.navigation = 'history';
       });
-    } else {
-      // No server response => offline or erroneous connection
-      return Promise.resolve(this.container);
     }
+    // No server response => offline or erroneous connection
+    return Promise.resolve(this.container);
   }
 
   private completeNavigation(
@@ -733,6 +732,7 @@ export class Flow {
       // the dev server serve the ~90 modules of the client engine one by one.
       const clientMod = await import('vaadin-flow-client');
       await this.flowInitClient(clientMod);
+      contentSecurityPolicyViolationSender.startSending();
 
       // hide flow progress indicator
       this.loadingFinished();

@@ -114,9 +114,8 @@ public interface ClassLoaderAwareServletContainerInitializer
                     DeferredServletContextInitializers initializers = vaadinContext
                             .getAttribute(
                                     DeferredServletContextInitializers.class,
-                                    () -> new DeferredServletContextInitializers());
-                    initializers.addInitializer(
-                            ctx -> deferredInitializer.init(ctx));
+                                    DeferredServletContextInitializers::new);
+                    initializers.addInitializer(deferredInitializer::init);
                     return;
                 }
             }

@@ -970,7 +970,7 @@ public interface Style extends Serializable {
      *            removed)
      * @return this style instance
      * @see com.vaadin.flow.component.UI#enableViewTransition()
-     * @since 25.5
+     * @since 25.4.1
      */
     default Style setViewTransitionName(String value) {
         return set(STYLE_VIEW_TRANSITION_NAME, value);
@@ -989,7 +989,7 @@ public interface Style extends Serializable {
      *            be removed)
      * @return this style instance
      * @see #setViewTransitionName(String)
-     * @since 25.5
+     * @since 25.4.1
      */
     default Style setViewTransitionClass(String value) {
         return set(STYLE_VIEW_TRANSITION_CLASS, value);

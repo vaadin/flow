@@ -141,7 +141,7 @@ abstract class AbstractScopeTest {
     protected void registerDestructionCallback_currentScopeIsSet_objectIsStored(
             AbstractScope scope) {
         AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
 
         scope.getBeanStore().destroy();
 

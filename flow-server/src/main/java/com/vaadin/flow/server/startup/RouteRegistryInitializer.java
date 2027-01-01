@@ -70,7 +70,7 @@ public class RouteRegistryInitializer extends AbstractRouteRegistryInitializer
             validateLayoutAnnotations(routesSet);
             routesSet.stream()
                     .filter(clazz -> clazz.isAnnotationPresent(Layout.class))
-                    .filter(clazz -> RouterLayout.class.isAssignableFrom(clazz))
+                    .filter(RouterLayout.class::isAssignableFrom)
                     .forEach(clazz -> routeRegistry
                             .setLayout((Class<? extends RouterLayout>) clazz));
 
@@ -114,8 +114,7 @@ public class RouteRegistryInitializer extends AbstractRouteRegistryInitializer
         if (!faultyLayouts.isEmpty()) {
             String message = "Found @Layout on classes { %s } not implementing RouterLayout.";
             String faultyLayoutsString = faultyLayouts.stream()
-                    .map(clazz -> clazz.getName())
-                    .collect(Collectors.joining(","));
+                    .map(Class::getName).collect(Collectors.joining(","));
             throw new InvalidRouteLayoutConfigurationException(
                     String.format(message, faultyLayoutsString));
         }
@@ -135,7 +134,7 @@ public class RouteRegistryInitializer extends AbstractRouteRegistryInitializer
                     "Found duplicate @Layout values in classes:");
             for (List<Class<?>> classes : collect) {
                 messageBuilder.append("\n").append(" - ")
-                        .append(classes.stream().map(clazz -> clazz.getName())
+                        .append(classes.stream().map(Class::getName)
                                 .collect(Collectors.joining(" - ")));
             }
             throw new InvalidRouteLayoutConfigurationException(

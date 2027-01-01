@@ -146,8 +146,7 @@ public class VaadinHintsRegistrar implements RuntimeHintsRegistrar {
                 new RegexPatternTypeFilter(Pattern.compile(".*")));
         final Set<BeanDefinition> classes = provider
                 .findCandidateComponents(packageName);
-        return classes.stream()
-                .map(beanDefinition -> beanDefinition.getBeanClassName())
+        return classes.stream().map(BeanDefinition::getBeanClassName)
                 .collect(Collectors.toSet());
     }
 

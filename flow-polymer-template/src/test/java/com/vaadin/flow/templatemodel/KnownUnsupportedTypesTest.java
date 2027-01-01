@@ -102,34 +102,33 @@ class KnownUnsupportedTypesTest extends HasCurrentService {
 
     @Test
     void long_throwUnsupportedTypeException() {
-        assertUnsupportedTypeException(Long.class, () -> new LongTemplate());
+        assertUnsupportedTypeException(Long.class, LongTemplate::new);
     }
 
     @Test
     void short_throwUnsupportedTypeException() {
-        assertUnsupportedTypeException(Short.class, () -> new ShortTemplate());
+        assertUnsupportedTypeException(Short.class, ShortTemplate::new);
     }
 
     @Test
     void float_throwUnsupportedTypeException() {
-        assertUnsupportedTypeException(Float.class, () -> new FloatTemplate());
+        assertUnsupportedTypeException(Float.class, FloatTemplate::new);
     }
 
     @Test
     void byte_throwUnsupportedTypeException() {
-        assertUnsupportedTypeException(Byte.class, () -> new ByteTemplate());
+        assertUnsupportedTypeException(Byte.class, ByteTemplate::new);
     }
 
     @Test
     void char_throwUnsupportedTypeException() {
-        assertUnsupportedTypeException(Character.class,
-                () -> new CharTemplate());
+        assertUnsupportedTypeException(Character.class, CharTemplate::new);
     }
 
     private void assertUnsupportedTypeException(Class<?> clazz,
             Runnable action) {
         InvalidTemplateModelException ex = assertThrows(
-                InvalidTemplateModelException.class, () -> action.run());
+                InvalidTemplateModelException.class, action::run);
         String message = ex.getMessage();
         assertTrue(message.contains(clazz.getName()));
         assertTrue(message.contains("is not supported"));

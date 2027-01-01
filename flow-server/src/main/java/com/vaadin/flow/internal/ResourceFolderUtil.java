@@ -299,7 +299,7 @@ public final class ResourceFolderUtil {
      *            the resource URL to resolve the jar for
      * @return the jar file containing the resource
      */
-    private static File getJarFile(URL resource) {
+    public static File getJarFile(URL resource) {
         String file = resource.getFile();
         int separatorIndex = file.indexOf('!');
         String jarUrl = separatorIndex == -1 ? file

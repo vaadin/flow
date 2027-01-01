@@ -16,7 +16,9 @@
 package com.vaadin.flow.spring;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRegistration;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -30,7 +32,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
-import org.springframework.web.servlet.mvc.ServletForwardingController;
 
 import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.server.PropertyDeploymentConfiguration;
@@ -78,28 +79,58 @@ public class SpringServlet extends VaadinServlet {
      * Creates a new Vaadin servlet instance with the application
      * {@code context} provided.
      * <p>
-     * Use {@code true} as a value for {@code forwardingEnforced} parameter if
-     * your servlet is mapped to the root ({@code "/*"}). In the case of root
-     * mapping a {@link RootMappedCondition} is checked and
-     * {@link VaadinServletConfiguration} is applied conditionally. This
-     * configuration provide a {@link ServletForwardingController} so that other
-     * Spring endpoints may co-exist with Vaadin application (it's required
-     * since root mapping handles any request to the context). This is not
-     * needed if you are using non-root mapping since are you free to use the
-     * mapping which doesn't overlap with any endpoint mapping. In this case use
-     * {@code false} for the {@code forwardingEnforced} parameter.
-     *
+     * Use {@code true} as a value for {@code rootMapping} if your servlet is
+     * mapped to the root ({@code "/*"}). In the case of root mapping a
+     * {@link RootMappedCondition} is checked and
+     * {@link VaadinServletConfiguration} is applied conditionally. The servlet
+     * is then registered at another path. Spring MVC passes it every request
+     * that no other Spring handler takes, so other Spring endpoints can
+     * co-exist with it. This is not needed if you are using non-root mapping
+     * since you are free to use a mapping which doesn't overlap with any
+     * endpoint mapping. In this case use {@code false} for the
+     * {@code rootMapping} parameter.
      *
      * @param context
      *            the Spring application context
      * @param rootMapping
-     *            the incoming HttpServletRequest is wrapped in
-     *            ForwardingRequestWrapper if {@code true}
+     *            {@code true} if the servlet serves the context root through
+     *            Spring MVC
      * @since 11.0
      */
     public SpringServlet(ApplicationContext context, boolean rootMapping) {
         this.context = context;
         this.rootMapping = rootMapping;
+    }
+
+    @Override
+    public void init(ServletConfig servletConfig) throws ServletException {
+        super.init(servletConfig);
+        if (rootMapping && isMappedForSpringMvc()) {
+            SpringServletController.register(this);
+        }
+    }
+
+    /**
+     * Checks whether this servlet has the registration that root mapping sets
+     * up for Spring MVC. A servlet created with {@code rootMapping} but mapped
+     * by the application itself, for example to {@code /*} next to a
+     * {@code DispatcherServlet} for {@code /api/*}, must not receive the
+     * requests that Spring MVC handlers leave unhandled.
+     */
+    private boolean isMappedForSpringMvc() {
+        ServletRegistration registration = getServletContext()
+                .getServletRegistration(getServletName());
+        return registration != null && registration.getMappings()
+                .contains(VaadinServletConfiguration.VAADIN_SERVLET_MAPPING);
+    }
+
+    @Override
+    public void destroy() {
+        // A servlet that was never initialized has no servlet context
+        if (rootMapping && getServletConfig() != null) {
+            SpringServletController.unregister(this);
+        }
+        super.destroy();
     }
 
     @Override
@@ -117,8 +148,9 @@ public class SpringServlet extends VaadinServlet {
      * committed when it happens through them. Tomcat 11 by default
      * ({@code suspendWrappedResponseAfterForward}) ends a forwarded response on
      * the innermost response, past those wrappers, so their headers would be
-     * dropped. Does nothing for a request that was not forwarded or that
-     * started asynchronous processing.
+     * dropped. Spring MVC forwards to a root mapped servlet until the container
+     * has initialized it. Does nothing for a request that was not forwarded or
+     * that started asynchronous processing.
      *
      * @param request
      *            the request the servlet handled
@@ -187,6 +219,8 @@ public class SpringServlet extends VaadinServlet {
      * Reads the system properties first, then the {@code vaadin.}-prefixed
      * property from the Spring {@link Environment}, and then the servlet init
      * parameter.
+     * 
+     * @since 25.5
      */
     @Override
     protected @Nullable String getRuntimeValue(String name) {
@@ -202,9 +236,8 @@ public class SpringServlet extends VaadinServlet {
     private HttpServletRequest wrapRequest(HttpServletRequest request) {
         if (rootMapping && request.getPathInfo() == null) {
             /*
-             * We need to apply a workaround in case of forwarding
-             *
-             * see https://jira.spring.io/browse/SPR-17457
+             * The DispatcherServlet mapped to "/" reports the whole path as the
+             * servlet path, see https://jira.spring.io/browse/SPR-17457
              */
             return new ForwardingRequestWrapper(request);
         }

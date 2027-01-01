@@ -170,7 +170,7 @@ class PromiseActionTest {
 
     private static boolean captureContainsReturnChannel(JsFunction fn) {
         return fn.getCaptures().stream()
-                .anyMatch(o -> o instanceof ReturnChannelRegistration);
+                .anyMatch(ReturnChannelRegistration.class::isInstance);
     }
 
     /**

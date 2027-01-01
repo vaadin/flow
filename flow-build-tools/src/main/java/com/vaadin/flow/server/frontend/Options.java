@@ -562,6 +562,7 @@ public class Options implements Serializable {
      *            <code>true</code> to accept a bundle that lacks JavaScript
      *            that can run without it
      * @return the builder, for chaining
+     * @since 25.5
      */
     public Options withUnbundledJsDefinitionsAllowed(
             boolean unbundledJsDefinitionsAllowed) {
@@ -970,6 +971,7 @@ public class Options implements Serializable {
      *
      * @return <code>true</code> to accept a bundle that lacks JavaScript that
      *         can run without it
+     * @since 25.5
      */
     public boolean isUnbundledJsDefinitionsAllowed() {
         return unbundledJsDefinitionsAllowed;

@@ -1183,7 +1183,7 @@ public class UITest {
 
         SerializableRunnable wrapped = ui
                 .accessLater(() -> fail("Action should never run"), null);
-        assertThrows(UIDetachedException.class, () -> wrapped.run());
+        assertThrows(UIDetachedException.class, wrapped::run);
     }
 
     @Test
@@ -1234,7 +1234,7 @@ public class UITest {
     @Test
     public void getCurrentOrThrow_withoutCurrentUI_throws() {
         CurrentInstance.clearAll();
-        assertThrows(IllegalStateException.class, () -> UI.getCurrentOrThrow());
+        assertThrows(IllegalStateException.class, UI::getCurrentOrThrow);
     }
 
     @Test

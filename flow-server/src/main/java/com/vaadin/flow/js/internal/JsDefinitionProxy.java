@@ -469,6 +469,7 @@ public final class JsDefinitionProxy {
      * @return <code>true</code> if the call is sent as its JavaScript,
      *         <code>false</code> if it is sent as the identifier of its
      *         function
+     * @since 25.5
      */
     public static boolean isSentAsExpression(JsCall call) {
         return canRunWithoutBundle(call.definitionType())
@@ -498,6 +499,7 @@ public final class JsDefinitionProxy {
      * @param functionId
      *            the identifier of the function, not <code>null</code>
      * @return <code>true</code> if the JavaScript is sent as a string
+     * @since 25.5
      */
     public static boolean isSentWithoutBundle(String functionId) {
         DeploymentConfiguration configuration = getCurrentConfiguration();
@@ -553,6 +555,7 @@ public final class JsDefinitionProxy {
      * @param expression
      *            the JavaScript of the snippet, not <code>null</code>
      * @return the lines of the function, without a trailing semicolon
+     * @since 25.5
      */
     public static List<String> renderSnippetFunction(int parameterCount,
             boolean variadic, List<String> parameterNames, String expression) {
@@ -578,6 +581,7 @@ public final class JsDefinitionProxy {
      * @param variadic
      *            whether the method is variadic
      * @return the parameters, separated by commas, not <code>null</code>
+     * @since 25.5
      */
     public static String renderParameters(int parameterCount,
             boolean variadic) {
@@ -599,6 +603,7 @@ public final class JsDefinitionProxy {
      *            a call of a method that declares a snippet, not
      *            <code>null</code>
      * @return the source of the function, not <code>null</code>
+     * @since 25.5
      */
     public static String renderSnippetSource(JsCall snippet) {
         return String.join("\n", renderSnippetFunction(
@@ -707,6 +712,7 @@ public final class JsDefinitionProxy {
      *            {@link #checkDefinition(Class)} tells it, not
      *            <code>null</code>
      * @return <code>true</code> if the definition can run without the bundle
+     * @since 25.5
      */
     public static boolean collectRunsWithoutBundle(Class<?> definitionType,
             Kind kind) {

@@ -19,7 +19,11 @@ import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -43,6 +47,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.vaadin.flow.component.UI;
@@ -447,6 +452,60 @@ class VaadinServletServiceTest {
 
         verify(customHandler).handleRequest(notNull(), any(), eq(response));
         verify(response, never()).setStatus(HttpStatusCode.NOT_FOUND.getCode());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "/sw-runtime-resources-precache.js|application/javascript|js",
+            "/manifest.webmanifest|application/manifest+json;charset=utf-8|{}",
+            "/offline-stub.html|text/html|<html></html>",
+            "/icons/icon.png|image/png|icon" })
+    void handleRequest_pwaResource_servedWithoutSession(String pathInfo,
+            String contentType, String expectedBody) throws Exception {
+        PwaRegistry registry = mock(PwaRegistry.class);
+        when(registry.getPwaConfiguration()).thenReturn(new PwaConfiguration(
+                true, PwaConfiguration.DEFAULT_NAME, "PWA", "",
+                PwaConfiguration.DEFAULT_BACKGROUND_COLOR,
+                PwaConfiguration.DEFAULT_THEME_COLOR,
+                PwaConfiguration.DEFAULT_ICON, PwaConfiguration.DEFAULT_PATH,
+                PwaConfiguration.DEFAULT_OFFLINE_PATH,
+                PwaConfiguration.DEFAULT_DISPLAY,
+                PwaConfiguration.DEFAULT_START_URL, new String[] {}, false));
+        when(registry.getRuntimeServiceWorkerJs(any())).thenReturn("js");
+        when(registry.getManifestJson()).thenReturn("{}");
+        when(registry.getOfflineHtml()).thenReturn("<html></html>");
+        PwaIcon icon = mock(PwaIcon.class);
+        when(icon.getRelHref()).thenReturn("/icons/icon.png");
+        when(icon.getType()).thenReturn("image/png");
+        doAnswer(invocation -> {
+            invocation.<OutputStream> getArgument(0)
+                    .write("icon".getBytes(StandardCharsets.UTF_8));
+            return null;
+        }).when(icon).write(any());
+        when(registry.getIcons()).thenReturn(List.of(icon));
+        when(mocks.getServletContext()
+                .getAttribute(PwaRegistry.class.getName()))
+                .thenReturn(registry);
+        HttpServletRequest httpRequest = createRequest("http://dummy.host:8080",
+                "", "", pathInfo);
+        VaadinResponse response = mock(VaadinResponse.class);
+        StringWriter body = new StringWriter();
+        when(response.getWriter()).thenReturn(new PrintWriter(body));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        when(response.getOutputStream()).thenReturn(bytes);
+        // Handlers added through ServiceInitEvent come first
+        RequestHandler customHandler = mock(RequestHandler.class);
+        service.getRequestHandlers().add(0, customHandler);
+
+        service.handleRequest(servlet.createVaadinRequest(httpRequest),
+                response);
+
+        assertEquals(expectedBody,
+                body + bytes.toString(StandardCharsets.UTF_8));
+        verify(response).setContentType(contentType);
+        verify(customHandler, never()).handleRequest(any(), any(), any());
+        verify(httpRequest, never()).getSession();
+        verify(httpRequest, never()).getSession(anyBoolean());
     }
 
     private String testLocation(String base, String contextPath,

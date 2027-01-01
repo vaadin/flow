@@ -23,6 +23,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.vaadin.flow.server.HandlerHelper.RequestType;
 
@@ -256,6 +258,35 @@ class HandlerHelperTest {
 
         assertTrue(HandlerHelper.isFrameworkInternalRequest("/ui/*",
                 request.getHttpServletRequest()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "/VAADIN/dynamic/resource/1/e83d6b6d-2b75-4960-8922-5431f4a23e49/upload,",
+            "/VAADIN/dynamic/resource/1/e83d6b6d-2b75-4960-8922-5431f4a23e49/custom.pdf,",
+            "/VAADIN/dynamic/resource/1/e83d6b6d-2b75-4960-8922-5431f4a23e49/,",
+            "/VAADIN/push,push", "/HILLA/push," })
+    void isFrameworkInternalRequest_rootServlet_pathInfoWithLeadingSlash(
+            String pathInfo, String requestType) {
+        // A servlet mapped to /* has an empty servlet path and the whole path
+        // in the path info, starting with a slash
+        HttpServletRequest request = createRequest(pathInfo, requestType);
+        when(request.getServletPath()).thenReturn("");
+
+        assertTrue(HandlerHelper.isFrameworkInternalRequest("/*", request));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "'',/foo,foo", "/servlet,/foo,servlet/foo", "/foo,,foo",
+            "'',/,''" })
+    void getRequestPathInsideContext_noLeadingSlash(String servletPath,
+            String pathInfo, String expected) {
+        HttpServletRequest request = createRequest(pathInfo,
+                (RequestType) null);
+        when(request.getServletPath()).thenReturn(servletPath);
+
+        assertEquals(expected,
+                HandlerHelper.getRequestPathInsideContext(request));
     }
 
     @Test

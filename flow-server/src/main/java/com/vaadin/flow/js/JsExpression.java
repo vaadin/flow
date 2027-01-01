@@ -122,6 +122,7 @@ public @interface JsExpression {
      *
      * @return <code>true</code> if the expression always runs from the bundle,
      *         <code>false</code> by default
+     * @since 25.5
      */
     boolean requiresBundle() default false;
 }

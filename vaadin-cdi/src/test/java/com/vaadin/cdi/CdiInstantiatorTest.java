@@ -214,8 +214,8 @@ public class CdiInstantiatorTest extends AbstractWeldTest {
 
     @Test
     public void getServiceInitListeners_javaSPIListenerExists_containsJavaSPIListener() {
-        assertTrue(instantiator.getServiceInitListeners().anyMatch(
-                listener -> listener instanceof JavaSPIVaadinServiceInitListener));
+        assertTrue(instantiator.getServiceInitListeners()
+                .anyMatch(JavaSPIVaadinServiceInitListener.class::isInstance));
     }
 
     @Test

@@ -755,7 +755,7 @@ public class ShortcutRegistration implements Registration, Serializable {
     private void configureHandlerListenerRegistration(int listenOnIndex) {
         if (shortcutListenerRegistrations[listenOnIndex] != null) {
             Optional<Registration> registration = shortcutListenerRegistrations[listenOnIndex].registrations
-                    .stream().filter(r -> r instanceof DomListenerRegistration)
+                    .stream().filter(DomListenerRegistration.class::isInstance)
                     .findFirst();
 
             registration.ifPresent(r -> {

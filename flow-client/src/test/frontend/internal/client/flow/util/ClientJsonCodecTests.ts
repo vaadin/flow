@@ -251,7 +251,7 @@ describe('ClientJsonCodec', () => {
         // Registered as the generated bundle registers a snippet called with `a`
         flow().jsSnippets = {
           ...flow().jsSnippets,
-          'fn-id': function ($0: unknown, $1: unknown) {
+          'fn-id'($0: unknown, $1: unknown) {
             return function (this: unknown, a: unknown) {
               return [$0, $1, a, this];
             };

@@ -132,7 +132,7 @@ abstract class AbstractHierarchicalDataCommunicatorTest {
             Map<Integer, String> expected) {
         assertEquals(expected, captureArrayUpdateItems().entrySet().stream()
                 .collect(Collectors.toMap(//
-                        (entry) -> entry.getKey(),
+                        Map.Entry::getKey,
                         (entry) -> entry.getValue().get(property).asString())));
     }
 

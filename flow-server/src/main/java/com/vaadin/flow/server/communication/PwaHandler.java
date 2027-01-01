@@ -30,10 +30,9 @@ import org.slf4j.LoggerFactory;
 import com.vaadin.flow.function.SerializableSupplier;
 import com.vaadin.flow.server.PwaIcon;
 import com.vaadin.flow.server.PwaRegistry;
-import com.vaadin.flow.server.RequestHandler;
+import com.vaadin.flow.server.SessionlessRequestHandler;
 import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.VaadinResponse;
-import com.vaadin.flow.server.VaadinSession;
 
 /**
  * Handles serving of PWA resources.
@@ -43,17 +42,21 @@ import com.vaadin.flow.server.VaadinSession;
  * <li>manifest
  * <li>offline fallback page
  * <li>icons
+ * <li>service worker precache list
  * </ul>
+ * <p>
+ * The resources are the same for every user, so they are served without looking
+ * up or creating a session.
  * <p>
  * For internal use only. May be renamed or removed in a future release.
  *
  * @since 1.1
  */
-public class PwaHandler implements RequestHandler {
+public class PwaHandler implements SessionlessRequestHandler {
     public static final String SW_RUNTIME_PRECACHE_PATH = "/sw-runtime-resources-precache.js";
     public static final String DEFAULT_OFFLINE_STUB_PATH = "offline-stub.html";
 
-    private final Map<String, RequestHandler> requestHandlerMap = Collections
+    private final Map<String, SessionlessRequestHandler> requestHandlerMap = Collections
             .synchronizedMap(new HashMap<>());
     private final SerializableSupplier<PwaRegistry> pwaRegistryGetter;
 
@@ -74,23 +77,22 @@ public class PwaHandler implements RequestHandler {
     private void init(PwaRegistry pwaRegistry) {
         // Icon handling
         for (PwaIcon icon : pwaRegistry.getIcons()) {
-            requestHandlerMap.put(icon.getRelHref(),
-                    (session, request, response) -> {
-                        response.setContentType(icon.getType());
-                        // Icon is cached with service worker, deny browser
-                        // caching
-                        if (icon.shouldBeCached()) {
-                            response.setHeader("Cache-Control",
-                                    "no-cache, must-revalidate");
-                        }
-                        try (OutputStream out = response.getOutputStream()) {
-                            icon.write(out);
-                        } catch (UncheckedIOException ex) {
-                            LoggerFactory.getLogger(PwaHandler.class)
-                                    .debug("Error serving PWA icon", ex);
-                        }
-                        return true;
-                    });
+            requestHandlerMap.put(icon.getRelHref(), (request, response) -> {
+                response.setContentType(icon.getType());
+                // Icon is cached with service worker, deny browser
+                // caching
+                if (icon.shouldBeCached()) {
+                    response.setHeader("Cache-Control",
+                            "no-cache, must-revalidate");
+                }
+                try (OutputStream out = response.getOutputStream()) {
+                    icon.write(out);
+                } catch (UncheckedIOException ex) {
+                    LoggerFactory.getLogger(PwaHandler.class)
+                            .debug("Error serving PWA icon", ex);
+                }
+                return true;
+            });
         }
 
         // Assume that offline page and offline stub (for display within app)
@@ -102,7 +104,7 @@ public class PwaHandler implements RequestHandler {
         }
         offlinePaths.add("/" + DEFAULT_OFFLINE_STUB_PATH);
         for (String offlinePath : offlinePaths) {
-            requestHandlerMap.put(offlinePath, (session, request, response) -> {
+            requestHandlerMap.put(offlinePath, (request, response) -> {
                 response.setContentType("text/html");
                 try (PrintWriter writer = response.getWriter()) {
                     writer.write(pwaRegistry.getOfflineHtml());
@@ -114,7 +116,7 @@ public class PwaHandler implements RequestHandler {
         // manifest.webmanifest handling
         requestHandlerMap.put(
                 pwaRegistry.getPwaConfiguration().relManifestPath(),
-                (session, request, response) -> {
+                (request, response) -> {
                     response.setContentType(
                             "application/manifest+json;charset=utf-8");
                     try (PrintWriter writer = response.getWriter()) {
@@ -125,24 +127,22 @@ public class PwaHandler implements RequestHandler {
 
         // sw-runtime.js handling (service worker import for precaching runtime
         // generated assets)
-        requestHandlerMap.put(SW_RUNTIME_PRECACHE_PATH,
-                (session, request, response) -> {
-                    response.setContentType("application/javascript");
-                    try (PrintWriter writer = response.getWriter()) {
-                        writer.write(
-                                pwaRegistry.getRuntimeServiceWorkerJs(request));
-                    }
-                    return true;
-                });
+        requestHandlerMap.put(SW_RUNTIME_PRECACHE_PATH, (request, response) -> {
+            response.setContentType("application/javascript");
+            try (PrintWriter writer = response.getWriter()) {
+                writer.write(pwaRegistry.getRuntimeServiceWorkerJs(request));
+            }
+            return true;
+        });
     }
 
     @Override
-    public boolean handleRequest(VaadinSession session, VaadinRequest request,
-            VaadinResponse response) throws IOException {
+    public boolean handleRequest(VaadinRequest request, VaadinResponse response)
+            throws IOException {
         PwaRegistry pwaRegistry = pwaRegistryGetter.get();
         boolean hasPwa = pwaRegistry != null
                 && pwaRegistry.getPwaConfiguration().isEnabled();
-        RequestHandler handler = null;
+        SessionlessRequestHandler handler = null;
         synchronized (requestHandlerMap) {
             if (hasPwa) {
                 if (!isInitialized) {
@@ -158,7 +158,7 @@ public class PwaHandler implements RequestHandler {
         if (handler == null) {
             return false;
         } else {
-            return handler.handleRequest(session, request, response);
+            return handler.handleRequest(request, response);
         }
     }
 

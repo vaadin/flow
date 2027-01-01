@@ -662,7 +662,7 @@ public class ReflectTools implements Serializable {
 
             constructor = Stream.of(proxyClass.getConstructors())
                     .filter(ctor -> ctor.getParameterCount() == 1)
-                    .filter(ctor -> ctor.isVarArgs()).findFirst();
+                    .filter(Constructor::isVarArgs).findFirst();
             if (constructor.isPresent()) {
                 Class<?> paramType = constructor.get().getParameterTypes()[0];
 

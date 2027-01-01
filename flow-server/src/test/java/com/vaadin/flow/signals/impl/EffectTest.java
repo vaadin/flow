@@ -462,7 +462,7 @@ class EffectTest extends SignalTestBase {
         SharedValueSignal<String> source = new SharedValueSignal<>("initial");
         AtomicInteger effectCount = new AtomicInteger();
 
-        Signal<String> cached = Signal.cached(() -> source.get());
+        Signal<String> cached = Signal.cached(source::get);
 
         Signal.unboundEffect(() -> {
             int count = effectCount.incrementAndGet();

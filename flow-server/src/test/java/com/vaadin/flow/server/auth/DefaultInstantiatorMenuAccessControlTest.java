@@ -115,7 +115,7 @@ class DefaultInstantiatorMenuAccessControlTest {
         };
         String errorMessage = assertThrows(
                 InvalidMenuAccessControlException.class,
-                () -> defaultInstantiator.getMenuAccessControl()).getMessage();
+                defaultInstantiator::getMenuAccessControl).getMessage();
         assertEquals("Menu access control implementation class property '"
                 + InitParameters.MENU_ACCESS_CONTROL
                 + "' is set to 'com.vaadin.flow.server.auth.InvalidMenuAccessControl' but it's not "
