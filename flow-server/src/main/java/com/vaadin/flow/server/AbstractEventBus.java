@@ -75,7 +75,7 @@ abstract class AbstractEventBus implements Serializable {
 
         // The registration closes over the list of listeners for this one
         // event type rather than over the bus, so that holding on to it does
-        // not keep the whole service reachable
+        // not keep the bus and its owner reachable
         return Registration.once(() -> registered.remove(listener));
     }
 

@@ -15,9 +15,12 @@
  */
 package com.vaadin.flow.server;
 
+import org.jspecify.annotations.NullMarked;
+
 /**
  * The event bus of a {@link BrowserTab}, through which the listeners registered
  * on that browser tab are notified.
  */
+@NullMarked
 final class BrowserTabEventBus extends AbstractEventBus {
 }

@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.ExtendedClientDetails;
 import com.vaadin.flow.internal.CurrentInstance;
+import com.vaadin.flow.shared.Registration;
 import com.vaadin.tests.util.MockUI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -147,19 +148,39 @@ class BrowserTabTest {
         List<Throwable> errors = new ArrayList<>();
         session.setErrorHandler(event -> errors.add(event.getThrowable()));
         IllegalStateException failure = new IllegalStateException("failure");
-        AtomicInteger destroyed = new AtomicInteger();
-        BrowserTab tab = BrowserTab.get(addUI("tab-a"));
-        tab.addDestroyListener(destroyedTab -> {
+        List<String> notified = new ArrayList<>();
+        BrowserTab tabA = BrowserTab.get(addUI("tab-a"));
+        BrowserTab tabB = BrowserTab.get(addUI("tab-b"));
+        tabA.addDestroyListener(destroyedTab -> {
             throw failure;
         });
-        tab.addDestroyListener(destroyedTab -> destroyed.incrementAndGet());
-        BrowserTab.get(addUI("tab-b")).addDestroyListener(
-                destroyedTab -> destroyed.incrementAndGet());
+        tabA.addDestroyListener(
+                destroyedTab -> notified.add("a1:" + destroyedTab.getId()));
+        tabA.addDestroyListener(
+                destroyedTab -> notified.add("a2:" + destroyedTab.getId()));
+        tabB.addDestroyListener(
+                destroyedTab -> notified.add("b:" + destroyedTab.getId()));
 
         BrowserTab.destroyAllTabs(session);
 
-        assertEquals(2, destroyed.get());
+        assertEquals(List.of("a1:" + tabA.getId(), "a2:" + tabA.getId(),
+                "b:" + tabB.getId()), notified);
         assertEquals(List.of(failure), errors);
+    }
+
+    @Test
+    void addDestroyListener_removedListener_isNotNotified() {
+        BrowserTab tab = BrowserTab.get(addUI("tab-a"));
+        List<String> notified = new ArrayList<>();
+        Registration removed = tab
+                .addDestroyListener(destroyedTab -> notified.add("removed"));
+        tab.addDestroyListener(destroyedTab -> notified.add("kept"));
+
+        removed.remove();
+        removed.remove();
+        BrowserTab.destroyAllTabs(session);
+
+        assertEquals(List.of("kept"), notified);
     }
 
     private UI addUI(String windowName) {
