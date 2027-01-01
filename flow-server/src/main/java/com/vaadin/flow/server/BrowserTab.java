@@ -111,7 +111,8 @@ public final class BrowserTab implements Serializable {
 
     private final Map<String, Object> attributes = new HashMap<>();
 
-    private final BrowserTabEventBus eventBus = new BrowserTabEventBus();
+    // Created when the first listener is added, since most tabs have none
+    private @Nullable BrowserTabEventBus eventBus;
 
     // The last heartbeat of any UI of the tab. It is needed after the last UI
     // of the tab is gone, for example while a new URL is loaded in the tab.
@@ -317,6 +318,9 @@ public final class BrowserTab implements Serializable {
             SerializableConsumer<BrowserTab> listener) {
         Objects.requireNonNull(listener, "Listener can not be null");
         session.checkHasLock();
+        if (eventBus == null) {
+            eventBus = new BrowserTabEventBus();
+        }
         return eventBus.addListener(BrowserTabDestroyEvent.class,
                 event -> listener.accept(event.getSource()));
     }
@@ -376,8 +380,10 @@ public final class BrowserTab implements Serializable {
     }
 
     private void destroy() {
-        eventBus.fireEvent(new BrowserTabDestroyEvent(this), (event,
-                e) -> session.getErrorHandler().error(new ErrorEvent(e)));
+        if (eventBus != null) {
+            eventBus.fireEvent(new BrowserTabDestroyEvent(this), (event,
+                    e) -> session.getErrorHandler().error(new ErrorEvent(e)));
+        }
         attributes.clear();
     }
 
