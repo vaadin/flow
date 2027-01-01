@@ -414,6 +414,18 @@ public abstract class SignalTree implements Serializable {
                 state.deliveryDepth--;
             }
         }
+
+        /*
+         * Rethrows a collected failure as is. Application code can throw a
+         * checked exception that it doesn't declare, e.g. through
+         * Lombok's @SneakyThrows or from Kotlin, and it must reach the caller
+         * unchanged.
+         */
+        @SuppressWarnings("unchecked")
+        private static <E extends Throwable> void throwUnchecked(
+                Throwable failure) throws E {
+            throw (E) failure;
+        }
     }
 
     /*
@@ -441,17 +453,6 @@ public abstract class SignalTree implements Serializable {
         assert type != null;
 
         this.type = type;
-    }
-
-    /*
-     * Rethrows a collected failure as is. Application code can throw a checked
-     * exception that it doesn't declare, e.g. through Lombok's @SneakyThrows or
-     * from Kotlin, and it must reach the caller unchanged.
-     */
-    @SuppressWarnings("unchecked")
-    private static <E extends Throwable> void throwUnchecked(Throwable failure)
-            throws E {
-        throw (E) failure;
     }
 
     private static DeliveryState requireDeliveryState() {
