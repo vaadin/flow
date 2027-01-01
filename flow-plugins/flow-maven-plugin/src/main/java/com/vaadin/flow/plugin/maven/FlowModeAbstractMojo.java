@@ -333,14 +333,6 @@ public abstract class FlowModeAbstractMojo extends AbstractMojo
     private FrontendScannerConfig frontendScanner;
 
     /**
-     * Allows building a version of the application with a commercial banner
-     * when commercial components are used without a license key.
-     */
-    @Parameter(property = "vaadin."
-            + InitParameters.COMMERCIAL_WITH_BANNER, defaultValue = "false")
-    private boolean commercialWithBanner;
-
-    /**
      * Skip the execution of this plugin.
      */
     @Parameter(property = "vaadin.skip", defaultValue = "false")
@@ -795,11 +787,6 @@ public abstract class FlowModeAbstractMojo extends AbstractMojo
     @Override
     public boolean isFrontendIgnoreVersionChecks() {
         return frontendIgnoreVersionChecks;
-    }
-
-    @Override
-    public boolean isCommercialBannerEnabled() {
-        return commercialWithBanner;
     }
 
     private void checkFlowCompatibility(PluginDescriptor pluginDescriptor) {

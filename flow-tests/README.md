@@ -77,7 +77,7 @@ copying the test. Never add the same test in two places.
 
 Some tests need irreducible special infrastructure and keep their own modules:
 `servlet-containers` (non-Jetty containers), `test-multi-war`,
-`test-commercial-banner`, the proxy-based fault-tolerance tests,
+the proxy-based fault-tolerance tests,
 `test-npm-performance-regression`, and `test-devloop` (one multi-module Maven
 reactor per shape of application, and the dev-loop daemon owns the application
 process instead of a Maven plugin — see
@@ -126,7 +126,6 @@ Active when `-DskipTests` is **not** set (the default).
 | **test-eager-bootstrap** | Tests the "eager bootstrap" (eager server load) feature where the initial UIDL is embedded in the first HTTP response, verifying the page includes the UIDL payload and basic view rendering works. |
 | **test-custom-route-registry** | Tests using a custom `RouteRegistry` implementation in place of the default `ApplicationRouteRegistry`, verifying custom routes, error handling, and not-found views resolve through the user-provided registry. |
 | **test-client-queue** | Tests the client-side message queue under adverse server conditions: slow responses, missing responses, and re-sync loops. Verifies the client queues requests correctly and avoids duplicate processing. |
-| **test-commercial-banner** | Tests that when a commercial Vaadin add-on is present without a valid license, the commercial licensing banner is correctly displayed in the browser's shadow DOM. |
 
 ### Routing
 

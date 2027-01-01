@@ -21,9 +21,8 @@
   </organization>
   <licenses>
     <license>
-      <name>Apache License Version 2.0</name>
-      <url>http://www.apache.org/licenses/LICENSE-2.0</url>
-      <distribution>repo</distribution>
+      <name>Vaadin Commercial License and Service Terms</name>
+      <url>https://vaadin.com/commercial-license-and-service-terms</url>
     </license>
   </licenses>
 

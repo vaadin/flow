@@ -49,6 +49,7 @@ import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.Version;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
 import com.vaadin.flow.server.frontend.FrontendTools;
 import com.vaadin.flow.server.frontend.FrontendToolsSettings;
@@ -578,6 +579,8 @@ public class BuildFrontendUtil {
             String binaryName, Map<String, String> environment,
             String... params) {
 
+        validateProductionLicense();
+
         File buildExecutable;
         try {
             buildExecutable = frontendTools.getNpmPackageExecutable(packageName,
@@ -669,6 +672,30 @@ public class BuildFrontendUtil {
                 }
             }
         }
+    }
+
+    /**
+     * Validates the Flow license for a production build.
+     * <p>
+     * The check runs in strict offline mode, so it fails if the license server
+     * cannot be reached and no valid offline or server license key is
+     * available. If no license key is found, it fails immediately instead of
+     * opening a browser to download a key, because production builds usually
+     * run on CI servers.
+     * <p>
+     * Build tools must call this for every production build, also when the
+     * frontend bundle is not built because the default bundle or an existing
+     * bundle is used.
+     *
+     * @throws MissingLicenseKeyException
+     *             if no license key is found
+     * @throws LicenseException
+     *             if no valid license is available
+     */
+    public static void validateProductionLicense() {
+        LicenseChecker.setStrictOffline(true);
+        LicenseChecker.checkLicense("flow", Version.getFullVersion(),
+                BuildType.PRODUCTION, null);
     }
 
     /**
@@ -777,7 +804,7 @@ public class BuildFrontendUtil {
                 // no need to check further.
                 // If a commercial banner build has been requested, just forward
                 // the exception and let the caller handle it. Otherwise fail
-                // immediately suggesting the commercial banner build.
+                // immediately, listing the unlicensed components.
                 String productsList = commercialComponents.stream()
                         .map(product -> "* " + product.getName())
                         .collect(Collectors.joining(System.lineSeparator()));
@@ -813,12 +840,8 @@ public class BuildFrontendUtil {
 
                             If you have an active subscription, please download the license key from https://vaadin.com/myaccount/licenses.
                             Otherwise go to https://vaadin.com/pricing to obtain a license.
-
-                            You can also build a watermarked version of the application configuring
-                            the '%2$s' property of the Maven or Gradle plugin
-                            or run the build with the '-Dvaadin.%2$s' system parameter
                             """,
-                    productsList, InitParameters.COMMERCIAL_WITH_BANNER);
+                    productsList);
         }
         return String.format(
                 """
@@ -828,10 +851,6 @@ public class BuildFrontendUtil {
 
                         If you have an active subscription, please download the license key from https://vaadin.com/myaccount/licenses.
                         Otherwise go to https://vaadin.com/pricing to obtain a license.
-
-                        You can also build a watermarked version of the application configuring
-                        the '%2$s' property of the Maven or Gradle plugin
-                        or run the build with the '-Dvaadin.%2$s' system parameter.
 
                         Note: bundle optimization is disabled ('optimizeBundle=false'), so the bytecode scanner that
                         normally restricts detection to components actually referenced by the application is bypassed
@@ -859,7 +878,7 @@ public class BuildFrontendUtil {
                            Please also report the issue to the add-on author — add-ons should declare 'com.vaadin:vaadin' with 'provided' scope
                            in Maven or 'compileOnly' in Gradle so it is never leaked transitively to consumers.
                         """,
-                productsList, InitParameters.COMMERCIAL_WITH_BANNER);
+                productsList);
     }
 
     private static void invalidateOutput(Product component, File outputFolder) {
@@ -1007,8 +1026,7 @@ public class BuildFrontendUtil {
                     """
                             Commercial banner is required for this build but has not been enabled in the Maven or Gradle plugin configuration. \
                             This should never happen and is caused by a bug in the Vaadin plugin. \
-                            Please report the error at https://github.com/vaadin/flow/issues. \
-                            As a workaround, enable the commercial banner setting in the plugin configuration.""");
+                            Please report the error at https://github.com/vaadin/flow/issues.""");
         }
         File tokenFile = getTokenFile(adapter);
         if (!tokenFile.exists()) {

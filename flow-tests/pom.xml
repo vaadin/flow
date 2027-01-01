@@ -392,7 +392,6 @@
         <module>test-legacy-frontend</module>
         <module>test-client-queue</module>
         <module>test-devloop</module>
-        <module>test-commercial-banner</module>
       </modules>
     </profile>
     <profile>

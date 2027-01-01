@@ -58,6 +58,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.PwaConfiguration;
+import com.vaadin.flow.server.Version;
 import com.vaadin.flow.server.frontend.EndpointGeneratorTaskFactory;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
 import com.vaadin.flow.server.frontend.FrontendBuildUtils;
@@ -79,6 +80,7 @@ import com.vaadin.pro.licensechecker.Product;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -568,7 +570,7 @@ class BuildFrontendUtilTest {
     }
 
     @Test
-    void validateLicense_commercialProducts_noLocalKeys_buildWithCommercialBannerDisabled_failsWithCommercialBannerSuggestion()
+    void validateLicense_commercialProducts_noLocalKeys_buildWithCommercialBannerDisabled_failsWithoutCommercialBannerSuggestion()
             throws Exception {
         Mockito.when(adapter.isCommercialBannerEnabled()).thenReturn(false);
 
@@ -602,10 +604,8 @@ class BuildFrontendUtilTest {
                     exception.getMessage().contains(product),
                     "Exception should list all commercial products but "
                             + product + " is missing"));
-            assertTrue(
-                    exception.getMessage()
-                            .contains(InitParameters.COMMERCIAL_WITH_BANNER),
-                    "Expected exception message to suggest usage of commercial banner build");
+            assertFalse(exception.getMessage().contains("commercialWithBanner"),
+                    "Expected exception message not to suggest the commercial banner build, which is not available");
             assertFalse(adapter.frontendOutputDirectory().exists(),
                     "Expected output directory to be deleted but was not");
         });
@@ -688,8 +688,8 @@ class BuildFrontendUtilTest {
             assertTrue(message.contains("provided"),
                     "Expected message to mention provided scope for add-on authors but was: "
                             + message);
-            assertTrue(message.contains(InitParameters.COMMERCIAL_WITH_BANNER),
-                    "Expected message to still suggest the commercial banner build but was: "
+            assertFalse(message.contains("commercialWithBanner"),
+                    "Expected message not to suggest the commercial banner build, which is not available, but was: "
                             + message);
             assertFalse(adapter.frontendOutputDirectory().exists(),
                     "Expected output directory to be deleted but was not");
@@ -899,8 +899,12 @@ class BuildFrontendUtilTest {
                 exit 7
                 """);
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> BuildFrontendUtil.runVite(adapter, frontendTools));
+        IllegalStateException ex;
+        try (MockedStatic<LicenseChecker> licenseChecker = Mockito
+                .mockStatic(LicenseChecker.class)) {
+            ex = assertThrows(IllegalStateException.class,
+                    () -> BuildFrontendUtil.runVite(adapter, frontendTools));
+        }
 
         String message = ex.getMessage();
         assertTrue(message.contains("exited with non-zero exit code 7"),
@@ -935,7 +939,10 @@ class BuildFrontendUtilTest {
         Files.createDirectories(themeResource.getParent());
         Files.writeString(themeResource, "theme");
 
-        BuildFrontendUtil.runVite(adapter, frontendTools);
+        try (MockedStatic<LicenseChecker> licenseChecker = Mockito
+                .mockStatic(LicenseChecker.class)) {
+            BuildFrontendUtil.runVite(adapter, frontendTools);
+        }
 
         assertFalse(Files.exists(staleChunk),
                 "Chunk of the previous build should be removed");
@@ -959,6 +966,26 @@ class BuildFrontendUtilTest {
                 .thenReturn(new File(baseDir, "node_modules/vite/bin/vite.js")
                         .toPath());
         return frontendTools;
+    }
+
+    @Test
+    void runVite_invalidLicense_failsBeforeBuildIsRun() {
+        FrontendTools frontendTools = Mockito.mock(FrontendTools.class);
+        LicenseException licenseException = new LicenseException(
+                "Invalid license");
+        try (MockedStatic<LicenseChecker> licenseChecker = Mockito
+                .mockStatic(LicenseChecker.class)) {
+            licenseChecker.when(() -> LicenseChecker.checkLicense("flow",
+                    Version.getFullVersion(), BuildType.PRODUCTION, null))
+                    .thenThrow(licenseException);
+
+            LicenseException exception = assertThrows(LicenseException.class,
+                    () -> BuildFrontendUtil.runVite(adapter, frontendTools));
+
+            assertSame(licenseException, exception);
+            licenseChecker.verify(() -> LicenseChecker.setStrictOffline(true));
+            Mockito.verifyNoInteractions(frontendTools);
+        }
     }
 
     private static String statsJsonWithCommercialComponents() {
