@@ -568,7 +568,7 @@ public class BuildFrontendUtilTest {
     }
 
     @Test
-    public void validateLicense_commercialProducts_noLocalKeys_buildWithCommercialBannerDisabled_failsWithCommercialBannerSuggestion()
+    public void validateLicense_commercialProducts_noLocalKeys_buildWithCommercialBannerDisabled_failsWithoutCommercialBannerSuggestion()
             throws Exception {
         Mockito.when(adapter.isCommercialBannerEnabled()).thenReturn(false);
 
@@ -602,8 +602,8 @@ public class BuildFrontendUtilTest {
                     "Exception should list all commercial products but "
                             + product + " is missing",
                     exception.getMessage().contains(product)));
-            Assert.assertTrue(
-                    "Expected exception message to suggest usage of commercial banner build",
+            Assert.assertFalse(
+                    "Expected exception message not to suggest the commercial banner build, which is not available",
                     exception.getMessage()
                             .contains(InitParameters.COMMERCIAL_WITH_BANNER));
             Assert.assertFalse(
