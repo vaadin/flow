@@ -150,11 +150,13 @@ class BrowserTabTest {
         tab.addDestroyListener(destroyedTab -> destroyed.incrementAndGet());
 
         // The grace period starts when the cleanup first sees the last UI
-        // closed, and the closed UI is removed after that cleanup
+        // closed, and the closed UI is removed after that cleanup. The
+        // timeout is long enough to never apply here.
         long closedAt = System.currentTimeMillis();
         ui.close();
-        cleanup(60_000, 60_000, closedAt);
+        cleanup(600_000, 60_000, closedAt);
         removeUI(ui);
+        cleanup(600_000, 60_000, closedAt + 10_000);
         assertEquals(0, destroyed.get());
 
         // A UI loaded in the tab within the grace period, as after a reload,
@@ -162,13 +164,14 @@ class BrowserTabTest {
         long reloadedAt = closedAt + 20_000;
         UI reloadedUI = addUI("tab-a");
         assertSame(tab, BrowserTab.get(reloadedUI));
-        cleanup(60_000, 0, reloadedAt);
+        cleanup(600_000, 60_000, reloadedAt);
         reloadedUI.close();
-        cleanup(60_000, 10_000, reloadedAt);
+        cleanup(600_000, 60_000, reloadedAt);
         removeUI(reloadedUI);
+        cleanup(600_000, 60_000, closedAt + 70_000);
         assertEquals(0, destroyed.get());
 
-        cleanup(60_000, 0, reloadedAt);
+        cleanup(600_000, 60_000, reloadedAt + 60_000);
         assertEquals(1, destroyed.get());
     }
 
