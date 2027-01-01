@@ -16,9 +16,11 @@
 package com.vaadin.quarkus.deployment.vaadinplugin;
 
 import java.io.File;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,9 +35,14 @@ import io.quarkus.builder.BuildException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 
 import com.vaadin.flow.internal.FrontendUtils;
+import com.vaadin.flow.plugin.base.BuildFrontendUtil;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.frontend.BundleValidationUtil;
+import com.vaadin.flow.server.frontend.ExecutionFailedException;
+import com.vaadin.flow.server.frontend.NodeTasks;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,7 +52,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 class VaadinPluginTest {
@@ -76,6 +87,102 @@ class VaadinPluginTest {
                 .resolve("classes/" + Constants.VAADIN_SERVLET_RESOURCES);
         tokenFile = new File(generatedResourcesDir.toFile(),
                 FrontendUtils.TOKEN_FILE);
+    }
+
+    @Test
+    void generateFilesAndBuildBundle_holdsProjectLockUntilBundleIsBuilt()
+            throws Exception {
+        VaadinPlugin bundlingPlugin = createBundlingPlugin();
+        Path lockFile = projectDir.resolve(".vaadin-node-tasks.lock");
+        List<String> lockSeenBySteps = new ArrayList<>();
+        try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
+                BuildFrontendUtil.class, CALLS_REAL_METHODS);
+                MockedStatic<BundleValidationUtil> bundleValidationUtil = mockStatic(
+                        BundleValidationUtil.class, CALLS_REAL_METHODS);
+                MockedStatic<NodeTasks> nodeTasks = mockStatic(NodeTasks.class,
+                        CALLS_REAL_METHODS)) {
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runNodeUpdater(any(), any()))
+                    .thenAnswer(invocation -> recordLock(lockFile,
+                            lockSeenBySteps, "node updater"));
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runFrontendBuild(any()))
+                    .thenAnswer(invocation -> recordLock(lockFile,
+                            lockSeenBySteps, "frontend build"));
+            bundleValidationUtil
+                    .when(() -> BundleValidationUtil.needsBundleBuild(any()))
+                    .thenReturn(true);
+
+            bundlingPlugin.generateFilesAndBuildBundle(null);
+
+            // Released and taken again in between, a dev server could slip in
+            nodeTasks.verify(() -> NodeTasks.acquireProjectLock(any()),
+                    times(1));
+        }
+
+        assertEquals(List.of("node updater", "frontend build"), lockSeenBySteps,
+                "Both steps should run while the lock file exists");
+        assertFalse(Files.exists(lockFile));
+    }
+
+    @Test
+    void generateFilesAndBuildBundle_nodeUpdaterFails_failsBuildAndReleasesLock()
+            throws Exception {
+        VaadinPlugin bundlingPlugin = createBundlingPlugin();
+        try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
+                BuildFrontendUtil.class, CALLS_REAL_METHODS)) {
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runNodeUpdater(any(), any()))
+                    .thenThrow(new ExecutionFailedException("failed"));
+
+            assertThrows(BuildException.class,
+                    () -> bundlingPlugin.generateFilesAndBuildBundle(null));
+        }
+
+        assertFalse(
+                Files.exists(projectDir.resolve(".vaadin-node-tasks.lock")));
+    }
+
+    @Test
+    void generateFilesAndBuildBundle_frontendBuildFails_failsBuildAndReleasesLock()
+            throws Exception {
+        VaadinPlugin bundlingPlugin = createBundlingPlugin();
+        try (MockedStatic<BuildFrontendUtil> buildFrontendUtil = mockStatic(
+                BuildFrontendUtil.class, CALLS_REAL_METHODS);
+                MockedStatic<BundleValidationUtil> bundleValidationUtil = mockStatic(
+                        BundleValidationUtil.class, CALLS_REAL_METHODS)) {
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runNodeUpdater(any(), any()))
+                    .thenAnswer(invocation -> null);
+            buildFrontendUtil
+                    .when(() -> BuildFrontendUtil.runFrontendBuild(any()))
+                    .thenThrow(new URISyntaxException("input", "failed"));
+            bundleValidationUtil
+                    .when(() -> BundleValidationUtil.needsBundleBuild(any()))
+                    .thenReturn(true);
+
+            assertThrows(BuildException.class,
+                    () -> bundlingPlugin.generateFilesAndBuildBundle(null));
+        }
+
+        assertFalse(
+                Files.exists(projectDir.resolve(".vaadin-node-tasks.lock")));
+    }
+
+    private VaadinPlugin createBundlingPlugin() throws Exception {
+        VaadinBuildTimeConfig config = mock(VaadinBuildTimeConfig.class);
+        when(config.generatedResourceOutputDirectory())
+                .thenReturn(new File(Constants.VAADIN_SERVLET_RESOURCES));
+        when(config.generateBundle()).thenReturn(true);
+        return VaadinPlugin.of(config, model, buildDir.toPath());
+    }
+
+    private static Object recordLock(Path lockFile, List<String> stepsRunLocked,
+            String step) {
+        if (Files.exists(lockFile)) {
+            stepsRunLocked.add(step);
+        }
+        return null;
     }
 
     @Test

@@ -112,12 +112,7 @@ public class NodeTasks implements FallibleCommand {
         FrontendDependenciesScanner frontendDependencies = options
                 .getFrontendDependenciesScanner();
 
-        // Lock file is created in the project root folder and not in target/ so
-        // that Maven does not remove it
-        lock = new LockFile(
-                new File(options.getNpmFolder(), ".vaadin-node-tasks.lock")
-                        .toPath(),
-                getClass().getSimpleName());
+        lock = createProjectLock(options.getNpmFolder());
 
         ClassFinder classFinder = options.getClassFinder();
 
@@ -385,6 +380,52 @@ public class NodeTasks implements FallibleCommand {
         } finally {
             lock.release();
         }
+    }
+
+    /**
+     * Takes the lock that keeps the frontend builds of a project apart, waiting
+     * while another process or thread holds it.
+     * <p>
+     * Executing {@code NodeTasks} takes this lock too. A build that goes on to
+     * use the generated frontend files, like the production bundle build, holds
+     * the lock until it is done. A dev server that starts in the same project
+     * meanwhile then waits, instead of overwriting those files with their
+     * development mode versions. {@code NodeTasks} executed by the thread
+     * holding the lock, for the same project, do not wait for it.
+     * <p>
+     * When the lock file cannot be written, this logs the problem and returns
+     * without holding the lock rather than failing the build.
+     *
+     * @param npmFolder
+     *            the project folder, as given to {@link Options}
+     * @return the held lock, to close once the build is done
+     */
+    public static ProjectLock acquireProjectLock(File npmFolder) {
+        LockFile projectLock = createProjectLock(npmFolder);
+        projectLock.acquire();
+        return projectLock::release;
+    }
+
+    private static LockFile createProjectLock(File npmFolder) {
+        // Lock file is created in the project root folder and not in target/ so
+        // that Maven does not remove it
+        return new LockFile(
+                new File(npmFolder, ".vaadin-node-tasks.lock").toPath(),
+                NodeTasks.class.getSimpleName());
+    }
+
+    /**
+     * The lock that keeps the frontend builds of a project apart, as taken by
+     * {@link NodeTasks#acquireProjectLock(File)}.
+     */
+    @FunctionalInterface
+    public interface ProjectLock extends AutoCloseable, Serializable {
+
+        /**
+         * Releases the lock.
+         */
+        @Override
+        void close();
     }
 
     /**

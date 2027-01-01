@@ -144,6 +144,26 @@ class LockFileTest {
     }
 
     @Test
+    void tryAcquire_releasedBySameThreadThenHeldByAnotherRunningProcess_returnsWithoutTakingIt()
+            throws Exception {
+        ProcessHandle otherProcess = ProcessHandle.current().parent()
+                .orElse(null);
+        assumeTrue(otherProcess != null,
+                "Another running process is needed as the holder");
+        Path path = folder.resolve("test.lock");
+        LockFile earlier = new LockFile(path, "test");
+        earlier.acquire();
+        earlier.release();
+        Files.write(path, LockFile.describe(otherProcess),
+                StandardCharsets.UTF_8);
+        byte[] content = Files.readAllBytes(path);
+
+        // On the thread that held the lock before, not through another one
+        assertFalse(new LockFile(path, "test").tryAcquire());
+        assertArrayEquals(content, Files.readAllBytes(path));
+    }
+
+    @Test
     void tryAcquire_lockOfDeadProcess_isTakenOver() throws Exception {
         Path path = folder.resolve("test.lock");
         Files.writeString(path, "1\nnot the command line of the process",
