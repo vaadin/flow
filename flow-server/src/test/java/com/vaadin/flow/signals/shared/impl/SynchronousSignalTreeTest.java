@@ -594,6 +594,8 @@ class SynchronousSignalTreeTest {
         AtomicInteger count = new AtomicInteger();
         IllegalStateException first = new IllegalStateException();
         AssertionError second = new AssertionError();
+        // Application code can throw a checked exception it doesn't declare
+        Exception third = new Exception("Undeclared checked exception");
 
         tree.observeNextChange(Id.ZERO, immediate -> {
             count.incrementAndGet();
@@ -605,6 +607,11 @@ class SynchronousSignalTreeTest {
         });
         tree.observeNextChange(Id.ZERO, immediate -> {
             count.incrementAndGet();
+            AsynchronousSignalTreeTest.sneakyThrow(third);
+            return false;
+        });
+        tree.observeNextChange(Id.ZERO, immediate -> {
+            count.incrementAndGet();
             return true;
         });
 
@@ -612,11 +619,11 @@ class SynchronousSignalTreeTest {
         IllegalStateException thrown = assertThrows(IllegalStateException.class,
                 () -> tree.commitSingleCommand(command));
         assertSame(first, thrown);
-        assertEquals(List.of(second), List.of(thrown.getSuppressed()));
-        assertEquals(3, count.get());
+        assertEquals(List.of(second, third), List.of(thrown.getSuppressed()));
+        assertEquals(4, count.get());
 
         tree.commitSingleCommand(TestUtil.writeRootValueCommand());
-        assertEquals(4, count.get());
+        assertEquals(5, count.get());
     }
 
     @Test

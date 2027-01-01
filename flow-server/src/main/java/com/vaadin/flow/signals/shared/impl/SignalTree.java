@@ -199,7 +199,7 @@ public abstract class SignalTree implements Serializable {
                 try {
                     listenToNext = invokeListener(invokeImmediate,
                             pendingFromOtherThread.getAndSet(false));
-                } catch (RuntimeException | Error e) { // NOSONAR
+                } catch (Exception | Error e) { // NOSONAR
                     /*
                      * This also covers a failure of another observer that
                      * propagates from a nested delivery of a change made by
@@ -208,7 +208,7 @@ public abstract class SignalTree implements Serializable {
                      */
                     try {
                         remove();
-                    } catch (RuntimeException | Error removeFailure) { // NOSONAR
+                    } catch (Exception | Error removeFailure) { // NOSONAR
                         // Keep the observer's own failure as the primary one
                         addSuppressedIfDistinct(e, removeFailure);
                     }
@@ -396,7 +396,7 @@ public abstract class SignalTree implements Serializable {
                 while ((notification = batch.poll()) != null) {
                     try {
                         notification.run();
-                    } catch (RuntimeException | Error e) { // NOSONAR
+                    } catch (Exception | Error e) { // NOSONAR
                         if (failure == null) {
                             failure = e;
                         } else {
@@ -404,10 +404,8 @@ public abstract class SignalTree implements Serializable {
                         }
                     }
                 }
-                if (failure instanceof RuntimeException e) {
-                    throw e;
-                } else if (failure instanceof Error e) {
-                    throw e;
+                if (failure != null) {
+                    throwUnchecked(failure);
                 }
             } finally {
                 state.deliveryDepth--;
@@ -435,6 +433,17 @@ public abstract class SignalTree implements Serializable {
         assert type != null;
 
         this.type = type;
+    }
+
+    /*
+     * Rethrows a collected failure as is. Application code can throw a checked
+     * exception that it doesn't declare, e.g. through Lombok's @SneakyThrows or
+     * from Kotlin, and it must reach the caller unchanged.
+     */
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> void throwUnchecked(Throwable failure)
+            throws E {
+        throw (E) failure;
     }
 
     private static DeliveryState requireDeliveryState() {
@@ -500,7 +509,7 @@ public abstract class SignalTree implements Serializable {
         T value;
         try {
             value = action.supply();
-        } catch (RuntimeException | Error e) { // NOSONAR
+        } catch (Exception | Error e) { // NOSONAR
             unlockAfterFailure(lock, e);
             throw e;
         }
@@ -518,7 +527,7 @@ public abstract class SignalTree implements Serializable {
         lock.lock();
         try {
             action.run();
-        } catch (RuntimeException | Error e) { // NOSONAR
+        } catch (Exception | Error e) { // NOSONAR
             unlockAfterFailure(lock, e);
             throw e;
         }
@@ -540,7 +549,7 @@ public abstract class SignalTree implements Serializable {
     static void unlockAfterFailure(ReentrantLock lock, Throwable failure) {
         try {
             lock.unlock();
-        } catch (RuntimeException | Error e) { // NOSONAR
+        } catch (Exception | Error e) { // NOSONAR
             addSuppressedIfDistinct(failure, e);
         }
     }
