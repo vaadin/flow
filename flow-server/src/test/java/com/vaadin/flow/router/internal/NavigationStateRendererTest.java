@@ -62,6 +62,7 @@ import com.vaadin.flow.i18n.LocaleChangeObserver;
 import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.UsageStatistics;
 import com.vaadin.flow.internal.menu.MenuRegistry;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.router.AfterNavigationEvent;
 import com.vaadin.flow.router.AfterNavigationObserver;
 import com.vaadin.flow.router.BeforeEnterEvent;
@@ -469,7 +470,8 @@ class NavigationStateRendererTest {
                 }
 
                 @Override
-                public <T> T executeJs(Class<T> definitionType) {
+                public <T extends JsInvokers> T executeJs(
+                        Class<T> definitionType) {
                     // The details are asked for through declared JavaScript
                     jsInvoked.set(true);
                     return super.executeJs(definitionType);
@@ -815,6 +817,46 @@ class NavigationStateRendererTest {
                 "Expected same router layout");
 
         assertTrue(previousUi.isClosing());
+        assertEquals(previousUi.getUIId(),
+                ui.getInternals().getPreservedChainSourceUIId());
+    }
+
+    @Test
+    void handle_preserveOnRefreshView_routeTargetDetached_handOverIsRecorded() {
+        MockVaadinServletService service = createMockServiceWithInstantiator();
+        MockVaadinSession session = new AlwaysLockedVaadinSession(service);
+
+        router = session.getService().getRouter();
+        NavigationStateRenderer renderer = new NavigationStateRenderer(
+                new NavigationStateBuilder(router)
+                        .withTarget(PreservedNestedView.class)
+                        .withPath("preservedNested").build());
+        router.getRegistry().setRoute("preservedNested",
+                PreservedNestedView.class, List.of(PreservedLayout.class));
+
+        // given a previous UI whose layout keeps the route target detached
+        final PreservedLayout layout = new PreservedLayout();
+        final PreservedNestedView nestedView = new PreservedNestedView();
+        MockUI previousUi = new MockUI(session);
+        previousUi.add(layout);
+
+        AbstractNavigationStateRenderer.setPreservedChain(session, "ROOT.123",
+                new Location("preservedNested"),
+                new ArrayList<>(Arrays.asList(nestedView, layout)));
+
+        MockUI ui = new MockUI(session);
+        ExtendedClientDetails details = mock(ExtendedClientDetails.class);
+        when(details.getWindowName()).thenReturn("ROOT.123");
+        ui.getInternals().setExtendedClientDetails(details);
+
+        renderer.handle(
+                new NavigationEvent(router, new Location("preservedNested"), ui,
+                        NavigationTrigger.PAGE_LOAD));
+
+        assertEquals(layout,
+                ui.getInternals().getActiveRouterTargetsChain().get(1));
+        assertEquals(previousUi.getUIId(),
+                ui.getInternals().getPreservedChainSourceUIId());
     }
 
     @Test
@@ -863,6 +905,7 @@ class NavigationStateRendererTest {
 
         assertFalse(ui.isClosing());
         assertEquals(0, count.get());
+        assertEquals(-1, ui.getInternals().getPreservedChainSourceUIId());
     }
 
     private static AtomicInteger layoutAttachCount;

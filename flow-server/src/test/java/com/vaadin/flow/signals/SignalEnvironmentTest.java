@@ -103,7 +103,7 @@ class SignalEnvironmentTest extends SignalTestBase {
         AtomicInteger count = new AtomicInteger();
 
         SignalEnvironment.getCurrentResultNotifier()
-                .execute(() -> count.incrementAndGet());
+                .execute(count::incrementAndGet);
 
         assertEquals(1, count.get());
     }
@@ -115,7 +115,7 @@ class SignalEnvironmentTest extends SignalTestBase {
         TestExecutor notifier = useTestResultNotifier();
 
         SignalEnvironment.getCurrentResultNotifier()
-                .execute(() -> count.incrementAndGet());
+                .execute(count::incrementAndGet);
         assertEquals(0, count.get());
 
         notifier.runPendingTasks();
@@ -127,7 +127,7 @@ class SignalEnvironmentTest extends SignalTestBase {
         AtomicInteger count = new AtomicInteger();
 
         SignalEnvironment.getDefaultEffectDispatcher()
-                .execute(() -> count.incrementAndGet());
+                .execute(count::incrementAndGet);
 
         assertEquals(1, count.get());
     }
@@ -139,7 +139,7 @@ class SignalEnvironmentTest extends SignalTestBase {
         TestExecutor testDispatcher = useTestEffectDispatcher();
 
         SignalEnvironment.getDefaultEffectDispatcher()
-                .execute(() -> count.incrementAndGet());
+                .execute(count::incrementAndGet);
         assertEquals(0, count.get());
 
         testDispatcher.runPendingTasks();

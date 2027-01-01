@@ -49,6 +49,7 @@ import com.vaadin.flow.internal.JacksonUtils;
 import com.vaadin.flow.server.MockVaadinSession;
 import com.vaadin.flow.server.VaadinSession;
 import com.vaadin.tests.util.SingleCaptureConsumer;
+import com.vaadin.tests.util.TestUtil;
 
 import elemental.json.JsonValue;
 
@@ -251,7 +252,7 @@ class PendingJavaScriptInvocationTest {
         invocation.then(json -> {
             throw first;
         });
-        invocation.then(json -> sneakyThrow(second));
+        invocation.then(json -> TestUtil.sneakyThrow(second));
         invocation.then(json -> {
             throw first;
         });
@@ -274,7 +275,8 @@ class PendingJavaScriptInvocationTest {
     @Test
     void throwingErrorHandler_laterHandlersRunAndExceptionIsThrown() {
         IOException failure = new IOException("failure");
-        invocation.then(jsonSuccessConsumer, error -> sneakyThrow(failure));
+        invocation.then(jsonSuccessConsumer,
+                error -> TestUtil.sneakyThrow(failure));
         invocation.then(jsonSuccessConsumer, errorConsumer);
         CompletableFuture<JsonNode> future = invocation.toCompletableFuture();
 
@@ -286,12 +288,6 @@ class PendingJavaScriptInvocationTest {
         ExecutionException futureFailure = assertThrows(
                 ExecutionException.class, future::get);
         assertInstanceOf(JavaScriptException.class, futureFailure.getCause());
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <E extends Throwable> void sneakyThrow(Throwable throwable)
-            throws E {
-        throw (E) throwable;
     }
 
     @Test

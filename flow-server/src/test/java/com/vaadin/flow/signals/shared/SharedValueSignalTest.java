@@ -32,9 +32,11 @@ import com.vaadin.flow.signals.SignalCommand;
 import com.vaadin.flow.signals.SignalCommand.SetCommand;
 import com.vaadin.flow.signals.SignalTestBase;
 import com.vaadin.flow.signals.TestUtil;
+import com.vaadin.flow.signals.impl.Effect;
 import com.vaadin.flow.signals.impl.Transaction;
 import com.vaadin.flow.signals.impl.UsageTracker;
 import com.vaadin.flow.signals.impl.UsageTracker.Usage;
+import com.vaadin.flow.signals.local.ValueSignal;
 import com.vaadin.flow.signals.operations.CancelableOperation;
 import com.vaadin.flow.signals.operations.SignalOperation;
 import com.vaadin.flow.signals.operations.TransactionOperation;
@@ -235,6 +237,28 @@ public class SharedValueSignalTest extends SignalTestBase {
     }
 
     @Test
+    void get_conversionFailsInEffect_effectRunAgainWhenValid() {
+        SharedNodeSignal node = new SharedNodeSignal();
+        node.asValue(String.class).set("abc");
+        SharedValueSignal<Integer> asInt = node.asValue(Integer.class);
+        ValueSignal<Integer> other = new ValueSignal<>(0);
+        List<Object> seen = new ArrayList<>();
+
+        new Effect(() -> {
+            other.get();
+            try {
+                seen.add(asInt.get());
+            } catch (RuntimeException e) {
+                seen.add("error");
+            }
+        }, Runnable::run);
+        assertEquals(List.of("error"), seen);
+
+        asInt.set(5);
+        assertEquals(List.of("error", 5), seen);
+    }
+
+    @Test
     void update_noConflict_updatedWithPreviousValueInResult() {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
 
@@ -422,9 +446,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
         AtomicInteger count = new AtomicInteger();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         assertFalse(usage.hasChanges());
 
@@ -446,9 +468,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
         AtomicInteger count = new AtomicInteger();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         usage.onNextChange(immediate -> {
             count.incrementAndGet();
@@ -467,9 +487,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
         AtomicInteger count = new AtomicInteger();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         usage.onNextChange(immediate -> {
             count.incrementAndGet();
@@ -490,9 +508,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
         AtomicInteger count = new AtomicInteger();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         usage.onNextChange(immediate -> {
             count.incrementAndGet();
@@ -514,9 +530,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         AtomicInteger falseCount = new AtomicInteger();
         AtomicInteger trueCount = new AtomicInteger();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.set("update");
 
@@ -542,9 +556,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         SharedListSignal<String> list = new SharedListSignal<>(String.class);
         SharedValueSignal<String> signal = list.insertLast("value").signal();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         list.remove(signal);
 
@@ -558,9 +570,7 @@ public class SharedValueSignalTest extends SignalTestBase {
 
         list.remove(signal);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         assertFalse(usage.hasChanges());
     }

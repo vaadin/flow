@@ -17,27 +17,42 @@ package com.vaadin.flow.spring.security;
 
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -51,6 +66,7 @@ import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.configuration.ObjectPostProcessorConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
 import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer.AuthorizedUrl;
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
@@ -84,10 +100,16 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.context.web.WebAppConfiguration;
 
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.hilla.EndpointRequestUtil;
 import com.vaadin.flow.internal.hilla.FileRouterRequestUtil;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.BuildTimeProperties;
+import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.InitParameters;
+import com.vaadin.flow.server.VaadinServletContext;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
+import com.vaadin.flow.server.startup.ApplicationConfiguration;
 import com.vaadin.flow.shared.ApplicationConstants;
 import com.vaadin.flow.spring.SpringBootAutoConfiguration;
 import com.vaadin.flow.spring.SpringSecurityAutoConfiguration;
@@ -96,6 +118,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
@@ -113,8 +136,22 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class VaadinSecurityConfigurerTest {
 
+    private static final String CSP_HEADER = "Content-Security-Policy";
+    private static final String CSP_REPORT_ONLY_HEADER = "Content-Security-Policy-Report-Only";
+    private static final String DEFAULT_CSP_PATTERN = "default-src 'self'; "
+            + "script-src 'nonce-[A-Za-z0-9+/_-]{22}' 'strict-dynamic'; "
+            + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            + "font-src 'self' data:; connect-src 'self' data:; "
+            + "worker-src 'self'; object-src 'none'; base-uri 'self'";
+    // The browser then adds the beginning of blocked code to its reports
+    private static final String REPORT_ONLY_CSP_PATTERN = DEFAULT_CSP_PATTERN
+            .replace("'strict-dynamic';", "'strict-dynamic' 'report-sample';");
+
     @Autowired
     private ApplicationContext applicationContext;
+
+    @Autowired
+    private ServletContext servletContext;
 
     @Autowired
     private ObjectPostProcessor<Object> postProcessor;
@@ -150,11 +187,237 @@ class VaadinSecurityConfigurerTest {
                         PathPatternRequestMatcher.Builder.class,
                         requestMatcherBuilder));
         configurer = VaadinSecurityConfigurer.vaadin();
+        setContentSecurityPolicyMode("strict", true);
+    }
+
+    private ApplicationConfiguration setContentSecurityPolicyMode(String mode,
+            boolean productionMode) {
+        ApplicationConfiguration config = mock(ApplicationConfiguration.class);
+        lenient()
+                .when(config.getStringProperty(
+                        InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, null))
+                .thenReturn(mode);
+        lenient().when(config.isProductionMode()).thenReturn(productionMode);
+        new VaadinServletContext(servletContext)
+                .setAttribute(ApplicationConfiguration.class, config);
+        return config;
     }
 
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void contentSecurityPolicy_defaultPolicyIsSentWithNonce() throws Exception {
+        configurer.contentSecurityPolicy();
+
+        assertThat(serveAndGetHeaders().getHeaders(CSP_HEADER)).singleElement()
+                .asString().matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "strict, , true, true", "warn, strict, true, true",
+            "warn, , true, false", "off, , true, false",
+            // Development mode ignores the build mode
+            "strict, , false, false",
+            // Vaadin refuses to start with an override the build does not
+            // allow
+            "strict, warn, true, true" })
+    void contentSecurityPolicy_buildMode_policyIsEnforcedOnlyInStrictProductionMode(
+            String buildMode, String override, boolean productionMode,
+            boolean enforced) throws Exception {
+        ApplicationConfiguration config = setContentSecurityPolicyMode(override,
+                productionMode);
+        lenient()
+                .when(config.getStringProperty(
+                        BuildTimeProperties.CONTENT_SECURITY_POLICY, null))
+                .thenReturn(buildMode);
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse
+                .getHeaders(enforced ? CSP_HEADER : CSP_REPORT_ONLY_HEADER))
+                .singleElement().asString()
+                .matches(enforced ? DEFAULT_CSP_PATTERN
+                        : REPORT_ONLY_CSP_PATTERN);
+        assertThat(servedResponse
+                .getHeaders(enforced ? CSP_REPORT_ONLY_HEADER : CSP_HEADER))
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "warn, true", "warn, false", "Strict, false", "off, true",
+            // The mode is not set
+            ", true" })
+    void contentSecurityPolicy_notStrictProductionMode_policyIsReportOnly(
+            String mode, boolean productionMode) throws Exception {
+        setContentSecurityPolicyMode(mode, productionMode);
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeaders(CSP_HEADER)).isEmpty();
+        assertThat(servedResponse.getHeaders(CSP_REPORT_ONLY_HEADER))
+                .singleElement().asString().matches(REPORT_ONLY_CSP_PATTERN);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "off, true", ", true", "warn, false", "strict, false" })
+    void contentSecurityPolicy_warningLoggedOnlyInOffMode(String mode,
+            boolean warningLogged) throws Exception {
+        setContentSecurityPolicyMode(mode, true);
+        configurer.contentSecurityPolicy();
+        Logger logger = (Logger) LoggerFactory
+                .getLogger(VaadinSecurityConfigurer.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            serveAndGetHeaders();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        var offModeWarnings = appender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .filter(message -> message
+                        .contains("Content Security Policy mode is 'off'"));
+        assertThat(offModeWarnings).hasSize(warningLogged ? 1 : 0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "vaadin.content-security-policy-override",
+            // A context parameter of the servlet context
+            "contentSecurityPolicyOverride" })
+    void contentSecurityPolicy_vaadinConfigurationNotCreatedYet_strictModeIsEnforced(
+            String property) throws Exception {
+        // As in a war deployment, where the servlet context starts after the
+        // filter chain is built
+        servletContext
+                .removeAttribute(ApplicationConfiguration.class.getName());
+        ((ConfigurableEnvironment) applicationContext.getEnvironment())
+                .getPropertySources().addFirst(new MapPropertySource("csp-mode",
+                        Map.of(property, "strict")));
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeaderNames()).containsExactly(CSP_HEADER);
+        assertThat(servedResponse.getHeader(CSP_HEADER))
+                .matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "strict, true", "off, false" })
+    void contentSecurityPolicy_vaadinConfigurationNotCreatedYet_buildModeIsRead(
+            String buildMode, boolean enforced, @TempDir Path classes)
+            throws Exception {
+        servletContext
+                .removeAttribute(ApplicationConfiguration.class.getName());
+        Path buildInfo = classes.resolve(
+                Constants.VAADIN_SERVLET_RESOURCES + FrontendUtils.TOKEN_FILE);
+        Files.createDirectories(buildInfo.getParent());
+        Files.writeString(buildInfo,
+                "{ \"productionMode\": true, \"contentSecurityPolicy\": \""
+                        + buildMode + "\" }");
+        ((DefaultResourceLoader) applicationContext).setClassLoader(
+                new URLClassLoader(new URL[] { classes.toUri().toURL() },
+                        null));
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeaderNames()).containsExactly(
+                enforced ? CSP_HEADER : CSP_REPORT_ONLY_HEADER);
+    }
+
+    @Test
+    void contentSecurityPolicy_reportOnlyByCustomizerInStrictProductionMode_policyIsReportOnly()
+            throws Exception {
+        configurer.contentSecurityPolicy(policy -> {
+        }, config -> config.reportOnly());
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeaders(CSP_HEADER)).isEmpty();
+        assertThat(servedResponse.getHeaders(CSP_REPORT_ONLY_HEADER))
+                .singleElement().asString().matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @Test
+    void contentSecurityPolicy_changesOfCustomizerAreSent() throws Exception {
+        configurer.contentSecurityPolicy(policy -> policy
+                .addSources("img-src", "https://cdn.example.com")
+                .setDirective("form-action", "'self'"));
+
+        assertThat(serveAndGetHeaders().getHeaders(CSP_HEADER)).singleElement()
+                .asString()
+                .matches(DEFAULT_CSP_PATTERN.replace("img-src 'self' data:",
+                        "img-src 'self' data: https://cdn\\.example\\.com")
+                        + "; form-action 'self'");
+    }
+
+    @Test
+    void contentSecurityPolicy_optionsOfSpringSecurityApply() throws Exception {
+        configurer.contentSecurityPolicy(policy -> {
+        }, config -> config.requestMatchers("/api/**"));
+
+        // The request is for another path, so the policy is not sent
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+        assertThat(servedResponse.getHeaders(CSP_HEADER)).isEmpty();
+        assertThat(servedResponse.getHeaders(CSP_REPORT_ONLY_HEADER)).isEmpty();
+    }
+
+    @Test
+    void contentSecurityPolicy_replacesPolicyOfHttpSecurity() throws Exception {
+        http.headers(headers -> headers.contentSecurityPolicy(
+                policy -> policy.policyDirectives("default-src 'none'")));
+        configurer.contentSecurityPolicy();
+
+        assertThat(serveAndGetHeaders().getHeaders(CSP_HEADER)).singleElement()
+                .asString().matches(DEFAULT_CSP_PATTERN);
+    }
+
+    @Test
+    void contentSecurityPolicy_keepsDefaultHeadersOfSpringSecurity()
+            throws Exception {
+        // As Spring Security sets up the HttpSecurity of an application
+        http.headers(Customizer.withDefaults());
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        assertThat(servedResponse.getHeader("X-Frame-Options"))
+                .isEqualTo("DENY");
+        assertThat(servedResponse.getHeader("X-Content-Type-Options"))
+                .isEqualTo("nosniff");
+    }
+
+    @Test
+    void contentSecurityPolicy_headersDisabled_onlyPolicyIsSent()
+            throws Exception {
+        http.headers(AbstractHttpConfigurer::disable);
+        configurer.contentSecurityPolicy();
+
+        MockHttpServletResponse servedResponse = serveAndGetHeaders();
+
+        // The application asked for the policy, and for no other header
+        assertThat(servedResponse.getHeaderNames()).containsExactly(CSP_HEADER);
+        assertThat(servedResponse.getHeader(CSP_HEADER))
+                .matches(DEFAULT_CSP_PATTERN);
+    }
+
+    private MockHttpServletResponse serveAndGetHeaders() throws Exception {
+        var filters = http.with(configurer.anyRequest(AuthorizedUrl::permitAll),
+                Customizer.withDefaults()).build().getFilters();
+        MockHttpServletResponse servedResponse = new MockHttpServletResponse();
+        new MockFilterChain(new HttpServlet() {
+        }, filters.toArray(Filter[]::new)).doFilter(
+                new MockHttpServletRequest("GET", "/"), servedResponse);
+        return servedResponse;
     }
 
     @Test

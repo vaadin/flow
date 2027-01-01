@@ -5,13 +5,21 @@ import type {
   ResourceLoadListener
 } from '../../../../../main/frontend/internal/client/ResourceRegistry';
 import { expect } from '@open-wc/testing';
+import sinon from 'sinon';
+import { Console } from '../../../../../main/frontend/internal/client/Console';
 import {
   MessageHandler,
   parseJson,
   resolveWhatRuns
 } from '../../../../../main/frontend/internal/client/communication/MessageHandler';
 import { ConstantPool } from '../../../../../main/frontend/internal/client/flow/ConstantPool';
-import { ResynchronizationState } from '../../../../../main/frontend/internal/client/communication/MessageSender';
+import {
+  MessageSender,
+  ResynchronizationState
+} from '../../../../../main/frontend/internal/client/communication/MessageSender';
+import { RequestResponseTracker } from '../../../../../main/frontend/internal/client/communication/RequestResponseTracker';
+import { ServerRpcQueue } from '../../../../../main/frontend/internal/client/communication/ServerRpcQueue';
+import { getScheduler } from '../../../../../main/frontend/internal/client/TrackingScheduler';
 import { DependencyLoader } from '../../../../../main/frontend/internal/client/DependencyLoader';
 import { ResourceLoader } from '../../../../../main/frontend/internal/client/ResourceLoader';
 import { runWhenEagerDependenciesLoaded } from '../../../../../main/frontend/internal/client/EagerDependencyTracker';
@@ -22,6 +30,7 @@ import {
   UILifecycle,
   UIState
 } from '../../../../../main/frontend/internal/client/UILifecycle';
+import { Reactive } from '../../../../../main/frontend/internal/client/flow/reactive/Reactive';
 import { NodeFeatures } from '../../../../../main/frontend/internal/flow/internal/nodefeature/NodeFeatures';
 import { ClientEvents } from '../../../../../main/frontend/internal/client/ClientEvents';
 import { VaadinRequest } from '../../../../../main/frontend/internal/client/communication/VaadinRequest';
@@ -218,6 +227,43 @@ function makeWiredRegistry() {
   return { order, scriptUrls, tree, messageHandler };
 }
 
+// Recovering from a lost message is an interplay of the handler, the sender and
+// the request tracker, so the cases for it need the real ones, connected to a
+// bidirectional push connection that records what reaches the wire.
+function makeBidirectionalPushClient(maxMessageSuspendTimeout: number) {
+  const sent: Array<Record<string, unknown>> = [];
+  const uiLifecycle = new UILifecycle();
+  uiLifecycle.setState(UIState.RUNNING);
+  const registry = testRegistry({
+    UILifecycle: uiLifecycle,
+    ClientEvents: new ClientEvents(),
+    StateTree: { prepareForResync: () => {} },
+    DependencyLoader: { loadDependencies: () => {} },
+    LoadingIndicatorStateHandler: { startLoading: () => {}, stopLoading: () => {} },
+    XhrConnection: { clearWebkitMaybeIgnoringRequests: () => {} },
+    ApplicationConfiguration: { getMaxMessageSuspendTimeout: () => maxMessageSuspendTimeout }
+  });
+  const sender = new MessageSender(registry, () => ({
+    isActive: () => true,
+    isBidirectional: () => true,
+    push: (payload) => {
+      const { clientId, rpc, resynchronize = false } = payload;
+      sent.push({ clientId, rpc, resynchronize });
+    },
+    disconnect: () => {},
+    getTransportType: () => 'websocket'
+  }));
+  const tracker = new RequestResponseTracker(registry);
+  const handler = new MessageHandler(registry);
+  registry
+    .register('MessageSender', sender)
+    .register('RequestResponseTracker', tracker)
+    .register('MessageHandler', handler)
+    .register('ServerRpcQueue', new ServerRpcQueue(registry));
+  sender.setPushEnabled(true);
+  return { sent, sender, tracker, handler };
+}
+
 // The handler defers dependency loading, change processing and the after-update
 // callbacks; these await them.
 const afterDeferred = (): Promise<void> =>
@@ -299,6 +345,23 @@ describe('MessageHandler', () => {
       // way those of any message that arrives are
       expect(registry.log.constants).to.deep.equal([{ stale: 1 }]);
       expect(registry.log.endRequests).to.equal(endRequestsBefore + 1);
+    });
+
+    it('ends the request of a response ignored because the application has stopped', () => {
+      const registry = makeRegistry();
+      const handler = new MessageHandler(registry.registry);
+      handler.handleMessage({ syncId: 0 });
+      registry.registry.getUILifecycle().setState(UIState.TERMINATED);
+
+      // A push message arriving after the stop answers no request.
+      registry.startRequest();
+      handler.handleMessage({ syncId: 1, meta: { async: true } });
+      expect(registry.log.endRequests).to.equal(1);
+
+      // A reply to a request sent before the stop ends that request.
+      handler.handleMessage({ syncId: 2 });
+      expect(registry.log.endRequests).to.equal(2);
+      expect(registry.log.stopLoadings).to.equal(2);
     });
 
     it('ignores a duplicate response arriving with no active request instead of throwing', () => {
@@ -485,6 +548,20 @@ describe('MessageHandler', () => {
         ).to.throw(error);
         expect(importing.events).to.deep.equal(['message parsed false', 'message end failed']);
       });
+
+      it('ends the request and handles the next message after applying a message throws', () => {
+        const registry = makeRegistry();
+        const handler = new MessageHandler(registry.registry);
+        // The tree has no node for the change to apply to.
+        expect(() => handler.handleMessage({ syncId: 0, changes: [{ node: 1, type: 'attach' }] })).to.throw();
+        expect(handler.isInitialUidlHandled()).to.be.true;
+        expect(registry.log.endRequests).to.equal(1);
+
+        registry.startRequest();
+        handler.handleMessage({ syncId: 1, 'Vaadin-Security-Key': 'next' });
+        expect(handler.getCsrfToken()).to.equal('next');
+        expect(registry.log.endRequests).to.equal(2);
+      });
     });
 
     it('runs a one-shot session-expired handler when set', () => {
@@ -554,6 +631,60 @@ describe('MessageHandler', () => {
         setTimeout(resolve, 300);
       });
       expect(registry.log.resynchronized).to.be.true;
+    });
+
+    describe('message lost while a message sent over bidirectional push is pending', () => {
+      const SUSPEND_TIMEOUT = 5000;
+      const async = { async: true };
+      const click = { clientId: 0, rpc: ['click'], resynchronize: false };
+      const resync = { clientId: 1, rpc: [], resynchronize: true };
+
+      let clock: sinon.SinonFakeTimers;
+      let client: ReturnType<typeof makeBidirectionalPushClient>;
+
+      beforeEach(() => {
+        clock = sinon.useFakeTimers();
+        client = makeBidirectionalPushClient(SUSPEND_TIMEOUT);
+        client.handler.handleMessage({ syncId: 0, clientId: 0, meta: async });
+        // The message with sync id 1 is the one that never arrives.
+      });
+
+      afterEach(() => {
+        clock.restore();
+      });
+
+      it('resynchronizes instead of re-sending a message the server has processed', () => {
+        client.sender.send({ rpc: ['click'] });
+        client.handler.handleMessage({ syncId: 2, clientId: 1 });
+        clock.tick(SUSPEND_TIMEOUT);
+        expect(client.sent).to.deep.equal([click, resync]);
+
+        client.handler.handleMessage({ syncId: 3, clientId: 2, resynchronize: true });
+        clock.tick(SUSPEND_TIMEOUT);
+        expect(client.handler.getLastSeenServerSyncId()).to.equal(3);
+        expect(client.tracker.hasActiveRequest()).to.be.false;
+        expect(client.sent).to.deep.equal([click, resync]);
+      });
+
+      it('re-sends a message the server has not received before resynchronizing', () => {
+        client.sender.send({ rpc: ['click'] });
+        client.handler.handleMessage({ syncId: 2, clientId: 0, meta: async });
+        clock.tick(SUSPEND_TIMEOUT);
+        expect(client.sent).to.deep.equal([click, click]);
+
+        client.handler.handleMessage({ syncId: 3, clientId: 1 });
+        clock.tick(SUSPEND_TIMEOUT);
+        expect(client.sent).to.deep.equal([click, click, resync]);
+      });
+
+      it('resynchronizes when the response is lost too and only a later push confirms the message', () => {
+        client.handler.handleMessage({ syncId: 2, clientId: 0, meta: async });
+        client.sender.send({ rpc: ['click'] });
+        // The response, with sync id 3, never arrives either.
+        client.handler.handleMessage({ syncId: 4, clientId: 1, meta: async });
+        clock.tick(SUSPEND_TIMEOUT);
+        expect(client.sent).to.deep.equal([click, resync]);
+      });
     });
 
     it('shows no session-expired message when the UI is already terminated', async () => {
@@ -636,6 +767,285 @@ describe('MessageHandler', () => {
       await afterDeferred();
 
       expect(called).to.equal(1);
+    });
+
+    describe('view transition', () => {
+      const original = Object.getOwnPropertyDescriptor(document, 'startViewTransition');
+      let flushes: number;
+      let pendingUpdate: (() => void) | null;
+
+      beforeEach(() => {
+        flushes = 0;
+        pendingUpdate = null;
+      });
+
+      afterEach(() => {
+        Reactive.reset();
+        if (original) {
+          Object.defineProperty(document, 'startViewTransition', original);
+        } else {
+          delete (document as { startViewTransition?: unknown }).startViewTransition;
+        }
+      });
+
+      // Like the real API, the stub returns before running the update callback;
+      // the test runs it through pendingUpdate once the snapshot would be taken.
+      // An error thrown by the callback rejects updateCallbackDone and finished
+      // instead of propagating. The returned transition is one the browser
+      // skips, so its ready promise rejects.
+      function stubStartViewTransition(supported: boolean): void {
+        const value = supported
+          ? (callback: () => void) => {
+              let settle!: (error?: unknown) => void;
+              const updateCallbackDone = new Promise<void>((resolve, reject) => {
+                settle = (error) => (error === undefined ? resolve() : reject(error));
+              });
+              pendingUpdate = () => {
+                try {
+                  callback();
+                  settle();
+                } catch (e) {
+                  settle(e);
+                }
+              };
+              return {
+                ready: Promise.reject(new DOMException('Transition was skipped', 'AbortError')),
+                updateCallbackDone,
+                finished: updateCallbackDone.then(() => {})
+              };
+            }
+          : undefined;
+        Object.defineProperty(document, 'startViewTransition', { configurable: true, writable: true, value });
+      }
+
+      function runPendingUpdate(): void {
+        pendingUpdate!();
+      }
+
+      function handle(handler: MessageHandler, message: Record<string, unknown>): void {
+        Reactive.addFlushListener(() => flushes++);
+        handler.handleMessage(message);
+      }
+
+      it('applies the changes and ends the request only once the view transition runs its update', () => {
+        stubStartViewTransition(true);
+        const registry = makeRegistry();
+        const handler = new MessageHandler(registry.registry);
+
+        handle(handler, { syncId: 0, meta: { viewTransition: true } });
+
+        expect(pendingUpdate).to.not.equal(null);
+        expect(flushes).to.equal(0);
+        expect(registry.log.endRequests).to.equal(0);
+        expect(registry.log.stopLoadings).to.equal(0);
+
+        pendingUpdate!();
+
+        expect(flushes).to.equal(1);
+        expect(registry.log.endRequests).to.equal(1);
+        expect(registry.log.stopLoadings).to.equal(1);
+      });
+
+      it('applies the tree changes only once the view transition runs its update', async () => {
+        stubStartViewTransition(true);
+        const wired = makeWiredRegistry();
+        const node = new StateNode(2, wired.tree);
+        wired.tree.registerNode(node);
+        const properties = node.getMap(NodeFeatures.ELEMENT_PROPERTIES);
+
+        wired.messageHandler.callHandleJSON({
+          syncId: 0,
+          meta: { viewTransition: true },
+          changes: [{ node: 2, type: 'put', feat: NodeFeatures.ELEMENT_PROPERTIES, key: 'foo', value: 'bar' }]
+        });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        // Some tree changes, such as visibility, update the DOM right away, so
+        // none may be applied before the browser has taken its snapshot
+        expect(properties.hasPropertyValue('foo')).to.be.false;
+
+        runPendingUpdate();
+
+        expect(properties.getProperty('foo').getValue()).to.equal('bar');
+      });
+
+      it('holds back the next message until the view transition has applied the changes', () => {
+        stubStartViewTransition(true);
+        const registry = makeRegistry();
+        const handler = new MessageHandler(registry.registry);
+
+        handle(handler, { syncId: 0, meta: { viewTransition: true } });
+        // e.g. a push message arriving while the transition is pending
+        handle(handler, { syncId: 1, meta: { async: true } });
+
+        expect(handler.getLastSeenServerSyncId()).to.equal(0);
+        expect(flushes).to.equal(0);
+
+        pendingUpdate!();
+
+        expect(handler.getLastSeenServerSyncId()).to.equal(1);
+      });
+
+      it('keeps the client busy until the view transition of a pushed message has applied the changes', async () => {
+        stubStartViewTransition(true);
+        const handler = new MessageHandler(makeRegistry().registry);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(getScheduler().hasWorkQueued()).to.be.false;
+
+        handle(handler, { syncId: 0, meta: { async: true, viewTransition: true } });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        expect(flushes).to.equal(0);
+        expect(getScheduler().hasWorkQueued()).to.be.true;
+
+        runPendingUpdate();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        expect(flushes).to.equal(1);
+        expect(getScheduler().hasWorkQueued()).to.be.false;
+      });
+
+      it('does not report a skipped view transition as an unhandled rejection', async () => {
+        stubStartViewTransition(true);
+        const unhandled: unknown[] = [];
+        const listener = (e: PromiseRejectionEvent) => {
+          unhandled.push(e.reason);
+          e.preventDefault();
+        };
+        window.addEventListener('unhandledrejection', listener);
+        try {
+          handle(new MessageHandler(makeRegistry().registry), { syncId: 0, meta: { viewTransition: true } });
+          pendingUpdate!();
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        } finally {
+          window.removeEventListener('unhandledrejection', listener);
+        }
+
+        expect(unhandled).to.deep.equal([]);
+      });
+
+      for (const supported of [true, false]) {
+        it(`ends the request once and reports the error when applying the changes throws (view transitions ${supported ? 'supported' : 'unsupported'})`, async () => {
+          stubStartViewTransition(supported);
+          const registry = makeRegistry();
+          const handler = new MessageHandler(registry.registry);
+          const reportStacktrace = sinon.stub(Console, 'reportStacktrace');
+          const unhandled: unknown[] = [];
+          const listener = (e: PromiseRejectionEvent) => {
+            unhandled.push(e.reason);
+            e.preventDefault();
+          };
+          window.addEventListener('unhandledrejection', listener);
+          try {
+            // Reactive keeps a listener that throws, so only throw for the first message
+            const error = new Error('boom');
+            let thrown = false;
+            Reactive.addFlushListener(() => {
+              if (!thrown) {
+                thrown = true;
+                throw error;
+              }
+            });
+
+            const first = () => handle(handler, { syncId: 0, meta: { viewTransition: true } });
+            if (supported) {
+              first();
+              handle(handler, { syncId: 1, meta: { async: true } });
+              runPendingUpdate();
+              await new Promise((resolve) => setTimeout(resolve, 10));
+              expect(reportStacktrace.calledOnceWithExactly(error)).to.be.true;
+              expect(getScheduler().hasWorkQueued()).to.be.false;
+            } else {
+              expect(first).to.throw('boom');
+              handle(handler, { syncId: 1, meta: { async: true } });
+            }
+
+            expect(unhandled).to.deep.equal([]);
+            expect(registry.log.endRequests).to.equal(1);
+            expect(registry.log.stopLoadings).to.equal(1);
+            expect(handler.getLastSeenServerSyncId()).to.equal(1);
+          } finally {
+            window.removeEventListener('unhandledrejection', listener);
+            reportStacktrace.restore();
+          }
+        });
+      }
+
+      it('applies the changes without a transition when starting the view transition throws', () => {
+        const error = new DOMException('Invalid state', 'InvalidStateError');
+        Object.defineProperty(document, 'startViewTransition', {
+          configurable: true,
+          writable: true,
+          value: () => {
+            throw error;
+          }
+        });
+        const reportStacktrace = sinon.stub(Console, 'reportStacktrace');
+        try {
+          const registry = makeRegistry();
+
+          handle(new MessageHandler(registry.registry), { syncId: 0, meta: { viewTransition: true } });
+
+          expect(reportStacktrace.calledOnceWithExactly(error)).to.be.true;
+          expect(flushes).to.equal(1);
+          expect(registry.log.endRequests).to.equal(1);
+          expect(getScheduler().hasWorkQueued()).to.be.false;
+        } finally {
+          reportStacktrace.restore();
+        }
+      });
+
+      it('applies the changes only once when handling the started view transition throws', () => {
+        let queuedUpdate: (() => void) | null = null;
+        Object.defineProperty(document, 'startViewTransition', {
+          configurable: true,
+          writable: true,
+          // e.g. a shim that returns a transition without its promises
+          value: (callback: () => void) => {
+            queuedUpdate = callback;
+            return {};
+          }
+        });
+        const reportStacktrace = sinon.stub(Console, 'reportStacktrace');
+        try {
+          const registry = makeRegistry();
+
+          handle(new MessageHandler(registry.registry), { syncId: 0, meta: { viewTransition: true } });
+
+          expect(reportStacktrace.calledOnce).to.be.true;
+          expect(reportStacktrace.firstCall.args[0]).to.be.instanceOf(TypeError);
+          expect(flushes).to.equal(1);
+
+          queuedUpdate!();
+
+          expect(registry.log.endRequests).to.equal(1);
+          expect(registry.log.stopLoadings).to.equal(1);
+          expect(getScheduler().hasWorkQueued()).to.be.false;
+        } finally {
+          reportStacktrace.restore();
+        }
+      });
+
+      it('applies the changes directly when no view transition is requested', () => {
+        stubStartViewTransition(true);
+        const registry = makeRegistry();
+
+        handle(new MessageHandler(registry.registry), { syncId: 0 });
+
+        expect(pendingUpdate).to.equal(null);
+        expect(flushes).to.equal(1);
+        expect(registry.log.endRequests).to.equal(1);
+      });
+
+      it('applies the changes directly when the browser does not support view transitions', () => {
+        stubStartViewTransition(false);
+        const registry = makeRegistry();
+
+        handle(new MessageHandler(registry.registry), { syncId: 0, meta: { viewTransition: true } });
+
+        expect(flushes).to.equal(1);
+        expect(registry.log.endRequests).to.equal(1);
+      });
     });
 
     describe('beyond the Java suite', () => {

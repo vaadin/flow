@@ -209,9 +209,16 @@ class PolymerTemplateTest extends HasCurrentService {
 
     }
 
+    // Has the tag of TemplateChild but is not a component, so it maps no tag
+    // to a sub-template rather than colliding with TemplateChild
+    @Tag("child-template")
+    interface TaggedNonComponent {
+    }
+
     @Tag("parent-inject-child")
     @Uses(TestPolymerTemplate.class)
     @Uses(TemplateChild.class)
+    @Uses(TaggedNonComponent.class)
     private static class BundledTemplateInTemplate
             extends PolymerTemplate<ModelClass> {
 
@@ -558,12 +565,12 @@ class PolymerTemplateTest extends HasCurrentService {
     @Test
     void noAnnotationTemplate() {
         assertThrows(IllegalStateException.class,
-                () -> new TemplateWithoutTagAnnotation());
+                TemplateWithoutTagAnnotation::new);
     }
 
     @Test
     void noModelTemplate() {
-        assertThrows(IllegalStateException.class, () -> new NoModelTemplate());
+        assertThrows(IllegalStateException.class, NoModelTemplate::new);
     }
 
     @Test
@@ -653,14 +660,12 @@ class PolymerTemplateTest extends HasCurrentService {
 
     @Test
     void parseTemplate_hasWrongIdChild_exceptionIsThrown() {
-        assertThrows(IllegalStateException.class,
-                () -> new IdWrongChildTemplate());
+        assertThrows(IllegalStateException.class, IdWrongChildTemplate::new);
     }
 
     @Test
     void parseTemplate_hasWrongIdChildElement_exceptionIsThrown() {
-        assertThrows(IllegalStateException.class,
-                () -> new IdWrongElementTemplate());
+        assertThrows(IllegalStateException.class, IdWrongElementTemplate::new);
     }
 
     @Test
@@ -737,7 +742,7 @@ class PolymerTemplateTest extends HasCurrentService {
     @Test
     void parseTemplate_hasChildTemplateInsideDomRepeat_cantParse() {
         assertThrows(IllegalStateException.class,
-                () -> new TemplateWithChildInDomRepeat());
+                TemplateWithChildInDomRepeat::new);
     }
 
     @Test
@@ -767,14 +772,12 @@ class PolymerTemplateTest extends HasCurrentService {
 
     @Test
     void injectIdComponent_wrongTag_throw() {
-        assertThrows(IllegalStateException.class,
-                () -> new IdWrongTagChildTemplate());
+        assertThrows(IllegalStateException.class, IdWrongTagChildTemplate::new);
     }
 
     @Test
     void injectIdElement_wrongTag_throw() {
-        assertThrows(IllegalStateException.class,
-                () -> new IdWrongElementTemplate());
+        assertThrows(IllegalStateException.class, IdWrongElementTemplate::new);
     }
 
     @Test
@@ -983,6 +986,24 @@ class PolymerTemplateTest extends HasCurrentService {
         // all model properties except 'list' which has no getter
         assertTrue(props.contains("message"));
         assertTrue(props.contains("title"));
+    }
+
+    @Test
+    void initModel_hiddenTemplate_sendsUpdatablePropertiesAnyway() {
+        UI currentUI = UI.getCurrent();
+        currentUI.getInternals().setSession(currentUI.getSession());
+        InitModelTemplate template = new InitModelTemplate();
+        template.setVisible(false);
+
+        currentUI.add(template);
+        currentUI.getInternals().getStateTree()
+                .runExecutionsBeforeClientResponse();
+
+        assertTrue(
+                collectCalls(currentUI).stream()
+                        .anyMatch(call -> call.methodName()
+                                .equals("registerUpdatableModelProperties")),
+                "the client needs the property names before the model is populated");
     }
 
     private static List<JsCall> collectCalls(UI ui) {

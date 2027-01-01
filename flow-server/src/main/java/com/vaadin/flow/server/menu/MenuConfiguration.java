@@ -45,8 +45,21 @@ public final class MenuConfiguration {
     /**
      * Collect ordered list of menu entries for menu population. All client
      * views are collected and any accessible server views.
+     * <p>
+     * Can be called without a current request, e.g. in {@code UI.access}, as
+     * long as there is a current UI. The access controls then check access
+     * without a request. The default {@code NavigationAccessControl} treats the
+     * user as anonymous and includes only views that allow anonymous access.
+     * The Spring integration finds the logged-in user through the session.
+     * <p>
+     * A current {@link com.vaadin.flow.server.VaadinService} is required. If it
+     * is current but there is neither a current UI nor a current request, e.g.
+     * in {@code VaadinSession.access}, no server views are included.
      *
      * @return ordered list of {@link MenuEntry} instances
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
      */
     public static List<MenuEntry> getMenuEntries() {
         UsageStatistics.markAsUsed(STATISTICS_DYNAMIC_MENU_ENTRIES, null);
@@ -62,6 +75,10 @@ public final class MenuConfiguration {
      *            locale to use for ordering. null for default locale.
      *
      * @return ordered list of {@link MenuEntry} instances
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
+     * @see #getMenuEntries()
      */
     public static List<MenuEntry> getMenuEntries(Locale locale) {
         UsageStatistics.markAsUsed(STATISTICS_DYNAMIC_MENU_ENTRIES, null);
@@ -88,6 +105,9 @@ public final class MenuConfiguration {
      *
      * @return ordered list of root {@link MenuEntry} instances with nested
      *         children
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
      * @since 25.4
      */
     public static List<MenuEntry> getMenuEntriesTree() {
@@ -104,6 +124,9 @@ public final class MenuConfiguration {
      *            locale to use for ordering. null for default locale.
      * @return ordered list of root {@link MenuEntry} instances with nested
      *         children
+     * @throws IllegalStateException
+     *             if there is no current
+     *             {@link com.vaadin.flow.server.VaadinService}
      * @see #getMenuEntriesTree()
      * @since 25.4
      */

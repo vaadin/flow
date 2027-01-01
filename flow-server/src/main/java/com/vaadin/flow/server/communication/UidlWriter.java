@@ -29,6 +29,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
@@ -43,12 +45,15 @@ import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.internal.DependencyList;
 import com.vaadin.flow.component.internal.PendingJavaScriptInvocation;
 import com.vaadin.flow.component.internal.UIInternals;
+import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.function.DeploymentConfiguration;
 import com.vaadin.flow.function.SerializableConsumer;
 import com.vaadin.flow.internal.ConstantPool;
 import com.vaadin.flow.internal.ConstantPoolKey;
 import com.vaadin.flow.internal.CssBundler;
 import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.internal.ResourceContentHash;
 import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.internal.StateTree;
@@ -60,6 +65,8 @@ import com.vaadin.flow.internal.nodefeature.ComponentMapping;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelMap;
 import com.vaadin.flow.internal.nodefeature.ReturnChannelRegistration;
 import com.vaadin.flow.js.JsCall;
+import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.server.DependencyFilter;
 import com.vaadin.flow.server.SystemMessages;
 import com.vaadin.flow.server.VaadinService;
@@ -161,13 +168,20 @@ public class UidlWriter implements Serializable {
 
         ObjectNode meta = new MetadataWriter().createMetadata(ui, false, async,
                 messages);
-        if (!JacksonUtils.getKeys(meta).isEmpty()) {
-            response.set("meta", meta);
-        }
 
         ArrayNode stateChanges = JacksonUtils.createArrayNode();
 
         encodeChanges(ui, stateChanges);
+
+        // Read after encodeChanges so that a request made in a
+        // beforeClientResponse callback applies to this response
+        if (uiInternals.isViewTransitionRequested()) {
+            meta.put(JsonConstants.META_VIEW_TRANSITION, true);
+            uiInternals.setViewTransitionRequested(false);
+        }
+        if (!JacksonUtils.getKeys(meta).isEmpty()) {
+            response.set("meta", meta);
+        }
 
         populateDependencies(response, uiInternals.getDependencyList(),
                 new ResolveContext(service));
@@ -191,7 +205,8 @@ public class UidlWriter implements Serializable {
         if (!executeJavaScriptList.isEmpty()) {
             response.set(JsonConstants.UIDL_KEY_EXECUTE,
                     encodeExecuteJavaScriptList(executeJavaScriptList,
-                            uiInternals.getConstantPool()));
+                            uiInternals.getConstantPool(),
+                            service.getDeploymentConfiguration()));
         }
         // Dumped after the invocations are encoded, since what each of them
         // runs is a constant of this response
@@ -341,9 +356,10 @@ public class UidlWriter implements Serializable {
     // non-private for testing purposes
     static ArrayNode encodeExecuteJavaScriptList(
             List<PendingJavaScriptInvocation> executeJavaScriptList,
-            ConstantPool constantPool) {
-        return executeJavaScriptList.stream().map(
-                invocation -> encodeExecuteJavaScript(invocation, constantPool))
+            ConstantPool constantPool, DeploymentConfiguration configuration) {
+        return executeJavaScriptList.stream()
+                .map(invocation -> encodeExecuteJavaScript(invocation,
+                        constantPool, configuration))
                 .collect(JacksonUtils.asArray());
     }
 
@@ -364,17 +380,26 @@ public class UidlWriter implements Serializable {
     }
 
     private static ArrayNode encodeExecuteJavaScript(
-            PendingJavaScriptInvocation invocation, ConstantPool constantPool) {
+            PendingJavaScriptInvocation invocation, ConstantPool constantPool,
+            DeploymentConfiguration configuration) {
         JsCall jsCall = invocation.getInvocation().getJsCall();
-        if (jsCall != null) {
+        List<Object> parametersList = invocation.getInvocation()
+                .getParameters();
+        String expression;
+        if (jsCall == null) {
+            expression = invocation.getInvocation().getExpression();
+        } else if (JsDefinitionProxy.isSentAsExpression(jsCall,
+                configuration)) {
+            JsFunction context = invocation.getInvocation().getContext();
+            if (context != null) {
+                parametersList = withContext(parametersList, context);
+            }
+            expression = wrapDeclaredExpression(jsCall, context != null);
+        } else {
             return encodeJsCall(invocation, jsCall, constantPool);
         }
 
-        List<Object> parametersList = invocation.getInvocation()
-                .getParameters();
-
         Stream<Object> parameters = parametersList.stream();
-        String expression = invocation.getInvocation().getExpression();
 
         if (invocation.isSubscribed()) {
             StateNode owner = invocation.getOwner();
@@ -421,6 +446,78 @@ public class UidlWriter implements Serializable {
     }
 
     /**
+     * Wraps the JavaScript that a call of a JavaScript definition declares in
+     * the function that the build would generate for it, applied to the
+     * parameters the call is sent with: the arguments of the call, the last
+     * ones collected into an array for a variadic method, and then the element
+     * that is <code>this</code>. The script runs as strict code, like the
+     * module the build generates the function in. The JavaScript of a
+     * {@link JsStringFallback} interface also sees the element as the parameter
+     * after the arguments of its method, as the string it stands in for does.
+     * <p>
+     * A call with a context function carries that function right before the
+     * element, as {@link #encodeJsCall} sends it. The script then runs the
+     * JavaScript on what the function resolves from the element instead, and
+     * fails if that is <code>null</code> or <code>undefined</code>, as the
+     * client does for a call of a bundled function.
+     */
+    private static String wrapDeclaredExpression(JsCall call,
+            boolean resolvesContext) {
+        int lastParameter = call.arguments().size() - 1;
+        String parameters = IntStream.rangeClosed(0, lastParameter)
+                .mapToObj(index -> (call.isVariadic() && index == lastParameter
+                        ? "...$"
+                        : "$") + index)
+                .collect(Collectors.joining(", "));
+        int argumentCount = call.flattenArguments().size();
+        String arguments = IntStream.range(0, argumentCount)
+                .mapToObj(index -> "$" + index)
+                .collect(Collectors.joining(", "));
+        // On lines of its own, so that a trailing line comment in the
+        // JavaScript does not swallow the closing brace
+        // A call is never a snippet, so every call of a fallback interface
+        // stands in for a string
+        String body = call.definitionType()
+                .isAnnotationPresent(JsStringFallback.class)
+                        ? String.join("\n",
+                                JsStringFallbacks.stringFallbackBody(
+                                        call.getExpression(),
+                                        call.arguments().size()))
+                        : call.getExpression();
+        // Strict like the module the build generates the function in, so that
+        // this is null rather than the window for a call without an element.
+        // The directive opens the script, since a function with a rest
+        // parameter can not have one of its own.
+        String thisArg = "$" + argumentCount;
+        String resolveContext = "";
+        if (resolvesContext) {
+            thisArg = "$context";
+            resolveContext = "const $context = $" + argumentCount + "($"
+                    + (argumentCount + 1) + ");\n"
+                    + "if ($context === null || $context === undefined) {\n"
+                    + "throw new Error(\"The context function returned \" + $context + \", so there is nothing to run it on\");\n"
+                    + "}\n";
+        }
+        return "\"use strict\";\n" + resolveContext + "return (async function ("
+                + parameters + ") {\n" + body + "\n}).apply(" + thisArg + ", ["
+                + arguments + "])";
+    }
+
+    /**
+     * Adds a context function to the parameters of a call right before the
+     * element, which is the last parameter.
+     */
+    private static List<Object> withContext(List<Object> parameters,
+            JsFunction context) {
+        List<Object> withContext = new ArrayList<>(parameters);
+        // Ahead of the element rather than after it, so the last parameter
+        // of a call that is not subscribed to is still never a function,
+        // which the client relies on to find the error channel
+        withContext.add(withContext.size() - 1, context);
+        return withContext;
+    }
+
+    /**
      * Registers what an invocation runs with the constant pool and answers with
      * what names it in the invocation.
      * <p>
@@ -438,7 +535,7 @@ public class UidlWriter implements Serializable {
 
     /**
      * Encodes a call made through a JavaScript definition as
-     * <code>[argument1, ..., element, successChannel, errorChannel, function]</code>,
+     * <code>[argument1, ..., context, element, successChannel, errorChannel, function]</code>,
      * where the trailing constant names the function to run rather than
      * carrying JavaScript. The constant is an object naming the function, which
      * is what tells it apart from the constant of an invocation that runs an
@@ -447,9 +544,12 @@ public class UidlWriter implements Serializable {
      * and what declared the JavaScript in Java stays on the server.
      * <p>
      * The parameters are the arguments of the call, then the element to apply
-     * the function to, and the two return value channels when the call is
-     * subscribed to. The client reads them the other way around: the function
-     * it looks up takes the arguments, so what follows them is the element and
+     * the function to. A call with a context function, which resolves what to
+     * apply it to from the element, carries that function right before the
+     * element and says so in the constant. The two return value channels follow
+     * when the call is subscribed to. The client reads them the other way
+     * around: the function it looks up takes the arguments, so what follows
+     * them is the context function if the constant says so, the element, and
      * the channels, if any. A function that collects a variable number of
      * arguments into a rest parameter does not report them in its length, so
      * such a call carries how many arguments it has for the client to split the
@@ -458,8 +558,13 @@ public class UidlWriter implements Serializable {
     private static ArrayNode encodeJsCall(
             PendingJavaScriptInvocation invocation, JsCall call,
             ConstantPool constantPool) {
-        Stream<Object> parameters = invocation.getInvocation().getParameters()
-                .stream();
+        List<Object> invocationParameters = invocation.getInvocation()
+                .getParameters();
+        JsFunction context = invocation.getInvocation().getContext();
+        if (context != null) {
+            invocationParameters = withContext(invocationParameters, context);
+        }
+        Stream<Object> parameters = invocationParameters.stream();
 
         if (invocation.isSubscribed()) {
             StateNode owner = invocation.getOwner();
@@ -475,7 +580,8 @@ public class UidlWriter implements Serializable {
         }
 
         return Stream.concat(parameters.map(JacksonCodec::encodeWithTypeInfo),
-                Stream.of(constantOf(encodeFunctionReference(call),
+                Stream.of(constantOf(
+                        encodeFunctionReference(call, context != null),
                         constantPool)))
                 .collect(JacksonUtils.asArray());
     }
@@ -496,11 +602,19 @@ public class UidlWriter implements Serializable {
      * @return the reference, not <code>null</code>
      */
     static ObjectNode encodeFunctionReference(JsCall call) {
+        return encodeFunctionReference(call, false);
+    }
+
+    private static ObjectNode encodeFunctionReference(JsCall call,
+            boolean resolvesContext) {
         ObjectNode reference = JacksonUtils.createObjectNode();
         reference.put(JsonConstants.UIDL_KEY_JS_FUNCTION, call.getFunctionId());
         if (call.isVariadic()) {
             reference.put(JsonConstants.UIDL_KEY_JS_ARGUMENT_COUNT,
                     call.flattenArguments().size());
+        }
+        if (resolvesContext) {
+            reference.put(JsonConstants.UIDL_KEY_JS_CONTEXT, true);
         }
         return reference;
     }

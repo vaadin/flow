@@ -348,9 +348,7 @@ class SharedListSignalTest extends SignalTestBase {
         SharedListSignal<String> readonly = signal.asReadonly();
         SharedValueSignal<String> readonlyChild = readonly.peek().get(0);
 
-        assertThrows(UnsupportedOperationException.class, () -> {
-            readonly.clear();
-        });
+        assertThrows(UnsupportedOperationException.class, readonly::clear);
         assertChildren(signal, "child");
 
         assertThrows(UnsupportedOperationException.class, () -> {
@@ -363,9 +361,7 @@ class SharedListSignalTest extends SignalTestBase {
     void usageTracking_changeDifferentValues_onlyListChangeDetected() {
         SharedListSignal<String> signal = new SharedListSignal<>(String.class);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.asNode().asValue(String.class).set("value");
         assertFalse(usage.hasChanges());
@@ -468,7 +464,7 @@ class SharedListSignalTest extends SignalTestBase {
     void getValues_getWithoutTracking_throws() {
         SharedListSignal<String> signal = new SharedListSignal<>(String.class);
 
-        assertThrows(IllegalStateException.class, () -> signal.getValues());
+        assertThrows(IllegalStateException.class, signal::getValues);
     }
 
     @Test
@@ -476,9 +472,9 @@ class SharedListSignalTest extends SignalTestBase {
         SharedListSignal<String> signal = new SharedListSignal<>(String.class);
         signal.insertLast("one");
 
-        Stream<String> stream = Signal.untracked(() -> signal.getValues());
+        Stream<String> stream = Signal.untracked(signal::getValues);
 
-        assertThrows(IllegalStateException.class, () -> stream.toList());
+        assertThrows(IllegalStateException.class, stream::toList);
     }
 
     @Test

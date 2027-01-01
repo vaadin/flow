@@ -73,7 +73,7 @@ const expressionCache = new Map<string, ServerEventDataExpression>();
 function initPromiseHandler(serverObject: ServerObject): void {
   const promiseCallbackName = PROMISE_CALLBACK_NAME;
   Object.defineProperty(serverObject, promiseCallbackName, {
-    value: function (promiseId: number, success: boolean, value: unknown): void {
+    value(promiseId: number, success: boolean, value: unknown): void {
       const promise = serverObject[promiseCallbackName].promises[promiseId];
 
       // undefined if the client-side node was recreated after execution was scheduled
@@ -305,6 +305,7 @@ function getOrCreateExpression(expressionString: string): ServerEventDataExpress
     // A property path is read without compiling it.
     expression =
       createPropertyPathExpression(expressionString) ??
+      // eslint-disable-next-line @typescript-eslint/no-implied-eval -- event data expressions, see addEventData(String)
       (new Function(EVENT_PREFIX, 'element', `return (${expressionString})`) as ServerEventDataExpression);
     expressionCache.set(expressionString, expression);
   }

@@ -200,7 +200,7 @@ class CompositeTest {
         }
 
         CompositeWithVariableType<TestComponent> composite = new CompositeWithVariableType<>();
-        assertThrows(IllegalStateException.class, () -> composite.getContent());
+        assertThrows(IllegalStateException.class, composite::getContent);
     }
 
     public static class CustomComponent<T> extends UI {
@@ -228,7 +228,7 @@ class CompositeTest {
         }
 
         CompositeWithComposite composite = new CompositeWithComposite();
-        assertThrows(IllegalStateException.class, () -> composite.getContent());
+        assertThrows(IllegalStateException.class, composite::getContent);
     }
 
     @Test
@@ -238,7 +238,7 @@ class CompositeTest {
         }
 
         CompositeWithRawType composite = new CompositeWithRawType();
-        assertThrows(IllegalStateException.class, () -> composite.getContent());
+        assertThrows(IllegalStateException.class, composite::getContent);
     }
 
     @Test
@@ -247,8 +247,7 @@ class CompositeTest {
         }
 
         NoDefaultConstructor composite = new NoDefaultConstructor();
-        assertThrows(IllegalArgumentException.class,
-                () -> composite.getContent());
+        assertThrows(IllegalArgumentException.class, composite::getContent);
     }
 
     @Test

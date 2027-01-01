@@ -81,9 +81,7 @@ class SynchronousSignalTreeTest {
     void getWithLock_usesTheLock() {
         SynchronousSignalTree tree = new SynchronousSignalTree(false);
 
-        Boolean hasLock = tree.getWithLock(() -> {
-            return tree.hasLock();
-        });
+        Boolean hasLock = tree.getWithLock(tree::hasLock);
 
         assertNotNull(hasLock);
         assertTrue(hasLock);
@@ -199,13 +197,9 @@ class SynchronousSignalTreeTest {
                     TestUtil.failingCommand(), ignore -> {
                     }));
 
-            assertThrows(AssertionError.class, () -> {
-                commit.applyChanges();
-            });
+            assertThrows(AssertionError.class, commit::applyChanges);
 
-            assertThrows(AssertionError.class, () -> {
-                commit.publishChanges();
-            });
+            assertThrows(AssertionError.class, commit::publishChanges);
         } finally {
             tree.getLock().unlock();
         }

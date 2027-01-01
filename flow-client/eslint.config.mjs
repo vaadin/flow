@@ -46,6 +46,26 @@ export default [
       '@typescript-eslint/no-unused-expressions': 'off',
       '@typescript-eslint/no-unused-vars': 'off',
       '@typescript-eslint/no-use-before-define': 'off',
+
+      // Style rules that the code does not follow. The engine modules keep the
+      // shape of the Java code they were ported from.
+      'func-names': 'off',
+      'func-style': 'off',
+      'logical-assignment-operators': 'off',
+      'max-depth': 'off',
+      'no-plusplus': 'off',
+      'prefer-arrow-callback': 'off',
+      'prefer-destructuring': 'off',
+      'prefer-rest-params': 'off',
+      'prefer-spread': 'off',
+      'prefer-template': 'off',
+      'require-await': 'off',
+      'require-unicode-regexp': 'off',
+
+      // `void` marks a promise that is deliberately not awaited
+      'no-void': 'off',
+      // Covered by @typescript-eslint/no-implied-eval below
+      'no-new-func': 'off'
     }
   },
   {
@@ -56,7 +76,27 @@ export default [
     files: ['src/main/frontend/internal/**/*.ts'],
     ignores: ['src/main/frontend/internal/client/Console.ts'],
     rules: {
-      'no-console': 'error'
+      // The empty options are needed: a bare 'error' keeps the options of
+      // eslint-config-vaadin, which allow console.warn and console.error
+      'no-console': ['error', {}]
+    }
+  },
+  {
+    // The one place that is meant to call every console method
+    files: ['src/main/frontend/internal/client/Console.ts'],
+    rules: {
+      'no-console': 'off'
+    }
+  },
+  {
+    // Engine code must not compile JavaScript from a string, because a
+    // Content Security Policy without unsafe-eval blocks it. The sites that
+    // keep the deprecated string APIs working carry an inline disable comment
+    // and go away with those APIs. no-implied-eval also covers new Function.
+    files: ['src/main/frontend/**/*.ts'],
+    rules: {
+      'no-eval': 'error',
+      '@typescript-eslint/no-implied-eval': 'error'
     }
   },
   {
@@ -78,7 +118,21 @@ export default [
       // Tests exercise the full public surface of each ported module, including
       // members that are @deprecated to mirror their Java originals (e.g. the
       // BrowserInfo browser-family probes). Calling them from tests is expected.
-      '@typescript-eslint/no-deprecated': 'off'
+      '@typescript-eslint/no-deprecated': 'off',
+
+      // Patterns that are fine in tests: stubbing browser globals, reading
+      // private members, constructing for the side effect, and waiting in loops
+      'accessor-pairs': 'off',
+      'arrow-body-style': 'off',
+      'dot-notation': 'off',
+      'func-name-matching': 'off',
+      'no-await-in-loop': 'off',
+      'no-eval': 'off',
+      'no-multi-assign': 'off',
+      'no-new': 'off',
+      'no-promise-executor-return': 'off',
+      'no-return-assign': 'off',
+      'no-template-curly-in-string': 'off'
     }
   }
 ];

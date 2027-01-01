@@ -15,19 +15,23 @@
  */
 package com.vaadin.flow.dom.impl;
 
-import java.io.Serializable;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.internal.UIInternals.InvocationOrder;
 import com.vaadin.flow.component.internal.UIInternals.JavaScriptInvocation;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
 import com.vaadin.flow.internal.StateNode;
 import com.vaadin.flow.internal.StateTree;
+import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
 import com.vaadin.flow.js.internal.JsWithExecutionContext;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.shared.Registration;
@@ -75,8 +79,9 @@ public final class ElementJsInitializerRegistration implements Registration {
      * @param parameters
      *            the user-supplied parameters, captured by the JsFunction
      */
+    @SuppressForbidden
     public ElementJsInitializerRegistration(StateNode node, String expression,
-            Object[] parameters) {
+            @Nullable Object[] parameters) {
         // JsFunction.of validates each capture, so unsupported parameter
         // types fail fast here rather than at execution time.
         this(node, JsFunction.of(
@@ -97,6 +102,7 @@ public final class ElementJsInitializerRegistration implements Registration {
      *            the owning state node, not {@code null}
      * @param initializer
      *            the initializer to run, not {@code null}
+     * @since 25.4
      */
     public ElementJsInitializerRegistration(StateNode node,
             JsFunction initializer) {
@@ -132,20 +138,33 @@ public final class ElementJsInitializerRegistration implements Registration {
             if (sent && context.isClientSideInitialized()) {
                 return;
             }
-            emitInit(context.getUI());
+            emitInit(context.getUI(), !context.isClientSideInitialized());
             sent = true;
         });
     }
 
-    private void emitInit(UI ui) {
+    /**
+     * Sends the initializer. On a new DOM element, it goes ahead of the calls
+     * of the element that have not been sent yet, since those calls may expect
+     * the initializer to have set up the element. This also covers a call held
+     * while the element was detached. On a DOM element the client already has,
+     * it is queued in the order it was added, like the other calls of the
+     * element.
+     */
+    private void emitInit(UI ui, boolean newDomElement) {
         if (initializerId == -1) {
             initializerId = ui.getInternals().nextJsInitializerId();
         }
-        createInitializerJs(ui).init(initializerId, initializer);
+        createInitializerJs(ui, newDomElement).init(initializerId, initializer);
     }
 
+    /**
+     * Sends the disposal in the order the registration was removed, after the
+     * calls of the element made before that, which may still use what the
+     * initializer set up.
+     */
     private void emitDispose(UI ui) {
-        createInitializerJs(ui).dispose(initializerId);
+        createInitializerJs(ui, false).dispose(initializerId);
     }
 
     /**
@@ -154,12 +173,17 @@ public final class ElementJsInitializerRegistration implements Registration {
      * and for the next response, as both are emitted while that response is
      * being built.
      */
-    private InitializerJs createInitializerJs(UI ui) {
+    private InitializerJs createInitializerJs(UI ui, boolean ahead) {
         Element element = Element.get(node);
         return JsDefinitionProxy.create(InitializerJs.class,
-                call -> ui.getInternals().addJavaScriptInvocation(node,
-                        new JavaScriptInvocation(call, call.getExpression(),
-                                call.parametersFor(element))));
+                JsDefinitionProxy.Role.ELEMENT, call -> {
+                    JavaScriptInvocation invocation = new JavaScriptInvocation(
+                            call, call.getExpression(),
+                            call.parametersFor(element));
+                    return ui.getInternals().addJavaScriptInvocation(node,
+                            invocation, ahead ? InvocationOrder.OWNER_FIRST
+                                    : InvocationOrder.IN_ORDER);
+                });
     }
 
     @Override
@@ -184,9 +208,11 @@ public final class ElementJsInitializerRegistration implements Registration {
      * definition. Both calls run on the element of the registration.
      * <p>
      * For internal use only. May be renamed or removed in a future release.
+     * 
+     * @since 25.4
      */
     @JsDefinition
-    public interface InitializerJs extends Serializable {
+    public interface InitializerJs extends JsInvokers {
 
         /**
          * Applies the initializer to the element and registers the cleanup

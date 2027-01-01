@@ -35,6 +35,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -65,13 +66,17 @@ import com.vaadin.flow.internal.BrowserLiveReload;
 import com.vaadin.flow.internal.BrowserLiveReloadAccessor;
 import com.vaadin.flow.internal.DevModeHandler;
 import com.vaadin.flow.internal.DevModeHandlerManager;
+import com.vaadin.flow.internal.JsStringFallbacks;
+import com.vaadin.flow.internal.ReflectTools;
 import com.vaadin.flow.internal.ThemeUtils;
 import com.vaadin.flow.js.JsCall;
-import com.vaadin.flow.js.JsDefinition;
-import com.vaadin.flow.js.JsDefinitionProxy;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
+import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.js.internal.JsDefinitionProxy;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.VaadinService;
+import com.vaadin.flow.server.frontend.TaskGenerateJsDefinitions;
 import com.vaadin.flow.theme.Theme;
 
 /**
@@ -301,13 +306,15 @@ final class DevLoopRedefiner {
         // imports and the other reported none, so an ordinary method-body edit
         // came out as "frontend imports changed" and escalated to a restart.
         Map<Class<?>, String> before = new HashMap<>();
+        boolean stringsAllowed = isSentAsStringsWhenNotBundled();
         Map<Class<?>, String> frontendBefore = new HashMap<>();
         Map<Class<?>, String> hierarchyBefore = new HashMap<>();
         for (ClassDefinition definition : definitions) {
             before.putIfAbsent(definition.getDefinitionClass(),
                     members(definition.getDefinitionClass()));
             frontendBefore.putIfAbsent(definition.getDefinitionClass(),
-                    frontendDependencies(definition.getDefinitionClass()));
+                    frontendDependencies(definition.getDefinitionClass(),
+                            stringsAllowed));
             hierarchyBefore.putIfAbsent(definition.getDefinitionClass(),
                     hierarchy(definition.getDefinitionClass()));
         }
@@ -336,8 +343,8 @@ final class DevLoopRedefiner {
                 structural.add(simple(type.getName()));
             }
             String previousFrontend = frontendBefore.get(type);
-            if (previousFrontend != null
-                    && !previousFrontend.equals(frontendDependencies(type))) {
+            if (previousFrontend != null && !previousFrontend
+                    .equals(frontendDependencies(type, stringsAllowed))) {
                 frontend.add(simple(type.getName()));
             }
             String previousHierarchy = hierarchyBefore.get(type);
@@ -1402,7 +1409,7 @@ final class DevLoopRedefiner {
             signatures.add(
                     "f:" + field.getName() + ":" + field.getType().getName());
         }
-        java.util.Collections.sort(signatures);
+        signatures.sort(Comparator.naturalOrder());
         return String.join(";", signatures);
     }
 
@@ -1443,6 +1450,34 @@ final class DevLoopRedefiner {
      */
     // Package-private so the reads can be asserted directly.
     static String frontendDependencies(Class<?> type) {
+        return frontendDependencies(type, false);
+    }
+
+    /**
+     * What the given class declares that only a restart brings to the browser,
+     * as {@link #frontendDependencies(Class)} reads it.
+     * <p>
+     * With {@code stringsAllowed}, the result leaves out JavaScript that the
+     * server sends as a string when the development bundle lacks it. That is
+     * the functions of a JavaScript definition and the event data and filter of
+     * a DOM event type that can run as a string, by the rule of the bundle
+     * check at startup. So editing them needs no restart. A function that only
+     * works from the bundle is still part of the result. So is every function
+     * of an interface that is not a definition itself, such as one that a
+     * definition only extends.
+     *
+     * @param type
+     *            the class, not {@code null}
+     * @param stringsAllowed
+     *            {@code true} when the Content Security Policy mode lets the
+     *            server send such JavaScript as a string
+     * @return the dependencies, as one comparable string
+     */
+    // Package-private so the reads can be asserted directly.
+    static String frontendDependencies(Class<?> type, boolean stringsAllowed) {
+        Set<String> sentAsStrings = stringsAllowed
+                ? functionsRunningWithoutBundle(type)
+                : Set.of();
         List<String> imports = new ArrayList<>();
         for (JsModule annotation : type
                 .getDeclaredAnnotationsByType(JsModule.class)) {
@@ -1462,12 +1497,42 @@ final class DevLoopRedefiner {
         // edited expression or a method added or removed only reaches the
         // browser through a restart that regenerates the file and rebuilds the
         // bundle. What identifies a function is what it runs, so that is what
-        // the fingerprint is made of: renaming a method changes nothing the
-        // browser has, and editing what it declares changes everything.
-        if (type.isAnnotationPresent(JsDefinition.class)) {
-            for (Method method : type.getMethods()) {
-                if (method.isAnnotationPresent(JsExpression.class)) {
-                    imports.add("jsdefinition:" + fingerprintOf(method));
+        // the fingerprint is made of: renaming a method annotated with
+        // @JsExpression changes nothing the browser has, and editing what it
+        // declares changes everything. Renaming a method without the
+        // annotation edits what it declares, as it calls the method of the
+        // same name on the element. Any
+        // interface counts, not only a definition: an interface that is only
+        // extended by one does not need @JsDefinition, and its methods are
+        // generated as part of every definition that extends it.
+        if (type.isInterface()) {
+            for (Method method : ReflectTools.getCurrentPublicMethods(type)) {
+                if (JsCall.declaredExpression(method) != null) {
+                    String fingerprint = fingerprintOf(type, method);
+                    if (!sentAsStrings.contains(fingerprint)) {
+                        // The attribute leaves the identifier as it is, and
+                        // an interface that a definition only extends is
+                        // redefined without the definition
+                        imports.add("jsdefinition:" + fingerprint
+                                + (requiresBundle(method) ? ":requiresBundle"
+                                        : ""));
+                    }
+                }
+            }
+            // A fallback interface also puts the filters and event data it
+            // lists into the bundle, and its calls are generated apart from
+            // other calls, so marking or unmarking it changes their functions
+            JsStringFallback fallback = type
+                    .getAnnotation(JsStringFallback.class);
+            if (fallback != null) {
+                imports.add("jsstringfallback");
+                for (String filter : fallback.filters()) {
+                    imports.add("eventfilter:"
+                            + BundledEventData.getFunctionId(filter));
+                }
+                for (String eventData : fallback.eventData()) {
+                    imports.add("eventdata:"
+                            + BundledEventData.getFunctionId(eventData));
                 }
             }
         }
@@ -1486,7 +1551,10 @@ final class DevLoopRedefiner {
         // by the same kind of hash
         if (type.isAnnotationPresent(DomEvent.class)
                 && ComponentEvent.class.isAssignableFrom(type)) {
-            imports.addAll(eventDataFingerprints(type));
+            imports.addAll(eventDataFingerprints(type).stream()
+                    .filter(fingerprint -> !sentAsStrings.contains(fingerprint
+                            .substring(fingerprint.indexOf(':') + 1)))
+                    .toList());
         }
         for (NpmPackage npmPackage : type
                 .getDeclaredAnnotationsByType(NpmPackage.class)) {
@@ -1505,8 +1573,45 @@ final class DevLoopRedefiner {
             imports.add("theme:" + theme.value() + ":" + theme.variant() + ":"
                     + theme.themeClass().getName());
         }
-        java.util.Collections.sort(imports);
+        imports.sort(Comparator.naturalOrder());
         return String.join(";", imports);
+    }
+
+    /**
+     * Whether the server sends JavaScript that the development bundle lacks as
+     * a string, which it does when the Content Security Policy mode is off.
+     * Without a service, nothing is taken to be sent as a string.
+     */
+    private static boolean isSentAsStringsWhenNotBundled() {
+        return isSentAsStringsWhenNotBundled(DevLoopRegistration.service());
+    }
+
+    // Package-private so the mode gate can be asserted directly.
+    static boolean isSentAsStringsWhenNotBundled(VaadinService service) {
+        return service != null && service.getDeploymentConfiguration()
+                .getContentSecurityPolicyMode() == ContentSecurityPolicyMode.OFF;
+    }
+
+    /**
+     * The identifiers of the functions of a JavaScript definition or a DOM
+     * event type that can be sent as a string, or none for any other type or
+     * when the type can not be rendered.
+     */
+    private static Set<String> functionsRunningWithoutBundle(Class<?> type) {
+        boolean definition = JsDefinitionProxy.isDefinition(type);
+        boolean event = type.isAnnotationPresent(DomEvent.class)
+                && ComponentEvent.class.isAssignableFrom(type);
+        if (!definition && !event) {
+            return Set.of();
+        }
+        try {
+            return TaskGenerateJsDefinitions
+                    .findFunctionsRunningWithoutBundle(type);
+        } catch (RuntimeException e) {
+            // Fingerprinted in full, so the restart reports what is wrong
+            LOGGER.debug("Fingerprinting {} in full", type, e);
+            return Set.of();
+        }
     }
 
     /**
@@ -1545,14 +1650,21 @@ final class DevLoopRedefiner {
         }
     }
 
+    private static boolean requiresBundle(Method method) {
+        JsExpression expression = method.getAnnotation(JsExpression.class);
+        return expression != null && expression.requiresBundle();
+    }
+
     /**
      * What identifies the function the build generates for a method of a
      * JavaScript definition, which covers everything the generated function is
      * made of: for a snippet, the names it is called with as well.
      */
-    private static String fingerprintOf(Method method) {
+    private static String fingerprintOf(Class<?> type, Method method) {
         try {
-            return JsCall.functionId(method);
+            // The identifier the build gives the function, which differs from
+            // that of the call for a method that stands in for a string
+            return JsStringFallbacks.functionId(type, method);
         } catch (IllegalArgumentException e) {
             // Names the build can not generate a function with: what was
             // declared is still what tells one edit from another, and the
@@ -1611,7 +1723,7 @@ final class DevLoopRedefiner {
         // Sorted because the order the compiler reports them in is the order
         // they were written in, and moving one along the clause is not a
         // change to what the class is.
-        java.util.Collections.sort(interfaces);
+        interfaces.sort(Comparator.naturalOrder());
         names.addAll(interfaces);
         return String.join(";", names);
     }
@@ -1677,7 +1789,7 @@ final class DevLoopRedefiner {
                 }
                 interfaces.add("implements:" + implemented);
             }
-            java.util.Collections.sort(interfaces);
+            interfaces.sort(Comparator.naturalOrder());
             names.addAll(interfaces);
             return String.join(";", names);
         } catch (RuntimeException e) {

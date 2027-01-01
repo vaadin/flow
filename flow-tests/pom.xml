@@ -4,7 +4,7 @@
   <parent>
     <groupId>com.vaadin</groupId>
     <artifactId>flow-project</artifactId>
-    <version>25.4-SNAPSHOT</version>
+    <version>25.5-SNAPSHOT</version>
   </parent>
   <artifactId>flow-tests</artifactId>
   <packaging>pom</packaging>
@@ -32,18 +32,31 @@
 
     <maven.deploy.skip>true</maven.deploy.skip>
     <flow.apicmp.skip>true</flow.apicmp.skip>
+    <!-- The test applications call the APIs that send JavaScript as a
+         string on purpose, see forbidden-apis/string-javascript.txt -->
+    <forbiddenapis.skip>true</forbiddenapis.skip>
     <!-- Used in the tests, should be overridden for each module to support
             concurrent running of test modules. -->
     <server.port>8888</server.port>
     <server.stop.port>8889</server.stop.port>
+
+    <!-- JBoss EAP 8.1, for the modules that run on it. EAP is provisioned
+         from Red Hat's Maven repository rather than downloaded as a zip: the
+         zip installer needs a customer portal login, the Galleon feature pack
+         does not. The feature pack carries no version on purpose - the
+         channel is what pins it, which is how Red Hat documents EAP 8.1
+         provisioning. -->
+    <jboss-eap.channel.version>1.8.0.GA-redhat-00006</jboss-eap.channel.version>
+    <wildfly.plugin.version>6.2.1.Final</wildfly.plugin.version>
     <!-- This property is needed to allow some Win-specific IT tests -->
     <!-- to be disabled via system property in CI until they got fixed-->
     <exclude.windows.failed.it.tests/>
 
     <!-- Skip these categories in validation, use -Pslow-tests to run them -->
-    <excludedGroups>com.vaadin.flow.testcategory.SlowTests,
+    <slowTestGroups>com.vaadin.flow.testcategory.SlowTests,
             com.vaadin.flow.testcategory.ScreenshotTests,
-            com.vaadin.flow.testcategory.PushTests,</excludedGroups>
+            com.vaadin.flow.testcategory.PushTests,</slowTestGroups>
+    <excludedGroups>${slowTestGroups}</excludedGroups>
 
     <!-- Surefire/Failsafe test framework provider for the IT modules. Defaults
             to the JUnit 4 provider; modules running their ITs on JUnit Platform
@@ -65,6 +78,11 @@
     <vaadin.devServerPort>0</vaadin.devServerPort>
     <vaadin.frontend.hotdeploy>true</vaadin.frontend.hotdeploy>
     <vaadin.devmode.hostsAllowed>*</vaadin.devmode.hostsAllowed>
+    <!-- Content Security Policy mode of the test applications: off, warn or
+            strict. Run with -Dvaadin.contentSecurityPolicyOverride=off to test without it.
+            test-csp-off, test-csp-strict and test-csp-strict-spring-security
+            pin their own value and ignore this property. -->
+    <vaadin.contentSecurityPolicyOverride>strict</vaadin.contentSecurityPolicyOverride>
   </properties>
 
   <dependencies>
@@ -113,6 +131,17 @@
   <build>
     <pluginManagement>
       <plugins>
+        <!-- spring-boot:start for the modules that run a Spring Boot
+             application -->
+        <plugin>
+          <groupId>org.springframework.boot</groupId>
+          <artifactId>spring-boot-maven-plugin</artifactId>
+          <configuration>
+            <systemPropertyVariables>
+              <vaadin.contentSecurityPolicyOverride>${vaadin.contentSecurityPolicyOverride}</vaadin.contentSecurityPolicyOverride>
+            </systemPropertyVariables>
+          </configuration>
+        </plugin>
         <plugin>
           <groupId>com.vaadin</groupId>
           <artifactId>flow-maven-plugin</artifactId>
@@ -120,6 +149,9 @@
           <configuration>
             <pnpmEnable>${vaadin.pnpm.enable}</pnpmEnable>
             <bunEnable>${vaadin.bun.enable}</bunEnable>
+            <!-- A production build runs only with the policy mode it is built
+                 for, unless it is built with warn -->
+            <contentSecurityPolicy>${vaadin.contentSecurityPolicyOverride}</contentSecurityPolicy>
           </configuration>
           <executions>
             <execution>
@@ -209,6 +241,74 @@
               <vaadin.devmode.vite.options>${vaadin.devmode.vite.options}</vaadin.devmode.vite.options>
               <vaadin.frontend.hotdeploy>${vaadin.frontend.hotdeploy}</vaadin.frontend.hotdeploy>
               <vaadin.devmode.hostsAllowed>${vaadin.devmode.hostsAllowed}</vaadin.devmode.hostsAllowed>
+              <vaadin.contentSecurityPolicyOverride>${vaadin.contentSecurityPolicyOverride}</vaadin.contentSecurityPolicyOverride>
+            </systemProperties>
+          </configuration>
+          <dependencies>
+            <dependency>
+              <groupId>org.slf4j</groupId>
+              <artifactId>slf4j-simple</artifactId>
+              <version>${slf4j.version}</version>
+            </dependency>
+          </dependencies>
+          <executions>
+            <execution>
+              <id>start-jetty</id>
+              <goals>
+                <goal>start</goal>
+              </goals>
+              <phase>pre-integration-test</phase>
+              <configuration>
+                <deployMode>FORK</deployMode>
+                <maxChildStartChecks>50</maxChildStartChecks>
+                <maxChildStartCheckMs>200</maxChildStartCheckMs>
+                <jvmArgs>-Djetty.http.port=${server.port}</jvmArgs>
+              </configuration>
+            </execution>
+            <execution>
+              <id>stop-jetty</id>
+              <goals>
+                <goal>stop</goal>
+              </goals>
+              <phase>post-integration-test</phase>
+            </execution>
+          </executions>
+        </plugin>
+        <!-- Same as the ee10 plugin above, for modules that need Servlet 6.1 (Jakarta EE 11) -->
+        <plugin>
+          <groupId>org.eclipse.jetty.ee11</groupId>
+          <artifactId>jetty-ee11-maven-plugin</artifactId>
+          <version>${jetty.version}</version>
+          <configuration>
+            <webApp>
+              <containerIncludeJarPattern>^$</containerIncludeJarPattern>
+              <!-- Exclude overlay WAR JARs from scanning to avoid
+                   "scanned from multiple locations" warnings. Jetty extracts
+                   overlay WARs to jetty_overlays/ AND resolves the same deps
+                   from Maven, causing duplicates. This pattern includes all
+                   JARs except those in the jetty_overlays directory. -->
+              <webInfIncludeJarPattern>(?!.*jetty_overlays).*</webInfIncludeJarPattern>
+            </webApp>
+            <httpConnector>
+              <port>${server.port}</port>
+            </httpConnector>
+            <stopPort>${server.stop.port}</stopPort>
+            <stopKey>foo</stopKey>
+            <stopWait>5</stopWait>
+            <systemProperties>
+              <!-- All system props are defined here as they need to be overridden
+                                 in all modules so no non-standard value leaks to another module -->
+              <vaadin.reuseDevServer>${vaadin.reuseDevServer}</vaadin.reuseDevServer>
+              <vaadin.devmode.liveReload.enabled>${vaadin.devmode.liveReload.enabled}</vaadin.devmode.liveReload.enabled>
+              <vaadin.allow.appshell.annotations>${vaadin.allow.appshell.annotations}</vaadin.allow.appshell.annotations>
+              <vaadin.eagerServerLoad>${vaadin.eagerServerLoad}</vaadin.eagerServerLoad>
+              <vaadin.devServerPort>${vaadin.devServerPort}</vaadin.devServerPort>
+              <jetty.scantrigger>${jetty.scantrigger}</jetty.scantrigger>
+              <!-- Allow test clients not on localhost to connect to Vite-->
+              <vaadin.devmode.vite.options>${vaadin.devmode.vite.options}</vaadin.devmode.vite.options>
+              <vaadin.frontend.hotdeploy>${vaadin.frontend.hotdeploy}</vaadin.frontend.hotdeploy>
+              <vaadin.devmode.hostsAllowed>${vaadin.devmode.hostsAllowed}</vaadin.devmode.hostsAllowed>
+              <vaadin.contentSecurityPolicyOverride>${vaadin.contentSecurityPolicyOverride}</vaadin.contentSecurityPolicyOverride>
             </systemProperties>
           </configuration>
           <dependencies>
@@ -352,6 +452,7 @@
         <module>test-default</module>
         <module>test-csp-strict</module>
         <module>test-csp-strict-spring-security</module>
+        <module>test-csp-off</module>
         <module>test-pwa</module>
         <module>test-pwa/pom-production.xml</module>
         <module>test-pwa/pom-devbundle.xml</module>
@@ -489,9 +590,7 @@
       </activation>
       <properties>
         <groups/>
-        <excludedGroups>com.vaadin.flow.testcategory.SlowTests,
-                    com.vaadin.flow.testcategory.ScreenshotTests,
-                    com.vaadin.flow.testcategory.PushTests,
+        <excludedGroups>${slowTestGroups}
                     com.vaadin.flow.testcategory.IgnoreIE11,</excludedGroups>
       </properties>
     </profile>
@@ -505,7 +604,9 @@
     <profile>
       <id>slow-tests</id>
       <properties>
-        <groups>${excludedGroups}</groups>
+        <!-- Not ${excludedGroups}, which this profile empties, so it would
+             resolve to no filter and run every test. -->
+        <groups>${slowTestGroups}</groups>
         <excludedGroups/>
       </properties>
     </profile>

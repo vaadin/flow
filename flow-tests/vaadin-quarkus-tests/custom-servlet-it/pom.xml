@@ -5,7 +5,7 @@
   <parent>
     <groupId>com.vaadin</groupId>
     <artifactId>vaadin-quarkus-tests</artifactId>
-    <version>25.4-SNAPSHOT</version>
+    <version>25.5-SNAPSHOT</version>
   </parent>
 
   <artifactId>vaadin-quarkus-custom-servlet-tests</artifactId>
@@ -92,6 +92,13 @@
       </plugin>
       <plugin>
         <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <!-- Started without vaadin.contentSecurityPolicyOverride, so that
+                 the mode is the one of the build -->
+            <quarkus.test.arg-line combine.self="override"/>
+          </systemPropertyVariables>
+        </configuration>
       </plugin>
     </plugins>
   </build>

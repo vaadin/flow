@@ -38,7 +38,6 @@ import io.github.classgraph.ClassGraph;
 import io.github.classgraph.ClassInfo;
 import io.github.classgraph.ClassInfoList;
 import io.github.classgraph.ScanResult;
-import nonapi.io.github.classgraph.utils.VersionFinder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -138,24 +137,21 @@ public class ReflectionsClassFinder implements ClassFinder, AutoCloseable {
             return;
         }
 
-        // Configure ClassGraph scanner with provided URLs
+        // Configure ClassGraph scanner with provided URLs. Supertypes and
+        // annotations outside these URLs, such as Component from flow-server,
+        // are external classes and must be reported too.
         ClassGraph classGraph = new ClassGraph()
-                .overrideClasspath((Object[]) urls).addClassLoader(classLoader)
-                .enableClassInfo().enableAnnotationInfo()
-                .ignoreClassVisibility() // Scan non-public classes
-                .filterClasspathElements(
+                .enableClasspathEntries((Object[]) urls).enableClassInfo()
+                .enableAnnotationInfo().enableExternalClasses()
+                .ignoreClassVisibility().filterClasspathElements(
                         path -> !path.endsWith("module-info.class"));
         applyScannerPackageFilters(classGraph);
-        if (VersionFinder.JAVA_MAJOR_VERSION < 24) {
-            // Not available on Java 24+ currently, because of the deprecation
-            // of the Unsafe API
-            classGraph.enableMemoryMapping();
-        }
 
         // Scan and extract all data, then close immediately
         int classCount;
         try (ScanResult scanResult = classGraph.scan()) {
-            ClassInfoList allClasses = scanResult.getAllClasses();
+            List<ClassInfo> allClasses = scanResult.getAllClasses().stream()
+                    .filter(classInfo -> !classInfo.isExternalClass()).toList();
             classCount = allClasses.size();
 
             // Extract scanned packages
@@ -332,13 +328,13 @@ public class ReflectionsClassFinder implements ClassFinder, AutoCloseable {
      * class name -> Set of annotated class names
      */
     private Map<String, Set<String>> buildAnnotatedClassCache(
-            ClassInfoList allClasses) {
+            List<ClassInfo> allClasses) {
         Map<String, Set<String>> cache = new HashMap<>();
 
         // Get all classes with any annotation
         for (ClassInfo classInfo : allClasses) {
             for (AnnotationInfo annotationInfo : classInfo
-                    .getAnnotationInfo()) {
+                    .getAllAnnotationInfo()) {
                 String annotationName = annotationInfo.getName();
                 cache.computeIfAbsent(annotationName,
                         k -> new LinkedHashSet<>()).add(classInfo.getName());
@@ -353,7 +349,7 @@ public class ReflectionsClassFinder implements ClassFinder, AutoCloseable {
      * name -> Set of subclass/implementor names
      */
     private Map<String, Set<String>> buildSubtypeCache(
-            ClassInfoList allClasses) {
+            List<ClassInfo> allClasses) {
         Map<String, Set<String>> cache = new HashMap<>();
 
         // For each scanned class, register it under all its supertypes
@@ -361,14 +357,14 @@ public class ReflectionsClassFinder implements ClassFinder, AutoCloseable {
             String className = classInfo.getName();
 
             // Register under all superclasses
-            ClassInfoList superclasses = classInfo.getSuperclasses();
+            ClassInfoList superclasses = classInfo.getAllSuperclasses();
             for (ClassInfo superclass : superclasses) {
                 cache.computeIfAbsent(superclass.getName(),
                         k -> new LinkedHashSet<>()).add(className);
             }
 
             // Register under all implemented interfaces
-            ClassInfoList interfaces = classInfo.getInterfaces();
+            ClassInfoList interfaces = classInfo.getAllSuperinterfaces();
             for (ClassInfo iface : interfaces) {
                 cache.computeIfAbsent(iface.getName(),
                         k -> new LinkedHashSet<>()).add(className);

@@ -72,9 +72,7 @@ class CommandResultTest {
     void onlyUpdate_noChanges_throws() {
         Accept result = new Accept(Map.of(), Map.of());
 
-        assertThrows(AssertionError.class, () -> {
-            result.onlyUpdate();
-        });
+        assertThrows(AssertionError.class, result::onlyUpdate);
     }
 
     @Test
@@ -85,8 +83,6 @@ class CommandResultTest {
                 Map.of(Id.random(), modification, Id.random(), modification),
                 Map.of());
 
-        assertThrows(AssertionError.class, () -> {
-            result.onlyUpdate();
-        });
+        assertThrows(AssertionError.class, result::onlyUpdate);
     }
 }

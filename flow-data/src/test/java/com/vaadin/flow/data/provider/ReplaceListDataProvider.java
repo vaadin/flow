@@ -70,7 +70,7 @@ public class ReplaceListDataProvider
         Object id = getId(item);
         boolean itemExistsInBackEnd = backend.contains(item);
         boolean backEndHasInstanceWithSameId = backend.stream().map(this::getId)
-                .filter(i -> id.equals(i)).count() == 1;
+                .filter(id::equals).count() == 1;
         return !itemExistsInBackEnd && backEndHasInstanceWithSameId;
     }
 

@@ -258,7 +258,7 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
 
         binding.unbind();
 
-        assertThrows(IllegalStateException.class, () -> binding.hasChanges(),
+        assertThrows(IllegalStateException.class, binding::hasChanges,
                 "Expect unbound binding to throw exception");
     }
 
@@ -525,13 +525,11 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
 
         Binder<Person> binder = new Binder<>();
         Binding<Person, String> nameBinding = binder.forField(nameField)
-                .withEqualityPredicate(
-                        (oldVal, newVal) -> Objects.equals(oldVal, newVal))
+                .withEqualityPredicate(Objects::equals)
                 .bind(Person::getFirstName, Person::setFirstName);
         Binding<Person, Integer> ageBinding = binder.forField(ageField)
                 .withConverter(new StringToIntegerConverter(""))
-                .withEqualityPredicate(
-                        (oldVal, newVal) -> Objects.equals(oldVal, newVal))
+                .withEqualityPredicate(Objects::equals)
                 .bind(Person::getAge, Person::setAge);
 
         binder.readBean(person);
@@ -2741,8 +2739,8 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
         TestTextField testField = new TestTextField();
         setExceptionHandler();
 
-        binder.forField(testField).withConverter(Converter
-                .<String, String> from(name -> Result.ok(name), name -> {
+        binder.forField(testField).withConverter(
+                Converter.<String, String> from(Result::ok, name -> {
                     throw new NullPointerException();
                 })).bind(Person::getFirstName, Person::setFirstName);
 
@@ -2843,8 +2841,8 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
         setExceptionHandler();
 
         binder.forField(testField)
-                .withConverter(Converter.<String, String> from(
-                        name -> Result.ok(name), name -> "foo"))
+                .withConverter(Converter.<String, String> from(Result::ok,
+                        name -> "foo"))
                 .bind(Person::getFirstName, Person::setFirstName);
 
         assertThrows(BindingException.class,
@@ -2895,8 +2893,8 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
         setExceptionHandler();
 
         Binding<Person, String> binding = binder.forField(testField)
-                .withConverter(Converter.<String, String> from(
-                        name -> Result.ok(name), name -> {
+                .withConverter(
+                        Converter.<String, String> from(Result::ok, name -> {
                             throw new NullPointerException();
                         }))
                 .bind(Person::getFirstName, Person::setFirstName);
@@ -2972,7 +2970,7 @@ class BinderTest extends BinderTestBase<Binder<Person>, Person> {
 
         // Check that invalid record writing fails
         ageField.setValue("invalid value");
-        assertThrows(ValidationException.class, () -> binder.writeRecord());
+        assertThrows(ValidationException.class, binder::writeRecord);
     }
 
     private TestTextField createNullRejectingFieldWithEmptyValue(

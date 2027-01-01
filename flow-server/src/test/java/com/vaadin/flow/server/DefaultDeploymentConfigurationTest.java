@@ -370,33 +370,60 @@ class DefaultDeploymentConfigurationTest {
     }
 
     @Test
-    void cspMode_defaultsToOff() {
+    void contentSecurityPolicyMode_defaultsToOff() {
         DefaultDeploymentConfiguration config = createDeploymentConfig(
                 new Properties());
 
-        assertEquals(CspMode.OFF, config.getCspMode());
+        assertEquals(ContentSecurityPolicyMode.OFF,
+                config.getContentSecurityPolicyMode());
     }
 
     @ParameterizedTest
     @CsvSource({ "off, OFF", "warn, WARN", "strict, STRICT", "Strict, STRICT" })
-    void cspMode_configurableViaPropertyParameter(String value,
-            CspMode expected) {
+    void contentSecurityPolicyMode_configurableViaOverrideParameter(
+            String value, ContentSecurityPolicyMode expected) {
         Properties init = new Properties();
-        init.put(InitParameters.CSP, value);
+        init.put(InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, value);
         DefaultDeploymentConfiguration config = createDeploymentConfig(init);
 
-        assertEquals(expected, config.getCspMode());
+        assertEquals(expected, config.getContentSecurityPolicyMode());
     }
 
     @Test
-    void cspMode_unrecognizedValue_throws() {
+    void contentSecurityPolicyMode_productionMode_modeOfTheBuildIsUsed() {
         Properties init = new Properties();
-        init.put(InitParameters.CSP, "stirct");
+        init.put(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true");
+        init.put(BuildTimeProperties.CONTENT_SECURITY_POLICY, "strict");
+        DefaultDeploymentConfiguration config = createDeploymentConfig(init);
+
+        assertEquals(ContentSecurityPolicyMode.STRICT,
+                config.getContentSecurityPolicyMode());
+    }
+
+    @Test
+    void contentSecurityPolicyMode_overrideNotAllowedByBuild_throws() {
+        Properties init = new Properties();
+        init.put(InitParameters.SERVLET_PARAMETER_PRODUCTION_MODE, "true");
+        init.put(BuildTimeProperties.CONTENT_SECURITY_POLICY, "strict");
+        init.put(InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, "warn");
+
+        assertThrows(IllegalStateException.class,
+                () -> createDeploymentConfig(init));
+    }
+
+    @Test
+    void contentSecurityPolicyMode_unrecognizedValue_throws() {
+        Properties init = new Properties();
+        init.put(InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE, "stirct");
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 () -> createDeploymentConfig(init));
         assertTrue(exception.getMessage().contains("'stirct'"),
+                exception.getMessage());
+        assertTrue(
+                exception.getMessage().contains(
+                        InitParameters.CONTENT_SECURITY_POLICY_OVERRIDE),
                 exception.getMessage());
         assertTrue(exception.getMessage().contains("'off', 'warn', 'strict'"),
                 exception.getMessage());

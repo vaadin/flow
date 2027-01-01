@@ -19,7 +19,11 @@ import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -33,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -42,13 +47,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.di.Instantiator;
 import com.vaadin.flow.di.Lookup;
+import com.vaadin.flow.function.SerializableConsumer;
+import com.vaadin.flow.internal.CurrentInstance;
 import com.vaadin.flow.server.MockServletServiceSessionSetup.TestVaadinServletService;
 import com.vaadin.flow.server.webcomponent.WebComponentConfigurationRegistry;
 import com.vaadin.flow.theme.AbstractTheme;
+import com.vaadin.tests.util.MockUI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -290,6 +300,93 @@ class VaadinServletServiceTest {
         assertFalse(failed.getSession().isPresent());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "handler", "handlerOutsideLock",
+            "responseWriter" })
+    void handleRequest_handlingFailsWithCurrentUI_errorHandlerSeesUIAndRequestEndDoesNot(
+            String failingPart) {
+        CurrentInstance.clearAll();
+        AtomicReference<UI> ui = new AtomicReference<>();
+        List<UI> inErrorHandler = new ArrayList<>();
+        List<Boolean> lockedInErrorHandler = new ArrayList<>();
+        List<Throwable> errors = new ArrayList<>();
+        service.getRequestHandlers().clear();
+        service.getRequestHandlers()
+                .add(new FailingUIRequestHandler(failingPart, session -> {
+                    session.setErrorHandler(event -> {
+                        inErrorHandler.add(UI.getCurrent());
+                        lockedInErrorHandler.add(session.hasLock());
+                        errors.add(event.getThrowable());
+                    });
+                    // Like VaadinService.findUI, sets the UI as current
+                    ui.set(new MockUI(session));
+                }));
+        List<UI> inRequestEnd = new ArrayList<>();
+        List<Exception> failures = new ArrayList<>();
+        service.getEventBus().addListener(RequestEndedEvent.class, event -> {
+            inRequestEnd.add(UI.getCurrent());
+            failures.add(event.getFailure().orElseThrow());
+        });
+
+        assertThrows(ServiceException.class,
+                () -> service.handleRequest(createVaadinRequest(),
+                        mock(VaadinResponse.class)));
+
+        assertEquals(List.of(ui.get()), inErrorHandler);
+        assertEquals(List.of(true), lockedInErrorHandler);
+        assertEquals(Collections.singletonList(null), inRequestEnd);
+        // The error handling and the event get the handler's own exception
+        assertEquals(1, errors.size());
+        assertEquals("BOOM", errors.get(0).getMessage());
+        assertEquals(errors, failures);
+    }
+
+    private VaadinRequest createVaadinRequest() throws Exception {
+        return servlet.createVaadinRequest(createRequest(
+                "http://dummy.host:8080/", "/contextpath", "/servlet", "/"));
+    }
+
+    /*
+     * Runs the given setup with the session locked, then fails in the given
+     * part of the handling.
+     */
+    private static class FailingUIRequestHandler
+            extends SynchronizedRequestHandler {
+        private final String failingPart;
+        private final SerializableConsumer<VaadinSession> setup;
+
+        private FailingUIRequestHandler(String failingPart,
+                SerializableConsumer<VaadinSession> setup) {
+            this.failingPart = failingPart;
+            this.setup = setup;
+        }
+
+        @Override
+        public boolean isReadAndWriteOutsideSessionLock() {
+            return !"handler".equals(failingPart);
+        }
+
+        @Override
+        public boolean synchronizedHandleRequest(VaadinSession session,
+                VaadinRequest request, VaadinResponse response) {
+            setup.accept(session);
+            throw new IllegalStateException("BOOM");
+        }
+
+        @Override
+        public Optional<ResponseWriter> synchronizedHandleRequest(
+                VaadinSession session, VaadinRequest request,
+                VaadinResponse response, String requestBody) {
+            setup.accept(session);
+            if ("handlerOutsideLock".equals(failingPart)) {
+                throw new IllegalStateException("BOOM");
+            }
+            return Optional.of(() -> {
+                throw new IOException("BOOM");
+            });
+        }
+    }
+
     @Test
     void handleRequest_webComponentScript_servedWithoutSession()
             throws Exception {
@@ -355,6 +452,60 @@ class VaadinServletServiceTest {
 
         verify(customHandler).handleRequest(notNull(), any(), eq(response));
         verify(response, never()).setStatus(HttpStatusCode.NOT_FOUND.getCode());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "/sw-runtime-resources-precache.js|application/javascript|js",
+            "/manifest.webmanifest|application/manifest+json;charset=utf-8|{}",
+            "/offline-stub.html|text/html|<html></html>",
+            "/icons/icon.png|image/png|icon" })
+    void handleRequest_pwaResource_servedWithoutSession(String pathInfo,
+            String contentType, String expectedBody) throws Exception {
+        PwaRegistry registry = mock(PwaRegistry.class);
+        when(registry.getPwaConfiguration()).thenReturn(new PwaConfiguration(
+                true, PwaConfiguration.DEFAULT_NAME, "PWA", "",
+                PwaConfiguration.DEFAULT_BACKGROUND_COLOR,
+                PwaConfiguration.DEFAULT_THEME_COLOR,
+                PwaConfiguration.DEFAULT_ICON, PwaConfiguration.DEFAULT_PATH,
+                PwaConfiguration.DEFAULT_OFFLINE_PATH,
+                PwaConfiguration.DEFAULT_DISPLAY,
+                PwaConfiguration.DEFAULT_START_URL, new String[] {}, false));
+        when(registry.getRuntimeServiceWorkerJs(any())).thenReturn("js");
+        when(registry.getManifestJson()).thenReturn("{}");
+        when(registry.getOfflineHtml()).thenReturn("<html></html>");
+        PwaIcon icon = mock(PwaIcon.class);
+        when(icon.getRelHref()).thenReturn("/icons/icon.png");
+        when(icon.getType()).thenReturn("image/png");
+        doAnswer(invocation -> {
+            invocation.<OutputStream> getArgument(0)
+                    .write("icon".getBytes(StandardCharsets.UTF_8));
+            return null;
+        }).when(icon).write(any());
+        when(registry.getIcons()).thenReturn(List.of(icon));
+        when(mocks.getServletContext()
+                .getAttribute(PwaRegistry.class.getName()))
+                .thenReturn(registry);
+        HttpServletRequest httpRequest = createRequest("http://dummy.host:8080",
+                "", "", pathInfo);
+        VaadinResponse response = mock(VaadinResponse.class);
+        StringWriter body = new StringWriter();
+        when(response.getWriter()).thenReturn(new PrintWriter(body));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        when(response.getOutputStream()).thenReturn(bytes);
+        // Handlers added through ServiceInitEvent come first
+        RequestHandler customHandler = mock(RequestHandler.class);
+        service.getRequestHandlers().add(0, customHandler);
+
+        service.handleRequest(servlet.createVaadinRequest(httpRequest),
+                response);
+
+        assertEquals(expectedBody,
+                body + bytes.toString(StandardCharsets.UTF_8));
+        verify(response).setContentType(contentType);
+        verify(customHandler, never()).handleRequest(any(), any(), any());
+        verify(httpRequest, never()).getSession();
+        verify(httpRequest, never()).getSession(anyBoolean());
     }
 
     private String testLocation(String base, String contextPath,

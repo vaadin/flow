@@ -132,8 +132,7 @@ class StateTreeTest {
     void rootNode_setNullAsParent_nodeIsDetached() {
         AtomicInteger detachCount = new AtomicInteger();
         assertTrue(tree.hasNode(tree.getRootNode()));
-        tree.getRootNode()
-                .addDetachListener(() -> detachCount.incrementAndGet());
+        tree.getRootNode().addDetachListener(detachCount::incrementAndGet);
         tree.getRootNode().setParent(null);
         assertEquals(1, detachCount.get());
         assertFalse(tree.getRootNode().isAttached());

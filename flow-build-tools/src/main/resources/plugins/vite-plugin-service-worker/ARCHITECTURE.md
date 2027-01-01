@@ -48,7 +48,7 @@ but no service worker is built, and an existing registration is removed.
 | ----- | ----- | ---- |
 | `PWA`, `PwaConfiguration` | `flow-server/.../server/` | The annotation and its parsed values (paths, colors, `offline`, `offlinePath`, `offlineResources`). |
 | `PwaRegistry` | same | One per servlet context. Builds the icons, the manifest JSON, the offline page HTML, and the runtime precache list. |
-| `PwaHandler` | `flow-server/.../server/communication/` | Serves the icons, `manifest.webmanifest`, the offline page and `offline-stub.html`, and `sw-runtime-resources-precache.js`. |
+| `PwaHandler` | `flow-server/.../server/communication/` | Serves the icons, `manifest.webmanifest`, the offline page and `offline-stub.html`, and `sw-runtime-resources-precache.js`. It is a `SessionlessRequestHandler`, so it never creates a session. These files are the same for every user, and a request for them can come without the session cookie. Playwright's WebKit on Linux, for example, fetches `sw-runtime-resources-precache.js` without cookies when it checks the service worker for updates. A new session's cookie would then replace the user's cookie (#28206). |
 | `BootstrapHandler.setupPwa` | `flow-server/.../server/` | Adds the manifest link, the icon links and the theme color meta tags to `index.html`. It also adds a script that registers `sw.js`, or unregisters it when offline is disabled. |
 | `TaskGeneratePWAIcons`, `TaskGenerateServiceWorker` | `flow-build-tools/.../server/frontend/` | Generate the icon sizes at build time, and the default `sw.ts` into the build folder (unless `frontend/sw.ts` or `frontend/sw.js` exists). |
 | `TaskUpdateSettingsFile`, `TaskUpdateVite` | same | Write `clientServiceWorkerSource`, `offlineEnabled` and `offlinePath` into the Vite settings, and enable this plugin in `vite.generated.ts` when offline is enabled. |
@@ -86,7 +86,8 @@ knows everything:
 - **Install.** Workbox fetches and caches every entry. `skipWaiting()` and
   `clientsClaim()` make a new worker take over at once, without waiting for
   the open tabs to close.
-- **Navigation requests** go through a `NavigationRoute`:
+- **Navigation requests** go through a `NavigationRoute`, except the ones
+  for dynamic resources (`VAADIN/dynamic/*`, see below):
   - The network is always tried first (`NetworkOnly`), so the server stays the
     source of truth for every page.
   - When the browser is offline, or the fetch fails, the route serves the
@@ -99,9 +100,14 @@ knows everything:
     route while offline. It is the only response made frameable by the same
     origin (`allowSameOriginFraming`), in case a proxy or security filter adds
     `X-Frame-Options: DENY` to everything (#25504).
+- **POST requests** (UIDL, push and the unload beacon) go to the network
+  without reaching the worker, through a static route that the `install`
+  handler adds where the browser supports static routing. Chromium can
+  otherwise drop the unload beacon of a reloaded page, which leaves its UI
+  open on the server (#27586).
 - **Other requests** are served by the precache (cache-first), or
   network-first for `additionalNetworkFirstUrls`. In development mode, the
-  same applies to `/VAADIN/*` on the server port.
+  same applies to `/VAADIN/*` on the server port, except `VAADIN/dynamic/*`.
 - **Connection state.** A workbox plugin records whether the last network
   request failed. The page's `ConnectionStateStore` asks for it once with the
   `Vaadin.ServiceWorker.isConnectionLost` message, so a page served from the
@@ -141,13 +147,28 @@ knows everything:
   once per deployment.
 - **Precached icons are served `no-cache`.** The service worker owns their
   caching, so the browser's HTTP cache must not serve stale copies.
+- **Dynamic resources bypass the worker.** Downloads and other resources
+  from a `DownloadHandler` or `StreamResource` (`VAADIN/dynamic/*`) are left
+  to the browser. Firefox stops a worker that streams a response for too
+  long, which aborted long downloads (#27811). They are never cached, and
+  the offline page is no use for a download. Offline, the browser shows its
+  own error page for them. Flow's own client requests don't need this:
+  init, UIDL, heartbeat, push and upload requests are not navigations, so
+  the navigation route never sees them. Bundle files, PWA resources and
+  stylesheets are small subresource requests. Other downloads in the worker
+  scope still go through the navigation route, so a long one can fail in
+  Firefox the same way. Examples are large static files (`src/main/webapp`,
+  `META-INF/resources`) and endpoints the application adds itself, such as
+  a servlet or Spring controller that streams a file. The worker can't tell
+  them apart from a page.
 - **Spring Security** needs to permit the PWA resources without login.
   `PwaResourcesRequestMatcher` in `vaadin-spring` lists them.
 
 ## Working on it
 
 - Integration tests: `flow-tests/test-pwa` (`PwaTestIT`: the PWA resources
-  online and offline, `offlinePath`, and the compressed `sw.js`) and
+  online and offline, `offlinePath`, dynamic resources loaded without the
+  worker, and the compressed `sw.js`) and
   `flow-tests/test-pwa-disabled-offline` (`MainIT`: no registration, and an
   existing registration is removed).
 - `index.ts` here is copied into the application's build folder by

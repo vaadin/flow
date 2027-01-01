@@ -109,7 +109,7 @@ class VaadinUIScopeTest extends AbstractUIScopedTest {
         VaadinUIScope scope = new VaadinUIScope();
 
         AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
 
         Object object = new Object();
 
@@ -147,7 +147,7 @@ class VaadinUIScopeTest extends AbstractUIScopedTest {
         VaadinUIScope scope = new VaadinUIScope();
 
         AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
 
         Object object = new Object();
 
@@ -177,7 +177,7 @@ class VaadinUIScopeTest extends AbstractUIScopedTest {
         VaadinUIScope scope = new VaadinUIScope();
 
         AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
 
         Object object = new Object();
 

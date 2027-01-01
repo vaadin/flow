@@ -22,6 +22,7 @@ import java.util.function.Consumer
 import com.vaadin.flow.plugin.base.BuildFrontendUtil
 import com.vaadin.flow.plugin.base.PluginAdapterBuild
 import com.vaadin.flow.server.Constants
+import com.vaadin.flow.server.ContentSecurityPolicyMode
 import com.vaadin.flow.server.frontend.scanner.ClassFinder
 import org.gradle.api.GradleException
 import org.gradle.api.Project
@@ -319,6 +320,11 @@ internal class GradlePluginAdapter private constructor(
     override fun forceProductionBuild(): Boolean =
         config.forceProductionBuild.get()
 
+    override fun contentSecurityPolicy(): ContentSecurityPolicyMode =
+        BuildFrontendUtil.parseContentSecurityPolicy(
+            config.contentSecurityPolicy.get()
+        )
+
     override fun compressBundle(): Boolean {
         // The compress bundle was decided to not be configurable as there is no
         // point in not compressing it except in the case where we create a pre-compiled frontend bundle jar.
@@ -336,6 +342,9 @@ internal class GradlePluginAdapter private constructor(
 
     override fun isNpmExcludeWebComponents(): Boolean =
         config.npmExcludeWebComponents.get()
+
+    override fun isNpmAllowExoticVersions(): Boolean =
+        config.npmAllowExoticVersions.get()
 
     override fun checkRuntimeDependency(
         groupId: String,

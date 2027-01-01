@@ -23,6 +23,8 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
@@ -168,9 +170,11 @@ class VaadinDefaultRequestCacheTest {
         assertNull(cache.getRequest(request, response));
     }
 
-    @Test
-    void errorRequestNotSaved() {
-        HttpServletRequest request = RequestUtilTest.createRequest("error",
+    @ParameterizedTest
+    // "/error" is the path info for a servlet mapped to /*
+    @ValueSource(strings = { "error", "/error" })
+    void errorRequestNotSaved(String pathInfo) {
+        HttpServletRequest request = RequestUtilTest.createRequest(pathInfo,
                 null);
         HttpServletResponse response = createResponse();
         assertFalse(requestUtil.isFrameworkInternalRequest(request));

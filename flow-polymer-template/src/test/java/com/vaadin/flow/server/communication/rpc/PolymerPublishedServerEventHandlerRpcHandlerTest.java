@@ -250,7 +250,7 @@ class PolymerPublishedServerEventHandlerRpcHandlerTest {
     @Test
     void twoEventHandlerMethodsWithTheSameName() {
         assertThrows(IllegalStateException.class,
-                () -> new ComponentWithTwoEventHandlerMethodSameName());
+                ComponentWithTwoEventHandlerMethodSameName::new);
     }
 
     @Test

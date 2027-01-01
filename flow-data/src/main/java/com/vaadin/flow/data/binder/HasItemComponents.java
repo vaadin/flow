@@ -43,7 +43,6 @@ public interface HasItemComponents<T> extends HasComponents {
      * {@link HasItemComponents}.
      *
      * @author Vaadin Ltd
-     * @since 1.0.
      *
      * @param <T>
      *            the type of the displayed item

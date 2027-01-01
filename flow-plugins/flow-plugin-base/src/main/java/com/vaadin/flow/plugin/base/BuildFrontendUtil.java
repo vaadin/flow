@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.jar.Attributes;
@@ -47,7 +48,9 @@ import com.vaadin.flow.di.Lookup;
 import com.vaadin.flow.internal.FileIOUtils;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.frontend.ExecutionFailedException;
 import com.vaadin.flow.server.frontend.FrontendTools;
@@ -79,6 +82,7 @@ import static com.vaadin.flow.server.InitParameters.FRONTEND_EXTRA_EXTENSIONS;
 import static com.vaadin.flow.server.InitParameters.FRONTEND_HOTDEPLOY;
 import static com.vaadin.flow.server.InitParameters.NODE_DOWNLOAD_ROOT;
 import static com.vaadin.flow.server.InitParameters.NODE_VERSION;
+import static com.vaadin.flow.server.InitParameters.NPM_ALLOW_EXOTIC_VERSIONS;
 import static com.vaadin.flow.server.InitParameters.NPM_EXCLUDE_WEB_COMPONENTS;
 import static com.vaadin.flow.server.InitParameters.REACT_ENABLE;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_INITIAL_UIDL;
@@ -109,6 +113,34 @@ public class BuildFrontendUtil {
                 .map(FlowFileUtils::convertToUrl).toArray(URL[]::new);
 
         return new ReflectionsClassFinder(urls);
+    }
+
+    /**
+     * Parses the value of the {@code contentSecurityPolicy} build setting.
+     *
+     * @param value
+     *            the value of the setting, {@code off}, {@code warn} or
+     *            {@code strict} in any case, or {@code null} for the default
+     * @return the Content Security Policy mode, not {@code null}
+     * @throws IllegalArgumentException
+     *             if the value is not a Content Security Policy mode
+     */
+    public static ContentSecurityPolicyMode parseContentSecurityPolicy(
+            String value) {
+        if (value == null || value.isBlank()) {
+            return ContentSecurityPolicyMode.OFF;
+        }
+        return Arrays.stream(ContentSecurityPolicyMode.values())
+                .filter(mode -> mode.name().equalsIgnoreCase(value.trim()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(String.format(
+                        "The '%s' build setting has the unrecognized value '%s'. "
+                                + "The permitted values are %s (case-insensitive).",
+                        BuildTimeProperties.CONTENT_SECURITY_POLICY, value,
+                        Arrays.stream(ContentSecurityPolicyMode.values())
+                                .map(mode -> "'" + mode.name()
+                                        .toLowerCase(Locale.ENGLISH) + "'")
+                                .collect(Collectors.joining(", ")))));
     }
 
     /**
@@ -170,6 +202,7 @@ public class BuildFrontendUtil {
                         adapter.frontendExtraFileExtensions())
                 .withNpmExcludeWebComponents(
                         adapter.isNpmExcludeWebComponents())
+                .withNpmAllowExoticVersions(adapter.isNpmAllowExoticVersions())
                 .withFrontendIgnoreVersionChecks(
                         adapter.isFrontendIgnoreVersionChecks())
                 .setCopyAssets(false);
@@ -289,6 +322,10 @@ public class BuildFrontendUtil {
             buildInfo.put(NPM_EXCLUDE_WEB_COMPONENTS,
                     adapter.isNpmExcludeWebComponents());
         }
+        if (adapter.isNpmAllowExoticVersions()) {
+            buildInfo.put(NPM_ALLOW_EXOTIC_VERSIONS,
+                    adapter.isNpmAllowExoticVersions());
+        }
 
         if (!adapter.frontendExtraFileExtensions().isEmpty()) {
             buildInfo.put(FRONTEND_EXTRA_EXTENSIONS,
@@ -377,9 +414,13 @@ public class BuildFrontendUtil {
                             adapter.excludePostinstallPackages())
                     .withCiBuild(adapter.ciBuild())
                     .withForceProductionBuild(adapter.forceProductionBuild())
+                    .withUnbundledJsDefinitionsAllowed(adapter
+                            .contentSecurityPolicy() == ContentSecurityPolicyMode.OFF)
                     .withReact(adapter.isReactEnabled())
                     .withNpmExcludeWebComponents(
                             adapter.isNpmExcludeWebComponents())
+                    .withNpmAllowExoticVersions(
+                            adapter.isNpmAllowExoticVersions())
                     .withFrontendExtraFileExtensions(
                             adapter.frontendExtraFileExtensions())
                     .withFrontendIgnoreVersionChecks(
@@ -464,6 +505,8 @@ public class BuildFrontendUtil {
                             adapter.frontendExtraFileExtensions())
                     .withNpmExcludeWebComponents(
                             adapter.isNpmExcludeWebComponents())
+                    .withNpmAllowExoticVersions(
+                            adapter.isNpmAllowExoticVersions())
                     .withFrontendIgnoreVersionChecks(
                             adapter.isFrontendIgnoreVersionChecks())
                     .withMinimumFrontendPackageAgeDays(
@@ -830,7 +873,7 @@ public class BuildFrontendUtil {
                             the '%2$s' property of the Maven or Gradle plugin
                             or run the build with the '-Dvaadin.%2$s' system parameter
                             """,
-                    productsList, InitParameters.COMMERCIAL_WITH_BANNER);
+                    productsList, BuildTimeProperties.COMMERCIAL_WITH_BANNER);
         }
         return String.format(
                 """
@@ -871,7 +914,7 @@ public class BuildFrontendUtil {
                            Please also report the issue to the add-on author — add-ons should declare 'com.vaadin:vaadin' with 'provided' scope
                            in Maven or 'compileOnly' in Gradle so it is never leaked transitively to consumers.
                         """,
-                productsList, InitParameters.COMMERCIAL_WITH_BANNER);
+                productsList, BuildTimeProperties.COMMERCIAL_WITH_BANNER);
     }
 
     private static void invalidateOutput(Product component, File outputFolder) {
@@ -1041,7 +1084,7 @@ public class BuildFrontendUtil {
             buildInfo.remove(FRONTEND_EXTRA_EXTENSIONS);
             buildInfo.remove(InitParameters.SERVLET_PARAMETER_ENABLE_PNPM);
             buildInfo.remove(InitParameters.SERVLET_PARAMETER_ENABLE_BUN);
-            buildInfo.remove(InitParameters.CI_BUILD);
+            buildInfo.remove(BuildTimeProperties.CI_BUILD);
             buildInfo.remove(InitParameters.REQUIRE_HOME_NODE_EXECUTABLE);
             buildInfo.remove(InitParameters.NODE_FOLDER);
             buildInfo.remove(
@@ -1053,6 +1096,7 @@ public class BuildFrontendUtil {
             buildInfo.remove(Constants.PROJECT_FRONTEND_GENERATED_DIR_TOKEN);
             buildInfo.remove(InitParameters.BUILD_FOLDER);
             buildInfo.remove(InitParameters.NPM_EXCLUDE_WEB_COMPONENTS);
+            buildInfo.remove(InitParameters.NPM_ALLOW_EXOTIC_VERSIONS);
             buildInfo.remove(DISABLE_PREPARE_FRONTEND_CACHE);
             // Premium features flag is always true, because Vaadin CI server
             // uses Enterprise sub, thus it's always true.
@@ -1065,6 +1109,9 @@ public class BuildFrontendUtil {
             buildInfo.put(SERVLET_PARAMETER_PRODUCTION_MODE, true);
             buildInfo.put(APPLICATION_IDENTIFIER,
                     adapter.applicationIdentifier());
+            buildInfo.put(BuildTimeProperties.CONTENT_SECURITY_POLICY,
+                    adapter.contentSecurityPolicy().name()
+                            .toLowerCase(Locale.ENGLISH));
             boolean applyCommercialBanner = needsCommercialBanner
                     && adapter.isCommercialBannerEnabled();
             if (licenseRequired) {

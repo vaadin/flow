@@ -95,12 +95,30 @@ public @interface DomEvent {
      * Any other filter is put into the frontend bundle as a function when the
      * application is built, and the browser runs that function. Both work with
      * a Content Security Policy without <code>unsafe-eval</code> and in the
-     * {@link com.vaadin.flow.server.CspMode#STRICT} mode. If the bundle does
-     * not have the function, for example because the filter changed after the
-     * bundle was built, the browser compiles the filter from a string, which
-     * such a policy does not allow.
+     * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT} mode. If
+     * the bundle does not have the function, for example because the filter
+     * changed after the bundle was built, the browser compiles the filter from
+     * a string, which such a policy does not allow. With the
+     * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#OFF} mode,
+     * nothing is logged about it. An event type that the bundle lacks only
+     * fails, with the {@link IllegalStateException} described next, once the
+     * mode is {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN} or
+     * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT}. In
+     * production mode with the mode
+     * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN} or
+     * {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT}, adding a
+     * listener for an event type whose filter or {@link EventData} values the
+     * production bundle lacks throws an {@link IllegalStateException} instead.
+     * A production build that optimizes the bundle, which is the default,
+     * carries the filters and the {@link EventData} values only of the event
+     * types it can reach from the entry points of the application. An event
+     * type that is only used through reflection, or from code that no route
+     * leads to, has to be named in
+     * {@link com.vaadin.flow.component.dependency.Uses} on a class that is
+     * reached.
      *
-     * @see DomListenerRegistration#setFilter(String)
+     * @see DomListenerRegistration#setFilterByProperty(String)
+     * @see DomListenerRegistration#setFilterExpression(com.vaadin.flow.dom.DomEventFilter)
      *
      * @return the filter expression to use, or empty string to not use any
      *         filtering

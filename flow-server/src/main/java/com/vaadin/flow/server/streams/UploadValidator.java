@@ -108,9 +108,10 @@ public interface UploadValidator extends Serializable {
      * <em>cannot</em> abort reading early, so it is not a size-limiting
      * mechanism. Note that {@link #validateMetadata} can only inspect the
      * client-declared size ({@link UploadEvent#getFileSize()}), which is
-     * untrusted for XHR uploads, and {@link UploadHandler#getFileSizeMax()}
-     * bounds multipart uploads only — XHR upload size is not enforced by the
-     * framework.
+     * untrusted for XHR uploads. To bound the upload size, use
+     * {@link UploadHandler#getFileSizeMax()} and
+     * {@link UploadHandler#getRequestSizeMax()}, which the framework enforces
+     * for both multipart and XHR uploads, also while the body is read.
      * <p>
      * The transfer's {@link TransferProgressListener#onComplete} has already
      * fired by the time this runs (it signals that all bytes were received, not

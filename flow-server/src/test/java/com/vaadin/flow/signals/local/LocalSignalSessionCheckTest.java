@@ -62,7 +62,7 @@ class LocalSignalSessionCheckTest extends SignalTestBase {
 
         ValueSignal<String> signal = new ValueSignal<>("hello");
 
-        assertDoesNotThrow(() -> signal.peek());
+        assertDoesNotThrow(signal::peek);
         assertDoesNotThrow(() -> getTracked(signal));
         assertDoesNotThrow(() -> signal.set("world"));
         assertDoesNotThrow(() -> signal.replace("world", "foo"));
@@ -85,7 +85,7 @@ class LocalSignalSessionCheckTest extends SignalTestBase {
         VaadinSession.setCurrent(session2);
 
         // All operations should throw when accessed from different session
-        assertThrows(IllegalStateException.class, () -> signal.peek());
+        assertThrows(IllegalStateException.class, signal::peek);
         assertThrows(IllegalStateException.class, () -> getTracked(signal));
         assertThrows(IllegalStateException.class, () -> signal.set("world"));
         assertThrows(IllegalStateException.class,
@@ -101,7 +101,7 @@ class LocalSignalSessionCheckTest extends SignalTestBase {
     void valueSignal_noSession_works() {
         ValueSignal<String> signal = new ValueSignal<>("hello");
 
-        assertDoesNotThrow(() -> signal.peek());
+        assertDoesNotThrow(signal::peek);
         assertDoesNotThrow(() -> getTracked(signal));
         assertDoesNotThrow(() -> signal.set("world"));
         assertDoesNotThrow(() -> signal.replace("world", "foo"));
@@ -123,7 +123,7 @@ class LocalSignalSessionCheckTest extends SignalTestBase {
 
         VaadinSession.setCurrent(session2);
         IllegalStateException exception = assertThrows(
-                IllegalStateException.class, () -> signal.peek());
+                IllegalStateException.class, signal::peek);
 
         String message = exception.getMessage();
         assertNotNull(message);
@@ -141,14 +141,14 @@ class LocalSignalSessionCheckTest extends SignalTestBase {
 
         ListSignal<String> signal = new ListSignal<>();
 
-        assertDoesNotThrow(() -> signal.peek());
+        assertDoesNotThrow(signal::peek);
         assertDoesNotThrow(() -> getTracked(signal));
 
         ValueSignal<String> entry = signal.insertFirst("first");
         assertDoesNotThrow(() -> signal.insertLast("last"));
         assertDoesNotThrow(() -> signal.insertAt(0, "at"));
         assertDoesNotThrow(() -> signal.remove(entry));
-        assertDoesNotThrow(() -> signal.clear());
+        assertDoesNotThrow(signal::clear);
     }
 
     // ListSignal - different session
@@ -165,7 +165,7 @@ class LocalSignalSessionCheckTest extends SignalTestBase {
         VaadinSession.setCurrent(session2);
 
         // All operations should throw when accessed from different session
-        assertThrows(IllegalStateException.class, () -> signal.peek());
+        assertThrows(IllegalStateException.class, signal::peek);
         assertThrows(IllegalStateException.class,
                 () -> signal.insertFirst("value"));
         assertThrows(IllegalStateException.class,
@@ -173,7 +173,7 @@ class LocalSignalSessionCheckTest extends SignalTestBase {
         assertThrows(IllegalStateException.class,
                 () -> signal.insertAt(0, "value"));
         assertThrows(IllegalStateException.class, () -> signal.remove(entry));
-        assertThrows(IllegalStateException.class, () -> signal.clear());
+        assertThrows(IllegalStateException.class, signal::clear);
     }
 
     // ListSignal - error message
@@ -189,7 +189,7 @@ class LocalSignalSessionCheckTest extends SignalTestBase {
 
         VaadinSession.setCurrent(session2);
         IllegalStateException exception = assertThrows(
-                IllegalStateException.class, () -> signal.peek());
+                IllegalStateException.class, signal::peek);
 
         String message = exception.getMessage();
         assertNotNull(message);
@@ -203,13 +203,13 @@ class LocalSignalSessionCheckTest extends SignalTestBase {
     void listSignal_noSession_works() {
         ListSignal<String> signal = new ListSignal<>();
 
-        assertDoesNotThrow(() -> signal.peek());
+        assertDoesNotThrow(signal::peek);
         assertDoesNotThrow(() -> getTracked(signal));
 
         ValueSignal<String> entry = signal.insertFirst("first");
         assertDoesNotThrow(() -> signal.insertLast("last"));
         assertDoesNotThrow(() -> signal.insertAt(0, "at"));
         assertDoesNotThrow(() -> signal.remove(entry));
-        assertDoesNotThrow(() -> signal.clear());
+        assertDoesNotThrow(signal::clear);
     }
 }

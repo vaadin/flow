@@ -36,7 +36,6 @@ public interface ValidationResult extends Serializable {
      * Simple validation result implementation.
      *
      * @author Vaadin Ltd
-     * @since 1.0
      *
      */
     class SimpleValidationResult implements ValidationResult {

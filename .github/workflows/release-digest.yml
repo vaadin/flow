@@ -57,7 +57,7 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/deps/node_modules
           # Optional: without it the digest posts using commit types alone.
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FLOW_ANTHROPIC_API_KEY: ${{ secrets.FLOW_ANTHROPIC_API_KEY }}
           # A Workflow Builder webhook trigger, which takes one text
           # variable. Richer Slack formatting would need an app, which the
           # workspace does not let us create.

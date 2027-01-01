@@ -99,7 +99,7 @@ export async function collectBrowserDetails(): Promise<Record<string, string>> {
   }
 
   /* Detect touch device support */
-  let supportsTouch = false;
+  let supportsTouch: boolean;
   try {
     $wnd.document.createEvent('TouchEvent');
     supportsTouch = true;

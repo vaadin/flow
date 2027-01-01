@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import tools.jackson.databind.JsonNode;
 
@@ -38,8 +39,10 @@ import com.vaadin.flow.dom.DomEvent;
 import com.vaadin.flow.dom.DomListenerRegistration;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.internal.AnnotationReader;
+import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
+import com.vaadin.flow.internal.SuppressForbidden;
 import com.vaadin.flow.internal.nodefeature.ElementListenerMap;
 import com.vaadin.flow.shared.Registration;
 
@@ -106,6 +109,14 @@ public class ComponentEventBus implements Serializable {
      * @param listener
      *            the listener to call when the event occurs
      * @return an object which can be used to remove the event listener
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the filter or the
+     *             {@link EventData} values of the event type, see
+     *             {@link com.vaadin.flow.component.DomEvent#filter()}
      */
     public <T extends ComponentEvent<?>> Registration addListener(
             Class<T> eventType, ComponentEventListener<T> listener) {
@@ -136,6 +147,14 @@ public class ComponentEventBus implements Serializable {
      * @return an object which can be used to remove the event listener
      * @throws IllegalArgumentException
      *             if the event type is not annotated with {@link DomEvent}
+     * @throws IllegalStateException
+     *             in production mode with the Content Security Policy mode
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#WARN
+     *             WARN} or
+     *             {@link com.vaadin.flow.server.ContentSecurityPolicyMode#STRICT
+     *             STRICT}, if the production bundle lacks the filter or the
+     *             {@link EventData} values of the event type, see
+     *             {@link com.vaadin.flow.component.DomEvent#filter()}
      * @since 1.1
      */
     public <T extends ComponentEvent<?>> Registration addListener(
@@ -283,6 +302,9 @@ public class ComponentEventBus implements Serializable {
      * @param wrapper
      *            the listener that is being registered
      */
+    // Applies the event data and filter strings of the annotations, which
+    // the browser compiles unless they are property paths or bundled
+    @SuppressForbidden
     private <T extends ComponentEvent<?>> void addDomTrigger(Class<T> eventType,
             com.vaadin.flow.component.DomEvent annotation,
             ListenerWrapper<T> wrapper) {
@@ -298,6 +320,22 @@ public class ComponentEventBus implements Serializable {
         if (domEventType == null || domEventType.isEmpty()) {
             throw new IllegalArgumentException(
                     "The DOM event type cannot be null or empty");
+        }
+
+        List<String> bundledEventData = ComponentEventBusUtil
+                .getBundledEventData(eventType);
+        boolean bundledFilter = BundledEventData.isBundledFilter(filter);
+        if (!bundledEventData.isEmpty() || bundledFilter) {
+            // Before the DOM listener is added, so that a policy that refuses
+            // the event type leaves no listener behind
+            BundleUtils.verifyJsFunctionsBundled(eventType,
+                    () -> Stream
+                            .concat(bundledEventData.stream(),
+                                    bundledFilter ? Stream.of(filter)
+                                            : Stream.empty())
+                            .map(BundledEventData::getFunctionId).toList(),
+                    // Event data and filters get no imports
+                    true);
         }
 
         Element element = component.getElement();
@@ -316,19 +354,17 @@ public class ComponentEventBus implements Serializable {
         if (AnnotationReader
                 .getAnnotationFor(eventType, PrebuiltEventData.class)
                 .isPresent()) {
-            ElementListenerMap.addEventDataWithoutCspReport(registration,
-                    eventData);
+            ElementListenerMap.addEventDataWithoutContentSecurityPolicyReport(
+                    registration, eventData);
         } else {
             ElementListenerMap.addEventData(registration, eventData);
         }
-        List<String> bundledEventData = ComponentEventBusUtil
-                .getBundledEventData(eventType);
         if (!bundledEventData.isEmpty()) {
             ElementListenerMap.addBundledEventData(registration,
                     bundledEventData);
         }
 
-        if (BundledEventData.isBundledFilter(filter)) {
+        if (bundledFilter) {
             ElementListenerMap.setBundledFilter(registration, filter);
         } else if (!"".equals(filter)) {
             registration.setFilter(filter);

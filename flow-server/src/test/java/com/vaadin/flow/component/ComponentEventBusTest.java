@@ -22,8 +22,14 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -33,6 +39,7 @@ import com.vaadin.flow.component.internal.BundledEventData;
 import com.vaadin.flow.component.internal.KeyboardEvent;
 import com.vaadin.flow.component.webcomponent.WebComponentUI;
 import com.vaadin.flow.dom.Element;
+import com.vaadin.flow.internal.BundleUtils;
 import com.vaadin.flow.internal.ConstantPoolKey;
 import com.vaadin.flow.internal.JacksonCodec;
 import com.vaadin.flow.internal.JacksonUtils;
@@ -50,10 +57,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 
 class ComponentEventBusTest {
 
@@ -730,9 +743,7 @@ class ComponentEventBusTest {
     @Test
     void eventUnregisterListener_insideListener() {
         TestComponent c = new TestComponent();
-        c.addListener(ServerEvent.class, e -> {
-            e.unregisterListener();
-        });
+        c.addListener(ServerEvent.class, ComponentEvent::unregisterListener);
         assertTrue(c.hasListener(ServerEvent.class));
         c.fireEvent(new ServerEvent(c, new BigDecimal(0)));
         assertFalse(c.hasListener(ServerEvent.class));
@@ -779,9 +790,7 @@ class ComponentEventBusTest {
     void eventUnregisterListener_outsideListenerTwiceThrows() {
         TestComponent c = new TestComponent();
         AtomicReference<ServerEvent> storedEvent = new AtomicReference<>();
-        c.addListener(ServerEvent.class, e -> {
-            storedEvent.set(e);
-        });
+        c.addListener(ServerEvent.class, storedEvent::set);
         c.fireEvent(new ServerEvent(c, new BigDecimal(0)));
         assertThrows(IllegalStateException.class,
                 () -> storedEvent.get().unregisterListener());
@@ -848,6 +857,116 @@ class ComponentEventBusTest {
     private static final String OFFSET = "event.clientX - element.offsetLeft";
     private static final String PATH_TARGET = "event.composedPath()[0]";
     private static final String BUTTON_FILTER = "event.button === 0";
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void addListener_bundledEventDataAndFilter_checkedInTheBundle() {
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            new TestComponent().addListener(OffsetEvent.class, event -> {
+            });
+
+            ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
+                    .forClass(Supplier.class);
+            // Event data and filters can always run as strings
+            bundleUtils.verify(() -> BundleUtils.verifyJsFunctionsBundled(
+                    eq(OffsetEvent.class), ids.capture(), eq(true)));
+            assertEquals(
+                    Set.of(BundledEventData.getFunctionId(OFFSET),
+                            BundledEventData.getFunctionId(PATH_TARGET),
+                            BundledEventData.getFunctionId(BUTTON_FILTER)),
+                    Set.copyOf(ids.getValue().get()));
+        }
+    }
+
+    @DomEvent("plain-event")
+    public static class PlainEvent extends ComponentEvent<Component> {
+        public PlainEvent(Component source, boolean fromClient,
+                @EventData("event.detail") int detail) { // NOSONAR
+            super(source, fromClient);
+        }
+    }
+
+    @DomEvent(value = "filtered-event", filter = BUTTON_FILTER)
+    public static class FilterOnlyEvent extends ComponentEvent<Component> {
+        public FilterOnlyEvent(Component source, boolean fromClient,
+                @EventData("event.detail") int detail) { // NOSONAR
+            super(source, fromClient);
+        }
+    }
+
+    @DomEvent("data-event")
+    public static class DataOnlyEvent extends ComponentEvent<Component> {
+        public DataOnlyEvent(Component source, boolean fromClient,
+                @EventData(OFFSET) double offset) { // NOSONAR
+            super(source, fromClient);
+        }
+    }
+
+    static Stream<Arguments> eventsWithOneBundledFunction() {
+        // Either a bundled filter or bundled event data is enough to check
+        // the event type, and only its own function is checked
+        return Stream.of(Arguments.of(FilterOnlyEvent.class, BUTTON_FILTER),
+                Arguments.of(DataOnlyEvent.class, OFFSET));
+    }
+
+    @ParameterizedTest
+    @MethodSource("eventsWithOneBundledFunction")
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void addListener_bundledFilterOrEventDataOnly_checkedInTheBundle(
+            Class eventType, String expression) {
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            new TestComponent().addListener(eventType, event -> {
+            });
+
+            ArgumentCaptor<Supplier<Collection<String>>> ids = ArgumentCaptor
+                    .forClass(Supplier.class);
+            bundleUtils.verify(() -> BundleUtils.verifyJsFunctionsBundled(
+                    eq(eventType), ids.capture(), eq(true)));
+            assertEquals(Set.of(BundledEventData.getFunctionId(expression)),
+                    Set.copyOf(ids.getValue().get()));
+        }
+    }
+
+    @Test
+    void addListener_bundleCheckRefusesEventType_throwsAndAddsNoListener() {
+        TestComponent component = new TestComponent();
+        IllegalStateException refused = new IllegalStateException("refused");
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            // As in production mode with a policy and a bundle that lacks
+            // the event data
+            bundleUtils
+                    .when(() -> BundleUtils.verifyJsFunctionsBundled(
+                            eq(OffsetEvent.class), any(), eq(true)))
+                    .thenThrow(refused);
+
+            assertSame(refused, assertThrows(IllegalStateException.class,
+                    () -> component.addListener(OffsetEvent.class, event -> {
+                    })));
+        }
+
+        assertFalse(component.hasListener(OffsetEvent.class));
+        assertEquals(Set.of(),
+                component.getElement().getNode()
+                        .getFeature(ElementListenerMap.class)
+                        .getExpressions("offset-event"));
+    }
+
+    @Test
+    void addListener_onlyPropertyPaths_notCheckedInTheBundle() {
+        try (MockedStatic<BundleUtils> bundleUtils = mockStatic(
+                BundleUtils.class, CALLS_REAL_METHODS)) {
+            new TestComponent().addListener(PlainEvent.class, event -> {
+            });
+
+            bundleUtils.verify(
+                    () -> BundleUtils.verifyJsFunctionsBundled(
+                            eq(PlainEvent.class), any(), anyBoolean()),
+                    never());
+        }
+    }
 
     @Test
     void addListener_expressionEventDataAndFilter_sentAsTheFunctionsOfTheBundle() {

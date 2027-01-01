@@ -1,4 +1,5 @@
 import { expect } from '@open-wc/testing';
+import sinon from 'sinon';
 import { Reactive } from '../../../../../../main/frontend/internal/client/flow/reactive/Reactive';
 import { type CollectingTree, makeCollectingTree } from '../bindingTestHelpers';
 import { NodeFeatures } from '../../../../../../main/frontend/internal/flow/internal/nodefeature/NodeFeatures';
@@ -6,6 +7,7 @@ import { NodeProperties } from '../../../../../../main/frontend/internal/flow/in
 import { StateNode } from '../../../../../../main/frontend/internal/client/flow/StateNode';
 import { bind } from '../../../../../../main/frontend/internal/client/flow/binding/Binder';
 import { JsonConstants } from '../../../../../../main/frontend/internal/flow/shared/JsonConstants';
+import { Console } from '../../../../../../main/frontend/internal/client/Console';
 
 // com.vaadin.flow.shared.JsonConstants.MAP_STATE_NODE_EVENT_DATA
 const MAP_STATE_NODE_EVENT_DATA = ']';
@@ -77,6 +79,23 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
       .getProperty('click')
       .setValue(value as unknown as string);
     Reactive.flush();
+  }
+
+  // Clicks the element the given number of times in production mode, where
+  // Console.error logs nothing, and returns the values that were reported
+  // through Console.reportStacktrace meanwhile.
+  function clickCollectingReportedErrors(times: number): unknown[] {
+    const reportStacktrace = sinon.stub(Console, 'reportStacktrace');
+    Console.setProductionMode(true);
+    try {
+      for (let i = 0; i < times; i++) {
+        element.click();
+      }
+    } finally {
+      Console.setProductionMode(false);
+      reportStacktrace.restore();
+    }
+    return reportStacktrace.args.map(([error]) => error);
   }
 
   // Adds a bound child element, so that the DOM subtree has more than one node
@@ -273,6 +292,23 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
       }
     });
 
+    it('runs declared event data and a declared filter without compiling them', () => {
+      snippets()['data-id'] = (prefix) => (event) => `${prefix as string} ${event.type}`;
+      snippets()['filter-id'] = (name) => (_event, target) => target.hasAttribute(name as string);
+      bindWithClickSettings({
+        '@data': { f: 'data-id', d: false, c: ['declared'] },
+        '@filter': { f: 'filter-id', d: [[200, 'leading']], c: ['id'] }
+      });
+
+      element.click();
+      expect(harness.collectedNodes).to.have.length(0);
+
+      element.setAttribute('id', 'set');
+      element.click();
+      expect(harness.collectedNodes).to.have.length(1);
+      expect(harness.collectedEventData[0]).to.include({ '@data': 'declared click' });
+    });
+
     it('runs the function from the bundle for an expression key with snippet settings', () => {
       // A bundled @EventData value keeps the expression as its key, so it is
       // the shape of the settings that says not to compile the key
@@ -395,6 +431,17 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     expect(harness.collectedEventData[0]).to.deep.equal({ '@sum': '7 click true' });
   });
 
+  it('runs a declared snippet the bundle lacks from the source the server sends', () => {
+    // What the bundle would register for the snippet
+    const source =
+      'function ($0, $1) {\n  return function (event, element) {\nreturn `${$0 + $1} ${event.type} ${element.tagName}`;\n  };\n}';
+    bindWithClickSettings({ '@sum': { j: source, d: false, c: [3, 4] } });
+
+    element.click();
+
+    expect(harness.collectedEventData[0]).to.deep.equal({ '@sum': `7 click ${element.tagName}` });
+  });
+
   it('maps a DOM node returned by a declared snippet of an element to the closest state node id', () => {
     snippets()['fn-id'] = () => (_event, target) => target.firstElementChild!.firstChild;
     bindWithClickSettings({ '@target': { f: 'fn-id', d: false, e: true } });
@@ -428,12 +475,56 @@ describe('SimpleElementBindingStrategy event data (beyond the Java suite)', () =
     expect(harness.collectedEventData[0]).to.deep.equal({ '@first': true, '@second': false });
   });
 
-  it('sends null for a declared snippet missing from the bundle and still sends the event', () => {
+  it('sends null for a declared snippet missing from the bundle and still sends the event, reporting once', () => {
     bindWithClickSettings({ 'event.type': false, '@missing': { f: 'missing-fn-id', d: false } });
+    const errors = clickCollectingReportedErrors(2);
 
-    element.click();
+    expect(errors).to.have.length(1);
+    expect(errors[0]).to.be.instanceOf(Error);
+    expect((errors[0] as Error).message).to.contain('No JavaScript in the bundle for missing-fn-id');
+    expect(harness.collectedEventData).to.deep.equal([
+      { 'event.type': 'click', '@missing': null },
+      { 'event.type': 'click', '@missing': null }
+    ]);
+  });
 
-    expect(harness.collectedEventData[0]).to.deep.equal({ 'event.type': 'click', '@missing': null });
+  it('sends null for a declared snippet whose module is not loaded and still sends the event, reporting once per snippet', () => {
+    // As the bundle generates a snippet that imports a module no chunk registered
+    const formatError = new Error('./format.js is not loaded');
+    const otherError = new Error('./other.js is not loaded');
+    snippets()['unloaded-module-fn-id'] = () => {
+      throw formatError;
+    };
+    snippets()['other-unloaded-module-fn-id'] = () => {
+      throw otherError;
+    };
+    bindWithClickSettings({
+      'event.type': false,
+      '@format': { f: 'unloaded-module-fn-id', d: false },
+      '@other': { f: 'other-unloaded-module-fn-id', d: false }
+    });
+    const errors = clickCollectingReportedErrors(2);
+
+    expect(errors).to.have.ordered.members([formatError, otherError]);
+    expect(harness.collectedEventData).to.deep.equal([
+      { 'event.type': 'click', '@format': null, '@other': null },
+      { 'event.type': 'click', '@format': null, '@other': null }
+    ]);
+  });
+
+  it('sends null for a snippet source that does not compile and still sends the event, reporting once', () => {
+    bindWithClickSettings({ 'event.type': false, '@broken': { j: 'function ( {', d: false } });
+    const errors = clickCollectingReportedErrors(2);
+
+    expect(errors).to.have.length(1);
+    expect(errors[0]).to.be.instanceOf(Error);
+    expect((errors[0] as Error).message)
+      .to.contain('Could not compile the JavaScript of a snippet')
+      .and.contain('function ( {');
+    expect(harness.collectedEventData).to.deep.equal([
+      { 'event.type': 'click', '@broken': null },
+      { 'event.type': 'click', '@broken': null }
+    ]);
   });
 
   it('runs expressions and declared snippets of the same listener', () => {

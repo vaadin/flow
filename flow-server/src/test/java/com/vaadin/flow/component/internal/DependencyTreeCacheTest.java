@@ -144,8 +144,7 @@ class DependencyTreeCacheTest {
 
     private static class MockParser
             implements SerializableFunction<String, Collection<String>> {
-        private static final Supplier<Collection<String>> USED_PLACEHOLDER = () -> Collections
-                .emptySet();
+        private static final Supplier<Collection<String>> USED_PLACEHOLDER = Collections::emptySet;
 
         private Map<String, Supplier<Collection<String>>> items = new ConcurrentHashMap<>();
 

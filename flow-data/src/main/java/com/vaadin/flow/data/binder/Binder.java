@@ -1620,8 +1620,8 @@ public class Binder<BEAN> implements Serializable {
 
             equalityPredicate = builder.equalityPredicate;
 
-            onValueChange = getField().addValueChangeListener(
-                    event -> handleFieldValueChange(event));
+            onValueChange = getField()
+                    .addValueChangeListener(this::handleFieldValueChange);
 
             if (getBinder().isFieldsValidationStatusChangeListenerEnabled()
                     && getField() instanceof HasValidator) {
@@ -1824,20 +1824,20 @@ public class Binder<BEAN> implements Serializable {
 
         private void initInternalSignalEffectForValidators() {
             if (signalRegistration == null
+                    && signalEffectAttachRegistration == null
                     && getField() instanceof Component component) {
                 if (component.isAttached()) {
                     initInternalSignalEffectForValidators(component);
                 } else {
-                    // Set up the effect lazily on attach. The registration is
-                    // stored so unbind() can cancel it; otherwise a stale
-                    // listener would later create an effect for an already
-                    // unbound binding whose field is null.
+                    // Set up the effect lazily on attach. Only one listener is
+                    // kept pending, and it is stored so unbind() can cancel it;
+                    // otherwise a stale listener would later create an
+                    // additional effect, or one for an already unbound binding
+                    // whose field is null.
                     signalEffectAttachRegistration = component
                             .addAttachListener(event -> {
-                                if (event.isInitialAttach()) {
-                                    event.unregisterListener();
-                                    signalEffectAttachRegistration = null;
-                                }
+                                event.unregisterListener();
+                                signalEffectAttachRegistration = null;
                                 initInternalSignalEffectForValidators(
                                         event.getSource());
                             });
@@ -3267,7 +3267,7 @@ public class Binder<BEAN> implements Serializable {
     protected Map<Binding<BEAN, ?>, Object> getBeanState(BEAN bean,
             Collection<Binding<BEAN, ?>> bindings) {
         Map<Binding<BEAN, ?>, Object> oldValues = new HashMap<>();
-        bindings.stream().map(binding -> (BindingImpl) binding)
+        bindings.stream().map(BindingImpl.class::cast)
                 .filter(binding -> binding.setter != null)
                 .forEach(binding -> oldValues.put(binding,
                         binding.getter.apply(bean)));

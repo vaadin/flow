@@ -71,7 +71,7 @@ class StreamResourceRegistryTest {
         StreamResourceRegistry registry = new StreamResourceRegistry(session);
 
         StreamResource resource = new StreamResource("name",
-                () -> makeEmptyStream());
+                this::makeEmptyStream);
         StreamRegistration registration = registry.registerResource(resource);
         assertNotNull(registration);
 
@@ -111,7 +111,7 @@ class StreamResourceRegistryTest {
         StreamResourceRegistry registry = new StreamResourceRegistry(session);
 
         StreamResource resource = new StreamResource("name",
-                () -> makeEmptyStream());
+                this::makeEmptyStream);
         StreamRegistration registration = registry.registerResource(resource);
         assertNotNull(registration);
 
@@ -156,11 +156,11 @@ class StreamResourceRegistryTest {
         StreamResourceRegistry registry = new StreamResourceRegistry(session);
 
         StreamResource resource1 = new StreamResource("name",
-                () -> makeEmptyStream());
+                this::makeEmptyStream);
         StreamRegistration registration1 = registry.registerResource(resource1);
 
         StreamResource resource2 = new StreamResource("name",
-                () -> makeEmptyStream());
+                this::makeEmptyStream);
         StreamRegistration registration2 = registry.registerResource(resource2);
 
         assertNotEquals(registration1.getResourceUri(),

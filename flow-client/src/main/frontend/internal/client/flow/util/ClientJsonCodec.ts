@@ -24,9 +24,10 @@
  * port's scope, so there is no ported symbol for them to link to.
  */
 
+import { Console } from '../../Console';
 import type { StateNode } from '../StateNode';
 import type { StateTree } from '../StateTree';
-import { describeMissingFunction, findDeclaredSnippet } from './DeclaredJavaScript';
+import { compileSnippetSource, describeMissingFunction, findDeclaredSnippet } from './DeclaredJavaScript';
 
 type JsFunction = (...args: unknown[]) => unknown;
 
@@ -124,17 +125,26 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * Returns a native JS object that can store decoded values including DOM
  * elements.
  *
- * Mirrors the Java, which writes each decoded value back into the incoming
- * object and returns that same instance; a caller holding a reference to the
- * input observes the decoded values in place.
+ * The server prefixes every key of user data that starts with `@` with another
+ * `@` so that it cannot be confused with an internal data type, and one `@` is
+ * removed here from every key that starts with two of them. The decoded values
+ * go into a new object rather than the incoming one, so that decoding the same
+ * JSON again, as a deferred invocation does, removes the prefix only once.
  *
  * Private in Java; covered through the public `decodeWithTypeInfo` surface.
  */
 function decodeObjectWithTypeInfo(tree: StateTree, jsonObject: Record<string, unknown>): Record<string, unknown> {
+  const decoded: Record<string, unknown> = {};
   for (const key of Object.keys(jsonObject)) {
-    jsonObject[key] = decodeWithTypeInfo(tree, jsonObject[key]);
+    // Defined rather than assigned so that a `__proto__` key stays a property
+    Object.defineProperty(decoded, key.startsWith('@@') ? key.substring(1) : key, {
+      value: decodeWithTypeInfo(tree, jsonObject[key]),
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
   }
-  return jsonObject;
+  return decoded;
 }
 
 /**
@@ -157,6 +167,11 @@ function decodeArrayWithTypeInfo(tree: StateTree, jsonArray: unknown[]): unknown
  * else the invocation is sent with. The error goes wherever the call is made:
  * to the error channel of an invocation that calls the value, or only to the
  * console when, for instance, an event listener calls it.
+ *
+ * A snippet that imports modules takes them when it is evaluated, so a module
+ * that no loaded chunk registered is reported to the console right away. The
+ * value is then a function that throws the same error when it is called, so
+ * the rest of the invocation is still decoded.
  */
 export function evaluateDeclaredSnippet(functionId: string, captures: unknown[]): unknown {
   const snippet = findDeclaredSnippet(functionId);
@@ -166,7 +181,14 @@ export function evaluateDeclaredSnippet(functionId: string, captures: unknown[])
       throw new Error(message);
     };
   }
-  return snippet(...captures);
+  try {
+    return snippet(...captures);
+  } catch (error) {
+    Console.error(`${error}`);
+    return () => {
+      throw error;
+    };
+  }
 }
 
 function decodeJsFunction(tree: StateTree, fnObject: Record<string, unknown>, originalJson: string): unknown {
@@ -184,6 +206,16 @@ function decodeJsFunction(tree: StateTree, fnObject: Record<string, unknown>, or
       throw new Error(`@v-fn 'id' must be a string in ${originalJson}`);
     }
     return evaluateDeclaredSnippet(id, captures);
+  }
+
+  // A declared function that the bundle lacks is sent as the source of the
+  // function the bundle would register for it
+  const source = fnObject.src;
+  if (source !== undefined) {
+    if (typeof source !== 'string') {
+      throw new Error(`@v-fn 'src' must be a string in ${originalJson}`);
+    }
+    return compileSnippetSource(source)(...captures);
   }
 
   const body = fnObject.body;
@@ -214,6 +246,7 @@ function decodeJsFunction(tree: StateTree, fnObject: Record<string, unknown>, or
   paramsAndCode.push(body);
 
   // Manifests a server-sent JS function, mirroring the Java NativeFunction.
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the string JsFunction.of, remove with it
   const fn = new Function(...paramsAndCode) as JsFunction;
   return applyCaptures(fn, captures);
 }

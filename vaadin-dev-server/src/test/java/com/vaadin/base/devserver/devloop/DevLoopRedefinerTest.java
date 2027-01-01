@@ -18,7 +18,6 @@ package com.vaadin.base.devserver.devloop;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.Serializable;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -31,6 +30,8 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.ComponentEvent;
@@ -43,11 +44,19 @@ import com.vaadin.flow.component.internal.BundledEventData;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.JsFunction;
+import com.vaadin.flow.function.DeploymentConfiguration;
+import com.vaadin.flow.internal.JsStringFallbacks;
 import com.vaadin.flow.js.JsCall;
 import com.vaadin.flow.js.JsDefinition;
+import com.vaadin.flow.js.JsDefinitionImport;
 import com.vaadin.flow.js.JsExpression;
 import com.vaadin.flow.js.JsFunctionParameterNames;
+import com.vaadin.flow.js.JsInvokers;
 import com.vaadin.flow.js.JsSnippet;
+import com.vaadin.flow.js.JsSnippets;
+import com.vaadin.flow.js.JsStringFallback;
+import com.vaadin.flow.server.ContentSecurityPolicyMode;
+import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.theme.Theme;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -55,6 +64,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * The connector must always answer exactly one line, even on failure, or the
@@ -175,7 +186,7 @@ class DevLoopRedefinerTest {
     }
 
     @JsDefinition
-    interface GreeterJs extends Serializable {
+    interface GreeterJs extends JsInvokers {
         @JsExpression("window.alert($0)")
         void showGreeting(String greeting);
 
@@ -184,34 +195,34 @@ class DevLoopRedefinerTest {
     }
 
     @JsDefinition
-    interface LoggerJs extends Serializable {
+    interface LoggerJs extends JsSnippets {
         @JsExpression("console.log($0, value)")
         @JsFunctionParameterNames("value")
         JsFunction createLogger(String prefix);
     }
 
     @JsDefinition
-    interface RenamedParameterLoggerJs extends Serializable {
+    interface RenamedParameterLoggerJs extends JsSnippets {
         @JsExpression("console.log($0, value)")
         @JsFunctionParameterNames("message")
         JsFunction createLogger(String prefix);
     }
 
     @JsDefinition
-    interface UnwrappedLoggerJs extends Serializable {
+    interface UnwrappedLoggerJs extends JsSnippets {
         @JsExpression("console.log($0, value)")
         JsFunction createLogger(String prefix);
     }
 
     @JsDefinition
-    interface InvalidNameLoggerJs extends Serializable {
+    interface InvalidNameLoggerJs extends JsSnippets {
         @JsExpression("console.log($0, value)")
         @JsFunctionParameterNames("class")
         JsFunction createLogger(String prefix);
     }
 
     @JsDefinition
-    interface EditedGreeterJs extends Serializable {
+    interface EditedGreeterJs extends JsInvokers {
         @JsExpression("window.alert('edited ' + $0)")
         void showGreeting(String greeting);
     }
@@ -264,6 +275,120 @@ class DevLoopRedefinerTest {
                 .frontendDependencies(RenamedParameterLoggerJs.class));
         assertNotEquals(imports,
                 DevLoopRedefiner.frontendDependencies(UnwrappedLoggerJs.class));
+    }
+
+    @JsDefinition
+    @JsStringFallback(filters = "event.key === 'Escape'")
+    interface EscapeFallbacks extends JsInvokers {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
+    @JsDefinition
+    @JsStringFallback(filters = "event.key === 'Enter'")
+    interface EnterFallbacks extends JsInvokers {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
+    @JsDefinition
+    interface UnmarkedFallbacks extends JsInvokers {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
+    @Test
+    void frontendDependencies_seesWhatAStringFallbackLists() {
+        // The listed filters are functions of the bundle, and a marked
+        // interface generates its calls apart from other calls, while no
+        // method changes in either case
+        String imports = DevLoopRedefiner
+                .frontendDependencies(EscapeFallbacks.class);
+
+        assertNotEquals(imports,
+                DevLoopRedefiner.frontendDependencies(EnterFallbacks.class));
+        assertNotEquals(imports,
+                DevLoopRedefiner.frontendDependencies(UnmarkedFallbacks.class));
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", namespace = "grid")
+    interface GridImportJs extends JsInvokers {
+        @JsExpression("grid.refresh(this)")
+        void refresh();
+    }
+
+    @JsDefinition
+    @JsDefinitionImport(from = "./grid.js", namespace = "grid", exports = "refresh")
+    interface GridImportWithExportJs extends JsInvokers {
+        @JsExpression("grid.refresh(this)")
+        void refresh();
+    }
+
+    @Test
+    void frontendDependencies_seesTheImportsOfADefinition() {
+        // The names are parameters of the generated function, so importing
+        // one more export changes what the browser has to run while the
+        // module and the expression stay the same
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(GridImportJs.class),
+                DevLoopRedefiner
+                        .frontendDependencies(GridImportWithExportJs.class));
+    }
+
+    // Only extended by definitions, so not annotated
+    interface ScrollableJs extends JsInvokers {
+        @JsExpression("this.scrollTop = $0")
+        void scrollTo(int top);
+    }
+
+    interface EditedScrollableJs extends JsInvokers {
+        @JsExpression("this.scrollLeft = $0")
+        void scrollTo(int top);
+    }
+
+    @Test
+    void frontendDependencies_seesTheJavaScriptOfAnExtendedInterface() {
+        // Its methods are generated as part of every definition extending it,
+        // so editing what it declares changes what the browser has to run
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(ScrollableJs.class),
+                DevLoopRedefiner
+                        .frontendDependencies(EditedScrollableJs.class));
+    }
+
+    // Calls the method of the same name on the element
+    interface PopoverJs extends JsInvokers {
+        void showPopover();
+    }
+
+    interface EditedPopoverJs extends JsInvokers {
+        void showPopover(String source);
+    }
+
+    interface PlainPopover {
+        void showPopover();
+    }
+
+    @Test
+    void frontendDependencies_seesTheParametersOfAMethodWithoutExpression() {
+        String imports = DevLoopRedefiner.frontendDependencies(PopoverJs.class);
+
+        assertTrue(
+                imports.contains("jsdefinition:" + JsCall
+                        .functionId("return this.showPopover();", 0, false)),
+                imports);
+        String edited = DevLoopRedefiner
+                .frontendDependencies(EditedPopoverJs.class);
+        assertTrue(
+                edited.contains("jsdefinition:" + JsCall
+                        .functionId("return this.showPopover($0);", 1, false)),
+                edited);
+        assertNotEquals(imports, edited);
+        // An interface that does not extend JsInvokers declares nothing, so
+        // editing it is no frontend change
+        assertEquals("",
+                DevLoopRedefiner.frontendDependencies(PlainPopover.class));
     }
 
     @JsFunctionParameterNames({ "html", "item" })
@@ -359,6 +484,265 @@ class DevLoopRedefinerTest {
                 @EventData("event.clientY") double clientY) {
             super(source, fromClient);
         }
+    }
+
+    @JsDefinition
+    interface ImportingJs extends JsInvokers {
+        @JsExpression("return import('./a.js')")
+        void load();
+    }
+
+    @JsDefinition
+    interface EditedImportingJs extends JsInvokers {
+        @JsExpression("return import('./b.js')")
+        void load();
+    }
+
+    @DomEvent(value = "offset", filter = "import.meta.env.DEV")
+    public static class MetaFilterEvent extends ComponentEvent<Component> {
+        public MetaFilterEvent(Component source, boolean fromClient) {
+            super(source, fromClient);
+        }
+    }
+
+    @DomEvent(value = "offset", filter = "import.meta.env.PROD")
+    public static class EditedMetaFilterEvent
+            extends ComponentEvent<Component> {
+        public EditedMetaFilterEvent(Component source, boolean fromClient) {
+            super(source, fromClient);
+        }
+    }
+
+    @JsDefinition
+    interface PartlyImportingJs extends JsInvokers {
+        @JsExpression("return 1")
+        Object one();
+
+        @JsExpression("return import('./a.js')")
+        Object load();
+    }
+
+    @JsDefinition
+    interface EditedStringPartJs extends JsInvokers {
+        @JsExpression("return 2")
+        Object one();
+
+        @JsExpression("return import('./a.js')")
+        Object load();
+    }
+
+    @JsDefinition
+    interface EditedBundlePartJs extends JsInvokers {
+        @JsExpression("return 1")
+        Object one();
+
+        @JsExpression("return import('./b.js')")
+        Object load();
+    }
+
+    @DomEvent("mixed")
+    public static class MixedEvent extends ComponentEvent<Component> {
+        public MixedEvent(Component source, boolean fromClient,
+                @EventData("event.detail.count + 1") int count, // NOSONAR
+                @EventData("import.meta.env.DEV") boolean dev) { // NOSONAR
+            super(source, fromClient);
+        }
+    }
+
+    @DomEvent("mixed")
+    public static class EditedStringPartEvent
+            extends ComponentEvent<Component> {
+        public EditedStringPartEvent(Component source, boolean fromClient,
+                @EventData("event.detail.count + 2") int count, // NOSONAR
+                @EventData("import.meta.env.DEV") boolean dev) { // NOSONAR
+            super(source, fromClient);
+        }
+    }
+
+    @DomEvent("mixed")
+    public static class EditedBundlePartEvent
+            extends ComponentEvent<Component> {
+        public EditedBundlePartEvent(Component source, boolean fromClient,
+                @EventData("event.detail.count + 1") int count, // NOSONAR
+                @EventData("import.meta.env.PROD") boolean dev) { // NOSONAR
+            super(source, fromClient);
+        }
+    }
+
+    @JsDefinition
+    interface PlainValueJs extends JsInvokers {
+        @JsExpression("this.hidden = !VITE_ENABLED")
+        void hide();
+    }
+
+    @JsDefinition
+    interface MarkedValueJs extends JsInvokers {
+        // The build replaces the constant, which the browser does not know
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @JsDefinition
+    interface EditedMarkedValueJs extends JsInvokers {
+        @JsExpression(value = "this.hidden = VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_keepsWhatRequiresTheBundle()
+            throws NoSuchMethodException {
+        // Marking a function changes what the browser runs it from, and an
+        // edit of a marked one needs a new bundle
+        assertEquals("", DevLoopRedefiner
+                .frontendDependencies(PlainValueJs.class, true));
+        assertEquals(
+                "jsdefinition:"
+                        + JsCall.functionId(
+                                MarkedValueJs.class.getMethod("hide"))
+                        + ":requiresBundle",
+                DevLoopRedefiner.frontendDependencies(MarkedValueJs.class,
+                        true));
+        assertEquals(
+                "jsdefinition:"
+                        + JsCall.functionId(
+                                EditedMarkedValueJs.class.getMethod("hide"))
+                        + ":requiresBundle",
+                DevLoopRedefiner.frontendDependencies(EditedMarkedValueJs.class,
+                        true));
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(MarkedValueJs.class,
+                        true),
+                DevLoopRedefiner.frontendDependencies(EditedMarkedValueJs.class,
+                        true));
+    }
+
+    // Not a definition, so its functions are generated as part of the
+    // definitions that extend it, which are not redefined along with it
+    interface PlainParent extends JsInvokers {
+        @JsExpression("this.hidden = !VITE_ENABLED")
+        void hide();
+    }
+
+    interface MarkedParent extends JsInvokers {
+        @JsExpression(value = "this.hidden = !VITE_ENABLED", requiresBundle = true)
+        void hide();
+    }
+
+    @Test
+    void frontendDependencies_parentInterfaceGetsRequiresBundle_changes()
+            throws NoSuchMethodException {
+        String fingerprint = "jsdefinition:"
+                + JsCall.functionId(PlainParent.class.getMethod("hide"));
+        assertEquals(fingerprint,
+                DevLoopRedefiner.frontendDependencies(PlainParent.class, true));
+        assertEquals(fingerprint + ":requiresBundle", DevLoopRedefiner
+                .frontendDependencies(MarkedParent.class, true));
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface PlainFallbacks extends JsInvokers {
+        @JsExpression("this.focus()")
+        void focus();
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface EditedPlainFallbacks extends JsInvokers {
+        @JsExpression("this.blur()")
+        void focus();
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_leavesOutFallbackFunctions() {
+        // A fallback function has the identifier the build gives it
+        assertEquals("jsstringfallback", DevLoopRedefiner
+                .frontendDependencies(PlainFallbacks.class, true));
+        assertEquals("jsstringfallback", DevLoopRedefiner
+                .frontendDependencies(EditedPlainFallbacks.class, true));
+    }
+
+    @JsDefinition
+    @JsStringFallback
+    interface ElementMethodFallbacks extends JsInvokers {
+        void blur();
+    }
+
+    @Test
+    void frontendDependencies_fallbackMethodWithoutExpression_fingerprintedByWhatItRuns()
+            throws NoSuchMethodException {
+        // Such a method calls the element method of its name
+        assertEquals("jsdefinition:"
+                + JsStringFallbacks.functionId(ElementMethodFallbacks.class,
+                        ElementMethodFallbacks.class.getMethod("blur"))
+                + ";jsstringfallback",
+                DevLoopRedefiner.frontendDependencies(
+                        ElementMethodFallbacks.class, false));
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_decidesPerFunction() {
+        String definition = DevLoopRedefiner
+                .frontendDependencies(PartlyImportingJs.class, true);
+        assertEquals(definition, DevLoopRedefiner
+                .frontendDependencies(EditedStringPartJs.class, true));
+        assertNotEquals(definition, DevLoopRedefiner
+                .frontendDependencies(EditedBundlePartJs.class, true));
+
+        String event = DevLoopRedefiner.frontendDependencies(MixedEvent.class,
+                true);
+        assertEquals(event, DevLoopRedefiner
+                .frontendDependencies(EditedStringPartEvent.class, true));
+        assertNotEquals(event, DevLoopRedefiner
+                .frontendDependencies(EditedBundlePartEvent.class, true));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "OFF, true", "WARN, false", "STRICT, false" })
+    void isSentAsStringsWhenNotBundled_onlyWithPolicyOff(
+            ContentSecurityPolicyMode mode, boolean expected) {
+        VaadinService service = mock(VaadinService.class);
+        DeploymentConfiguration configuration = mock(
+                DeploymentConfiguration.class);
+        when(service.getDeploymentConfiguration()).thenReturn(configuration);
+        when(configuration.getContentSecurityPolicyMode()).thenReturn(mode);
+
+        assertEquals(expected,
+                DevLoopRedefiner.isSentAsStringsWhenNotBundled(service));
+    }
+
+    @Test
+    void isSentAsStringsWhenNotBundled_noService_false() {
+        assertFalse(DevLoopRedefiner.isSentAsStringsWhenNotBundled(null));
+    }
+
+    @Test
+    void frontendDependencies_stringsAllowed_leavesOutWhatRunsAsAString() {
+        // The server sends these as strings when the bundle lacks them, so
+        // editing them needs no restart
+        assertEquals(
+                DevLoopRedefiner.frontendDependencies(GreeterJs.class, true),
+                DevLoopRedefiner.frontendDependencies(EditedGreeterJs.class,
+                        true));
+        assertEquals(
+                DevLoopRedefiner.frontendDependencies(OffsetEvent.class, true),
+                DevLoopRedefiner.frontendDependencies(EditedOffsetEvent.class,
+                        true));
+        assertEquals(
+                DevLoopRedefiner.frontendDependencies(OffsetEvent.class, true),
+                DevLoopRedefiner.frontendDependencies(
+                        EditedFilterOffsetEvent.class, true));
+
+        // What only works from the bundle still needs one
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(ImportingJs.class, true),
+                DevLoopRedefiner.frontendDependencies(EditedImportingJs.class,
+                        true));
+        assertNotEquals(
+                DevLoopRedefiner.frontendDependencies(MetaFilterEvent.class,
+                        true),
+                DevLoopRedefiner.frontendDependencies(
+                        EditedMetaFilterEvent.class, true));
     }
 
     @Test

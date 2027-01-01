@@ -31,6 +31,7 @@ import tools.jackson.databind.JsonNode;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.internal.FrontendVersion;
 import com.vaadin.flow.internal.UsageStatistics;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 
@@ -55,6 +56,7 @@ import static com.vaadin.flow.server.InitParameters.BUILD_FOLDER;
 import static com.vaadin.flow.server.InitParameters.FRONTEND_HOTDEPLOY;
 import static com.vaadin.flow.server.InitParameters.NODE_DOWNLOAD_ROOT;
 import static com.vaadin.flow.server.InitParameters.NODE_VERSION;
+import static com.vaadin.flow.server.InitParameters.NPM_ALLOW_EXOTIC_VERSIONS;
 import static com.vaadin.flow.server.InitParameters.NPM_EXCLUDE_WEB_COMPONENTS;
 import static com.vaadin.flow.server.InitParameters.REACT_ENABLE;
 import static com.vaadin.flow.server.InitParameters.SERVLET_PARAMETER_INITIAL_UIDL;
@@ -182,6 +184,11 @@ public class AbstractConfigurationFactory implements Serializable {
             params.put(REACT_ENABLE,
                     String.valueOf(buildInfo.get(REACT_ENABLE).booleanValue()));
         }
+        if (buildInfo.has(BuildTimeProperties.CONTENT_SECURITY_POLICY)) {
+            params.put(BuildTimeProperties.CONTENT_SECURITY_POLICY,
+                    buildInfo.get(BuildTimeProperties.CONTENT_SECURITY_POLICY)
+                            .asString());
+        }
         if (buildInfo.has(APPLICATION_IDENTIFIER)) {
             params.put(APPLICATION_IDENTIFIER,
                     buildInfo.get(APPLICATION_IDENTIFIER).asString());
@@ -203,6 +210,11 @@ public class AbstractConfigurationFactory implements Serializable {
         if (buildInfo.has(NPM_EXCLUDE_WEB_COMPONENTS)) {
             params.put(NPM_EXCLUDE_WEB_COMPONENTS, String.valueOf(
                     buildInfo.get(NPM_EXCLUDE_WEB_COMPONENTS).booleanValue()));
+        }
+
+        if (buildInfo.has(NPM_ALLOW_EXOTIC_VERSIONS)) {
+            params.put(NPM_ALLOW_EXOTIC_VERSIONS, String.valueOf(
+                    buildInfo.get(NPM_ALLOW_EXOTIC_VERSIONS).booleanValue()));
         }
 
         if (buildInfo.has(COMMERCIAL_BANNER_TOKEN)) {

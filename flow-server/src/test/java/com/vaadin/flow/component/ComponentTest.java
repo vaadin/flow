@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.component;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -51,6 +52,7 @@ import com.vaadin.flow.dom.DisabledUpdateMode;
 import com.vaadin.flow.dom.DomEvent;
 import com.vaadin.flow.dom.Element;
 import com.vaadin.flow.dom.ElementFactory;
+import com.vaadin.flow.function.SerializableFunction;
 import com.vaadin.flow.function.SerializablePredicate;
 import com.vaadin.flow.i18n.I18NProvider;
 import com.vaadin.flow.internal.JacksonUtils;
@@ -565,16 +567,13 @@ public class ComponentTest {
 
     @Test
     public void createComponentWithEmptyTag() {
-        assertThrows(IllegalStateException.class, () -> {
-            new TestComponentWithEmptyTag();
-        });
+        assertThrows(IllegalStateException.class,
+                TestComponentWithEmptyTag::new);
     }
 
     @Test
     public void createComponentWithoutTag() {
-        assertThrows(IllegalStateException.class, () -> {
-            new TestComponentWithoutTag();
-        });
+        assertThrows(IllegalStateException.class, TestComponentWithoutTag::new);
     }
 
     @Test
@@ -608,6 +607,31 @@ public class ComponentTest {
 
         ui.remove(component);
         assertEquals(List.of("attach:true", "detach"), log);
+    }
+
+    @Test
+    public void whenAttached_overrideWithOriginalParameterType_isCalled() {
+        // Declared with the parameter type whenAttached had before it was
+        // null-marked, so this stops compiling if the change breaks overrides
+        AtomicInteger overrideCalls = new AtomicInteger();
+        TestComponent component = new TestComponent() {
+            @Override
+            public Registration whenAttached(
+                    SerializableFunction<UI, Registration> attachHandler) {
+                overrideCalls.incrementAndGet();
+                return super.whenAttached(attachHandler);
+            }
+        };
+        AtomicBoolean attached = new AtomicBoolean();
+
+        component.whenAttached(ui -> {
+            attached.set(true);
+            return null;
+        });
+        new UI().add(component);
+
+        assertEquals(1, overrideCalls.get());
+        assertTrue(attached.get());
     }
 
     @Test
@@ -804,10 +828,11 @@ public class ComponentTest {
                 @Override
                 protected void onDetach(DetachEvent detachEvent) {
                     getDetachEvents().incrementAndGet();
-                    UnsupportedOperationException exception = new UnsupportedOperationException(
-                            "ON-DETACH-2");
+                    // Application code can throw a checked exception it does
+                    // not declare
+                    IOException exception = new IOException("ON-DETACH-2");
                     expectedExceptions.add(exception);
-                    throw exception;
+                    throw TestUtil.sneakyThrow(exception);
                 }
             };
             child.track();
@@ -817,10 +842,9 @@ public class ComponentTest {
                 if (event.getSource() instanceof TracksAttachDetach track) {
                     track.getDetachEvents().incrementAndGet();
                 }
-                UnsupportedOperationException exception = new UnsupportedOperationException(
-                        "DETACH-LISTENER-1");
+                IOException exception = new IOException("DETACH-LISTENER-1");
                 expectedExceptions.add(exception);
-                throw exception;
+                throw TestUtil.sneakyThrow(exception);
             });
             parent.addDetachListener(event -> {
                 if (event.getSource() instanceof TracksAttachDetach track) {
@@ -1053,8 +1077,7 @@ public class ComponentTest {
 
         div.as(TestDiv.class);
         TestButton wrappedButton = button.as(TestButton.class);
-        assertThrows(IllegalStateException.class,
-                () -> wrappedButton.getParent());
+        assertThrows(IllegalStateException.class, wrappedButton::getParent);
     }
 
     @Test
@@ -1065,8 +1088,7 @@ public class ComponentTest {
 
         button.as(TestButton.class);
         TestDiv wrappedDiv = div.as(TestDiv.class);
-        assertThrows(IllegalStateException.class,
-                () -> wrappedDiv.getChildren());
+        assertThrows(IllegalStateException.class, wrappedDiv::getChildren);
     }
 
     @Test
@@ -1328,9 +1350,8 @@ public class ComponentTest {
 
     @Test
     public void synchronizeOnNonGetter() {
-        assertThrows(IllegalStateException.class, () -> {
-            new SynchronizeOnNonGetterComponent();
-        });
+        assertThrows(IllegalStateException.class,
+                SynchronizeOnNonGetterComponent::new);
     }
 
     @Tag("div")
@@ -1340,8 +1361,29 @@ public class ComponentTest {
 
     }
 
-    @Tag("span")
+    // Not a component, but what it declares and uses is loaded with the
+    // component that uses it
+    @StyleSheet("non-component.css")
+    @JavaScript("context://non-component.js")
     @Uses(ComponentWithDependencies.class)
+    public interface NonComponentWithDependencies {
+    }
+
+    @Tag("div")
+    @StyleSheet("used-by-plain-class.css")
+    public static class ComponentUsedByPlainClass extends Component {
+    }
+
+    // Neither a component nor an interface, so the build bundles what it
+    // declares and nothing of it is loaded at runtime, but what it uses is
+    @StyleSheet("plain-class.css")
+    @Uses(ComponentUsedByPlainClass.class)
+    public static class PlainClassWithDependencies {
+    }
+
+    @Tag("span")
+    @Uses(NonComponentWithDependencies.class)
+    @Uses(PlainClassWithDependencies.class)
     @JavaScript("uses.js")
     public static class UsesComponentWithDependencies extends Component {
 
@@ -1376,10 +1418,18 @@ public class ComponentTest {
 
         Map<String, Dependency> pendingDependencies = getDependenciesMap(
                 ui.getInternals().getDependencyList().getPendingSendToClient());
-        assertEquals(1, pendingDependencies.size());
+        assertEquals(4, pendingDependencies.size());
 
         assertDependency(Dependency.Type.STYLESHEET, "context://css.css",
                 pendingDependencies);
+        assertDependency(Dependency.Type.STYLESHEET,
+                "context://non-component.css", pendingDependencies);
+        assertDependency(Dependency.Type.JAVASCRIPT,
+                "context://non-component.js", pendingDependencies);
+        assertDependency(Dependency.Type.STYLESHEET,
+                "context://used-by-plain-class.css", pendingDependencies);
+        assertFalse(
+                pendingDependencies.containsKey("context://plain-class.css"));
     }
 
     @Test
@@ -1391,10 +1441,18 @@ public class ComponentTest {
 
         Map<String, Dependency> pendingDependencies = getDependenciesMap(
                 internals.getDependencyList().getPendingSendToClient());
-        assertEquals(1, pendingDependencies.size());
+        assertEquals(4, pendingDependencies.size());
 
         assertDependency(Dependency.Type.STYLESHEET, "context://css.css",
                 pendingDependencies);
+        assertDependency(Dependency.Type.STYLESHEET,
+                "context://non-component.css", pendingDependencies);
+        assertDependency(Dependency.Type.JAVASCRIPT,
+                "context://non-component.js", pendingDependencies);
+        assertDependency(Dependency.Type.STYLESHEET,
+                "context://used-by-plain-class.css", pendingDependencies);
+        assertFalse(
+                pendingDependencies.containsKey("context://plain-class.css"));
     }
 
     @Test

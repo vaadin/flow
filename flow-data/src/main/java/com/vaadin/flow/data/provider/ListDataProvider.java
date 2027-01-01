@@ -72,8 +72,7 @@ public class ListDataProvider<T>
 
         Optional<Comparator<T>> comparing = Stream
                 .of(query.getInMemorySorting(), sortOrder)
-                .filter(Objects::nonNull)
-                .reduce((c1, c2) -> c1.thenComparing(c2));
+                .filter(Objects::nonNull).reduce(Comparator::thenComparing);
 
         if (comparing.isPresent()) {
             stream = stream.sorted(comparing.get());

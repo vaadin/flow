@@ -15,6 +15,7 @@
  */
 package com.vaadin.flow.signals.impl;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -81,9 +82,8 @@ class TransactionTest extends SignalTestBase {
 
     @Test
     void runInTransaction_defaultTransactionType_isFull() {
-        Transaction transaction = Transaction.runInTransaction(() -> {
-            return Transaction.getCurrent();
-        }).returnValue();
+        Transaction transaction = Transaction
+                .runInTransaction(Transaction::getCurrent).returnValue();
 
         assertInstanceOf(StagedTransaction.class, transaction);
     }
@@ -125,11 +125,13 @@ class TransactionTest extends SignalTestBase {
         AsyncTestTree tree = new AsyncTestTree();
         ResultHandler handler = new ResultHandler();
 
-        assertThrows(RuntimeException.class, () -> {
+        // Application code can throw a checked exception it does not declare
+        assertThrows(IOException.class, () -> {
             Transaction.runInTransaction(() -> {
                 Transaction.getCurrent().include(tree,
                         TestUtil.writeRootValueCommand(), handler);
-                throw new RuntimeException();
+                throw com.vaadin.tests.util.TestUtil
+                        .sneakyThrow(new IOException());
             });
         });
 

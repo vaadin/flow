@@ -421,11 +421,10 @@ public class HierarchicalDataCommunicator<T> extends DataCommunicator<T> {
      * @return the expanded items
      */
     public Collection<T> expand(Collection<T> items) {
-        var expandedItems = items.stream().filter(item -> {
-            return hasChildren(item);
-        }).filter(item -> {
-            return expandedItemIds.add(getDataProvider().getId(item));
-        }).toList();
+        var expandedItems = items.stream().filter(this::hasChildren)
+                .filter(item -> {
+                    return expandedItemIds.add(getDataProvider().getId(item));
+                }).toList();
 
         if (getHierarchyFormat().equals(HierarchyFormat.FLATTENED)) {
             reset();
@@ -510,6 +509,11 @@ public class HierarchicalDataCommunicator<T> extends DataCommunicator<T> {
      * Ensures that all items along the specified path are preloaded into the
      * cache, starting from the root level, and returns the flat index of the
      * target item.
+     * <p>
+     * If the path reaches a level without items, for example an expanded item
+     * that no longer has children, the resolution stops there and the flat
+     * index of the deepest resolved item is returned, or {@code 0} if the
+     * hierarchy is empty.
      *
      * @since 25.0
      * @param path
@@ -524,6 +528,12 @@ public class HierarchicalDataCommunicator<T> extends DataCommunicator<T> {
     }
 
     private void resolveIndexPath(Cache<T> cache, int... path) {
+        if (cache.getSize() == 0) {
+            // An empty level (empty tree, or an expanded item that no longer
+            // has children) has no item to resolve, so the path ends here
+            return;
+        }
+
         var restPath = Arrays.copyOfRange(path, 1, path.length);
 
         var index = Math.min(path[0], cache.getSize() - 1);

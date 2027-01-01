@@ -84,8 +84,7 @@ public class CdiVaadinServletTest extends AbstractWeldTest {
         when(applicationConfigurationFactory.create(any()))
                 .thenReturn(applicationConfiguration);
 
-        StaticFileHandlerFactory staticFileHandlerFactory = vaadinService -> new StaticFileServer(
-                vaadinService);
+        StaticFileHandlerFactory staticFileHandlerFactory = StaticFileServer::new;
         when(lookup.lookup(StaticFileHandlerFactory.class))
                 .thenReturn(staticFileHandlerFactory);
 

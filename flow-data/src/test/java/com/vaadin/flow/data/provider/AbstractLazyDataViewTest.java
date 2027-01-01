@@ -164,7 +164,7 @@ class AbstractLazyDataViewTest {
         // Check that the verification not passed for any 'lazy load'
         // specific method
         assertThrows(IllegalStateException.class,
-                () -> dataView.setItemCountUnknown());
+                dataView::setItemCountUnknown);
     }
 
     @Test

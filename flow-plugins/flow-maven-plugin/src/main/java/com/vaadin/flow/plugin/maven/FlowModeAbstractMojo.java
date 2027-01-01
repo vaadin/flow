@@ -52,6 +52,7 @@ import com.vaadin.flow.internal.Platform;
 import com.vaadin.flow.internal.StringUtil;
 import com.vaadin.flow.plugin.base.BuildFrontendUtil;
 import com.vaadin.flow.plugin.base.PluginAdapterBase;
+import com.vaadin.flow.server.BuildTimeProperties;
 import com.vaadin.flow.server.Constants;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.server.frontend.FrontendTools;
@@ -278,7 +279,7 @@ public abstract class FlowModeAbstractMojo extends AbstractMojo
             + InitParameters.FRONTEND_HOTDEPLOY, defaultValue = "${null}")
     private Boolean frontendHotdeploy;
 
-    @Parameter(property = InitParameters.SKIP_DEV_BUNDLE_REBUILD, defaultValue = "false")
+    @Parameter(property = BuildTimeProperties.SKIP_DEV_BUNDLE_REBUILD, defaultValue = "false")
     private boolean skipDevBundleRebuild;
 
     @Parameter(property = "vaadin."
@@ -288,6 +289,15 @@ public abstract class FlowModeAbstractMojo extends AbstractMojo
     @Parameter(property = "vaadin."
             + InitParameters.NPM_EXCLUDE_WEB_COMPONENTS, defaultValue = "false")
     private boolean npmExcludeWebComponents;
+
+    /**
+     * Whether npm packages may be declared with an exotic version, such as a
+     * tarball URL or a git repository, rather than a registry version or a
+     * local path.
+     */
+    @Parameter(property = "vaadin."
+            + InitParameters.NPM_ALLOW_EXOTIC_VERSIONS, defaultValue = "false")
+    private boolean npmAllowExoticVersions;
 
     /**
      * Parameter for adding file extensions to handle when generating bundles.
@@ -337,7 +347,7 @@ public abstract class FlowModeAbstractMojo extends AbstractMojo
      * when commercial components are used without a license key.
      */
     @Parameter(property = "vaadin."
-            + InitParameters.COMMERCIAL_WITH_BANNER, defaultValue = "false")
+            + BuildTimeProperties.COMMERCIAL_WITH_BANNER, defaultValue = "false")
     private boolean commercialWithBanner;
 
     /**
@@ -790,6 +800,11 @@ public abstract class FlowModeAbstractMojo extends AbstractMojo
     @Override
     public boolean isNpmExcludeWebComponents() {
         return npmExcludeWebComponents;
+    }
+
+    @Override
+    public boolean isNpmAllowExoticVersions() {
+        return npmAllowExoticVersions;
     }
 
     @Override

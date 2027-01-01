@@ -169,6 +169,27 @@ public class DevBundleThemeIT extends ChromeBrowserTest {
         }
     }
 
+    @Test
+    public void unusedThemeCssImportedWithInlineQuery_addedToStats() {
+        // Bundle validation needs the hash, also when the bundle leaves the
+        // file out
+        try {
+            ObjectNode json = JacksonUtils.readTree(FileUtils
+                    .readFileToString(statsJson, StandardCharsets.UTF_8));
+            ObjectNode frontendHashes = (ObjectNode) json.get("frontendHashes");
+
+            Assert.assertTrue(
+                    frontendHashes.has("themes/my-theme/unused-inline.css"));
+            Assert.assertFalse(
+                    frontendHashes.get("themes/my-theme/unused-inline.css")
+                            .asText().isBlank());
+        } catch (IOException e) {
+            throw new RuntimeException(
+                    "Failed to verify hashes for CSS imported with ?inline in stats.json",
+                    e);
+        }
+    }
+
     private void waitUntilImportedFrontendStyles() {
         waitUntil(driver -> {
             WebElement paragraph = findElement(By.tagName("p"));
