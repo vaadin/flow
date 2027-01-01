@@ -15,11 +15,27 @@
  */
 package com.vaadin.flow.server.frontend;
 
-import org.slf4j.Logger;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.dependency.CssImport;
+import com.vaadin.flow.component.dependency.JavaScript;
 import com.vaadin.flow.component.dependency.JsModule;
+import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.internal.FrontendUtils;
 import com.vaadin.flow.server.Constants;
+import com.vaadin.flow.server.FrontendDependencyUrlResolver;
 import com.vaadin.flow.theme.Theme;
 
 /**
@@ -74,6 +90,122 @@ public class TaskUpdateImports extends NodeUpdater {
         UpdateMainImportsFile mainUpdate = new UpdateMainImportsFile(options,
                 generatedFilesSupport);
         mainUpdate.run();
+    }
+
+    /**
+     * Finds the given classes that declare or inherit a {@link JsModule}, a
+     * bundled {@link JavaScript} or a {@link CssImport} that the generated
+     * imports of the application do not import. The imports are written when
+     * the application starts, so a module that a class declares only after a
+     * hotswap is not loaded in the browser until a restart.
+     * <p>
+     * Imports inherited from superclasses and interfaces are checked too. A new
+     * class can be the first to use a supertype whose imports were never
+     * loaded. A module that the imports load for some other class counts as
+     * imported. A module that only the chunk of a lazy route loads counts only
+     * when {@code withChunks} is set. A value that is loaded at runtime, such
+     * as an external URL, or a {@link JsModule} path starting with {@code /} on
+     * a component, is not checked.
+     *
+     * @param options
+     *            where the generated imports are, not <code>null</code>
+     * @param classes
+     *            the classes to check, not <code>null</code>
+     * @param withChunks
+     *            whether a module that only the chunk of a lazy route imports
+     *            counts as imported. A chunk is loaded only with its route, so
+     *            a new class used on another route does not get it.
+     * @return those of them that declare or inherit a module that is not
+     *         imported, empty when there are none
+     */
+    public static List<Class<?>> findUnregisteredImports(Options options,
+            Collection<Class<?>> classes, boolean withChunks) {
+        FrontendModuleResolver resolver = new FrontendModuleResolver(options,
+                LoggerFactory.getLogger(TaskUpdateImports.class), () -> null);
+        Map<Class<?>, List<String>> paths = new LinkedHashMap<>();
+        for (Class<?> type : classes) {
+            List<String> resolved = withSupertypes(type).stream()
+                    .flatMap(declaring -> bundledImports(declaring).stream())
+                    .map(resolver::resolveImport).distinct().toList();
+            if (!resolved.isEmpty()) {
+                paths.put(type, resolved);
+            }
+        }
+        if (paths.isEmpty()) {
+            return List.of();
+        }
+        Set<String> imported = AbstractUpdateImports.findImportedModules(
+                options.getFrontendDirectory(),
+                paths.values().stream().flatMap(List::stream).toList(),
+                withChunks);
+        return paths.entrySet().stream()
+                .filter(entry -> !imported.containsAll(entry.getValue()))
+                .<Class<?>> map(Map.Entry::getKey).toList();
+    }
+
+    /**
+     * Checks whether the given class declares a {@link JsModule}, a
+     * {@link JavaScript} or a {@link CssImport} that the generated imports
+     * bundle, rather than one the page loads at runtime. Only what the class
+     * declares itself is checked. Inherited imports are not, unlike in
+     * {@link #findUnregisteredImports(Options, Collection, boolean)}, because
+     * without the generated imports every subclass of a component with a module
+     * would be reported.
+     *
+     * @param type
+     *            the class to check, not <code>null</code>
+     * @return whether the class declares a bundled import
+     */
+    public static boolean declaresBundledImports(Class<?> type) {
+        return !bundledImports(type).isEmpty();
+    }
+
+    // The class with every superclass and interface it has, each once
+    private static Set<Class<?>> withSupertypes(Class<?> type) {
+        Set<Class<?>> types = new LinkedHashSet<>();
+        Deque<Class<?>> pending = new ArrayDeque<>(List.of(type));
+        while (!pending.isEmpty()) {
+            Class<?> next = pending.poll();
+            if (next == Object.class || !types.add(next)) {
+                continue;
+            }
+            if (next.getSuperclass() != null) {
+                pending.add(next.getSuperclass());
+            }
+            pending.addAll(List.of(next.getInterfaces()));
+        }
+        return types;
+    }
+
+    // What the class declares that the generated imports bundle, as declared
+    private static List<String> bundledImports(Class<?> type) {
+        // The scanner leaves a runtime URL of a @JsModule, such as one
+        // starting with /, to the page only for these classes
+        boolean loadsRuntimeModules = type.isInterface()
+                || Component.class.isAssignableFrom(type)
+                || AppShellConfigurator.class.isAssignableFrom(type);
+        List<String> imports = new ArrayList<>();
+        for (JsModule module : type
+                .getDeclaredAnnotationsByType(JsModule.class)) {
+            if (!loadsRuntimeModules || !FrontendDependencyUrlResolver
+                    .isRuntimeDependencyUrl(module.value())) {
+                imports.add(module.value());
+            }
+        }
+        for (JavaScript script : type
+                .getDeclaredAnnotationsByType(JavaScript.class)) {
+            if (!FrontendDependencyUrlResolver.isRuntimeJavaScript(script)) {
+                imports.add(script.value());
+            }
+        }
+        for (CssImport css : type
+                .getDeclaredAnnotationsByType(CssImport.class)) {
+            // The query the generated imports load a CSS file with
+            imports.add(css.value() + "?inline");
+        }
+        return imports.stream().filter(
+                value -> !AbstractUpdateImports.isLoadedAtRuntime(value))
+                .toList();
     }
 
     private String getAbsentPackagesMessage() {

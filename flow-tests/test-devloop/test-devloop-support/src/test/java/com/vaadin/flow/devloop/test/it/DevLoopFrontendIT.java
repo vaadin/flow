@@ -115,6 +115,56 @@ class DevLoopFrontendIT extends AbstractDevLoopIT {
     }
 
     @Test
+    void addingANewClassWithAJsModule_escalatesToARestart() {
+        // A new class has no "before" whose imports could be compared. In
+        // dev-bundle mode the application reports every changed class that
+        // declares an import, and the daemon restarts for the ones it never
+        // had. The check against the generated imports, used with hot deploy,
+        // is covered by the build tools' own tests.
+        patch.create(MUTABLE.resolve("NewWidget.java"), """
+                package com.vaadin.flow.devloop.test.app.mutable;
+
+                import com.vaadin.flow.component.dependency.JsModule;
+                import com.vaadin.flow.component.html.Div;
+
+                /** Created by DevLoopFrontendIT and deleted again by it. */
+                @JsModule("./mutable-greeting.ts")
+                public class NewWidget extends Div {
+                }
+                """);
+
+        VaadinDevCli.Outcome outcome = cli
+                .run("apply", "--no-restart", "--json").assertExitCode(0);
+
+        outcome.assertOutputContains(
+                "new class with frontend imports (NewWidget)");
+        outcome.assertOutputDoesNotContain("\"classification\":\"hot-reload\"");
+    }
+
+    @Test
+    void addingANewClassWithoutFrontendImports_stillHotSwaps() {
+        // The guard against over-restarting for a new class: only one that
+        // declares a frontend import escalates, not any class the change-set
+        // adds.
+        patch.create(MUTABLE.resolve("PlainHelper.java"), """
+                package com.vaadin.flow.devloop.test.app.mutable;
+
+                /** Created by DevLoopFrontendIT and deleted again by it. */
+                public class PlainHelper {
+                    public String greet() {
+                        return "plain";
+                    }
+                }
+                """);
+
+        VaadinDevCli.Outcome outcome = cli
+                .run("apply", "--no-restart", "--json").assertExitCode(0);
+
+        outcome.assertOutputDoesNotContain("new class with frontend imports");
+        outcome.assertOutputContains("\"classification\":\"hot-reload\"");
+    }
+
+    @Test
     void anOrdinaryJavaEdit_stillHotSwaps() {
         // The guard against over-restarting: only a change to the frontend
         // annotations escalates, not any edit to a class that has some.

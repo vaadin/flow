@@ -163,6 +163,7 @@ target/devloop/app.log, daemon.log          logs, under the target application
 | `restart: classpath changed (...)` | a pom edit moved the app's classpath |
 | `restart: frontend changed (dev bundle rebuild)` | dev-bundle mode: only a Vite build folds a frontend file in, and the restart runs it — slow, and the page needs a reload |
 | `restart: frontend imports changed (MyView)` | a `@JsModule`/`@JavaScript`/`@CssImport`/`@NpmPackage`/`@Theme` was added, changed or removed; those are read at startup, so the class redefining is not enough |
+| `restart: new class with frontend imports (MyWidget)` | a new class declares a `@JsModule`/`@JavaScript`/`@CssImport`/`@JsDefinitionImport` the app did not load at startup |
 | `no changes (… pom.xml changed; nothing to recompile or restart)` | a *positive* answer, not a shrug |
 | `compiling → Failed` + diagnostics | fix and re-apply; the app keeps its last good bytes |
 | `app log: N error(s) since the change` | **not a green result** — the change is live and the app threw |

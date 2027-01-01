@@ -725,6 +725,19 @@ With the Content Security Policy mode `off`, the fingerprint leaves out
 JavaScript the server can send as a string. It uses the same rule as the bundle
 check at startup. Editing that JavaScript needs no restart. An interface that a
 definition only extends still escalates.
+A class the change-set adds has no "before" to compare. `REDEFINE` therefore
+also reports `unregisteredImports=<binary names>`. These are the requested
+classes with a `@JsModule`, bundled `@JavaScript`, `@CssImport` or
+`@JsDefinitionImport` that the generated imports do not load. As for a new
+bean, only the classes the app never had escalate. With hot deploy, an import
+that every page already loads for another class does not escalate. One that
+only the chunk of a lazy route loads does, as the new class may be used on
+another route. Imports a class inherits from its supertypes are checked too.
+Without hot deploy, every class that declares such an import is reported. A
+class that fails to load is reported. Without a service, or when the check
+fails, every requested class is reported. A new class with only an
+`@NpmPackage` is not reported, and a `@JsModule` under a legacy theme's base
+URL is always reported.
 `@StyleSheet` is excluded: those are already live through
 `StyleSheetHotswapper`.
 
