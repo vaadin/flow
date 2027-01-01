@@ -126,9 +126,13 @@ jobs:
           artifacts: |
             vaadin-quarkus=vaadin-quarkus/runtime/src/main/java
 
+      # Opened with VAADIN_BOT_TOKEN rather than the default token, so that CI
+      # runs on the pull request and the validation workflow's auto-merge job
+      # approves and merges it.
       - name: Open pull request
         uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c # v6.1.0
         with:
+          token: ${{ secrets.VAADIN_BOT_TOKEN }}
           base: ${{ matrix.branch }}
           branch: since-tags/${{ matrix.branch }}
           add-paths: "**/*.java"
