@@ -56,6 +56,7 @@ import com.vaadin.flow.server.ServiceException;
 import com.vaadin.flow.server.SessionExpiredException;
 import com.vaadin.flow.server.VaadinContext;
 import com.vaadin.flow.server.VaadinRequest;
+import com.vaadin.flow.server.VaadinResponse;
 import com.vaadin.flow.server.VaadinService;
 import com.vaadin.flow.server.VaadinServletService;
 import com.vaadin.flow.server.VaadinSession;
@@ -285,6 +286,93 @@ class PushHandlerTest {
         assertTrue(ended.get(0).getResponse().isEmpty());
         // The UI found under the lock is not current after the unlock
         assertNull(currentInListener.get());
+    }
+
+    @Test
+    void callWithUi_websocketRequestEndFails_sessionNotLeftCurrent()
+            throws Exception {
+        MockVaadinServletService service = new MockVaadinServletService() {
+            @Override
+            public VaadinSession findVaadinSession(VaadinRequest request) {
+                VaadinSession session = new MockVaadinSession(this);
+                VaadinSession.setCurrent(session);
+                return session;
+            }
+
+            @Override
+            public UI findUI(VaadinRequest request) {
+                return null;
+            }
+
+            @Override
+            public void requestEnd(VaadinRequest request,
+                    VaadinResponse response, VaadinSession session) {
+                throw new IllegalStateException("requestEnd");
+            }
+        };
+        // A websocket message thread starts without current instances
+        CurrentInstance.clearAll();
+
+        new PushHandler(service).callWithUi(mockWebsocketResource("1"),
+                (r, ui) -> {
+                });
+
+        assertNull(VaadinSession.getCurrent());
+        assertNull(VaadinService.getCurrent());
+    }
+
+    @Test
+    void callWithUi_websocketRequestStartFails_currentInstancesCleared()
+            throws Exception {
+        MockVaadinServletService service = new MockVaadinServletService() {
+            @Override
+            public void requestStart(VaadinRequest request,
+                    VaadinResponse response) {
+                setCurrentInstances(request, response);
+                throw new IllegalStateException("requestStart");
+            }
+        };
+        CurrentInstance.clearAll();
+        PushHandler handler = new PushHandler(service);
+        AtmosphereResource resource = mockWebsocketResource("1");
+
+        assertThrows(IllegalStateException.class,
+                () -> handler.callWithUi(resource, (r, ui) -> {
+                }));
+
+        assertNull(VaadinService.getCurrent());
+        assertNull(VaadinRequest.getCurrent());
+    }
+
+    @Test
+    void callWithUi_notWebsocket_currentInstancesKeptForEnclosingRequest()
+            throws Exception {
+        MockVaadinServletService service = new MockVaadinServletService() {
+            @Override
+            public VaadinSession findVaadinSession(VaadinRequest request) {
+                return VaadinSession.getCurrent();
+            }
+
+            @Override
+            public UI findUI(VaadinRequest request) {
+                return null;
+            }
+        };
+        VaadinSession session = new MockVaadinSession(service);
+        AtmosphereResource resource = mockWebsocketResource("1");
+        when(resource.transport()).thenReturn(TRANSPORT.LONG_POLLING);
+        // The enclosing VaadinService#handleRequest has made these current
+        VaadinService.setCurrent(service);
+        VaadinSession.setCurrent(session);
+        try {
+            new PushHandler(service).callWithUi(resource, (r, ui) -> {
+            });
+
+            assertSame(session, VaadinSession.getCurrent());
+            assertSame(service, VaadinService.getCurrent());
+        } finally {
+            CurrentInstance.clearAll();
+        }
     }
 
     @Test

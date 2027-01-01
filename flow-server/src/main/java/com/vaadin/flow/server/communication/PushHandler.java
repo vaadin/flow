@@ -328,12 +328,15 @@ public class PushHandler {
         AtmosphereRequest req = resource.getRequest();
         VaadinServletRequest vaadinRequest = new VaadinServletRequest(req,
                 service);
-        VaadinSession session = null;
 
         boolean isWebsocket = resource.transport() == TRANSPORT.WEBSOCKET;
-        if (isWebsocket) {
+        if (!isWebsocket) {
             // For any HTTP request we have already started the request in the
-            // servlet
+            // servlet, which also ends it and clears the current instances
+            callWithUi(resource, callback, vaadinRequest, false);
+            return;
+        }
+        try {
             if (callback == receiveCallback) {
                 // Allow DAU tracking only for received messages, as websocket
                 // connection is not considered a user interaction
@@ -345,7 +348,16 @@ public class PushHandler {
             } else {
                 service.requestStart(vaadinRequest, null);
             }
+            callWithUi(resource, callback, vaadinRequest, true);
+        } finally {
+            CurrentInstance.clearAll();
         }
+    }
+
+    private void callWithUi(AtmosphereResource resource,
+            PushEventCallback callback, VaadinServletRequest vaadinRequest,
+            boolean isWebsocket) {
+        VaadinSession session = null;
         try {
             try {
                 session = service.findVaadinSession(vaadinRequest);
