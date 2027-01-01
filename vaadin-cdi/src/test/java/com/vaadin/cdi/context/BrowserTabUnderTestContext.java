@@ -20,6 +20,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.ExtendedClientDetails;
+import com.vaadin.flow.server.BrowserTabCleanup;
 import com.vaadin.flow.server.Command;
 import com.vaadin.flow.server.VaadinSession;
 
@@ -69,6 +70,22 @@ public class BrowserTabUnderTestContext implements UnderTestContext {
     public BrowserTabUnderTestContext openTab() {
         return new BrowserTabUnderTestContext(session,
                 UUID.randomUUID().toString());
+    }
+
+    /**
+     * Adds the UI of this context to its session, as for a UI that is still
+     * open in the browser.
+     */
+    public void addToSession() {
+        session.addUI(ui);
+    }
+
+    /**
+     * Destroys the browser tabs of the session that have no UI in the session,
+     * as the session cleanup does after the heartbeat timeout.
+     */
+    public void destroyTabsWithoutUI() {
+        BrowserTabCleanup.destroyTabsWithoutUI(session);
     }
 
     private static VaadinSession newSession() {

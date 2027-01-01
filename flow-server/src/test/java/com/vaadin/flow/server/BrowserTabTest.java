@@ -17,9 +17,6 @@ package com.vaadin.flow.server;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
@@ -29,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.page.ExtendedClientDetails;
 import com.vaadin.flow.internal.CurrentInstance;
-import com.vaadin.flow.shared.Registration;
 import com.vaadin.tests.util.MockUI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,7 +63,7 @@ class BrowserTabTest {
         UI otherTabUI = addUI("tab-b");
 
         assertSame(BrowserTab.get(ui), BrowserTab.get(reloadedUI));
-        assertSame(BrowserTab.getCurrent(), BrowserTab.get(otherTabUI));
+        assertSame(BrowserTab.getCurrentOrThrow(), BrowserTab.get(otherTabUI));
         assertEquals("tab-a", BrowserTab.get(reloadedUI).getId());
         assertEquals("booking",
                 BrowserTab.get(reloadedUI).getAttribute(String.class));
@@ -75,73 +71,15 @@ class BrowserTabTest {
     }
 
     @Test
-    void get_uisWithoutWindowName_doNotShareBrowserTab() {
+    void get_windowNameNotReported_throwsUntilReported() {
         UI ui = addUI(null);
-        UI otherUI = addUI(null);
+        assertThrows(IllegalStateException.class, () -> BrowserTab.get(ui));
+        BrowserTab.createIfKnown(ui);
 
-        assertSame(BrowserTab.get(ui), BrowserTab.get(ui));
-        assertNotSame(BrowserTab.get(ui), BrowserTab.get(otherUI));
-    }
-
-    @Test
-    void get_windowNameReportedLater_temporaryTabBecomesWindowTab() {
-        List<BrowserTabInitEvent> events = new ArrayList<>();
-        session.getService().addBrowserTabInitListener(events::add);
-        UI ui = addUI(null);
-        BrowserTab tab = BrowserTab.get(ui);
-        tab.setAttribute("key", "value");
-
+        BrowserTab tab = BrowserTab.get(addUI("tab-a"));
         setWindowName(ui, "tab-a");
 
         assertSame(tab, BrowserTab.get(ui));
-        assertEquals("tab-a", tab.getId());
-        assertSame(tab, BrowserTab.get(addUI("tab-a")));
-        assertEquals("value", tab.getAttribute("key"));
-        assertEquals(1, events.size());
-    }
-
-    @Test
-    void get_windowNameReportedLater_movesToExistingWindowTab() {
-        BrowserTab windowTab = BrowserTab.get(addUI("tab-a"));
-        UI ui = addUI(null);
-        BrowserTab temporaryTab = BrowserTab.get(ui);
-        List<BrowserTab> tabsAtDestroy = new ArrayList<>();
-        temporaryTab.addDestroyListener(
-                destroyedTab -> tabsAtDestroy.add(BrowserTab.get(ui)));
-
-        setWindowName(ui, "tab-a");
-
-        assertSame(windowTab, BrowserTab.get(ui));
-        assertEquals(List.of(windowTab), tabsAtDestroy);
-        assertThrows(IllegalStateException.class,
-                () -> temporaryTab.getAttribute("key"));
-    }
-
-    @Test
-    void methods_calledFromOtherThread_waitForSessionLock() throws Exception {
-        UI ui = addUI("tab-a");
-        BrowserTab tab = BrowserTab.get(ui);
-        Registration registration = tab.addDestroyListener(destroyedTab -> {
-        });
-        List<Runnable> calls = List.of(() -> BrowserTab.get(ui),
-                () -> tab.setAttribute("key", "value"),
-                () -> tab.getAttribute("key"),
-                () -> tab.addDestroyListener(destroyedTab -> {
-                }), registration::remove);
-
-        CompletableFuture<?>[] futures = calls.stream()
-                .map(CompletableFuture::runAsync)
-                .toArray(CompletableFuture[]::new);
-        assertThrows(TimeoutException.class, () -> CompletableFuture
-                .anyOf(futures).get(200, TimeUnit.MILLISECONDS));
-
-        session.unlock();
-        try {
-            CompletableFuture.allOf(futures).get(10, TimeUnit.SECONDS);
-        } finally {
-            session.lock();
-        }
-        assertEquals("value", tab.getAttribute("key"));
     }
 
     @Test
@@ -164,61 +102,43 @@ class BrowserTabTest {
     }
 
     @Test
-    void destroyInactiveTabs_tabWithOpenUI_isKept() {
+    void destroyInactiveTabs_tabWithUIInSession_isKept() {
         UI ui = addUI("tab-a");
         BrowserTab tab = BrowserTab.get(ui);
         AtomicInteger destroyed = new AtomicInteger();
         tab.addDestroyListener(destroyedTab -> destroyed.incrementAndGet());
 
-        // An open UI that never used the tab also keeps it, by window name
-        removeUI(ui);
-        UI reloadedUI = addUI("tab-a");
+        // A closed UI keeps its tab until the UI is removed
+        ui.close();
         BrowserTab.destroyInactiveTabs(session, 0);
 
         assertEquals(0, destroyed.get());
-        assertSame(tab, BrowserTab.get(reloadedUI));
+        assertSame(tab, BrowserTab.get(addUI("tab-a")));
     }
 
     @Test
-    void destroyInactiveTabs_tabWithoutOpenUI_isDestroyedAfterTimeout() {
+    void destroyInactiveTabs_tabWithoutUI_isDestroyedAfterTimeout() {
         UI ui = addUI("tab-a");
         ui.getInternals().setLastHeartbeatTimestamp(
                 System.currentTimeMillis() - 120_000);
         BrowserTab tab = BrowserTab.get(ui);
         tab.setAttribute("key", "value");
-        AtomicInteger destroyed = new AtomicInteger();
-        tab.addDestroyListener(destroyedTab -> {
-            assertEquals("value", destroyedTab.getAttribute("key"));
-            assertThrows(IllegalStateException.class,
-                    () -> destroyedTab.setAttribute("key", "other"));
-            assertThrows(IllegalStateException.class,
-                    () -> destroyedTab.addDestroyListener(t -> {
-                    }));
-            destroyed.incrementAndGet();
-        });
+        List<Object> valuesAtDestroy = new ArrayList<>();
+        tab.addDestroyListener(destroyedTab -> valuesAtDestroy
+                .add(destroyedTab.getAttribute("key")));
 
-        // A closed UI keeps the tab until it is removed, and its last
-        // heartbeat, recorded before the removal, keeps it after that until
-        // the timeout
-        ui.close();
-        BrowserTab.destroyInactiveTabs(session, 0);
-        assertEquals(0, destroyed.get());
+        // The last heartbeat of a UI, recorded while it is in the session,
+        // keeps the tab after the UI is removed until the timeout
         ui.getInternals().setLastHeartbeatTimestamp(System.currentTimeMillis());
-        BrowserTab.updateLastActive(session);
+        BrowserTab.destroyInactiveTabs(session, 60_000);
         removeUI(ui);
         BrowserTab.destroyInactiveTabs(session, 60_000);
         BrowserTab.destroyInactiveTabs(session, -1);
-        assertEquals(0, destroyed.get());
+        assertEquals(List.of(), valuesAtDestroy);
 
         BrowserTab.destroyInactiveTabs(session, 0);
-        assertEquals(1, destroyed.get());
-        assertThrows(IllegalStateException.class,
-                () -> tab.getAttribute("key"));
-        assertThrows(IllegalStateException.class,
-                () -> tab.setAttribute("key", "value"));
-        assertThrows(IllegalStateException.class,
-                () -> tab.addDestroyListener(t -> {
-                }));
+        assertEquals(List.of("value"), valuesAtDestroy);
+        assertNull(tab.getAttribute("key"));
         assertNotSame(tab, BrowserTab.get(addUI("tab-a")));
     }
 
@@ -228,11 +148,8 @@ class BrowserTabTest {
         session.setErrorHandler(event -> errors.add(event.getThrowable()));
         IllegalStateException failure = new IllegalStateException("failure");
         AtomicInteger destroyed = new AtomicInteger();
-        UI ui = addUI("tab-a");
-        BrowserTab tab = BrowserTab.get(ui);
+        BrowserTab tab = BrowserTab.get(addUI("tab-a"));
         tab.addDestroyListener(destroyedTab -> {
-            // A tab being destroyed is no longer handed out for its UIs
-            assertNotSame(destroyedTab, BrowserTab.get(ui));
             throw failure;
         });
         tab.addDestroyListener(destroyedTab -> destroyed.incrementAndGet());

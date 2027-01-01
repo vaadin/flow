@@ -27,7 +27,7 @@ public class BrowserTabView extends Div {
     static final String TOKEN_ID = "token";
 
     public BrowserTabView() {
-        BrowserTab tab = BrowserTab.getCurrent();
+        BrowserTab tab = BrowserTab.getCurrentOrThrow();
         String token = (String) tab.getAttribute(TOKEN_ID);
         if (token == null) {
             token = UUID.randomUUID().toString();

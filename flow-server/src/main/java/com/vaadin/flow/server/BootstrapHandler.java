@@ -1343,7 +1343,7 @@ public class BootstrapHandler extends SynchronizedRequestHandler {
         VaadinService service = session.getService();
         // The browser tab exists before the UI init listeners run, and the
         // init listeners of a new tab run before anything of the UI is built
-        BrowserTab.get(ui);
+        BrowserTab.createIfKnown(ui);
         service.getEventBus().fireEvent(new UIInitEvent(ui, service));
 
         initializeUIWithRouter(context, ui);

@@ -859,18 +859,17 @@ public class IndexHtmlRequestHandlerTest {
     }
 
     @Test
-    public void eagerServerLoad_reportedWindowName_namesBrowserTab()
+    public void eagerServerLoad_reportedWindowName_createsBrowserTab()
             throws IOException {
         deploymentConfiguration.setEagerServerLoad(true);
 
         indexHtmlRequestHandler.synchronizedHandleRequest(session,
                 createVaadinRequest("/"), response);
 
-        // The page request has no window name, so the UI starts with a
-        // temporary browser tab and asks the browser for the window name
+        // The page request has no window name, so the UI has no browser tab
+        // until the browser reports the window name
         UI ui = UI.getCurrent();
-        BrowserTab tab = ComponentUtil.getData(ui, BrowserTab.class);
-        assertNotNull(tab);
+        assertNull(ComponentUtil.getData(ui, BrowserTab.class));
         String script = Jsoup
                 .parse(responseOutput.toString(StandardCharsets.UTF_8)).head()
                 .getElementsByTag("script").stream()
@@ -899,7 +898,8 @@ public class IndexHtmlRequestHandlerTest {
                 .get(returnChannel.get(1).asInt())
                 .invoke(JacksonUtils.createArrayNode().add(details));
 
-        assertEquals("tab-a", tab.getId());
+        assertEquals("tab-a",
+                ComponentUtil.getData(ui, BrowserTab.class).getId());
     }
 
     @Test

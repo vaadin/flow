@@ -34,7 +34,7 @@ public class BrowserTabView extends Div {
         Div token = new Div();
         token.setId("token");
         NativeButton show = new NativeButton("Show token", event -> {
-            BrowserTab tab = BrowserTab.getCurrent();
+            BrowserTab tab = BrowserTab.getCurrentOrThrow();
             String value = tab.getAttribute(String.class);
             if (value == null) {
                 value = UUID.randomUUID().toString();

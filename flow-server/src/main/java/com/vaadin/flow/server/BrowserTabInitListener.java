@@ -30,10 +30,10 @@ import java.io.Serializable;
  * <p>
  * With
  * {@link com.vaadin.flow.function.DeploymentConfiguration#isEagerServerLoad()
- * eager server load}, the first UI of each page load starts with a temporary
- * browser tab, and the listener is notified for it. On a reload of a tab that
- * already has a browser tab, that temporary browser tab is destroyed right
- * after the page has loaded. See {@link BrowserTab} for details.
+ * eager server load}, the first view of a page is built before the browser has
+ * reported which tab it is loaded in. The listener is then notified once the
+ * browser has reported it, after the first view was built. See
+ * {@link BrowserTab} for details.
  * <p>
  * The listener runs with the session lock held.
  *

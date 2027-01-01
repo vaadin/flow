@@ -286,10 +286,13 @@ public class JavaScriptBootstrapHandler extends BootstrapHandler {
         if (ui.getInternals().getExtendedClientDetails()
                 .getWindowName() == null) {
             // A page request with eager server load carries no browser
-            // details, so the UI only has a temporary browser tab until the
+            // details, so the browser tab can only be created once the
             // browser reports its window name
-            ui.getPage().getExtendedClientDetails()
-                    .refresh(details -> BrowserTab.get(ui));
+            ui.getPage().getExtendedClientDetails().refresh(details -> {
+                if (details.getWindowName() != null) {
+                    BrowserTab.get(ui);
+                }
+            });
         }
 
         ObjectNode initial = JacksonUtils.createObjectNode();

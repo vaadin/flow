@@ -41,7 +41,7 @@ class VaadinBrowserTabScopeTest extends AbstractUIScopedTest {
 
     @Test
     void remove_currentUiIsSet_objectIsRemovedAndDestroyed() {
-        mockUI();
+        setWindowName(mockUI(), "tab-a");
         Scope scope = getScope();
         Object bean = scope.get("foo", Object::new);
         AtomicInteger count = new AtomicInteger();
