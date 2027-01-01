@@ -1004,9 +1004,10 @@ public abstract class VaadinService implements Serializable {
     }
 
     /**
-     * Adds a listener that gets notified once for each new browser tab, before
-     * any route target or layout of the first UI in the tab is created. The
-     * listener runs with the session lock held.
+     * Adds a listener that gets notified once for each new browser tab, usually
+     * before any route target or layout of the first UI in the tab is created.
+     * See {@link BrowserTabInitListener} for the exception. The listener runs
+     * with the session lock held.
      *
      * @param listener
      *            the browser tab initialization listener

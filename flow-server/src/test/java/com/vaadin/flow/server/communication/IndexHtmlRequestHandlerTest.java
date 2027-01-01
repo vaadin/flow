@@ -861,6 +861,22 @@ public class IndexHtmlRequestHandlerTest {
     @Test
     public void eagerServerLoad_reportedWindowName_createsBrowserTab()
             throws IOException {
+        UI ui = loadEagerlyAndReportWindowName("tab-a");
+
+        assertEquals("tab-a",
+                ComponentUtil.getData(ui, BrowserTab.class).getId());
+    }
+
+    @Test
+    public void eagerServerLoad_noWindowNameReported_noBrowserTab()
+            throws IOException {
+        UI ui = loadEagerlyAndReportWindowName(null);
+
+        assertNull(ComponentUtil.getData(ui, BrowserTab.class));
+    }
+
+    private UI loadEagerlyAndReportWindowName(String windowName)
+            throws IOException {
         deploymentConfiguration.setEagerServerLoad(true);
 
         indexHtmlRequestHandler.synchronizedHandleRequest(session,
@@ -891,15 +907,15 @@ public class IndexHtmlRequestHandlerTest {
 
         ObjectNode details = JacksonUtils.createObjectNode();
         details.put("v-sw", "1");
-        details.put("v-wn", "tab-a");
+        if (windowName != null) {
+            details.put("v-wn", windowName);
+        }
         ui.getInternals().getStateTree()
                 .getNodeById(returnChannel.get(0).asInt())
                 .getFeature(ReturnChannelMap.class)
                 .get(returnChannel.get(1).asInt())
                 .invoke(JacksonUtils.createArrayNode().add(details));
-
-        assertEquals("tab-a",
-                ComponentUtil.getData(ui, BrowserTab.class).getId());
+        return ui;
     }
 
     @Test

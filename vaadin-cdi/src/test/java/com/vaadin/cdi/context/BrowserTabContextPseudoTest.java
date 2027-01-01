@@ -16,6 +16,7 @@
 package com.vaadin.cdi.context;
 
 import jakarta.annotation.PreDestroy;
+import jakarta.enterprise.context.ContextNotActiveException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +28,7 @@ import com.vaadin.cdi.util.BeanProvider;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class BrowserTabContextPseudoTest extends
         AbstractContextTest<BrowserTabContextPseudoTest.BrowserTabScopedTestBean> {
@@ -74,6 +76,15 @@ public class BrowserTabContextPseudoTest extends
         assertEquals("",
                 BeanProvider.getContextualReference(getBeanType()).getState());
         assertEquals(2, TestBean.getBeanCount());
+    }
+
+    @Test
+    void get_uiWithoutWindowName_contextNotActive() {
+        BrowserTabUnderTestContext tab = (BrowserTabUnderTestContext) createContext();
+        tab.openWithoutWindowName().activate();
+
+        assertThrows(ContextNotActiveException.class, () -> BeanProvider
+                .getContextualReference(getBeanType()).getState());
     }
 
     @Test

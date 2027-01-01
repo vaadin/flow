@@ -88,6 +88,16 @@ public class BrowserTabUnderTestContext implements UnderTestContext {
         BrowserTabCleanup.destroyTabsWithoutUI(session);
     }
 
+    /**
+     * Creates a context for a UI in the same session whose window name the
+     * browser has not reported.
+     *
+     * @return a context for a UI without a window name
+     */
+    public BrowserTabUnderTestContext openWithoutWindowName() {
+        return new BrowserTabUnderTestContext(session, null);
+    }
+
     private static VaadinSession newSession() {
         SessionUnderTestContext sessionContext = new SessionUnderTestContext();
         sessionContext.activate();

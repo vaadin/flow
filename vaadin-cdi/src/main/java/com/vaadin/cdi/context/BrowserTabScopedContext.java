@@ -83,6 +83,11 @@ public class BrowserTabScopedContext extends AbstractContext {
 
     @Override
     public boolean isActive() {
-        return VaadinSession.getCurrent() != null && UI.getCurrent() != null;
+        UI ui = UI.getCurrent();
+        // A UI has a browser tab only once the browser has reported its
+        // window name
+        return VaadinSession.getCurrent() != null && ui != null
+                && ui.getInternals().getExtendedClientDetails()
+                        .getWindowName() != null;
     }
 }

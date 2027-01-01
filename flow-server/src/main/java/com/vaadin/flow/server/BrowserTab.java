@@ -19,6 +19,7 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -53,13 +54,12 @@ import com.vaadin.flow.shared.Registration;
  * }
  * </pre>
  *
- * The browser tab of a UI is available already in a {@code UIInitListener},
- * before any route target or layout of the UI is created. To initialize every
- * browser tab of the application in one place, register a
- * {@link BrowserTabInitListener} with
+ * The browser tab of a UI is usually available already in a
+ * {@code UIInitListener}, before any route target or layout of the UI is
+ * created. The exceptions are listed below. To initialize every browser tab of
+ * the application in one place, register a {@link BrowserTabInitListener} with
  * {@link VaadinService#addBrowserTabInitListener(BrowserTabInitListener)}. It
- * is notified once for each new browser tab, before the UIInitListeners of the
- * UI that is loaded first in the tab.
+ * is notified once for each new browser tab, as soon as the tab is known.
  * <p>
  * Which UIs share a browser tab is best effort, because the browser does not
  * identify its tabs to the server:
@@ -185,9 +185,9 @@ public final class BrowserTab implements Serializable {
     }
 
     /**
-     * Gets the browser tab of the given UI if the browser has reported which
-     * tab the UI is loaded in, so that the browser tab exists before anything
-     * else of the UI is built.
+     * Creates the browser tab of the given UI, or finds the existing one, if
+     * the browser has reported which tab the UI is loaded in. Does nothing
+     * otherwise.
      *
      * @param ui
      *            the UI that was just created, not {@code null}
@@ -324,9 +324,9 @@ public final class BrowserTab implements Serializable {
      * Destroys the browser tabs of the given session that have no UI in the
      * session and have not been active for the given time, and records the last
      * heartbeat of the UIs in the session for their browser tabs. Call this
-     * before closed UIs are removed from the session, so that their last
-     * heartbeat counts for their browser tab, and their detach listeners still
-     * find their browser tab.
+     * before closed UIs are removed from the session. Their last heartbeat then
+     * counts for their browser tab, and a browser tab whose last UI is closed
+     * is destroyed only in a later call, after the UI was detached.
      *
      * @param session
      *            the session to clean up, locked
@@ -402,6 +402,6 @@ public final class BrowserTab implements Serializable {
 
     private static class Registry implements Serializable {
         // Browser tabs by id, which is the window name
-        private final Map<String, BrowserTab> tabs = new HashMap<>();
+        private final Map<String, BrowserTab> tabs = new LinkedHashMap<>();
     }
 }
