@@ -54,6 +54,8 @@ class PushConnectionTrackerTest {
     @Test
     void getTransports_requestsThatOpenNoPushConnection_ignored() {
         givenLogs(request(PUSH_URL + "close"), request(PUSH_URL + "polling"),
+                // Message sent over a long polling connection
+                request(PUSH_URL + "long-polling", "POST"),
                 // Development tools connection
                 webSocketCreated(
                         "ws://localhost:8888/VAADIN/push?v-r=push&debug_window&X-Atmosphere-Transport=websocket"),
@@ -145,8 +147,12 @@ class PushConnectionTrackerTest {
     }
 
     private static LogEntry request(String url) {
-        return entry("Network.requestWillBeSent",
-                "{\"request\":{\"url\":\"" + url + "\"}}");
+        return request(url, "GET");
+    }
+
+    private static LogEntry request(String url, String method) {
+        return entry("Network.requestWillBeSent", "{\"request\":{\"url\":\""
+                + url + "\",\"method\":\"" + method + "\"}}");
     }
 
     private static LogEntry entry(String method, String params) {
