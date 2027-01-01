@@ -420,7 +420,7 @@ class RequestUtilPathAccessTest {
             r.setParameter(ApplicationConstants.REQUEST_TYPE_PARAMETER,
                     type.getIdentifier());
         }
-        headers.forEach((key, value) -> r.addHeader(key, value));
+        headers.forEach(r::addHeader);
 
         return r;
     }

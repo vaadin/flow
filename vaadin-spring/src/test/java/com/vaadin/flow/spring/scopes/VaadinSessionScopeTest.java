@@ -82,7 +82,7 @@ class VaadinSessionScopeTest extends AbstractScopeTest {
         VaadinSessionScope scope = new VaadinSessionScope();
 
         AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
 
         Object object = new Object();
 

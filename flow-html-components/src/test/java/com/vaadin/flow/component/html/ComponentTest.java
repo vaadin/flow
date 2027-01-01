@@ -261,8 +261,7 @@ abstract class ComponentTest {
     void testNullForStringPropertiesWithEmptyStringDefault() {
         properties.stream().filter(p -> !p.isOptional())
                 .filter(p -> p.type == String.class)
-                .forEach(p -> testNullForStringPropertyWithEmptyStringDefault(
-                        p));
+                .forEach(this::testNullForStringPropertyWithEmptyStringDefault);
     }
 
     @Test

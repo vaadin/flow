@@ -926,7 +926,7 @@ public abstract class NodeMap extends NodeFeature {
         }
         assert !values.isEmpty();
 
-        values.streamValues().filter(v -> v instanceof StateNode)
+        values.streamValues().filter(StateNode.class::isInstance)
                 .forEach(v -> action.accept((StateNode) v));
     }
 

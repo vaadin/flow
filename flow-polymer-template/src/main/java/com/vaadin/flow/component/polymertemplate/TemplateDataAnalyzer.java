@@ -143,8 +143,7 @@ public class TemplateDataAnalyzer {
          *            the consumer to call for each mapped field
          */
         public void forEachInjectedField(InjectableFieldCunsumer consumer) {
-            InjectableFieldConsumer delegate = (field, id, tag) -> consumer
-                    .apply(field, id, tag);
+            InjectableFieldConsumer delegate = consumer::apply;
             forEachInjectedField(delegate);
         }
 

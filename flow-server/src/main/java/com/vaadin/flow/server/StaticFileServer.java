@@ -266,7 +266,7 @@ public class StaticFileServer implements StaticFileHandler {
             // directory below /VAADIN/.
             return false;
         } else if (HandlerHelper.getPublicInternalFolderPaths().stream()
-                .anyMatch(path -> filenameWithPath.equals(path))) {
+                .anyMatch(filenameWithPath::equals)) {
             return false;
         }
 

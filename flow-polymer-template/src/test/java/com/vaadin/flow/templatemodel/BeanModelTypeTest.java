@@ -289,7 +289,7 @@ class BeanModelTypeTest {
     @Test
     void importBean_withTypeFilter() {
         BeanModelType<Bean> beanType = new BeanModelType<>(Bean.class,
-                new PropertyFilter(name -> "intValue".equals(name)), false);
+                new PropertyFilter("intValue"::equals), false);
 
         ElementPropertyMap model = createEmptyModel();
 
@@ -312,7 +312,7 @@ class BeanModelTypeTest {
         Bean bean = new Bean(3);
 
         beanType.importProperties(model, bean,
-                new PropertyFilter(name -> "intObject".equals(name)));
+                new PropertyFilter("intObject"::equals));
 
         assertEquals(1, model.getPropertyNames().count());
 

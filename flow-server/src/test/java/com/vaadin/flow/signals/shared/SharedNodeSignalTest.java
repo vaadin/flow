@@ -99,9 +99,7 @@ class SharedNodeSignalTest extends SignalTestBase {
         });
 
         SharedValueSignal<Double> asDouble = signal.asValue(Double.class);
-        assertThrows(RuntimeException.class, () -> {
-            asDouble.peek();
-        });
+        assertThrows(RuntimeException.class, asDouble::peek);
     }
 
     @Test
@@ -505,9 +503,7 @@ class SharedNodeSignalTest extends SignalTestBase {
         SharedNodeSignal readonly = signal.asReadonly();
         SharedNodeSignal readonlyChild = readonly.peek().listChildren().get(0);
 
-        assertThrows(UnsupportedOperationException.class, () -> {
-            readonly.clear();
-        });
+        assertThrows(UnsupportedOperationException.class, readonly::clear);
         assertEquals(List.of(readonlyChild), readonly.peek().listChildren());
 
         assertThrows(UnsupportedOperationException.class, () -> {
@@ -520,22 +516,16 @@ class SharedNodeSignalTest extends SignalTestBase {
     void usageTracking_changeDifferentValues_anyChangeDetected() {
         SharedNodeSignal signal = new SharedNodeSignal();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.asValue(String.class).set("value");
         assertTrue(usage.hasChanges());
 
-        usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        usage = UsageTracker.track(signal::get);
         signal.insertChildWithValue("insert", ListPosition.last());
         assertTrue(usage.hasChanges());
 
-        usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        usage = UsageTracker.track(signal::get);
         signal.putChildWithValue("key", "value");
         assertTrue(usage.hasChanges());
     }

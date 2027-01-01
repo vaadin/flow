@@ -90,7 +90,7 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
 
         VaadinRouteScope scope = initScope(ui);
         AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
 
         putObjectIntoScope(scope);
 
@@ -116,7 +116,7 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
         VaadinRouteScope scope = initScope(ui);
 
         AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
 
         ObjectFactory<?> factory = putObjectIntoScope(scope);
 
@@ -156,7 +156,7 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
         VaadinRouteScope scope = initScope(ui);
 
         AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
 
         navigateTo(ui, new PreservedNavigationTarget());
 
@@ -398,7 +398,7 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
         VaadinRouteScope scope = initScope(ui);
 
         AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
 
         new VaadinRouteScope.NavigationListenerRegistrar()
                 .uiInit(new UIInitEvent(ui, ui.getSession().getService()));
@@ -441,7 +441,7 @@ class VaadinRouteScopeTest extends AbstractUIScopedTest {
         VaadinRouteScope scope = initScope(ui);
 
         AtomicInteger count = new AtomicInteger();
-        scope.registerDestructionCallback("foo", () -> count.getAndIncrement());
+        scope.registerDestructionCallback("foo", count::getAndIncrement);
 
         navigateTo(ui, new PreservedNavigationTarget());
 

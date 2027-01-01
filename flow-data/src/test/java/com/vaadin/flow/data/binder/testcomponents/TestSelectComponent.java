@@ -107,7 +107,7 @@ public class TestSelectComponent<T>
             return array;
         }
 
-        model.stream().map(group.keyMapper::key).forEach(key -> array.add(key));
+        model.stream().map(group.keyMapper::key).forEach(array::add);
         return array;
     }
 

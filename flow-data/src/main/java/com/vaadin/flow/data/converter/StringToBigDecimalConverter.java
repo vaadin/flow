@@ -105,8 +105,7 @@ public class StringToBigDecimalConverter
     @Override
     public Result<BigDecimal> convertToModel(String value,
             ValueContext context) {
-        return convertToNumber(value, context)
-                .map(number -> (BigDecimal) number);
+        return convertToNumber(value, context).map(BigDecimal.class::cast);
     }
 
 }

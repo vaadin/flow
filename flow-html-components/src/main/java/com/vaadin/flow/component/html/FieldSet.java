@@ -246,7 +246,7 @@ public class FieldSet extends HtmlContainer implements HasAriaLabel {
 
     private Legend findLegend() {
         Optional<Component> legend = getChildren()
-                .filter(c -> c instanceof Legend).findFirst();
+                .filter(Legend.class::isInstance).findFirst();
         return (Legend) legend.orElse(null);
     }
 

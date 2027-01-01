@@ -82,9 +82,8 @@ class TransactionTest extends SignalTestBase {
 
     @Test
     void runInTransaction_defaultTransactionType_isFull() {
-        Transaction transaction = Transaction.runInTransaction(() -> {
-            return Transaction.getCurrent();
-        }).returnValue();
+        Transaction transaction = Transaction
+                .runInTransaction(Transaction::getCurrent).returnValue();
 
         assertInstanceOf(StagedTransaction.class, transaction);
     }

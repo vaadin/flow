@@ -328,9 +328,7 @@ class AbstractSinglePropertyFieldTest {
 
     @Test
     void simpleDateField_constructor_throws() {
-        assertThrows(IllegalArgumentException.class, () -> {
-            new SimpleDateField();
-        });
+        assertThrows(IllegalArgumentException.class, SimpleDateField::new);
     }
 
     @Tag("tag")
@@ -427,8 +425,8 @@ class AbstractSinglePropertyFieldTest {
 
         public RadixField() {
             super("property", Integer.valueOf(0), String.class,
-                    (instance, value) -> instance.presentationToModel(value),
-                    (instance, value) -> instance.modelToPresentation(value));
+                    RadixField::presentationToModel,
+                    RadixField::modelToPresentation);
         }
 
         private Integer presentationToModel(String presentationValue) {

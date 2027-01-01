@@ -139,8 +139,8 @@ class BundleUtilsTest {
 
     private void mockStatsJsonLoading(JsonNode statsJson) {
         MockedStatic<BundleUtils> mock = mockStatic(BundleUtils.class);
-        mock.when(() -> BundleUtils.loadStatsJson()).thenReturn(statsJson);
-        mock.when(() -> BundleUtils.loadBundleImports()).thenCallRealMethod();
+        mock.when(BundleUtils::loadStatsJson).thenReturn(statsJson);
+        mock.when(BundleUtils::loadBundleImports).thenCallRealMethod();
         closeOnTearDown.add(mock);
 
     }

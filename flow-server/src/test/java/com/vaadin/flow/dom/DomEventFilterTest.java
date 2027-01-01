@@ -23,10 +23,8 @@ class DomEventFilterTest {
 
     @Test
     void keyAndCodeFilters_noValues_throw() {
-        assertThrows(IllegalArgumentException.class,
-                () -> DomEventFilter.isKey());
-        assertThrows(IllegalArgumentException.class,
-                () -> DomEventFilter.isCode());
+        assertThrows(IllegalArgumentException.class, DomEventFilter::isKey);
+        assertThrows(IllegalArgumentException.class, DomEventFilter::isCode);
     }
 
     @Test

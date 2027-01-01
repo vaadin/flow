@@ -110,9 +110,7 @@ class AbstractDataProviderTest {
     void eventUnregisterListener_outsideListener() {
         TestDataProvider provider = new TestDataProvider();
         AtomicReference<DataChangeEvent> savedEvent = new AtomicReference();
-        provider.addListener(DataChangeEvent.class, event -> {
-            savedEvent.set(event);
-        });
+        provider.addListener(DataChangeEvent.class, savedEvent::set);
 
         provider.fireEvent(new DataChangeEvent<>(provider));
         assertThrows(IllegalStateException.class,

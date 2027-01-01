@@ -399,7 +399,7 @@ public class BeanPropertySet<T> implements PropertySet<T> {
             }
             String packageName = type.getPackage().getName();
             if (filterCallback.getIgnorePackageNamesStartingWith().stream()
-                    .anyMatch(prefix -> packageName.startsWith(prefix))) {
+                    .anyMatch(packageName::startsWith)) {
                 continue;
             }
 

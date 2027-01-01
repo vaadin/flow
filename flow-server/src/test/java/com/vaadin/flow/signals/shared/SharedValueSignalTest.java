@@ -446,9 +446,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
         AtomicInteger count = new AtomicInteger();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         assertFalse(usage.hasChanges());
 
@@ -470,9 +468,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
         AtomicInteger count = new AtomicInteger();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         usage.onNextChange(immediate -> {
             count.incrementAndGet();
@@ -491,9 +487,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
         AtomicInteger count = new AtomicInteger();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         usage.onNextChange(immediate -> {
             count.incrementAndGet();
@@ -514,9 +508,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         SharedValueSignal<String> signal = new SharedValueSignal<>("initial");
         AtomicInteger count = new AtomicInteger();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         usage.onNextChange(immediate -> {
             count.incrementAndGet();
@@ -538,9 +530,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         AtomicInteger falseCount = new AtomicInteger();
         AtomicInteger trueCount = new AtomicInteger();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         signal.set("update");
 
@@ -566,9 +556,7 @@ public class SharedValueSignalTest extends SignalTestBase {
         SharedListSignal<String> list = new SharedListSignal<>(String.class);
         SharedValueSignal<String> signal = list.insertLast("value").signal();
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         list.remove(signal);
 
@@ -582,9 +570,7 @@ public class SharedValueSignalTest extends SignalTestBase {
 
         list.remove(signal);
 
-        Usage usage = UsageTracker.track(() -> {
-            signal.get();
-        });
+        Usage usage = UsageTracker.track(signal::get);
 
         assertFalse(usage.hasChanges());
     }
