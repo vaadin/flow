@@ -151,6 +151,8 @@ class BrowserTabTest {
         List<String> notified = new ArrayList<>();
         BrowserTab tabA = BrowserTab.get(addUI("tab-a"));
         BrowserTab tabB = BrowserTab.get(addUI("tab-b"));
+        BrowserTab tabWithoutListener = BrowserTab.get(addUI("tab-c"));
+        tabWithoutListener.setAttribute("key", "value");
         tabA.addDestroyListener(destroyedTab -> {
             throw failure;
         });
@@ -166,6 +168,7 @@ class BrowserTabTest {
         assertEquals(List.of("a1:" + tabA.getId(), "a2:" + tabA.getId(),
                 "b:" + tabB.getId()), notified);
         assertEquals(List.of(failure), errors);
+        assertNull(tabWithoutListener.getAttribute("key"));
     }
 
     @Test
