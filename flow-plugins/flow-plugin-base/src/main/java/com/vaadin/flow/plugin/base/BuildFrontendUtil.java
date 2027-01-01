@@ -745,7 +745,7 @@ public class BuildFrontendUtil {
                 // no need to check further.
                 // If a commercial banner build has been requested, just forward
                 // the exception and let the caller handle it. Otherwise fail
-                // immediately suggesting the commercial banner build.
+                // immediately, listing the unlicensed components.
                 String productsList = commercialComponents.stream()
                         .map(product -> "* " + product.getName())
                         .collect(Collectors.joining(System.lineSeparator()));
@@ -768,12 +768,8 @@ public class BuildFrontendUtil {
 
                                 If you have an active subscription, please download the license key from https://vaadin.com/myaccount/licenses.
                                 Otherwise go to https://vaadin.com/pricing to obtain a license.
-
-                                You can also build a watermarked version of the application configuring
-                                the '%2$s' property of the Maven or Gradle plugin
-                                or run the build with the '-Dvaadin.%2$s' system parameter
                                 """,
-                        productsList, InitParameters.COMMERCIAL_WITH_BANNER));
+                        productsList));
             } catch (Exception e) {
                 invalidateOutput(component, outputFolder);
                 throw e;
@@ -942,8 +938,7 @@ public class BuildFrontendUtil {
                     """
                             Commercial banner is required for this build but has not been enabled in the Maven or Gradle plugin configuration. \
                             This should never happen and is caused by a bug in the Vaadin plugin. \
-                            Please report the error at https://github.com/vaadin/flow/issues. \
-                            As a workaround, enable the commercial banner setting in the plugin configuration.""");
+                            Please report the error at https://github.com/vaadin/flow/issues.""");
         }
         File tokenFile = getTokenFile(adapter);
         if (!tokenFile.exists()) {
